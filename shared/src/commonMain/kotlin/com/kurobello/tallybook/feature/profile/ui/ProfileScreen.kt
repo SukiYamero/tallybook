@@ -87,7 +87,6 @@ import tallybook.shared.generated.resources.profile_exporting
 import tallybook.shared.generated.resources.profile_language_label
 import tallybook.shared.generated.resources.profile_language_note
 import tallybook.shared.generated.resources.profile_local_body
-import tallybook.shared.generated.resources.profile_local_title
 import tallybook.shared.generated.resources.profile_preferences_error
 import tallybook.shared.generated.resources.profile_recurrentes_body
 import tallybook.shared.generated.resources.profile_recurrentes_label
@@ -148,6 +147,7 @@ internal fun ProfileScreen(
       ProfileSection(stringResource(Res.string.profile_section_about)) {
         VersionCard(uiState.appVersion)
       }
+      ErrorReportsSwitch(uiState, actions)
     }
   }
   ProfileSheetHost(uiState, actions)
@@ -216,9 +216,11 @@ private fun LocalDataCard() {
           modifier = Modifier.size(TallybookTheme.dimensions.iconLarge),
           colorFilter = ColorFilter.tint(TallybookTheme.colors.brand.primary),
       )
-      CardText(
-          stringResource(Res.string.profile_local_title),
+      TallybookText(
           stringResource(Res.string.profile_local_body),
+          modifier = Modifier.weight(1f),
+          color = TallybookTheme.colors.foreground.secondary,
+          style = TallybookTheme.typography.bodySmall,
       )
     }
   }

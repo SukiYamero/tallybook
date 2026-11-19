@@ -15,6 +15,9 @@ internal data class ProfileUiState(
 
   val stored: AppPreferences?
     get() = (preferences as? ProfilePreferences.Ready)?.value
+
+  val errorReportsEnabled: Boolean
+    get() = stored?.errorReportsEnabled ?: true
 }
 
 internal sealed interface ProfilePreferences {
@@ -29,6 +32,7 @@ internal enum class ProfileSetting {
   CURRENCY,
   LANGUAGE,
   THEME,
+  ERROR_REPORTS,
 }
 
 internal enum class ProfileSheetKind {

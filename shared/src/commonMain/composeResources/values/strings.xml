@@ -284,8 +284,8 @@
     <string name="movimiento_cancel">Cancelar</string>
     <string name="movimiento_restoring">Restaurando movimiento</string>
     <string name="profile_section_data">Tus datos</string>
-    <string name="profile_local_title">Guardados en este dispositivo</string>
-    <string name="profile_local_body">Lo que registras se guarda solo en este dispositivo y no se sincroniza.</string>
+    <string name="profile_local_body">Tus movimientos se guardan en este dispositivo.</string>
+    <string name="profile_error_reports">Enviar reportes de errores</string>
     <string name="profile_section_preferences">Preferencias</string>
     <string name="profile_currency_label">Moneda principal</string>
     <string name="profile_currency_note">Tus movimientos conservan su moneda. Inicio, Historial y Buscar muestran los de la moneda que elijas.</string>

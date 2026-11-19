@@ -124,6 +124,43 @@ class ProfileViewModelTest {
   }
 
   @Test
+  fun errorReportsSwitchReflectsPreference() = runTest {
+    val preferences = FakePreferences(AppPreferences(Moneda.COP, errorReportsEnabled = false))
+    val vm = profileViewModel(preferences)
+    assertTrue(vm.uiState.value.errorReportsEnabled)
+    runCurrent()
+    assertFalse(vm.uiState.value.errorReportsEnabled)
+  }
+
+  @Test
+  fun togglingErrorReportsWritesPreference() = runTest {
+    val preferences = FakePreferences(AppPreferences(Moneda.COP))
+    val vm = profileViewModel(preferences)
+    runCurrent()
+    vm.onErrorReportsChanged(true)
+    runCurrent()
+    assertTrue(preferences.writes.isEmpty())
+
+    vm.onErrorReportsChanged(false)
+    runCurrent()
+    assertEquals(listOf<Any?>(false), preferences.writes)
+    assertFalse(vm.uiState.value.errorReportsEnabled)
+  }
+
+  @Test
+  fun failedErrorReportsWriteKeepsPreviousValue() = runTest {
+    val preferences = FakePreferences(AppPreferences(Moneda.COP))
+    preferences.nextWrite =
+        CompletableDeferred(DataOutcome.Failure(DataError.Local(IllegalStateException())))
+    val vm = profileViewModel(preferences)
+    runCurrent()
+    vm.onErrorReportsChanged(false)
+    runCurrent()
+    assertEquals(ProfileSetting.ERROR_REPORTS, vm.uiState.value.failedWrite)
+    assertTrue(vm.uiState.value.errorReportsEnabled)
+  }
+
+  @Test
   fun readFailureClosesTheSheetAndBlocksEditsUntilRetrySucceeds() = runTest {
     val preferences = FakePreferences(AppPreferences(Moneda.BRL))
     val vm = profileViewModel(preferences)
@@ -378,7 +415,7 @@ private class FakePreferences(initial: AppPreferences?) : AppPreferencesReposito
       write(themeMode) { it.copy(themeMode = themeMode) }
 
   override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
+      write(enabled) { it.copy(errorReportsEnabled = enabled) }
 
   override suspend fun setAppLocale(appLocale: AppLocale?) =
       write(appLocale) { it.copy(appLocale = appLocale) }

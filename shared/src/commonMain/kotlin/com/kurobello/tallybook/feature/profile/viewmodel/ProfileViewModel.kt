@@ -43,6 +43,8 @@ internal interface ProfileActions {
 
   fun onSelectTheme(themeMode: ThemeMode)
 
+  fun onErrorReportsChanged(enabled: Boolean)
+
   fun onExport(labels: MovimientoCsvLabels)
 
   fun onRetry()
@@ -126,6 +128,14 @@ internal class ProfileViewModel(
     if (!current.canEdit || current.sheet != null || stored == null) return
     if (themeMode == stored.themeMode) return
     write(ProfileSetting.THEME) { preferencesRepository.setThemeMode(themeMode) }
+  }
+
+  override fun onErrorReportsChanged(enabled: Boolean) {
+    val current = uiState.value
+    val stored = current.stored
+    if (!current.canEdit || current.sheet != null || stored == null) return
+    if (enabled == stored.errorReportsEnabled) return
+    write(ProfileSetting.ERROR_REPORTS) { preferencesRepository.setErrorReportsEnabled(enabled) }
   }
 
   override fun onExport(labels: MovimientoCsvLabels) {

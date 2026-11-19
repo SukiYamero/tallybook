@@ -74,6 +74,8 @@ private object PreviewProfileActions : ProfileActions {
 
   override fun onSelectTheme(themeMode: ThemeMode) = Unit
 
+  override fun onErrorReportsChanged(enabled: Boolean) = Unit
+
   override fun onExport(labels: MovimientoCsvLabels) = Unit
 
   override fun onRetry() = Unit
