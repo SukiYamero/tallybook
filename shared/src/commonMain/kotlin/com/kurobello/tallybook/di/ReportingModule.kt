@@ -9,7 +9,6 @@ import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
-/** Binds the platform [com.kurobello.tallybook.core.reporting.ErrorReportSink]. */
 expect val errorReportSinkModule: Module
 
 /** Qualifier of the process-lifetime scope for work that must outlive any screen. */

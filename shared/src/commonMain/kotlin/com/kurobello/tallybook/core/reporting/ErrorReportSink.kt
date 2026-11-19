@@ -2,10 +2,16 @@ package com.kurobello.tallybook.core.reporting
 
 import com.kurobello.tallybook.core.model.ProblemReport
 
-/** Platform destination for reports; the common service has already applied dedupe. */
+/**
+ * Platform destination for reports; the common service has already applied the consent switch and
+ * dedupe.
+ */
 interface ErrorReportSink {
-  /** Turning reporting off must also drop anything still queued. */
-  fun setEnabled(enabled: Boolean)
+  /**
+   * Returns once the platform SDK reflects [enabled], so events sent afterwards are not dropped.
+   * Turning reporting off must also drop anything still queued.
+   */
+  suspend fun setEnabled(enabled: Boolean)
 
   fun breadcrumb(message: String)
 
@@ -17,7 +23,7 @@ interface ErrorReportSink {
   companion object {
     val None: ErrorReportSink =
         object : ErrorReportSink {
-          override fun setEnabled(enabled: Boolean) = Unit
+          override suspend fun setEnabled(enabled: Boolean) = Unit
 
           override fun breadcrumb(message: String) = Unit
 

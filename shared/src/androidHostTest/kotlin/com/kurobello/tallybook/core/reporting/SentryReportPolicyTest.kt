@@ -11,6 +11,7 @@ import io.sentry.SentryEvent
 import io.sentry.SentryItemType
 import io.sentry.SentryOptions
 import io.sentry.UserFeedback
+import io.sentry.android.core.SentryAndroidOptions
 import io.sentry.protocol.Message
 import io.sentry.protocol.SentryId
 import io.sentry.transport.ITransport
@@ -117,17 +118,52 @@ class SentryReportPolicyTest {
     }
   }
 
+  @Test
+  fun `starting while reports are off purges cached reports inside the options callback`() {
+    withCachedReports { options, failure, report ->
+      options.applySinkOptions(CONFIG, isEnabled = { false })
+
+      assertFalse(failure.exists())
+      assertTrue(report.exists())
+    }
+  }
+
+  @Test
+  fun `starting while reports are on keeps cached reports`() {
+    withCachedReports { options, failure, report ->
+      options.applySinkOptions(CONFIG, isEnabled = { true })
+
+      assertTrue(failure.exists())
+      assertTrue(report.exists())
+    }
+  }
+
+  /** The SDK keeps envelopes under a per-DSN folder of the cache directory it is given. */
+  private fun withCachedReports(
+      block: (options: SentryAndroidOptions, failure: File, report: File) -> Unit
+  ) {
+    val base = createTempDirectory("sentry-cache-").toFile()
+    try {
+      val options = SentryAndroidOptions().apply { cacheDirPath = base.path }
+      val withDsn = SentryAndroidOptions().apply { cacheDirPath = base.path }
+      withDsn.dsn = CONFIG.dsn
+      val directory = File(withDsn.cacheDirPath!!).apply { mkdirs() }
+      block(
+          options,
+          directory.writeEnvelope("failure", SentryEnvelope.from(serializer, event(), null)),
+          directory.writeEnvelope(
+              "report",
+              SentryEnvelope.from(serializer, event(PROBLEM_REPORT_TAG to "true"), null),
+          ),
+      )
+    } finally {
+      base.deleteRecursively()
+    }
+  }
+
   private fun start() {
     Sentry.init { options: SentryOptions ->
-      options.applyReportPolicy(
-          ErrorReportingConfig(
-              dsn = "https://key@o0.ingest.sentry.io/0",
-              environment = "development",
-              enabled = true,
-              release = "test@1.0+1",
-          ),
-          isEnabled = { enabled },
-      )
+      options.applyReportPolicy(CONFIG, isEnabled = { enabled })
       options.isEnableUncaughtExceptionHandler = false
       options.isEnableShutdownHook = false
       options.setTransportFactory { _, _ -> transport }
@@ -184,3 +220,11 @@ class SentryReportPolicyTest {
     override fun close() = Unit
   }
 }
+
+private val CONFIG =
+    ErrorReportingConfig(
+        dsn = "https://key@o0.ingest.sentry.io/0",
+        environment = "development",
+        enabled = true,
+        release = "test@1.0+1",
+    )

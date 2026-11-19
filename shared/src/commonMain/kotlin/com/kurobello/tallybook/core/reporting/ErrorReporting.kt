@@ -77,10 +77,29 @@ class ErrorReporting(
         false
       }
 
-  private fun resolve(enabled: Boolean) {
-    val previous = state.exchange(State.Resolved(enabled))
-    guarded { sink.setEnabled(enabled) }
-    if (enabled && previous is State.Pending) previous.events.forEach(::deliver)
+  /**
+   * "On" is published only once the sink is up, so events dispatched while it starts stay held
+   * instead of reaching an SDK that would drop them after their dedupe key is spent. "Off" is
+   * published first so nothing new reaches a sink that is tearing down.
+   */
+  private suspend fun resolve(enabled: Boolean) {
+    if (!enabled) {
+      state.store(State.Resolved(enabled = false))
+      applyToSink(enabled = false)
+      return
+    }
+    applyToSink(enabled = true)
+    val previous = state.exchange(State.Resolved(enabled = true))
+    if (previous is State.Pending) previous.events.forEach(::deliver)
+  }
+
+  @Suppress("TooGenericExceptionCaught") // A failing sink must not surface as an app failure.
+  private suspend fun applyToSink(enabled: Boolean) {
+    try {
+      sink.setEnabled(enabled)
+    } catch (cancellation: CancellationException) {
+      throw cancellation
+    } catch (_: Throwable) {}
   }
 
   private fun dispatch(event: Event) {

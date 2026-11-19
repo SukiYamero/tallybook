@@ -5,6 +5,7 @@ import io.sentry.ISerializer
 import io.sentry.SentryEvent
 import io.sentry.SentryItemType
 import io.sentry.SentryOptions
+import io.sentry.android.core.SentryAndroidOptions
 import io.sentry.kotlin.multiplatform.Sentry
 import io.sentry.kotlin.multiplatform.protocol.Breadcrumb
 import io.sentry.kotlin.multiplatform.protocol.SentryId
@@ -29,10 +30,14 @@ internal class SentryErrorReportSink(
   @Volatile private var options: SentryOptions? = null
   private val started = AtomicBoolean(false)
 
-  override fun setEnabled(enabled: Boolean) = guarded {
+  override suspend fun setEnabled(enabled: Boolean) {
     this.enabled = enabled
-    if (started.compareAndSet(false, true)) start()
-    if (!enabled) discardPending()
+    withContext(ioDispatcher) {
+      guarded {
+        // The first start purges inside the options callback when the switch is off.
+        if (started.compareAndSet(false, true)) start() else if (!enabled) discardPending()
+      }
+    }
   }
 
   override fun breadcrumb(message: String) = guarded {
@@ -80,9 +85,7 @@ internal class SentryErrorReportSink(
 
   private fun start() {
     Sentry.initWithPlatformOptions { platformOptions ->
-      platformOptions.applyReportPolicy(config, isEnabled = { enabled })
-      platformOptions.isAttachScreenshot = false
-      platformOptions.isAttachViewHierarchy = false
+      platformOptions.applySinkOptions(config, isEnabled = { enabled })
       options = platformOptions
     }
   }
@@ -110,6 +113,18 @@ internal class SentryErrorReportSink(
 
 private const val WITHOUT_CONTEXT_TAG = "without_context"
 private const val ENVELOPE_FILE_SUFFIX = ".envelope"
+
+internal fun SentryAndroidOptions.applySinkOptions(
+    config: ErrorReportingConfig,
+    isEnabled: () -> Boolean,
+) {
+  applyReportPolicy(config, isEnabled)
+  isAttachScreenshot = false
+  isAttachViewHierarchy = false
+  // The cached-envelope integration registers after this callback and resends from disk without
+  // beforeSend, so reports cached while the switch was on must be gone before it runs.
+  if (!isEnabled()) cacheDirPath?.let { discardCachedReports(File(it), serializer) }
+}
 
 internal fun SentryOptions.applyReportPolicy(
     config: ErrorReportingConfig,

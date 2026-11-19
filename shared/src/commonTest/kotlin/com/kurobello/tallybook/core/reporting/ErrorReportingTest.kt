@@ -91,6 +91,31 @@ class ErrorReportingTest {
   }
 
   @Test
+  fun failureArrivingWhileSinkStartsIsDeliveredAfterIt() = runTest {
+    preferences.value = ready(enabled = true)
+    val reporting = deferredReporting()
+    sink.duringSetEnabled = {
+      reporting.onFailure(DataOperation.MOVIMIENTO_CREATE, IllegalStateException())
+    }
+
+    runCurrent()
+
+    assertEquals(listOf("enabled:true", "capture"), sink.log)
+  }
+
+  @Test
+  fun failureArrivingWhileSinkStopsIsNotDelivered() = runTest {
+    val reporting = reporting()
+    sink.duringSetEnabled = {
+      reporting.onFailure(DataOperation.MOVIMIENTO_CREATE, IllegalStateException())
+    }
+
+    preferences.value = ready(enabled = false)
+
+    assertEquals(listOf("enabled:true", "enabled:false"), sink.log)
+  }
+
+  @Test
   fun failedPreferenceReadCountsAsDisabled() = runTest {
     preferences.value = DataOutcome.Failure(DataError.Local(IllegalStateException()))
     val reporting = deferredReporting()
@@ -182,9 +207,13 @@ class ErrorReportingTest {
     val breadcrumbs = mutableListOf<String>()
     val captured = mutableListOf<ReportedFailure>()
     val feedbackContexts = mutableListOf<Boolean>()
+    val log = mutableListOf<String>()
+    var duringSetEnabled: () -> Unit = {}
 
-    override fun setEnabled(enabled: Boolean) {
+    override suspend fun setEnabled(enabled: Boolean) {
       enabledChanges += enabled
+      duringSetEnabled()
+      log += "enabled:$enabled"
     }
 
     override fun breadcrumb(message: String) {
@@ -193,6 +222,7 @@ class ErrorReportingTest {
 
     override fun capture(failure: ReportedFailure) {
       captured += failure
+      log += "capture"
     }
 
     override suspend fun sendFeedback(feedback: ProblemReport, includeContext: Boolean): Boolean {
@@ -202,7 +232,7 @@ class ErrorReportingTest {
   }
 
   private object ThrowingSink : ErrorReportSink {
-    override fun setEnabled(enabled: Boolean) = error("boom")
+    override suspend fun setEnabled(enabled: Boolean) = error("boom")
 
     override fun breadcrumb(message: String) = error("boom")
 
