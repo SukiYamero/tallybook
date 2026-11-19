@@ -94,4 +94,6 @@ enum class DataOperation(
   PREFERENCES_SET_APP_LOCALE("preferences.setAppLocale", OperationKind.WRITE),
   PREFERENCES_SET_ERROR_REPORTS_ENABLED("preferences.setErrorReportsEnabled", OperationKind.WRITE),
   INSTALLATION_NODE_ID("installation.nodeId", OperationKind.READ),
+  PROBLEM_REPORT_COUNT("problemReport.count", OperationKind.READ),
+  PROBLEM_REPORT_RECORD("problemReport.record", OperationKind.WRITE),
 }

@@ -1,0 +1,12 @@
+<resources>
+    <string name="profile_report_problem">Relatar um problema</string>
+    <string name="problem_report_message_label">O que aconteceu?</string>
+    <string name="problem_report_email_label">E-mail (opcional)</string>
+    <string name="problem_report_send">Enviar</string>
+    <string name="problem_report_message_blank">Conte o que aconteceu para podermos ajudar.</string>
+    <string name="problem_report_message_too_long">Use até %1$d caracteres.</string>
+    <string name="problem_report_email_invalid">Confira o e-mail; ele parece incompleto.</string>
+    <string name="problem_report_limit">Você já enviou os relatos de hoje. Amanhã você pode enviar outro.</string>
+    <string name="problem_report_error">Não conseguimos enviar seu relato. Seus dados estão seguros. Tente de novo.</string>
+    <string name="problem_report_sent">Recebemos seu relato, obrigado</string>
+</resources>

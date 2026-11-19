@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.feature.profile.viewmodel
 
 import com.kurobello.tallybook.core.model.AppPreferences
+import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
 
 internal data class ProfileUiState(
     val preferences: ProfilePreferences = ProfilePreferences.Loading,
@@ -9,6 +10,7 @@ internal data class ProfileUiState(
     val failedWrite: ProfileSetting? = null,
     val export: ProfileExport = ProfileExport.IDLE,
     val appVersion: String = "",
+    val problemReport: ProblemReportForm = ProblemReportForm(),
 ) {
   val canEdit: Boolean
     get() = preferences is ProfilePreferences.Ready && pendingWrite == null
@@ -38,6 +40,11 @@ internal enum class ProfileSetting {
 internal enum class ProfileSheetKind {
   CURRENCY,
   LANGUAGE,
+  PROBLEM_REPORT,
+}
+
+internal sealed interface ProfileEffect {
+  data class Feedback(val outcome: ManagementOutcome) : ProfileEffect
 }
 
 /**

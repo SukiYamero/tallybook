@@ -15,6 +15,8 @@ import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
+import com.kurobello.tallybook.core.data.ProblemReportRepository
+import com.kurobello.tallybook.core.data.ProblemReportRepositoryImpl
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
@@ -28,6 +30,8 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.MedioPago
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.ThemeMode
+import com.kurobello.tallybook.core.reporting.ErrorReportSink
+import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.di.DispatcherQualifier
 import com.kurobello.tallybook.di.viewModelModule
 import kotlin.io.path.createTempDirectory
@@ -36,6 +40,7 @@ import kotlin.test.assertEquals
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -85,6 +90,10 @@ internal class ProfileViewModelGraphHostTest {
               RepositoryExportSource(get(), get(), get(), get(), get())
             }
             single<MovimientoExportSharer> { sharer }
+            single<ProblemReportRepository> {
+              ProblemReportRepositoryImpl(factory.create(PreferencesFile.DEVICE))
+            }
+            single { ErrorReporting(ErrorReportSink.None, preferences, CoroutineScope(dispatcher)) }
             single<Clock> {
               object : Clock {
                 override fun now() = Instant.parse("2026-10-15T12:00:00Z")

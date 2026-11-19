@@ -9,6 +9,8 @@ import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.InstallationIdRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
+import com.kurobello.tallybook.core.data.ProblemReportRepository
+import com.kurobello.tallybook.core.data.ProblemReportRepositoryImpl
 import com.kurobello.tallybook.core.model.DataOperation
 import kotlinx.coroutines.CoroutineDispatcher
 import org.koin.core.module.Module
@@ -38,6 +40,12 @@ val preferencesDataModule = module {
     InstallationIdRepositoryImpl(
         deviceDataStore = get(named(PreferencesFile.DEVICE)),
         backupExclusion = get(),
+        failures = get(),
+    )
+  }
+  single<ProblemReportRepository> {
+    ProblemReportRepositoryImpl(
+        deviceDataStore = get(named(PreferencesFile.DEVICE)),
         failures = get(),
     )
   }

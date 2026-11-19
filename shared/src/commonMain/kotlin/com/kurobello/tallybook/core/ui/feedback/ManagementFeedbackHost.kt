@@ -49,6 +49,7 @@ import tallybook.shared.generated.resources.movimiento_restored
 import tallybook.shared.generated.resources.movimiento_restoring
 import tallybook.shared.generated.resources.movimiento_undo
 import tallybook.shared.generated.resources.movimiento_updated
+import tallybook.shared.generated.resources.problem_report_sent
 import tallybook.shared.generated.resources.recurrencia_confirmed
 import tallybook.shared.generated.resources.recurrencia_deleted
 import tallybook.shared.generated.resources.recurrencia_skipped
@@ -245,6 +246,7 @@ internal val managementFeedbackStatuses: Map<ManagementFeedbackKind, TallybookSn
         ManagementFeedbackKind.Confirmed to TallybookSnackbarStatus.Success,
         ManagementFeedbackKind.Skipped to TallybookSnackbarStatus.Success,
         ManagementFeedbackKind.Restored to TallybookSnackbarStatus.Success,
+        ManagementFeedbackKind.Sent to TallybookSnackbarStatus.Success,
         ManagementFeedbackKind.Missing to TallybookSnackbarStatus.Warning,
         ManagementFeedbackKind.RestoreConflict to TallybookSnackbarStatus.Warning,
         ManagementFeedbackKind.RestoreMissingCuenta to TallybookSnackbarStatus.Warning,
@@ -292,6 +294,8 @@ internal val managementFeedbackMessages:
                     Res.string.transferencia_restore_missing_cuenta,
             ),
         ManagementSubject.Recurrencia to recurrenciaMessages,
+        ManagementSubject.ProblemReport to
+            mapOf(ManagementFeedbackKind.Sent to Res.string.problem_report_sent),
     )
 
 /** A budget notice carries no snapshot, so it is never restored. */

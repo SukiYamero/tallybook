@@ -146,6 +146,7 @@ internal fun ProfileScreen(
       }
       ProfileSection(stringResource(Res.string.profile_section_about)) {
         VersionCard(uiState.appVersion)
+        ReportProblemRow(enabled = uiState.canEdit, actions = actions)
       }
       ErrorReportsSwitch(uiState, actions)
     }
@@ -427,6 +428,12 @@ private fun ProfileSheetHost(uiState: ProfileUiState, actions: ProfileActions) {
               onSelect = actions::onSelectLanguage,
               onDismiss = actions::onDismissSheet,
               onHidden = actions::onSheetHidden,
+          )
+      ProfileSheetKind.PROBLEM_REPORT ->
+          ProblemReportSheet(
+              visible = !sheet.isClosing,
+              form = uiState.problemReport,
+              actions = actions,
           )
     }
   }

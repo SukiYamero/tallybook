@@ -61,6 +61,7 @@ private fun ProfilePreview(uiState: ProfileUiState, dark: Boolean) {
   }
 }
 
+@Suppress("TooManyFunctions")
 private object PreviewProfileActions : ProfileActions {
   override fun onOpenSheet(kind: ProfileSheetKind) = false
 
@@ -75,6 +76,12 @@ private object PreviewProfileActions : ProfileActions {
   override fun onSelectTheme(themeMode: ThemeMode) = Unit
 
   override fun onErrorReportsChanged(enabled: Boolean) = Unit
+
+  override fun onProblemReportMessageChanged(message: String) = Unit
+
+  override fun onProblemReportEmailChanged(email: String) = Unit
+
+  override fun onSendProblemReport() = Unit
 
   override fun onExport(labels: MovimientoCsvLabels) = Unit
 

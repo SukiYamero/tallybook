@@ -196,6 +196,7 @@ private fun PrimaryRoute(
             modals = navigator.modals,
             active = state.selected == Profile && state.secondary == null,
             onOpenSecondary = navigator::openSecondary,
+            feedback = feedback,
         )
     UiCatalog -> UiCatalogRoute()
     Categories -> CategoriesDestination(navigator)

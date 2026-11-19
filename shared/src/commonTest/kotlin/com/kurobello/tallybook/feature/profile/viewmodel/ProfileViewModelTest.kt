@@ -2,10 +2,12 @@ package com.kurobello.tallybook.feature.profile.viewmodel
 
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
+import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeTransferenciaRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
+import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
@@ -27,10 +29,16 @@ import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.Movimiento
 import com.kurobello.tallybook.core.model.MovimientoChanges
 import com.kurobello.tallybook.core.model.MovimientoDateRange
+import com.kurobello.tallybook.core.model.PROBLEM_REPORT_MESSAGE_MAX
+import com.kurobello.tallybook.core.model.ProblemReport
+import com.kurobello.tallybook.core.model.ProblemReportCount
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.Transferencia
+import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
+import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
+import com.kurobello.tallybook.core.ui.feedback.ManagementSubject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -43,6 +51,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -299,6 +308,241 @@ class ProfileViewModelTest {
     assertEquals(ProfileExport.FAILED, vm.uiState.value.export)
     assertTrue(sharer.shared.isEmpty())
   }
+
+  @Test
+  fun emptyMessageCannotBeSent() = runTest {
+    val reports = FakeProblemReports()
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+
+    vm.onProblemReportMessageChanged("   \n ")
+    assertFalse(vm.uiState.value.problemReport.canSend)
+    assertEquals(
+        ProblemReportMessageError.BLANK,
+        vm.uiState.value.problemReport.visibleMessageError,
+    )
+    vm.onSendProblemReport()
+    runCurrent()
+
+    assertTrue(reports.sender.sent.isEmpty())
+    assertEquals(false, vm.uiState.value.sheet?.isClosing)
+  }
+
+  @Test
+  fun overLongMessageRejected() = runTest {
+    val reports = FakeProblemReports()
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+
+    vm.onProblemReportMessageChanged("a".repeat(PROBLEM_REPORT_MESSAGE_MAX + 1))
+    assertEquals(ProblemReportMessageError.TOO_LONG, vm.uiState.value.problemReport.messageError)
+    vm.onSendProblemReport()
+    runCurrent()
+    assertTrue(reports.sender.sent.isEmpty())
+
+    vm.onProblemReportMessageChanged("  " + "a".repeat(PROBLEM_REPORT_MESSAGE_MAX) + "  ")
+    assertNull(vm.uiState.value.problemReport.messageError)
+    assertTrue(vm.uiState.value.problemReport.canSend)
+  }
+
+  @Test
+  fun invalidEmailRejectedBlankAllowed() = runTest {
+    val reports = FakeProblemReports()
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+    vm.onProblemReportMessageChanged("Something broke")
+
+    vm.onProblemReportEmailChanged("ana@")
+    assertFalse(vm.uiState.value.problemReport.canSend)
+    assertFalse(vm.uiState.value.problemReport.isEmailValid)
+    vm.onSendProblemReport()
+    runCurrent()
+    assertTrue(reports.sender.sent.isEmpty())
+
+    vm.onProblemReportEmailChanged("")
+    assertTrue(vm.uiState.value.problemReport.canSend)
+    vm.onProblemReportEmailChanged("ana@example.com")
+    assertTrue(vm.uiState.value.problemReport.canSend)
+  }
+
+  @Test
+  fun sendRecordsCountAndQueuesConfirmation() = runTest {
+    val reports = FakeProblemReports()
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val effects = mutableListOf<ProfileEffect>()
+    backgroundScope.launch { vm.effects.collect { effects += it } }
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+    vm.onProblemReportMessageChanged("  The export hangs  ")
+    vm.onProblemReportEmailChanged("  ana@example.com ")
+
+    vm.onSendProblemReport()
+    assertTrue(vm.uiState.value.problemReport.isSending)
+    runCurrent()
+
+    assertEquals(
+        listOf(ProblemReport("The export hangs", "ana@example.com")),
+        reports.sender.sent,
+    )
+    assertEquals(listOf(LocalDate(2026, 10, 15)), reports.recorded)
+    assertEquals(true, vm.uiState.value.sheet?.isClosing)
+    assertTrue(effects.isEmpty(), "the confirmation waits for the sheet to hide")
+
+    vm.onSheetHidden()
+    runCurrent()
+    assertNull(vm.uiState.value.sheet)
+    assertEquals(
+        listOf<ProfileEffect>(
+            ProfileEffect.Feedback(
+                ManagementOutcome(ManagementSubject.ProblemReport, ManagementFeedbackKind.Sent)
+            )
+        ),
+        effects,
+    )
+  }
+
+  @Test
+  fun blankEmailGoesOutAsNull() = runTest {
+    val reports = FakeProblemReports()
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+    vm.onProblemReportMessageChanged("It crashed")
+    vm.onProblemReportEmailChanged("   ")
+
+    vm.onSendProblemReport()
+    runCurrent()
+
+    assertEquals(listOf(ProblemReport("It crashed", null)), reports.sender.sent)
+  }
+
+  @Test
+  fun limitReachedDisablesSendAndShowsLine() = runTest {
+    val reports =
+        FakeProblemReports(DataOutcome.Success(ProblemReportCount(LocalDate(2026, 10, 15), 2)))
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    assertEquals(ProblemReportAvailability.CHECKING, vm.uiState.value.problemReport.availability)
+    runCurrent()
+
+    vm.onProblemReportMessageChanged("One more thing")
+    assertEquals(
+        ProblemReportAvailability.LIMIT_REACHED,
+        vm.uiState.value.problemReport.availability,
+    )
+    assertFalse(vm.uiState.value.problemReport.canSend)
+    vm.onSendProblemReport()
+    runCurrent()
+    assertTrue(reports.sender.sent.isEmpty())
+    assertTrue(reports.recorded.isEmpty())
+  }
+
+  @Test
+  fun yesterdaysFullCountDoesNotBlockToday() = runTest {
+    val reports =
+        FakeProblemReports(DataOutcome.Success(ProblemReportCount(LocalDate(2026, 10, 14), 2)))
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+
+    assertEquals(ProblemReportAvailability.OPEN, vm.uiState.value.problemReport.availability)
+  }
+
+  @Test
+  fun unreadableCounterStillAllowsSendingAndRecordsAfterwards() = runTest {
+    val reports = FakeProblemReports(DataOutcome.Failure(DataError.Local(IllegalStateException())))
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+    assertEquals(ProblemReportAvailability.OPEN, vm.uiState.value.problemReport.availability)
+    vm.onProblemReportMessageChanged("Cannot save")
+
+    vm.onSendProblemReport()
+    runCurrent()
+
+    assertEquals(1, reports.sender.sent.size)
+    assertEquals(listOf(LocalDate(2026, 10, 15)), reports.recorded)
+  }
+
+  @Test
+  fun sinkFailureKeepsSheetOpenAndRecordsNothing() = runTest {
+    val reports = FakeProblemReports()
+    reports.sender.result = false
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val effects = mutableListOf<ProfileEffect>()
+    backgroundScope.launch { vm.effects.collect { effects += it } }
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+    vm.onProblemReportMessageChanged("It froze")
+
+    vm.onSendProblemReport()
+    runCurrent()
+
+    assertTrue(vm.uiState.value.problemReport.sendFailed)
+    assertFalse(vm.uiState.value.problemReport.isSending)
+    assertEquals(false, vm.uiState.value.sheet?.isClosing)
+    assertEquals("It froze", vm.uiState.value.problemReport.message)
+    assertTrue(reports.recorded.isEmpty())
+    assertTrue(effects.isEmpty())
+
+    reports.sender.result = true
+    vm.onSendProblemReport()
+    runCurrent()
+    assertEquals(listOf(LocalDate(2026, 10, 15)), reports.recorded)
+  }
+
+  @Test
+  fun sheetCannotBeDismissedWhileSending() = runTest {
+    val reports = FakeProblemReports()
+    val gate = CompletableDeferred<Boolean>()
+    reports.sender.gate = gate
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+    vm.onProblemReportMessageChanged("Slow network")
+    vm.onSendProblemReport()
+    runCurrent()
+
+    vm.onDismissSheet()
+    assertEquals(false, vm.uiState.value.sheet?.isClosing)
+    vm.onSendProblemReport()
+    runCurrent()
+    assertEquals(1, reports.sender.sent.size)
+
+    gate.complete(true)
+    runCurrent()
+    assertEquals(true, vm.uiState.value.sheet?.isClosing)
+  }
+
+  @Test
+  fun reopeningTheSheetStartsWithAnEmptyForm() = runTest {
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)))
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+    vm.onProblemReportMessageChanged("Draft")
+    vm.onDismissSheet()
+    vm.onSheetHidden()
+
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+
+    assertEquals("", vm.uiState.value.problemReport.message)
+    assertEquals(ProblemReportAvailability.OPEN, vm.uiState.value.problemReport.availability)
+  }
 }
 
 private val LABELS =
@@ -358,30 +602,64 @@ private fun TestScope.profileViewModel(
     etiquetas: FakeEtiquetaRepository = FakeEtiquetaRepository(),
     cuentas: FakeCuentaRepository = FakeCuentaRepository(listOf(CAJA, NEQUI)),
     transferencias: FakeTransferenciaRepository = FakeTransferenciaRepository(cuentas),
-): ProfileViewModel =
-    ProfileViewModel(
-        preferencesRepository = preferences,
-        export =
-            ProfileExportDependencies(
-                source =
-                    RepositoryExportSource(
-                        movimientos = movimientos,
-                        transferencias = transferencias,
-                        cuentas = cuentas,
-                        categorias = ProfileFakeCategorias,
-                        etiquetas = etiquetas,
-                    ),
-                sharer = sharer,
-                clock =
-                    object : Clock {
-                      override fun now() = Instant.parse("2026-10-15T15:00:00Z")
-                    },
-                timeZoneProvider = { TimeZone.UTC },
-            ),
-        appInfo = { "2.1.0" },
-        computationDispatcher = StandardTestDispatcher(testScheduler),
-        scope = backgroundScope,
-    )
+    reports: FakeProblemReports = FakeProblemReports(),
+): ProfileViewModel {
+  val clock =
+      object : Clock {
+        override fun now() = Instant.parse("2026-10-15T15:00:00Z")
+      }
+  return ProfileViewModel(
+      preferencesRepository = preferences,
+      export =
+          ProfileExportDependencies(
+              source =
+                  RepositoryExportSource(
+                      movimientos = movimientos,
+                      transferencias = transferencias,
+                      cuentas = cuentas,
+                      categorias = ProfileFakeCategorias,
+                      etiquetas = etiquetas,
+                  ),
+              sharer = sharer,
+              clock = clock,
+              timeZoneProvider = { TimeZone.UTC },
+          ),
+      problemReport =
+          ProfileProblemReportDependencies(
+              repository = reports,
+              today = CivilToday(clock) { TimeZone.UTC },
+              send = reports.sender::send,
+          ),
+      appInfo = { "2.1.0" },
+      computationDispatcher = StandardTestDispatcher(testScheduler),
+      scope = backgroundScope,
+  )
+}
+
+private class FakeProblemSender {
+  val sent = mutableListOf<ProblemReport>()
+  var result = true
+  var gate: CompletableDeferred<Boolean>? = null
+
+  suspend fun send(report: ProblemReport): Boolean {
+    sent += report
+    return gate?.await() ?: result
+  }
+}
+
+private class FakeProblemReports(
+    var count: DataOutcome<ProblemReportCount?> = DataOutcome.Success(null)
+) : ProblemReportRepository {
+  val sender = FakeProblemSender()
+  val recorded = mutableListOf<LocalDate>()
+
+  override suspend fun count() = count
+
+  override suspend fun recordSent(today: LocalDate): DataOutcome<Unit> {
+    recorded += today
+    return DataOutcome.Success(Unit)
+  }
+}
 
 private class FakePreferences(initial: AppPreferences?) : AppPreferencesRepository {
   private val stored = MutableStateFlow(initial)
