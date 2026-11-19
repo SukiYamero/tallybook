@@ -45,6 +45,8 @@ internal interface ProblemReportActions {
 
   fun onProblemReportEmailChanged(email: String)
 
+  fun onProblemReportEmailLeft()
+
   fun onSendProblemReport()
 }
 
@@ -78,6 +80,7 @@ internal class ProfileExportDependencies(
 internal class ProfileProblemReportDependencies(
     val repository: ProblemReportRepository,
     val today: CivilToday,
+    val canSend: Boolean,
     val send: suspend (ProblemReport) -> Boolean,
 )
 
@@ -100,7 +103,13 @@ internal class ProfileViewModel(
   val effects: Flow<ProfileEffect> = effectChannel.receiveAsFlow()
 
   val uiState: StateFlow<ProfileUiState>
-    field = MutableStateFlow(ProfileUiState(appVersion = appInfo.versionName()))
+    field =
+        MutableStateFlow(
+            ProfileUiState(
+                appVersion = appInfo.versionName(),
+                canReportProblem = problemReport.canSend,
+            )
+        )
 
   init {
     coroutineScope.launch {
@@ -126,7 +135,10 @@ internal class ProfileViewModel(
   override fun onOpenSheet(kind: ProfileSheetKind): Boolean {
     val current = uiState.value
     val stored = current.stored
-    if (!current.canEdit || current.sheet != null || stored == null) return false
+    val blocked =
+        current.sheet != null ||
+            (kind == ProfileSheetKind.PROBLEM_REPORT && !current.canReportProblem)
+    if (!current.canEdit || blocked || stored == null) return false
     uiState.update {
       it.copy(sheet = ProfileSheet(kind, stored), problemReport = ProblemReportForm())
     }
@@ -183,11 +195,19 @@ internal class ProfileViewModel(
     updateProblemReport { it.copy(email = email, sendFailed = false) }
   }
 
+  override fun onProblemReportEmailLeft() {
+    updateProblemReport { it.copy(isEmailTouched = true) }
+  }
+
   override fun onSendProblemReport() {
     val current = uiState.value
     val isOpen = current.sheet?.let { it.kind == ProfileSheetKind.PROBLEM_REPORT && !it.isClosing }
     val form = current.problemReport
-    if (isOpen != true || !form.canSend) return
+    if (isOpen != true) return
+    if (!form.canSend) {
+      updateProblemReport { it.copy(isEmailTouched = true) }
+      return
+    }
     updateProblemReport { it.copy(isSending = true, sendFailed = false) }
     coroutineScope.launch {
       val today = problemReport.today.date()

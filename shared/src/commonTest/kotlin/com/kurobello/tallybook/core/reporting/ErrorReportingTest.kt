@@ -190,6 +190,12 @@ class ErrorReportingTest {
   }
 
   @Test
+  fun problemReportCapabilityFollowsTheSink() = runTest {
+    assertTrue(reporting().canSendProblemReport)
+    assertFalse(reporting(ErrorReportSink.None).canSendProblemReport)
+  }
+
+  @Test
   fun problemReportWithoutContextWhenDisabled() = runTest {
     val reporting = reporting()
     val report = ProblemReport("hi", "a@b.c")
@@ -209,6 +215,8 @@ class ErrorReportingTest {
     val feedbackContexts = mutableListOf<Boolean>()
     val log = mutableListOf<String>()
     var duringSetEnabled: () -> Unit = {}
+
+    override val canSendFeedback = true
 
     override suspend fun setEnabled(enabled: Boolean) {
       enabledChanges += enabled
@@ -232,6 +240,8 @@ class ErrorReportingTest {
   }
 
   private object ThrowingSink : ErrorReportSink {
+    override val canSendFeedback = true
+
     override suspend fun setEnabled(enabled: Boolean) = error("boom")
 
     override fun breadcrumb(message: String) = error("boom")

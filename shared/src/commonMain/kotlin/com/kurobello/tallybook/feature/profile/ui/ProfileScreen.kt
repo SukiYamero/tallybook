@@ -146,7 +146,9 @@ internal fun ProfileScreen(
       }
       ProfileSection(stringResource(Res.string.profile_section_about)) {
         VersionCard(uiState.appVersion)
-        ReportProblemRow(enabled = uiState.canEdit, actions = actions)
+        if (uiState.canReportProblem) {
+          ReportProblemRow(enabled = uiState.canEdit, actions = actions)
+        }
       }
       ErrorReportsSwitch(uiState, actions)
     }

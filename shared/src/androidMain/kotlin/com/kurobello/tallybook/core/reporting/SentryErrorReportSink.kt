@@ -30,6 +30,8 @@ internal class SentryErrorReportSink(
   @Volatile private var options: SentryOptions? = null
   private val started = AtomicBoolean(false)
 
+  override val canSendFeedback: Boolean = true
+
   override suspend fun setEnabled(enabled: Boolean) {
     this.enabled = enabled
     withContext(ioDispatcher) {

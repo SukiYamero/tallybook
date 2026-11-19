@@ -21,12 +21,18 @@ private val previewPreferences =
 @Preview
 @Composable
 internal fun ProfileLightPreview() =
-    ProfilePreview(ProfileUiState(previewPreferences, appVersion = "1.0"), dark = false)
+    ProfilePreview(
+        ProfileUiState(previewPreferences, appVersion = "1.0", canReportProblem = true),
+        dark = false,
+    )
 
 @Preview
 @Composable
 internal fun ProfileDarkPreview() =
-    ProfilePreview(ProfileUiState(previewPreferences, appVersion = "1.0"), dark = true)
+    ProfilePreview(
+        ProfileUiState(previewPreferences, appVersion = "1.0", canReportProblem = true),
+        dark = true,
+    )
 
 @Preview
 @Composable
@@ -80,6 +86,8 @@ private object PreviewProfileActions : ProfileActions {
   override fun onProblemReportMessageChanged(message: String) = Unit
 
   override fun onProblemReportEmailChanged(email: String) = Unit
+
+  override fun onProblemReportEmailLeft() = Unit
 
   override fun onSendProblemReport() = Unit
 

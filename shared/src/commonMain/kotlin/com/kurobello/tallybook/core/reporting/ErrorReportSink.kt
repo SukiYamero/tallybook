@@ -7,6 +7,9 @@ import com.kurobello.tallybook.core.model.ProblemReport
  * dedupe.
  */
 interface ErrorReportSink {
+  /** False when nothing can leave the device, so asking the person to write a report is moot. */
+  val canSendFeedback: Boolean
+
   /**
    * Returns once the platform SDK reflects [enabled], so events sent afterwards are not dropped.
    * Turning reporting off must also drop anything still queued.
@@ -23,6 +26,8 @@ interface ErrorReportSink {
   companion object {
     val None: ErrorReportSink =
         object : ErrorReportSink {
+          override val canSendFeedback: Boolean = false
+
           override suspend fun setEnabled(enabled: Boolean) = Unit
 
           override fun breadcrumb(message: String) = Unit

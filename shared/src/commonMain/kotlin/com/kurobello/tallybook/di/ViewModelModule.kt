@@ -137,6 +137,7 @@ internal val viewModelModule = module {
             ProfileProblemReportDependencies(
                 repository = get(),
                 today = CivilToday(get(), get()),
+                canSend = get<ErrorReporting>().canSendProblemReport,
                 send = get<ErrorReporting>()::sendProblemReport,
             ),
         appInfo = get(),

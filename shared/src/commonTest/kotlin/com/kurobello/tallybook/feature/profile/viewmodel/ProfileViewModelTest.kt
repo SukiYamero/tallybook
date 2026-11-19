@@ -136,8 +136,25 @@ class ProfileViewModelTest {
   fun errorReportsSwitchReflectsPreference() = runTest {
     val preferences = FakePreferences(AppPreferences(Moneda.COP, errorReportsEnabled = false))
     val vm = profileViewModel(preferences)
-    assertTrue(vm.uiState.value.errorReportsEnabled)
     runCurrent()
+    assertFalse(vm.uiState.value.errorReportsEnabled)
+  }
+
+  @Test
+  fun errorReportsSwitchShowsOffUntilThePreferenceIsRead() = runTest {
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)))
+    assertEquals(ProfilePreferences.Loading, vm.uiState.value.preferences)
+    assertFalse(vm.uiState.value.errorReportsEnabled)
+    runCurrent()
+    assertTrue(vm.uiState.value.errorReportsEnabled)
+  }
+
+  @Test
+  fun errorReportsSwitchShowsOffWhenThePreferenceCannotBeRead() = runTest {
+    val preferences = FakePreferences(AppPreferences(Moneda.COP)).apply { failNextRead = true }
+    val vm = profileViewModel(preferences)
+    runCurrent()
+    assertEquals(ProfilePreferences.Unavailable, vm.uiState.value.preferences)
     assertFalse(vm.uiState.value.errorReportsEnabled)
   }
 
@@ -310,6 +327,32 @@ class ProfileViewModelTest {
   }
 
   @Test
+  fun problemReportIsOfferedWhenTheSinkCanSend() = runTest {
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), canSendReports = true)
+    runCurrent()
+
+    assertTrue(vm.uiState.value.canReportProblem)
+    assertTrue(vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT))
+  }
+
+  @Test
+  fun problemReportIsHiddenWhenTheSinkCannotSend() = runTest {
+    val reports = FakeProblemReports()
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences(Moneda.COP)),
+            reports = reports,
+            canSendReports = false,
+        )
+    runCurrent()
+
+    assertFalse(vm.uiState.value.canReportProblem)
+    assertFalse(vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT))
+    assertNull(vm.uiState.value.sheet)
+    assertTrue(vm.onOpenSheet(ProfileSheetKind.CURRENCY))
+  }
+
+  @Test
   fun emptyMessageCannotBeSent() = runTest {
     val reports = FakeProblemReports()
     val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
@@ -369,6 +412,39 @@ class ProfileViewModelTest {
     assertTrue(vm.uiState.value.problemReport.canSend)
     vm.onProblemReportEmailChanged("ana@example.com")
     assertTrue(vm.uiState.value.problemReport.canSend)
+  }
+
+  @Test
+  fun invalidEmailErrorShowsOnlyAfterLeavingTheField() = runTest {
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)))
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+
+    vm.onProblemReportEmailChanged("a")
+    assertFalse(vm.uiState.value.problemReport.showsEmailError)
+    vm.onProblemReportEmailLeft()
+    assertTrue(vm.uiState.value.problemReport.showsEmailError)
+    vm.onProblemReportEmailChanged("ana@example.com")
+    assertFalse(vm.uiState.value.problemReport.showsEmailError)
+  }
+
+  @Test
+  fun invalidEmailErrorShowsAfterASendAttempt() = runTest {
+    val reports = FakeProblemReports()
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    runCurrent()
+    vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
+    runCurrent()
+    vm.onProblemReportMessageChanged("Something broke")
+    vm.onProblemReportEmailChanged("ana@")
+    assertFalse(vm.uiState.value.problemReport.showsEmailError)
+
+    vm.onSendProblemReport()
+    runCurrent()
+
+    assertTrue(vm.uiState.value.problemReport.showsEmailError)
+    assertTrue(reports.sender.sent.isEmpty())
   }
 
   @Test
@@ -603,6 +679,7 @@ private fun TestScope.profileViewModel(
     cuentas: FakeCuentaRepository = FakeCuentaRepository(listOf(CAJA, NEQUI)),
     transferencias: FakeTransferenciaRepository = FakeTransferenciaRepository(cuentas),
     reports: FakeProblemReports = FakeProblemReports(),
+    canSendReports: Boolean = true,
 ): ProfileViewModel {
   val clock =
       object : Clock {
@@ -628,6 +705,7 @@ private fun TestScope.profileViewModel(
           ProfileProblemReportDependencies(
               repository = reports,
               today = CivilToday(clock) { TimeZone.UTC },
+              canSend = canSendReports,
               send = reports.sender::send,
           ),
       appInfo = { "2.1.0" },

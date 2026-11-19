@@ -66,6 +66,9 @@ class ErrorReporting(
 
   fun navigated(destination: String) = dispatch(Event.Breadcrumb("screen:$destination"))
 
+  val canSendProblemReport: Boolean
+    get() = sink.canSendFeedback
+
   /** Feedback is an explicit act, so it is sent even when automatic reports are off. */
   @Suppress("TooGenericExceptionCaught") // A failing sink must not surface as an app failure.
   suspend fun sendProblemReport(report: ProblemReport): Boolean =

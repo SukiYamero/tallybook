@@ -11,6 +11,7 @@ internal data class ProfileUiState(
     val export: ProfileExport = ProfileExport.IDLE,
     val appVersion: String = "",
     val problemReport: ProblemReportForm = ProblemReportForm(),
+    val canReportProblem: Boolean = false,
 ) {
   val canEdit: Boolean
     get() = preferences is ProfilePreferences.Ready && pendingWrite == null
@@ -18,8 +19,12 @@ internal data class ProfileUiState(
   val stored: AppPreferences?
     get() = (preferences as? ProfilePreferences.Ready)?.value
 
+  /**
+   * An unread choice shows as off, as [com.kurobello.tallybook.core.reporting.ErrorReporting]
+   * treats it.
+   */
   val errorReportsEnabled: Boolean
-    get() = stored?.errorReportsEnabled ?: true
+    get() = stored?.errorReportsEnabled == true
 }
 
 internal sealed interface ProfilePreferences {

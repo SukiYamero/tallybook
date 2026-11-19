@@ -14,9 +14,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -193,13 +196,18 @@ private fun EmailField(
     modifier: Modifier,
 ) {
   val focusManager = LocalFocusManager.current
+  var hadFocus by remember { mutableStateOf(false) }
   TallybookTextField(
       value = form.email,
       onValueChange = actions::onProblemReportEmailChanged,
-      modifier = modifier.fillMaxWidth(),
+      modifier =
+          modifier.fillMaxWidth().onFocusChanged { state ->
+            if (state.hasFocus) hadFocus = true
+            else if (hadFocus) actions.onProblemReportEmailLeft()
+          },
       label = stringResource(Res.string.problem_report_email_label),
       message =
-          if (form.isEmailValid) null
+          if (!form.showsEmailError) null
           else TallybookFieldMessage.Error(stringResource(Res.string.problem_report_email_invalid)),
       enabled = enabled,
       keyboardOptions =

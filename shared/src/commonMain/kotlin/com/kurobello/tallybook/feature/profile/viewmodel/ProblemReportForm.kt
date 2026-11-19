@@ -21,6 +21,7 @@ internal data class ProblemReportForm(
     val isSending: Boolean = false,
     val sendFailed: Boolean = false,
     val isMessageEdited: Boolean = false,
+    val isEmailTouched: Boolean = false,
 ) {
   val trimmedMessage: String
     get() = message.trim()
@@ -39,6 +40,10 @@ internal data class ProblemReportForm(
 
   val isEmailValid: Boolean
     get() = isValidProblemReportEmail(email)
+
+  /** A half-typed address is not an error until the person leaves the field or tries to send. */
+  val showsEmailError: Boolean
+    get() = isEmailTouched && !isEmailValid
 
   val canSend: Boolean
     get() =
