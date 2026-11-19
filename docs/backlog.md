@@ -105,6 +105,9 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   3-second pause: `IosVoiceDictation` sends no `Pause` or `Segment` yet, so if the on-device
   recognizer restarts its transcription after a pause, map its per-pause results to those events.
   Precise management evidence lives in [Manage movimientos](features/manage-movimientos.md#verification-boundaries).
+  Error reporting too: link Sentry Cocoa through Xcode (the user's step), replace the iOS no-op sink
+  (`ReportingModule.ios.kt`) with the real one and upload dSYMs; see
+  [Error reporting](features/error-reporting.md).
   Compilation does not establish runtime behavior; follow the physical-device policy in `AGENTS.md`.
 
 ## Media
