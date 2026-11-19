@@ -62,7 +62,7 @@ class ProfileResourcesHostTest {
                       "Enviar reportes de errores"),
               "en-US" to ("Your movements are stored on this device." to "Send error reports"),
               "pt-BR" to
-                  ("Seus movimentos ficam salvos neste dispositivo." to
+                  ("Suas movimentações ficam salvas neste dispositivo." to
                       "Enviar relatórios de erros"),
           )
       expected.forEach { (locale, copy) ->
