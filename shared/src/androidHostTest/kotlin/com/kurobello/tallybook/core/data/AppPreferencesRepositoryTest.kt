@@ -170,6 +170,36 @@ class AppPreferencesRepositoryTest {
   }
 
   @Test
+  fun `error reports default to enabled and the choice round trips`() = runTest {
+    val directory = createTempDirectory("tallybook-preferences-")
+    val factory =
+        PreferencesDataStoreFactory(
+            pathProvider = TestPreferencesPathProvider(directory.toString()),
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+    val repository = AppPreferencesRepositoryImpl(factory.create())
+
+    suspend fun enabled() =
+        (repository.preferences.first() as DataOutcome.Success)
+            .data
+            .let { it as AppPreferencesState.Ready }
+            .value
+            .errorReportsEnabled
+
+    try {
+      repository.initialize(Moneda.COP)
+      assertEquals(true, enabled())
+      assertEquals(DataOutcome.Success(Unit), repository.setErrorReportsEnabled(false))
+      assertEquals(false, enabled())
+      repository.setErrorReportsEnabled(true)
+      assertEquals(true, enabled())
+    } finally {
+      factory.close()
+      directory.toFile().deleteRecursively()
+    }
+  }
+
+  @Test
   fun `unknown display values fall back without hiding the currency`() = runTest {
     val directory = createTempDirectory("tallybook-preferences-")
     val factory =

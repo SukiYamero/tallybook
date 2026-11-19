@@ -36,7 +36,6 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val repositoryModule = module {
-  single<DataFailureReporter> { DataFailureReporter.None }
   single<MovimientoRepository> {
     MovimientoRepositoryImpl(
         database = get(),

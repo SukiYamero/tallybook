@@ -377,6 +377,9 @@ private class FakePreferences(initial: AppPreferences?) : AppPreferencesReposito
   override suspend fun setThemeMode(themeMode: ThemeMode) =
       write(themeMode) { it.copy(themeMode = themeMode) }
 
+  override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
+      DataOutcome.Success(Unit)
+
   override suspend fun setAppLocale(appLocale: AppLocale?) =
       write(appLocale) { it.copy(appLocale = appLocale) }
 

@@ -115,6 +115,9 @@ internal class StatisticsPreferences : AppPreferencesRepository {
 
   override suspend fun setThemeMode(themeMode: ThemeMode) = DataOutcome.Success(Unit)
 
+  override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
+      DataOutcome.Success(Unit)
+
   override suspend fun setAppLocale(appLocale: AppLocale?) = DataOutcome.Success(Unit)
 }
 

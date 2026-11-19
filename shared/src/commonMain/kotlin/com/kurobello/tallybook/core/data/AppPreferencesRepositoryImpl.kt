@@ -3,6 +3,7 @@ package com.kurobello.tallybook.core.data
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.core.model.AppLocale
@@ -58,6 +59,11 @@ class AppPreferencesRepositoryImpl(
         else it[APP_LOCALE_KEY] = appLocale.languageTag
       }
 
+  override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
+      edit(DataOperation.PREFERENCES_SET_ERROR_REPORTS_ENABLED) {
+        it[ERROR_REPORTS_ENABLED_KEY] = enabled
+      }
+
   private suspend fun edit(
       operation: DataOperation,
       transform: (MutablePreferences) -> Unit,
@@ -81,6 +87,7 @@ class AppPreferencesRepositoryImpl(
                 ThemeMode.entries.firstOrNull { it.name == this[THEME_MODE_KEY] }
                     ?: ThemeMode.SYSTEM,
             appLocale = AppLocale.entries.firstOrNull { it.languageTag == this[APP_LOCALE_KEY] },
+            errorReportsEnabled = this[ERROR_REPORTS_ENABLED_KEY] ?: true,
         )
     )
   }
@@ -89,6 +96,7 @@ class AppPreferencesRepositoryImpl(
     val MONEDA_PRINCIPAL_KEY = stringPreferencesKey("moneda_principal")
     val THEME_MODE_KEY = stringPreferencesKey("theme_mode")
     val APP_LOCALE_KEY = stringPreferencesKey("app_locale")
+    val ERROR_REPORTS_ENABLED_KEY = booleanPreferencesKey("error_reports_enabled")
   }
 }
 

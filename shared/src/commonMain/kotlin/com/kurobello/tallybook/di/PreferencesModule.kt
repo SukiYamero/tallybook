@@ -4,10 +4,12 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.AppPreferencesRepositoryImpl
+import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.InstallationIdRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
+import com.kurobello.tallybook.core.model.DataOperation
 import kotlinx.coroutines.CoroutineDispatcher
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
@@ -27,7 +29,10 @@ val preferencesDataModule = module {
     get<PreferencesDataStoreFactory>().create(PreferencesFile.DEVICE)
   }
   single<AppPreferencesRepository> {
-    AppPreferencesRepositoryImpl(dataStore = get(), failures = get())
+    AppPreferencesRepositoryImpl(
+        dataStore = get(),
+        failures = DeferredDataFailureReporter(inject<DataFailureReporter>()),
+    )
   }
   single<InstallationIdRepository> {
     InstallationIdRepositoryImpl(
@@ -36,4 +41,16 @@ val preferencesDataModule = module {
         failures = get(),
     )
   }
+}
+
+/**
+ * The reporter reads the preferences repository for its consent switch, so the repository resolves
+ * the reporter on first use instead of at construction to avoid a Koin cycle.
+ */
+private class DeferredDataFailureReporter(private val delegate: Lazy<DataFailureReporter>) :
+    DataFailureReporter {
+  override fun onWrite(operation: DataOperation) = delegate.value.onWrite(operation)
+
+  override fun onFailure(operation: DataOperation, cause: Throwable) =
+      delegate.value.onFailure(operation, cause)
 }

@@ -92,5 +92,6 @@ enum class DataOperation(
   PREFERENCES_SET_MONEDA_PRINCIPAL("preferences.setMonedaPrincipal", OperationKind.WRITE),
   PREFERENCES_SET_THEME_MODE("preferences.setThemeMode", OperationKind.WRITE),
   PREFERENCES_SET_APP_LOCALE("preferences.setAppLocale", OperationKind.WRITE),
+  PREFERENCES_SET_ERROR_REPORTS_ENABLED("preferences.setErrorReportsEnabled", OperationKind.WRITE),
   INSTALLATION_NODE_ID("installation.nodeId", OperationKind.READ),
 }

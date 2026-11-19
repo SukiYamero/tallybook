@@ -9,6 +9,7 @@ val appModules =
         exportModule,
         voiceModule,
         appInfoModule,
+        reportingModule,
         databaseDriverModule,
         databaseModule,
         repositoryModule,

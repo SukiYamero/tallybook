@@ -559,6 +559,9 @@ private class HistoryPreferences : AppPreferencesRepository {
   override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
 
+  override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
+      DataOutcome.Success(Unit)
+
   override suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
 
