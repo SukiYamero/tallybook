@@ -17,8 +17,8 @@ owns the destination set and modal admission.
   Dark) is an inline segmented control. All three persist in DataStore and the screen renders the
   stored values, never an optimistic copy. A failed write shows an error under its own row; a read
   failure disables editing and offers Retry.
-- **About.** The platform app version and the "Reportar un problema" row; the error-report switch is
-  the last element of the screen. Both are described in [Error reporting](error-reporting.md).
+- **About.** The platform app version and the "Reportar un problema" row; `ErrorReportsSwitch`, the error-report
+  switch, is the last element of the screen. Both are described in [Error reporting](error-reporting.md).
 
 ## Integration
 

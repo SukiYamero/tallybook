@@ -50,9 +50,7 @@ feature que las necesita, no antes.
   del sistema de tokens definido en `docs/ui/architecture.md`. Material puede seguir presente mientras
   dure la migración, pero no define el tema ni los componentes finales.
 - **Reporte de errores**: Sentry Kotlin Multiplatform 0.30.0 (sobre sentry-android 8.64.0), solo en
-  `androidMain` por ahora; iOS usa un sink vacío hasta la pasada end-to-end (backlog). Es el SDK KMP
-  oficial sobre los SDK nativos y el más probado para crashes; PostHog, Crashlytics, Datadog y
-  OpenTelemetry no cubrían crashes KMP o necesitaban servidor propio. Evidencia:
+  `androidMain` por ahora; iOS usa un sink vacío hasta la pasada end-to-end (backlog). Evidencia:
   [releases](https://github.com/getsentry/sentry-kotlin-multiplatform/releases),
   [docs KMP](https://docs.sentry.io/platforms/kotlin/guides/kotlin-multiplatform/); integración en
   [Error reporting](features/error-reporting.md).

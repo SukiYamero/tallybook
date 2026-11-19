@@ -1025,21 +1025,22 @@ silence, and a person can report a problem in their own words. Integration and v
   recurrence confirm or skip) is tagged critical so it can be alerted on first.
 - **Not reported**: expected outcomes (`DataError.InvalidInput`, an amount above the cap, a duplicate
   budget, an unknown categoria, a rejected cuenta, cancellation).
-- **Breadcrumbs** are the screen names and the operation names of critical writes, never arguments.
+- **Breadcrumbs** are the screen names and the operation names of writes, never their arguments.
 - The same operation failing with the same exception type is reported once per app session.
 
 ### Privacy
 
 A report never carries a monto, título, description, category or account name, dictated or typed
 sentence, learned rule, the installation node id or any stored value. It keeps the exception type, the
-stack frames, the operation, app version, OS version, device model, locale and theme. Exception
-messages are replaced by the operation name because storage messages can quote values; no user, IP,
-request, screenshot or view hierarchy is sent.
+stack frames, the operation and the contexts the SDK collects itself (app, device, OS, runtime, GPU and
+trace), plus the SDK's anonymous install id as the user id. Exception messages are replaced by the
+operation name because storage messages can quote values; no request, extras, screenshot or view
+hierarchy is sent.
 
 ### The switch
 
-- "Enviar reportes de errores" is the last element of Profile, on by default and persisted with the app
-  preferences. It takes effect at once, without restarting the app.
+- "Enviar reportes de errores" is on by default and persisted with the app preferences. It takes effect
+  at once, without restarting the app.
 - Off means nothing leaves the device and reports not yet sent are discarded. An envelope the SDK
   already queued before the person turned it off may still leave.
 - Events raised before the stored choice is known are held, then sent or dropped once it is. A
@@ -1047,10 +1048,10 @@ request, screenshot or view hierarchy is sent.
 
 ### Report a problem
 
-- "Reportar un problema" in Profile's About section opens a sheet: a message (required, up to 1,000
-  characters) and an optional email for a reply (validated as an email).
-- The text is sent as user feedback. It works with the switch off, carrying only the text, the email,
-  the app version and the device model, without breadcrumbs.
+- "Reportar un problema" in Profile opens a sheet: a message (required, up to 1,000 characters) and an
+  optional email for a reply (validated as an email).
+- The text is sent as user feedback. It works with the switch off, carrying the text, the email and
+  the same SDK contexts and anonymous install id as an error, without breadcrumbs.
 - Two reports per device per calendar day (the device's civil day when the send is handed to the SDK,
   offline included). At the limit the sheet says another can be sent tomorrow and Send is disabled.
   The sheet is disabled while preferences are unavailable.

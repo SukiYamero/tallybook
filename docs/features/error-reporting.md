@@ -34,9 +34,9 @@ for minified builds (minification is off) and anything on iOS (see the backlog's
   reporting). Release builds send to `production`; debug builds use `development` and send only with
   `-Ptallybook.sentry.debug=true`.
 - iOS: `ReportingModule.ios.kt` binds a no-op sink; the shared service, switch and limit are common code.
-- Profile: the "Tus datos" card is one sentence and the switch is the last element. The "Reportar un
-  problema" row opens `ProblemReportSheet`; the daily count lives in the device store
-  (`ProblemReportRepository`) and is recorded when the send is handed to the SDK.
+- Profile: `ErrorReportsSwitch` and `ProblemReportSheet` (layout in [Profile](profile.md)); the daily
+  count lives in the device store (`ProblemReportRepository`) and is recorded when the send is handed
+  to the SDK.
 
 ## Verification boundaries
 
