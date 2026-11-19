@@ -4,6 +4,7 @@ import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.AppPreferences
 import com.kurobello.tallybook.core.model.AppPreferencesState
+import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
@@ -17,8 +18,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -47,6 +50,57 @@ class ErrorReportingTest {
     reporting()
 
     assertEquals(listOf(true), sink.enabledChanges)
+  }
+
+  private fun TestScope.deferredReporting() =
+      ErrorReporting(
+          sink,
+          FakePreferences(preferences),
+          CoroutineScope(StandardTestDispatcher(testScheduler)),
+      )
+
+  @Test
+  fun nothingCapturedBeforeFirstPreferenceWhenStoredValueIsOff() = runTest {
+    preferences.value = ready(enabled = false)
+    val reporting = deferredReporting()
+
+    reporting.onWrite(DataOperation.MOVIMIENTO_CREATE)
+    reporting.onFailure(DataOperation.MOVIMIENTO_CREATE, IllegalStateException())
+    reporting.navigated("home")
+    assertTrue(sink.captured.isEmpty())
+    assertTrue(sink.breadcrumbs.isEmpty())
+    runCurrent()
+
+    assertTrue(sink.captured.isEmpty())
+    assertTrue(sink.breadcrumbs.isEmpty())
+    assertEquals(listOf(false), sink.enabledChanges)
+  }
+
+  @Test
+  fun eventsHeldBeforeFirstPreferenceAreFlushedWhenEnabled() = runTest {
+    preferences.value = ready(enabled = true)
+    val reporting = deferredReporting()
+
+    reporting.onWrite(DataOperation.MOVIMIENTO_CREATE)
+    reporting.onFailure(DataOperation.MOVIMIENTO_CREATE, IllegalStateException())
+    assertTrue(sink.captured.isEmpty())
+    runCurrent()
+
+    assertEquals(1, sink.captured.size)
+    assertEquals(listOf("movimiento.create"), sink.breadcrumbs)
+  }
+
+  @Test
+  fun failedPreferenceReadCountsAsDisabled() = runTest {
+    preferences.value = DataOutcome.Failure(DataError.Local(IllegalStateException()))
+    val reporting = deferredReporting()
+
+    reporting.onFailure(DataOperation.MOVIMIENTO_CREATE, IllegalStateException())
+    runCurrent()
+    reporting.onFailure(DataOperation.CATEGORIA_OBSERVE_ALL, IllegalStateException())
+
+    assertTrue(sink.captured.isEmpty())
+    assertEquals(listOf(false), sink.enabledChanges)
   }
 
   @Test
