@@ -1044,12 +1044,15 @@ hierarchy is sent.
 - Off means nothing leaves the device and reports not yet sent are discarded. An envelope the SDK
   already queued before the person turned it off may still leave.
 - Events raised before the stored choice is known are held, then sent or dropped once it is. A
-  preference read that fails counts as off; an absent choice counts as on.
+  preference read that fails counts as off; an absent choice counts as on. While the choice is loading
+  or unreadable, the switch shows off.
 
 ### Report a problem
 
 - "Reportar un problema" in Profile opens a sheet: a message (required, up to 1,000 characters) and an
-  optional email for a reply (validated as an email).
+  optional email for a reply (validated as an email; the error shows once the person leaves the field
+  or tries to send). The row is hidden where reports cannot leave the device: iOS for now, and Android
+  builds with a blank DSN or debug builds without the opt-in.
 - The text is sent as user feedback. It works with the switch off, carrying the text, the email and
   the same SDK contexts and anonymous install id as an error, without breadcrumbs.
 - Two reports per device per calendar day (the device's civil day when the send is handed to the SDK,

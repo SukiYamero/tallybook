@@ -34,6 +34,7 @@ for minified builds (minification is off) and anything on iOS (see the backlog's
   reporting). Release builds send to `production`; debug builds use `development` and send only with
   `-Ptallybook.sentry.debug=true`.
 - iOS: `ReportingModule.ios.kt` binds a no-op sink; the shared service, switch and limit are common code.
+  A sink that cannot send (`ErrorReportSink.canSendFeedback`) hides "Reportar un problema".
 - Profile: `ErrorReportsSwitch` and `ProblemReportSheet` (layout in [Profile](profile.md)); the daily
   count lives in the device store (`ProblemReportRepository`) and is recorded when the send is handed
   to the SDK.
@@ -42,7 +43,7 @@ for minified builds (minification is off) and anything on iOS (see the backlog's
 
 Host tests cover which failures are reported, the hold-until-resolved queue, once-per-session dedupe,
 the switch, failed preference reads, the scrub, cached-envelope deletion, and the feedback limit across
-a day change. No test reaches Sentry.
+a day change. No test reaches the network.
 
 Pending: physical-device acceptance on the Xiaomi with the real DSN and `-Ptallybook.sentry.debug=true`.
 
@@ -50,6 +51,8 @@ Pending: physical-device acceptance on the Xiaomi with the real DSN and `-Ptally
 - [ ] A failed movimiento creation arrives as `movimiento.create`, critical, with breadcrumbs and no
   user values.
 - [ ] Two problem reports arrive and the third is refused.
+- [ ] The second problem report of the day also notifies the team (feedback notifications), not only
+  the first new issue.
 - [ ] With the switch off nothing arrives.
 - [ ] SDK initialization off the main thread does not crash the app.
 - [ ] Envelopes already queued before turning the switch off may still leave.

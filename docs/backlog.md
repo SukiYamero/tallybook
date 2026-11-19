@@ -107,7 +107,9 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   Precise management evidence lives in [Manage movimientos](features/manage-movimientos.md#verification-boundaries).
   Error reporting too: link Sentry Cocoa through Xcode (the user's step), replace the iOS no-op sink
   (`ReportingModule.ios.kt`) with the real one and upload dSYMs; see
-  [Error reporting](features/error-reporting.md).
+  [Error reporting](features/error-reporting.md). The iOS sink must reproduce `ReportScrub`, the
+  consent gate in `beforeSend` and the cached-envelope purge, which live in `androidMain` today, with
+  the same tests.
   Compilation does not establish runtime behavior; follow the physical-device policy in `AGENTS.md`.
 
 ## Media
