@@ -50,9 +50,10 @@ class IosMovimientoExportSharer(
   private fun presentShareSheet(path: String): DataOutcome<Unit> {
     val presenter =
         topViewController()
-            ?: return DataOutcome.Failure(
-                DataError.Unknown(IllegalStateException("No view controller to present from")),
-            )
+            ?: return IllegalStateException("No view controller to present from").let {
+              failures.onFailure(DataOperation.EXPORT_SHARE, it)
+              DataOutcome.Failure(DataError.Unknown(it))
+            }
     val sheet =
         UIActivityViewController(
             activityItems = listOf(NSURL.fileURLWithPath(path)),

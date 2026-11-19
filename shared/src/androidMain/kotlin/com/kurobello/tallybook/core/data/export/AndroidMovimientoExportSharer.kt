@@ -39,10 +39,15 @@ class AndroidMovimientoExportSharer(
         context.startActivity(chooserIntent(uri))
         DataOutcome.Success(Unit)
       } catch (error: IllegalArgumentException) {
-        DataOutcome.Failure(DataError.Unknown(error))
+        unknown(error)
       } catch (error: ActivityNotFoundException) {
-        DataOutcome.Failure(DataError.Unknown(error))
+        unknown(error)
       }
+
+  private fun unknown(error: Exception): DataOutcome<Unit> {
+    failures.onFailure(DataOperation.EXPORT_SHARE, error)
+    return DataOutcome.Failure(DataError.Unknown(error))
+  }
 
   private fun writeExport(fileName: String, csv: String): File {
     val directory = File(context.cacheDir, EXPORTS_DIRECTORY).apply { mkdirs() }
