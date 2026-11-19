@@ -3,6 +3,7 @@ package com.kurobello.tallybook.core.data
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.Cuenta
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import kotlinx.coroutines.CoroutineDispatcher
 
@@ -16,8 +17,9 @@ internal suspend fun TallybookDatabase.seedDefaultCuenta(
     cuenta: Cuenta,
     idGenerator: IdGenerator,
     dispatcher: CoroutineDispatcher,
+    failures: DataFailureReporter = DataFailureReporter.None,
 ): DataOutcome<Unit> =
-    runLocalDataOperation(dispatcher) {
+    runLocalDataOperation(dispatcher, failures, DataOperation.CUENTA_SEED_DEFAULT) {
       transaction {
         if (cuentaQueries.countLiveCuentas().executeAsOne() == 0L) {
           val idTaken = cuentaQueries.countCuentasWithId(cuenta.id).executeAsOne() > 0L

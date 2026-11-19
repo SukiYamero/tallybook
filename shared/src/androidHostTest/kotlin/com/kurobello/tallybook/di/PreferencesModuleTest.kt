@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.ChangeClock
+import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
@@ -16,6 +17,8 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 
+private val reporterModule = module { single<DataFailureReporter> { DataFailureReporter.None } }
+
 class PreferencesModuleTest {
 
   @Test
@@ -26,6 +29,7 @@ class PreferencesModuleTest {
       modules(
           dispatcherModule,
           preferencesModule,
+          reporterModule,
           module {
             single<PreferencesPathProvider> { TestPreferencesPathProvider(directory.toString()) }
           },
@@ -55,6 +59,7 @@ class PreferencesModuleTest {
       modules(
           dispatcherModule,
           preferencesModule,
+          reporterModule,
           timeModule,
           module {
             single<PreferencesPathProvider> { TestPreferencesPathProvider(directory.toString()) }

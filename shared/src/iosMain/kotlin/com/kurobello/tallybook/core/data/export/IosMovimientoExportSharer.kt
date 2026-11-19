@@ -1,6 +1,8 @@
 package com.kurobello.tallybook.core.data.export
 
+import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -21,6 +23,7 @@ import platform.UIKit.popoverPresentationController
 class IosMovimientoExportSharer(
     private val ioDispatcher: CoroutineDispatcher,
     private val mainDispatcher: CoroutineDispatcher,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : MovimientoExportSharer {
 
   override suspend fun share(fileName: String, csv: String): DataOutcome<Unit> {
@@ -28,11 +31,14 @@ class IosMovimientoExportSharer(
       return it
     }
     val path = NSTemporaryDirectory().trimEnd('/') + "/" + fileName
+    failures.onWrite(DataOperation.EXPORT_SHARE)
     val written = withContext(ioDispatcher) { writeUtf8(path, csv) }
     return if (written) {
       withContext(mainDispatcher) { presentShareSheet(path) }
     } else {
-      DataOutcome.Failure(DataError.Local(IllegalStateException("Could not write $path")))
+      val failure = IllegalStateException("Could not write $path")
+      failures.onFailure(DataOperation.EXPORT_SHARE, failure)
+      DataOutcome.Failure(DataError.Local(failure))
     }
   }
 

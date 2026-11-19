@@ -15,6 +15,7 @@ import com.kurobello.tallybook.core.model.CategoryIcon
 import com.kurobello.tallybook.core.model.CategoryTint
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import kotlinx.coroutines.CoroutineDispatcher
@@ -26,6 +27,7 @@ internal class CategoriaRepositoryImpl(
     private val dispatcher: CoroutineDispatcher,
     private val idGenerator: IdGenerator,
     private val changeClock: ChangeClock,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : CategoriaRepository {
 
   private val queries
@@ -37,15 +39,15 @@ internal class CategoriaRepositoryImpl(
           .asFlow()
           .mapToList(dispatcher)
           .map { rows -> rows.map { it.toDomain() } }
-          .asLocalDataOutcome()
+          .asLocalDataOutcome(failures, DataOperation.CATEGORIA_OBSERVE_ALL)
 
   override suspend fun getAll(): DataOutcome<List<Categoria>> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.CATEGORIA_GET_ALL) {
         queries.selectAllCategorias().executeAsList().map { it.toDomain() }
       }
 
   override suspend fun ensureSeeded(categorias: List<Categoria>): DataOutcome<Unit> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.CATEGORIA_ENSURE_SEEDED) {
         database.transaction {
           categorias.forEach { categoria ->
             queries.insertCategoriaIfAbsent(
@@ -61,7 +63,7 @@ internal class CategoriaRepositoryImpl(
       }
 
   override suspend fun localizeSeeded(categorias: List<Categoria>): DataOutcome<Unit> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.CATEGORIA_LOCALIZE_SEEDED) {
         val stored =
             queries
                 .selectAllCategorias()
@@ -83,7 +85,7 @@ internal class CategoriaRepositoryImpl(
           is DataOutcome.Failure -> return normalized
           is DataOutcome.Success -> normalized.data
         }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.CATEGORIA_CREATE) {
       database.transactionWithResult {
         val duplicate = queries.findDuplicate(clean.nombre, excludingId = null)
         if (duplicate != null) {
@@ -119,7 +121,7 @@ internal class CategoriaRepositoryImpl(
           is DataOutcome.Failure -> return normalized
           is DataOutcome.Success -> normalized.data
         }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.CATEGORIA_UPDATE) {
           database.transactionWithResult {
             val current = queries.selectCategoriaById(id).executeAsOneOrNull()?.toDomain()
             val duplicate = current?.let { queries.findDuplicate(clean.nombre, excludingId = id) }
@@ -162,7 +164,7 @@ internal class CategoriaRepositoryImpl(
     if (id == CATEGORIA_OTROS_ID) {
       return DataOutcome.Failure(DataError.InvalidInput("Otros cannot be hidden"))
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.CATEGORIA_SET_OCULTA) {
           database.transactionWithResult {
             val current = queries.selectCategoriaById(id).executeAsOneOrNull()?.toDomain()
             when {
@@ -188,7 +190,7 @@ internal class CategoriaRepositoryImpl(
   }
 
   override suspend fun delete(id: String): DataOutcome<CategoriaDelete> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.CATEGORIA_DELETE) {
             database.transactionWithResult {
               val current = queries.selectCategoriaById(id).executeAsOneOrNull()?.toDomain()
               when {
@@ -214,7 +216,9 @@ internal class CategoriaRepositoryImpl(
           .flatten()
 
   override suspend fun countMovimientos(id: String): DataOutcome<Long> =
-      runLocalDataOperation(dispatcher) { queries.countMovimientosForCategoria(id).executeAsOne() }
+      runLocalDataOperation(dispatcher, failures, DataOperation.CATEGORIA_COUNT_MOVIMIENTOS) {
+        queries.countMovimientosForCategoria(id).executeAsOne()
+      }
 
   override fun observeMovimientoCounts(moneda: Moneda): Flow<DataOutcome<Map<String, Long>>> =
       queries
@@ -222,7 +226,7 @@ internal class CategoriaRepositoryImpl(
           .asFlow()
           .mapToList(dispatcher)
           .map { rows -> rows.associate { it.categoria_id to it.movimiento_count } }
-          .asLocalDataOutcome()
+          .asLocalDataOutcome(failures, DataOperation.CATEGORIA_OBSERVE_MOVIMIENTO_COUNTS)
 }
 
 private fun normalize(draft: CategoriaDraft): DataOutcome<CategoriaDraft> {

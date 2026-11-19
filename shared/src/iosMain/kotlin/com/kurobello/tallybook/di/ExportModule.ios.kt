@@ -11,6 +11,7 @@ internal actual val exportModule: Module = module {
     IosMovimientoExportSharer(
         ioDispatcher = get(named(DispatcherQualifier.IO)),
         mainDispatcher = get(named(DispatcherQualifier.MAIN)),
+        failures = get(),
     )
   }
 }

@@ -12,6 +12,7 @@ internal actual val exportModule: Module = module {
     AndroidMovimientoExportSharer(
         context = androidContext(),
         ioDispatcher = get(named(DispatcherQualifier.IO)),
+        failures = get(),
     )
   }
 }

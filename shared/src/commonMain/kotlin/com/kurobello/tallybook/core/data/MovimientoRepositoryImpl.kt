@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.CuentaSelection
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.MedioPago
 import com.kurobello.tallybook.core.model.Moneda
@@ -41,6 +42,7 @@ internal class MovimientoRepositoryImpl(
     private val database: TallybookDatabase,
     private val dispatcher: CoroutineDispatcher,
     private val changeClock: ChangeClock,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : MovimientoRepository {
 
   private val writes = MovimientoWrites(database)
@@ -61,7 +63,7 @@ internal class MovimientoRepositoryImpl(
               )
             }
             .flowOn(dispatcher)
-            .asLocalDataOutcome()
+            .asLocalDataOutcome(failures, DataOperation.MOVIMIENTO_OBSERVE_RECENT)
       }
 
   override fun observeCategoryHistory(limit: Int): Flow<DataOutcome<List<CategoryHistoryRow>>> =
@@ -89,7 +91,7 @@ internal class MovimientoRepositoryImpl(
               )
             }
             .flowOn(dispatcher)
-            .asLocalDataOutcome()
+            .asLocalDataOutcome(failures, DataOperation.MOVIMIENTO_OBSERVE_CATEGORY_HISTORY)
       }
 
   override fun observeSummary(
@@ -104,17 +106,23 @@ internal class MovimientoRepositoryImpl(
         .asFlow()
         .mapToList(dispatcher)
         .map { rows -> summaryOf(moneda, rows.associate { it.tipo to it.total_minor }) }
-        .asLocalDataOutcome()
+        .asLocalDataOutcome(failures, DataOperation.MOVIMIENTO_OBSERVE_SUMMARY)
   }
 
   override suspend fun insert(movimiento: Movimiento): DataOutcome<Unit> =
-      insertAll(listOf(movimiento))
+      insertAll(listOf(movimiento), DataOperation.MOVIMIENTO_CREATE)
 
-  override suspend fun insertAll(movimientos: List<Movimiento>): DataOutcome<Unit> {
+  override suspend fun insertAll(movimientos: List<Movimiento>): DataOutcome<Unit> =
+      insertAll(movimientos, DataOperation.MOVIMIENTO_CREATE_ALL)
+
+  private suspend fun insertAll(
+      movimientos: List<Movimiento>,
+      operation: DataOperation,
+  ): DataOutcome<Unit> {
     movimientos.firstNotNullOfOrNull(::validateMovimiento)?.let {
       return DataOutcome.Failure(it)
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, operation) {
           database.transactionWithResult {
             val missing = movimientos.firstNotNullOfOrNull { writes.rejection(it.changes()) }
             if (missing != null) {
@@ -129,7 +137,7 @@ internal class MovimientoRepositoryImpl(
   }
 
   override suspend fun getAll(): DataOutcome<List<Movimiento>> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.MOVIMIENTO_GET_ALL) {
         database.movimientoQueries.selectAllMovimientos().executeAsList().map { it.toDomain() }
       }
 
@@ -137,7 +145,7 @@ internal class MovimientoRepositoryImpl(
     validateId(id)?.let {
       return DataOutcome.Failure(it)
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.MOVIMIENTO_GET_BY_ID) {
       database.movimientoQueries.selectMovimientoById(id).executeAsOneOrNull()?.toDomain()
     }
   }
@@ -149,7 +157,7 @@ internal class MovimientoRepositoryImpl(
     (validateId(id) ?: validateMovimientoChanges(changes))?.let {
       return DataOutcome.Failure(it)
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.MOVIMIENTO_UPDATE) {
           database.transactionWithResult {
             val queries = database.movimientoQueries
             val current =
@@ -202,7 +210,7 @@ internal class MovimientoRepositoryImpl(
     validateId(id)?.let {
       return DataOutcome.Failure(it)
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.MOVIMIENTO_DELETE) {
           database.transactionWithResult {
             val queries = database.movimientoQueries
             val captured = queries.selectMovimientoById(id).executeAsOneOrNull()?.toDomain()
@@ -224,7 +232,7 @@ internal class MovimientoRepositoryImpl(
     validateRestorable(movimiento)?.let {
       return DataOutcome.Failure(it)
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.MOVIMIENTO_RESTORE) {
       database.transactionWithResult {
         val queries = database.movimientoQueries
         val restorable = withSurvivingReferences(movimiento)
@@ -299,7 +307,7 @@ internal class MovimientoRepositoryImpl(
     if (medio != null && !medio.allows(tipo)) {
       return DataOutcome.Failure(DataError.InvalidInput("Medio $medio does not allow $tipo"))
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.MOVIMIENTO_DEFAULT_SELECTION) {
       database.movimientoQueries
           .selectSelectionCandidates(
               cash_id = Cuenta.defaultCashId(primary),

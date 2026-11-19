@@ -26,11 +26,14 @@ val preferencesDataModule = module {
   single<DataStore<Preferences>>(named(PreferencesFile.DEVICE)) {
     get<PreferencesDataStoreFactory>().create(PreferencesFile.DEVICE)
   }
-  single<AppPreferencesRepository> { AppPreferencesRepositoryImpl(get()) }
+  single<AppPreferencesRepository> {
+    AppPreferencesRepositoryImpl(dataStore = get(), failures = get())
+  }
   single<InstallationIdRepository> {
     InstallationIdRepositoryImpl(
         deviceDataStore = get(named(PreferencesFile.DEVICE)),
         backupExclusion = get(),
+        failures = get(),
     )
   }
 }

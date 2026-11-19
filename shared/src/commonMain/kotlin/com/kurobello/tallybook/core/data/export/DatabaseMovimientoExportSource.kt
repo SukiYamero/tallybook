@@ -1,9 +1,11 @@
 package com.kurobello.tallybook.core.data.export
 
+import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.runLocalDataOperation
 import com.kurobello.tallybook.core.data.toDomain
 import com.kurobello.tallybook.core.data.toSortedDomain
 import com.kurobello.tallybook.core.database.TallybookDatabase
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import kotlinx.coroutines.CoroutineDispatcher
 
@@ -14,10 +16,11 @@ import kotlinx.coroutines.CoroutineDispatcher
 internal class DatabaseMovimientoExportSource(
     private val database: TallybookDatabase,
     private val dispatcher: CoroutineDispatcher,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : MovimientoExportSource {
 
   override suspend fun read(): DataOutcome<MovimientoExportContent> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.EXPORT_READ) {
         database.transactionWithResult {
           MovimientoExportContent(
               movimientos =

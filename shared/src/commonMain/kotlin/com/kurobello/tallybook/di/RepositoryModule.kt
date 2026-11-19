@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.CorreccionFraseRepositoryImpl
 import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.CuentaRepositoryImpl
 import com.kurobello.tallybook.core.data.CuentaSeedProvider
+import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepositoryImpl
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
@@ -35,11 +36,13 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val repositoryModule = module {
+  single<DataFailureReporter> { DataFailureReporter.None }
   single<MovimientoRepository> {
     MovimientoRepositoryImpl(
         database = get(),
         dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
         changeClock = get(),
+        failures = get(),
     )
   }
   single<CategoriaRepository> {
@@ -48,6 +51,7 @@ val repositoryModule = module {
         dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
         idGenerator = get(),
         changeClock = get(),
+        failures = get(),
     )
   }
   single<EtiquetaRepository> {
@@ -57,6 +61,7 @@ val repositoryModule = module {
         idGenerator = get(),
         clock = get(),
         changeClock = get(),
+        failures = get(),
     )
   }
   single<CuentaRepository> {
@@ -66,6 +71,7 @@ val repositoryModule = module {
         idGenerator = get(),
         clock = get(),
         changeClock = get(),
+        failures = get(),
     )
   }
   single<TransferenciaRepository> {
@@ -75,6 +81,7 @@ val repositoryModule = module {
         clock = get(),
         timeZoneProvider = get(),
         changeClock = get(),
+        failures = get(),
     )
   }
   single<RecurrenciaRepository> {
@@ -84,6 +91,7 @@ val repositoryModule = module {
         idGenerator = get(),
         clock = get(),
         changeClock = get(),
+        failures = get(),
     )
   }
   single<PresupuestoRepository> {
@@ -93,6 +101,7 @@ val repositoryModule = module {
         idGenerator = get(),
         clock = get(),
         changeClock = get(),
+        failures = get(),
     )
   }
   single<CorreccionFraseRepository> {
@@ -100,6 +109,7 @@ val repositoryModule = module {
         database = get(),
         dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
         changeClock = get(),
+        failures = get(),
     )
   }
   single { CategorySeedProvider() }
@@ -107,39 +117,44 @@ val repositoryModule = module {
   single {
     val database = get<TallybookDatabase>()
     val dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO))
+    val failures = get<DataFailureReporter>()
     LocalDataBootstrapper(
         localeProvider = get(),
         preferencesRepository = get(),
         categoriaRepository = get(),
         categorySeedProvider = get(),
         cuentaSeedProvider = get(),
-        seedDefaultCuenta = { database.seedDefaultCuenta(it, get(), dispatcher) },
+        seedDefaultCuenta = { database.seedDefaultCuenta(it, get(), dispatcher, failures) },
         changeClock = get(),
-        storedMaxChangeStamp = { database.maxStoredChangeStamp(dispatcher) },
+        storedMaxChangeStamp = { database.maxStoredChangeStamp(dispatcher, failures) },
     )
   }
   single<SaldoRepository> {
     SaldoRepositoryImpl(
         database = get(),
         dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+        failures = get(),
     )
   }
   single<ActividadRepository> {
     ActividadRepositoryImpl(
         database = get(),
         dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+        failures = get(),
     )
   }
   single<StatisticsRepository> {
     StatisticsRepositoryImpl(
         database = get(),
         dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+        failures = get(),
     )
   }
   single<MovimientoExportSource> {
     DatabaseMovimientoExportSource(
         database = get(),
         dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+        failures = get(),
     )
   }
 }
