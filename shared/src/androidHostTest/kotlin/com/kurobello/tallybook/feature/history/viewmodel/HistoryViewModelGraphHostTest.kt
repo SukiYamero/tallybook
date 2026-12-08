@@ -23,6 +23,7 @@ import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
@@ -124,6 +125,7 @@ internal class HistoryViewModelGraphHostTest {
               viewModelModule,
               module {
                 single<AppPreferencesRepository> { preferences }
+                single<MonedaPrincipalRepository> { monedaPrincipal }
                 single<MovimientoRepository> { movimientos }
                 single<ActividadRepository> { ActividadRepositoryImpl(database, dispatcher) }
                 single<CuentaRepository> { FakeCuentaRepository(listOf(cashCuenta(Moneda.USD))) }

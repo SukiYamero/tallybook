@@ -3,6 +3,7 @@ package com.kurobello.tallybook.feature.accounts.viewmodel
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakeSaldoRepository
 import com.kurobello.tallybook.core.data.MutableClock
 import com.kurobello.tallybook.core.data.TimeZoneProvider
@@ -80,7 +81,7 @@ class AccountsViewModelTest {
                 VIEJA.copy(archivada = true),
             ),
         )
-    fixture.preferences.moneda.value = Moneda.USD
+    fixture.monedaPrincipal.set(Moneda.USD)
     val vm = fixture.create()
     runCurrent()
 
@@ -168,6 +169,19 @@ class AccountsViewModelTest {
   }
 
   @Test
+  fun anUninitializedMonedaPrincipalShowsNoRows() = runTest {
+    val fixture = AccountsFixture(this, listOf(EFECTIVO), moneda = null)
+    val vm = fixture.create()
+    runCurrent()
+
+    assertEquals(AccountsContent.Failed, vm.uiState.value.content)
+
+    fixture.monedaPrincipal.set(Moneda.COP)
+    runCurrent()
+    assertIs<AccountsContent.Ready>(vm.uiState.value.content)
+  }
+
+  @Test
   fun aFailedSourceShowsNoRowsRefusesSheetsAndRetryReloads() = runTest {
     val fixture = AccountsFixture(this, listOf(EFECTIVO))
     fixture.saldos.failure.value = DataError.Local(IllegalStateException())
@@ -193,7 +207,7 @@ class AccountsViewModelTest {
     runCurrent()
     assertEquals(Moneda.COP, vm.ready().totals.first().moneda)
 
-    fixture.preferences.moneda.value = Moneda.USD
+    fixture.monedaPrincipal.set(Moneda.USD)
     runCurrent()
     assertEquals(listOf(Moneda.USD, Moneda.COP), vm.ready().totals.map { it.moneda })
     assertEquals(false, vm.rows().single { it.cuenta.id == "usd" }.showsMoneda)
@@ -606,11 +620,15 @@ class AccountsViewModelTest {
   }
 }
 
-private class AccountsFixture(private val scope: TestScope, initial: List<Cuenta>) {
+private class AccountsFixture(
+    private val scope: TestScope,
+    initial: List<Cuenta>,
+    moneda: Moneda? = Moneda.COP,
+) {
   val cuentas = FakeCuentaRepository(initial)
   val saldos = FakeSaldoRepository()
   val deltas = MutableStateFlow<Map<String, Money>>(emptyMap())
-  val preferences = AccountsPreferences()
+  val monedaPrincipal = FakeMonedaPrincipalRepository(moneda)
   val clock = MutableClock(Instant.parse("2026-10-24T12:00:00Z"))
 
   init {
@@ -631,7 +649,7 @@ private class AccountsFixture(private val scope: TestScope, initial: List<Cuenta
       AccountsViewModel(
           cuentas = cuentas,
           saldos = saldos,
-          preferences = preferences,
+          monedaPrincipal = monedaPrincipal,
           today = CivilToday(clock, TimeZoneProvider { TimeZone.UTC }),
           scope = scope.backgroundScope,
       )

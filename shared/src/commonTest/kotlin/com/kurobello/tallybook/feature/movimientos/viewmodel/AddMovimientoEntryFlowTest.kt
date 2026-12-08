@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.feature.movimientos.viewmodel
 
 import com.kurobello.tallybook.core.data.CategoryHistoryRow
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.model.CATEGORIA_OTROS_ID
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -727,7 +728,7 @@ class AddMovimientoEntryFlowTest {
       createAddViewModel(
               movimientoRepository = movimientos,
               categoriaRepository = AddFakeCategorias(DataOutcome.Success(addSeedCategorias())),
-              preferencesRepository = addPreferences(Moneda.COP),
+              monedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
               clock = clock,
               timeZone = timeZone,
               computationDispatcher = computationDispatcher,

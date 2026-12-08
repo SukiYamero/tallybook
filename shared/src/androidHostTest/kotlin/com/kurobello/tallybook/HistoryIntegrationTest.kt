@@ -32,6 +32,7 @@ import com.kurobello.tallybook.core.data.FakePresupuestoRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
@@ -457,6 +458,7 @@ class HistoryIntegrationTest {
                 }
               }
               single<AppPreferencesRepository> { preferences }
+              single<MonedaPrincipalRepository> { monedaPrincipal }
               single<MovimientoRepository> { movimientos }
               single<SaldoRepository> { SaldoRepositoryImpl(database, fixture.dispatcher) }
               single<RecurrenciaRepository> { FakeRecurrenciaRepository() }

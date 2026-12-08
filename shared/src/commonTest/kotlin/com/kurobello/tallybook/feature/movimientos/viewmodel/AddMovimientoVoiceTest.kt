@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.feature.movimientos.viewmodel
 
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.voice.DictationError
 import com.kurobello.tallybook.core.data.voice.DictationEvent
 import com.kurobello.tallybook.core.data.voice.DictationPermission
@@ -400,7 +401,7 @@ class AddMovimientoVoiceTest {
     val viewModel =
         createAddViewModel(
             categoriaRepository = AddFakeCategorias(DataOutcome.Success(addSeedCategorias())),
-            preferencesRepository = addPreferences(Moneda.COP),
+            monedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
             voice = voice,
             scope = backgroundScope,
         )

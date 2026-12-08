@@ -2,15 +2,15 @@ package com.kurobello.tallybook.feature.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CivilToday
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.PresupuestoRepository
 import com.kurobello.tallybook.core.data.RecurrenciaRepository
 import com.kurobello.tallybook.core.data.SaldoRepository
 import com.kurobello.tallybook.core.data.StatisticsRepository
-import com.kurobello.tallybook.core.model.AppPreferencesState
+import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.BudgetState
 import com.kurobello.tallybook.core.model.BudgetStatus
 import com.kurobello.tallybook.core.model.Categoria
@@ -46,7 +46,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.yearMonth
 
 internal data class HomeRepositories(
-    val preferences: AppPreferencesRepository,
+    val monedaPrincipal: MonedaPrincipalRepository,
     val movimientos: MovimientoRepository,
     val categorias: CategoriaRepository,
     val saldos: SaldoRepository,
@@ -112,21 +112,14 @@ internal class HomeViewModel(
   }
 
   private fun observeHomeState(): Flow<HomeUiState> =
-      repositories.preferences.preferences.flatMapLatest { it.toHomeStateFlow() }
+      repositories.monedaPrincipal.monedaPrincipal.flatMapLatest {
+        it.requireMonedaPrincipal().toHomeStateFlow()
+      }
 
-  private fun DataOutcome<AppPreferencesState>.toHomeStateFlow(): Flow<HomeUiState> =
+  private fun DataOutcome<Moneda>.toHomeStateFlow(): Flow<HomeUiState> =
       when (this) {
         is DataOutcome.Failure -> HomeUiState.error(error, uiState.value.moneda).asFlow()
-        is DataOutcome.Success ->
-            when (data) {
-              AppPreferencesState.Uninitialized ->
-                  HomeUiState.error(
-                          DataError.InvalidInput("Preferences are uninitialized after app startup"),
-                          uiState.value.moneda,
-                      )
-                      .asFlow()
-              is AppPreferencesState.Ready -> observePersistedHome(data.value.monedaPrincipal)
-            }
+        is DataOutcome.Success -> observePersistedHome(data)
       }
 
   // Every resume resubscribes, so the month and the day are read again then and roll over like

@@ -70,6 +70,7 @@ internal val viewModelModule = module {
     AddMovimientoViewModel(
         repositories =
             AddMovimientoRepositories(
+                monedaPrincipal = get(),
                 preferences = get(),
                 categorias = get(),
                 movimientos = get(),
@@ -115,7 +116,7 @@ internal val viewModelModule = module {
     StatisticsViewModel(
         repositories =
             StatisticsRepositories(
-                preferences = get(),
+                monedaPrincipal = get(),
                 statistics = get(),
                 actividades = get(),
                 categorias = get(),
@@ -155,7 +156,7 @@ internal val viewModelModule = module {
     AccountsViewModel(
         cuentas = get(),
         saldos = get(),
-        preferences = get(),
+        monedaPrincipal = get(),
         today = CivilToday(get(), get()),
     )
   }

@@ -1,13 +1,14 @@
 package com.kurobello.tallybook.feature.home
 
 import androidx.lifecycle.ViewModelStore
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CategoryHistoryRow
 import com.kurobello.tallybook.core.data.CivilToday
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakePresupuestoRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.data.FakeSaldoRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.MutableClock
 import com.kurobello.tallybook.core.data.PresupuestoRepository
@@ -16,9 +17,6 @@ import com.kurobello.tallybook.core.data.SaldoRepository
 import com.kurobello.tallybook.core.data.StatisticsRepository
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
-import com.kurobello.tallybook.core.model.AppLocale
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.BudgetStatus
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.CategoryIcon
@@ -51,7 +49,6 @@ import com.kurobello.tallybook.core.model.StatisticsKey
 import com.kurobello.tallybook.core.model.StatisticsRequest
 import com.kurobello.tallybook.core.model.StatisticsScope
 import com.kurobello.tallybook.core.model.StatisticsSnapshot
-import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.budgetStatus
@@ -86,7 +83,7 @@ import kotlinx.datetime.YearMonth
 class HomeViewModelTest {
   @Test
   fun immediateFailureOnCurrencyChangeDoesNotRetainTheOtherCurrencySnapshot() = runTest {
-    val preferences = FakePreferencesRepository(readyPreferences(Moneda.USD))
+    val preferences = ControlledMonedaPrincipalRepository(Moneda.USD)
     val movimientos =
         FakeMovimientoRepository(
             recent = DataOutcome.Success(emptyList()),
@@ -102,7 +99,7 @@ class HomeViewModelTest {
     runCurrent()
     assertTrue(vm.uiState.value.hasSnapshot)
     val failure = DataError.Local(IllegalStateException())
-    preferences.emit(readyPreferences(Moneda.COP))
+    preferences.emit(Moneda.COP)
     movimientos.emitRecent(DataOutcome.Failure(failure))
     runCurrent()
     assertEquals(Moneda.COP, vm.uiState.value.moneda)
@@ -121,7 +118,7 @@ class HomeViewModelTest {
     val failure = DataError.Local(IllegalStateException())
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.USD)),
+            FakeMonedaPrincipalRepository(Moneda.USD),
             FakeMovimientoRepository(recent = DataOutcome.Failure(failure)),
             FakeCategoriaRepository(),
             backgroundScope,
@@ -141,7 +138,7 @@ class HomeViewModelTest {
         )
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.USD)),
+            FakeMonedaPrincipalRepository(Moneda.USD),
             movimientos,
             FakeCategoriaRepository(DataOutcome.Success(emptyList())),
             backgroundScope,
@@ -164,7 +161,7 @@ class HomeViewModelTest {
 
   @Test
   fun startsLoadingBeforeEverySourceEmits() = runTest {
-    val preferences = FakePreferencesRepository()
+    val preferences = ControlledMonedaPrincipalRepository()
     val viewModel = createViewModel(preferences = preferences, scope = backgroundScope)
 
     runCurrent()
@@ -174,7 +171,7 @@ class HomeViewModelTest {
 
   @Test
   fun exposesAnEmptyHomeAfterReadySourcesEmitInDifferentOrders() = runTest {
-    val preferences = FakePreferencesRepository()
+    val preferences = ControlledMonedaPrincipalRepository()
     val movimientos = FakeMovimientoRepository()
     val categorias = FakeCategoriaRepository()
     val viewModel =
@@ -187,7 +184,7 @@ class HomeViewModelTest {
 
     categorias.emit(DataOutcome.Success(emptyList()))
     movimientos.emitRecent(DataOutcome.Success(emptyList()))
-    preferences.emit(readyPreferences(Moneda.USD))
+    preferences.emit(Moneda.USD)
     movimientos.emitSummary(DataOutcome.Success(summary(Moneda.USD)))
     runCurrent()
 
@@ -202,7 +199,7 @@ class HomeViewModelTest {
     val category = categoria("food")
     val usdMovimiento = movimiento("usd", Moneda.USD, category.id)
     val copMovimiento = movimiento("cop", Moneda.COP, category.id)
-    val preferences = FakePreferencesRepository(readyPreferences(Moneda.USD))
+    val preferences = ControlledMonedaPrincipalRepository(Moneda.USD)
     val movimientos =
         FakeMovimientoRepository(
             recent = DataOutcome.Success(listOf(copMovimiento, usdMovimiento)),
@@ -228,7 +225,7 @@ class HomeViewModelTest {
   @Test
   fun preservesNoPartialDataWhenAnUpstreamFailsAndRetryResubscribesEverything() = runTest {
     val failure = DataError.Local(IllegalStateException())
-    val preferences = FakePreferencesRepository(readyPreferences(Moneda.COP))
+    val preferences = ControlledMonedaPrincipalRepository(Moneda.COP)
     val movimientos =
         FakeMovimientoRepository(
             recent = DataOutcome.Failure(failure),
@@ -266,7 +263,7 @@ class HomeViewModelTest {
     val failure = DataError.Local(IllegalStateException())
     val viewModel =
         createViewModel(
-            preferences = FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            preferences = FakeMonedaPrincipalRepository(Moneda.COP),
             movimientos = FakeMovimientoRepository(recent = DataOutcome.Failure(failure)),
             categorias = FakeCategoriaRepository(),
             scope = backgroundScope,
@@ -282,7 +279,7 @@ class HomeViewModelTest {
   fun receivesReactiveInsertInvalidationWithoutOptimisticStateMutation() = runTest {
     val category = categoria("food")
     val movimiento = movimiento("new", Moneda.COP, category.id)
-    val preferences = FakePreferencesRepository(readyPreferences(Moneda.COP))
+    val preferences = ControlledMonedaPrincipalRepository(Moneda.COP)
     val movimientos =
         FakeMovimientoRepository(
             recent = DataOutcome.Success(emptyList()),
@@ -306,7 +303,7 @@ class HomeViewModelTest {
 
   @Test
   fun readsOnlyWithConsumersAndMarksFirstReentryStaleAfterHiddenWrite() = runTest {
-    val preferences = FakePreferencesRepository(readyPreferences(Moneda.USD))
+    val preferences = ControlledMonedaPrincipalRepository(Moneda.USD)
     val movimientos =
         FakeMovimientoRepository(
             recent = DataOutcome.Success(emptyList()),
@@ -365,7 +362,7 @@ class HomeViewModelTest {
             recent = DataOutcome.Success(listOf(movement)),
             summary = DataOutcome.Success(cachedSummary),
         )
-    val preferences = FakePreferencesRepository(readyPreferences(Moneda.USD))
+    val preferences = ControlledMonedaPrincipalRepository(Moneda.USD)
     val vm =
         HomeViewModel(
             HomeRepositories(
@@ -403,7 +400,7 @@ class HomeViewModelTest {
     assertEquals(refreshed, vm.uiState.value.summary)
 
     movimientos.awaitNextSummary()
-    preferences.emit(readyPreferences(Moneda.COP))
+    preferences.emit(Moneda.COP)
     runCurrent()
     assertTrue(vm.uiState.value.isLoading)
     assertEquals(HomeUiState.emptySummary(Moneda.COP), vm.uiState.value.summary)
@@ -424,7 +421,7 @@ class HomeViewModelTest {
         )
     val viewModel =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.USD)),
+            FakeMonedaPrincipalRepository(Moneda.USD),
             movimientos,
             FakeCategoriaRepository(DataOutcome.Success(emptyList())),
             backgroundScope,
@@ -446,7 +443,7 @@ class HomeViewModelTest {
     val saldos = primarySaldos(Money(125_000, Moneda.COP), Money(9_900, Moneda.USD))
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             FakeMovimientoRepository(
                 recent = DataOutcome.Success(emptyList()),
                 summary = DataOutcome.Success(summary(Moneda.COP)),
@@ -475,7 +472,7 @@ class HomeViewModelTest {
         )
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             movimientos,
             FakeCategoriaRepository(DataOutcome.Success(emptyList())),
             backgroundScope,
@@ -510,7 +507,7 @@ class HomeViewModelTest {
     )
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             movimientos,
             FakeCategoriaRepository(DataOutcome.Success(emptyList())),
             backgroundScope,
@@ -534,7 +531,7 @@ class HomeViewModelTest {
     )
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             movimientos,
             FakeCategoriaRepository(DataOutcome.Success(emptyList())),
             backgroundScope,
@@ -556,7 +553,7 @@ class HomeViewModelTest {
     movimientos.emitSummary(OCTOBER_24_RANGE, DataOutcome.Failure(failure))
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             movimientos,
             FakeCategoriaRepository(DataOutcome.Success(emptyList())),
             backgroundScope,
@@ -576,7 +573,7 @@ class HomeViewModelTest {
         )
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             movimientos,
             FakeCategoriaRepository(DataOutcome.Success(emptyList())),
             backgroundScope,
@@ -608,7 +605,7 @@ class HomeViewModelTest {
         )
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             movimientos,
             FakeCategoriaRepository(DataOutcome.Success(emptyList())),
             backgroundScope,
@@ -633,7 +630,7 @@ class HomeViewModelTest {
   fun withoutALivePrimaryCurrencyAccountTheTotalIsZeroInThatCurrency() = runTest {
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             FakeMovimientoRepository(
                 recent = DataOutcome.Success(emptyList()),
                 summary = DataOutcome.Success(HomeUiState.emptySummary(Moneda.COP)),
@@ -660,7 +657,7 @@ class HomeViewModelTest {
     val saldos = primarySaldos().apply { this.failure.value = failure }
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             FakeMovimientoRepository(
                 recent = DataOutcome.Success(emptyList()),
                 summary = DataOutcome.Success(summary(Moneda.COP)),
@@ -776,7 +773,7 @@ class HomeViewModelTest {
         FakeHomeStatistics(DataOutcome.Success(monthSnapshot(categorias = listOf("a" to 100L))))
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             FakeMovimientoRepository(
                 recent = DataOutcome.Success(emptyList()),
                 summary = DataOutcome.Success(summary(Moneda.COP)),
@@ -802,7 +799,7 @@ class HomeViewModelTest {
   fun pendingRecurrentesCountOccurrencesNotRecurrenciasAndLeaveTotalsAlone() = runTest {
     val withoutPending =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             FakeMovimientoRepository(
                 recent = DataOutcome.Success(emptyList()),
                 summary = DataOutcome.Success(summary(Moneda.COP)),
@@ -820,7 +817,7 @@ class HomeViewModelTest {
         )
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             FakeMovimientoRepository(
                 recent = DataOutcome.Success(emptyList()),
                 summary = DataOutcome.Success(summary(Moneda.COP)),
@@ -847,7 +844,7 @@ class HomeViewModelTest {
     recurrencias.failure = DataError.Local(IllegalStateException("disk"))
     val vm =
         createViewModel(
-            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             FakeMovimientoRepository(
                 recent = DataOutcome.Success(emptyList()),
                 summary = DataOutcome.Success(summary(Moneda.COP)),
@@ -908,7 +905,7 @@ class HomeViewModelTest {
 
   private fun TestScope.homeWithBudgets(presupuestos: PresupuestoRepository): HomeViewModel =
       createViewModel(
-          FakePreferencesRepository(readyPreferences(Moneda.COP)),
+          FakeMonedaPrincipalRepository(Moneda.COP),
           FakeMovimientoRepository(
               recent = DataOutcome.Success(emptyList()),
               summary = DataOutcome.Success(summary(Moneda.COP)),
@@ -930,7 +927,7 @@ class HomeViewModelTest {
 
   private fun TestScope.readyHome(statistics: FakeHomeStatistics): HomeViewModel =
       createViewModel(
-          FakePreferencesRepository(readyPreferences(Moneda.COP)),
+          FakeMonedaPrincipalRepository(Moneda.COP),
           FakeMovimientoRepository(
               recent = DataOutcome.Success(emptyList()),
               summary = DataOutcome.Success(summary(Moneda.COP)),
@@ -941,7 +938,7 @@ class HomeViewModelTest {
       )
 
   private fun createViewModel(
-      preferences: AppPreferencesRepository,
+      preferences: MonedaPrincipalRepository,
       movimientos: MovimientoRepository = FakeMovimientoRepository(),
       categorias: CategoriaRepository = FakeCategoriaRepository(),
       scope: CoroutineScope,
@@ -991,35 +988,25 @@ class HomeViewModelTest {
     }
   }
 
-  private class FakePreferencesRepository(
-      initial: DataOutcome<AppPreferencesState>? = null,
-  ) : AppPreferencesRepository {
+  private class ControlledMonedaPrincipalRepository(initial: Moneda? = null) :
+      MonedaPrincipalRepository {
     private val values = MutableStateFlow(initial)
     var subscriptionCount = 0
       private set
 
-    override val preferences: Flow<DataOutcome<AppPreferencesState>> = flow {
+    override val monedaPrincipal: Flow<DataOutcome<Moneda?>> = flow {
       subscriptionCount += 1
-      emitAll(values.filterNotNull())
+      emitAll(values.filterNotNull().map { DataOutcome.Success(it) })
     }
 
-    override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> =
-        DataOutcome.Success(Unit)
+    override suspend fun initialize(initial: suspend () -> Moneda): DataOutcome<Unit> =
+        error("Initialization is not expected in this fixture")
 
-    override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
-        DataOutcome.Success(Unit)
+    override suspend fun set(moneda: Moneda): DataOutcome<Unit> =
+        error("Writes are not expected in this fixture")
 
-    override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
-        DataOutcome.Success(Unit)
-
-    override suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit> =
-        DataOutcome.Success(Unit)
-
-    override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> =
-        DataOutcome.Success(Unit)
-
-    fun emit(value: DataOutcome<AppPreferencesState>) {
-      values.value = value
+    fun emit(moneda: Moneda) {
+      values.value = moneda
     }
   }
 
@@ -1222,9 +1209,6 @@ class HomeViewModelTest {
               )
             }
         )
-
-    fun readyPreferences(moneda: Moneda) =
-        DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(moneda)))
 
     fun pendingRecurrencia(id: String, frecuencia: Frecuencia, proximaFecha: LocalDate) =
         Recurrencia(

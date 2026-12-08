@@ -4,12 +4,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.ActividadRepository
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CuentaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.TimeZoneProvider
+import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.Actividad
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataError
@@ -46,7 +46,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 
 internal data class HistoryRepositories(
-    val preferences: AppPreferencesRepository,
+    val monedaPrincipal: MonedaPrincipalRepository,
     val actividades: ActividadRepository,
     val categorias: CategoriaRepository,
     val cuentas: CuentaRepository,
@@ -231,10 +231,10 @@ internal class HistoryViewModel(
     }
   }
 
-  private fun acceptPreferences(epoch: Long, reload: Long, load: SourceLoad<AppPreferencesState>) {
-    val primary = load.readyCurrency
+  private fun acceptPreferences(epoch: Long, reload: Long, load: SourceLoad<Moneda>) {
+    val primary = load.data
     val moneda = primary?.let { inputs.value.viewedMoneda(it) }
-    val failure = load.preferenceFailure
+    val failure = load.failure
     uiState.update { state ->
       when {
         epoch != observationEpoch.value || reload != inputs.value.reload -> state
@@ -305,7 +305,7 @@ private data class HistoryInputs(
 }
 
 private class HistoryReceiver(
-    val onPreference: (SourceLoad<AppPreferencesState>, Long) -> Unit,
+    val onPreference: (SourceLoad<Moneda>, Long) -> Unit,
     val onCuentas: (SourceLoad<List<Cuenta>>) -> Unit,
 )
 
@@ -343,11 +343,12 @@ private fun observeHistory(
         .map { it.reload }
         .distinctUntilChanged()
         .flatMapLatest { reload ->
-          repositories.preferences.preferences
+          repositories.monedaPrincipal.monedaPrincipal
+              .map { it.requireMonedaPrincipal() }
               .toSourceLoad()
               .onEach { receiver.onPreference(it, reload) }
               .flatMapLatest { preference ->
-                val primary = preference.readyCurrency
+                val primary = preference.data
                 if (primary == null) emptyFlow()
                 else
                     inputs
@@ -415,21 +416,6 @@ private val <T> SourceLoad<T>.failure: DataError?
               is DataOutcome.Failure -> result.error
             }
       }
-
-private val SourceLoad<AppPreferencesState>.readyCurrency: Moneda?
-  get() =
-      when (val value = data) {
-        null,
-        AppPreferencesState.Uninitialized -> null
-        is AppPreferencesState.Ready -> value.value.monedaPrincipal
-      }
-
-private val SourceLoad<AppPreferencesState>.preferenceFailure: DataError?
-  get() =
-      failure
-          ?: if (data == AppPreferencesState.Uninitialized) {
-            DataError.InvalidInput("Preferences are uninitialized after app startup")
-          } else null
 
 private fun <T : Any, E : Any> RetainedLoadState<T, E>.retainPrevious(
     previous: T?
