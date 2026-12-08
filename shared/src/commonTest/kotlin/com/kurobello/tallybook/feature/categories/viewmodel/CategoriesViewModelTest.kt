@@ -1,14 +1,11 @@
 package com.kurobello.tallybook.feature.categories.viewmodel
 
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CategorySeedCatalog
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
 import com.kurobello.tallybook.core.data.entry.CategoryAppearanceSuggester
 import com.kurobello.tallybook.core.data.entry.CategoryKeywordDictionary
-import com.kurobello.tallybook.core.model.AppLocale
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.CATEGORIA_OTROS_ID
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.CategoriaDelete
@@ -21,7 +18,6 @@ import com.kurobello.tallybook.core.model.CategoryTint
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
-import com.kurobello.tallybook.core.model.ThemeMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -56,7 +52,7 @@ class CategoriesViewModelTest {
     )
     assertEquals(listOf(3L, 0L), content.families.first().map { it.count })
 
-    fixture.preferences.moneda.value = Moneda.USD
+    fixture.monedaPrincipal.set(Moneda.USD)
     runCurrent()
     val usd = assertIs<CategoriesContent.Browse>(vm.uiState.value.content)
     assertEquals(9L, usd.families.first().first().count)
@@ -426,12 +422,12 @@ class CategoriesViewModelTest {
 
 private class CategoriesFixture(private val scope: TestScope) {
   val categorias = FakeCategorias()
-  val preferences = FakePreferences()
+  val monedaPrincipal = FakeMonedaPrincipalRepository(Moneda.COP)
 
   fun create() =
       CategoriesViewModel(
           categorias = categorias,
-          preferences = preferences,
+          monedaPrincipal = monedaPrincipal,
           suggester =
               CategoryAppearanceSuggester(
                   CategoryKeywordDictionary.builtIn,
@@ -546,23 +542,4 @@ private class FakeCategorias : CategoriaRepository by UnsupportedCategoriaReposi
         if (existing != null) CategoriaWrite.Duplicate(existing) else CategoriaWrite.Saved(save())
     )
   }
-}
-
-private class FakePreferences : AppPreferencesRepository {
-  val moneda = MutableStateFlow(Moneda.COP)
-
-  override val preferences: Flow<DataOutcome<AppPreferencesState>> = moneda.map {
-    DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(it)))
-  }
-
-  override suspend fun initialize(monedaPrincipal: Moneda) = DataOutcome.Success(Unit)
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda) = DataOutcome.Success(Unit)
-
-  override suspend fun setThemeMode(themeMode: ThemeMode) = DataOutcome.Success(Unit)
-
-  override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setAppLocale(appLocale: AppLocale?) = DataOutcome.Success(Unit)
 }

@@ -1,11 +1,8 @@
 package com.kurobello.tallybook.feature.tags.viewmodel
 
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
-import com.kurobello.tallybook.core.model.AppLocale
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.model.CategoriaRules
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -13,7 +10,6 @@ import com.kurobello.tallybook.core.model.ETIQUETA_DESCRIPCION_MAX
 import com.kurobello.tallybook.core.model.Etiqueta
 import com.kurobello.tallybook.core.model.EtiquetaWrite
 import com.kurobello.tallybook.core.model.Moneda
-import com.kurobello.tallybook.core.model.ThemeMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -45,7 +41,7 @@ class TagsViewModelTest {
     assertEquals(listOf("Ábaco", "empresa", "Viaje Chile"), cop.rows.map { it.etiqueta.nombre })
     assertEquals(listOf(0L, 3L, 0L), cop.rows.map { it.count })
 
-    fixture.preferences.moneda.value = Moneda.USD
+    fixture.monedaPrincipal.set(Moneda.USD)
     runCurrent()
     val usd = assertIs<TagsContent.Browse>(vm.uiState.value.content)
     assertEquals(listOf(0L, 0L, 7L), usd.rows.map { it.count })
@@ -465,12 +461,12 @@ private class TagsFixture(
     initial: List<Etiqueta> = listOf(VIAJE, EMPRESA, ABACO),
 ) {
   val etiquetas = RecordingEtiquetas(FakeEtiquetaRepository(initial))
-  val preferences = FakePreferences()
+  val monedaPrincipal = FakeMonedaPrincipalRepository(Moneda.COP)
 
   fun create(): TagsViewModel =
       TagsViewModel(
           etiquetas = etiquetas,
-          preferences = preferences,
+          monedaPrincipal = monedaPrincipal,
           scope = scope.backgroundScope,
       )
 
@@ -518,25 +514,6 @@ private class RecordingEtiquetas(val fake: FakeEtiquetaRepository) : EtiquetaRep
       if (failDelete) failure() else fake.delete(id)
 
   private fun failure() = DataOutcome.Failure(DataError.Local(IllegalStateException()))
-}
-
-private class FakePreferences : AppPreferencesRepository {
-  val moneda = MutableStateFlow(Moneda.COP)
-
-  override val preferences: Flow<DataOutcome<AppPreferencesState>> = moneda.map {
-    DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(it)))
-  }
-
-  override suspend fun initialize(monedaPrincipal: Moneda) = DataOutcome.Success(Unit)
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda) = DataOutcome.Success(Unit)
-
-  override suspend fun setThemeMode(themeMode: ThemeMode) = DataOutcome.Success(Unit)
-
-  override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setAppLocale(appLocale: AppLocale?) = DataOutcome.Success(Unit)
 }
 
 private val CREATED_AT = Instant.parse("2026-01-01T00:00:00Z")

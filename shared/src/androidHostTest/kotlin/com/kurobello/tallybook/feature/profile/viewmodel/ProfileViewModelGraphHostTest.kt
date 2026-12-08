@@ -12,6 +12,7 @@ import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeTransferenciaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
@@ -100,6 +101,7 @@ internal class ProfileViewModelGraphHostTest {
           viewModelModule,
           module {
             single<AppPreferencesRepository> { preferences }
+            single<MonedaPrincipalRepository> { monedaPrincipal }
             single<MovimientoRepository> { ProfileFakeMovimientos() }
             single<EtiquetaRepository> { FakeEtiquetaRepository() }
             single<CategoriaRepository> { ProfileFakeCategorias }
@@ -157,6 +159,10 @@ internal class ProfileViewModelGraphHostTest {
       assertEquals(
           DataOutcome.Success(AppPreferencesState.Ready(expected)),
           preferences.preferences.first(),
+      )
+      assertEquals(
+          DataOutcome.Success<Moneda?>(Moneda.ARS),
+          monedaPrincipal.monedaPrincipal.first(),
       )
 
       vm.onExport(LABELS)

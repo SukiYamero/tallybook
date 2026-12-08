@@ -2,12 +2,12 @@ package com.kurobello.tallybook.feature.tags.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Etiqueta
 import com.kurobello.tallybook.core.model.EtiquetaWrite
-import com.kurobello.tallybook.core.model.primaryMoneda
+import com.kurobello.tallybook.core.model.requirePrimaryMoneda
 import com.kurobello.tallybook.core.text.normalizeOptionalText
 import com.kurobello.tallybook.core.ui.tag.searchEtiquetas
 import kotlinx.coroutines.CoroutineScope
@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class TagsViewModel(
     private val etiquetas: EtiquetaRepository,
-    private val preferences: AppPreferencesRepository,
+    private val monedaPrincipal: MonedaPrincipalRepository,
     scope: CoroutineScope? = null,
 ) : ViewModel(), TagsActions {
 
@@ -185,8 +185,8 @@ internal class TagsViewModel(
 
   private fun observeSource(): Flow<TagsSource> {
     val counts =
-        preferences.preferences
-            .map { it.primaryMoneda() }
+        monedaPrincipal.monedaPrincipal
+            .map { it.requirePrimaryMoneda() }
             .distinctUntilChanged()
             .flatMapLatest { moneda ->
               when (moneda) {

@@ -2,14 +2,14 @@ package com.kurobello.tallybook.feature.transfers.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CuentaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Transferencia
-import com.kurobello.tallybook.core.model.primaryMoneda
+import com.kurobello.tallybook.core.model.requirePrimaryMoneda
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,7 +35,7 @@ internal data class RecentTransferenciasUiState(
 internal class RecentTransferenciasViewModel(
     transferencias: TransferenciaRepository,
     cuentas: CuentaRepository,
-    preferences: AppPreferencesRepository,
+    monedaPrincipal: MonedaPrincipalRepository,
     scope: CoroutineScope? = null,
 ) : ViewModel() {
 
@@ -47,11 +47,11 @@ internal class RecentTransferenciasViewModel(
       combine(
               transferencias.observeRecent(RECENT_TRANSFERENCIAS_LIMIT),
               cuentas.observeAll(),
-              preferences.preferences,
-          ) { recent, live, prefs ->
+              monedaPrincipal.monedaPrincipal,
+          ) { recent, live, primaryOutcome ->
             val rows = (recent as? DataOutcome.Success)?.data
             val byId = (live as? DataOutcome.Success)?.data?.associateBy(Cuenta::id)
-            val primary = (prefs.primaryMoneda() as? DataOutcome.Success)?.data
+            val primary = (primaryOutcome.requirePrimaryMoneda() as? DataOutcome.Success)?.data
             if (rows == null || byId == null || primary == null) RecentTransferenciasUiState()
             else
                 RecentTransferenciasUiState(

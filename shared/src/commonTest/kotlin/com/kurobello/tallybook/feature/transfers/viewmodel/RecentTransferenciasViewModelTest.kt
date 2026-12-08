@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.feature.transfers.viewmodel
 
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakeTransferenciaRepository
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataError
@@ -8,7 +9,6 @@ import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.Transferencia
-import com.kurobello.tallybook.feature.accounts.viewmodel.AccountsPreferences
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -31,7 +31,7 @@ class RecentTransferenciasViewModelTest {
         RecentTransferenciasViewModel(
             transferencias,
             cuentas,
-            AccountsPreferences(),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             scope = backgroundScope,
         )
     runCurrent()
@@ -51,6 +51,25 @@ class RecentTransferenciasViewModelTest {
   }
 
   @Test
+  fun aMissingPrimaryCurrencyShowsNoTransfers() = runTest {
+    val cuentas = FakeCuentaRepository(listOf(NEQUI, NU))
+    val transferencias =
+        FakeTransferenciaRepository(
+            cuentas,
+            initial = listOf(transferencia("t", NEQUI, NU, LocalDate(2026, 10, 1))),
+        )
+    val monedas = FakeMonedaPrincipalRepository(null)
+    val vm =
+        RecentTransferenciasViewModel(transferencias, cuentas, monedas, scope = backgroundScope)
+    runCurrent()
+    assertTrue(vm.uiState.value.items.isEmpty())
+
+    monedas.set(Moneda.COP)
+    runCurrent()
+    assertEquals(listOf("t"), vm.uiState.value.items.map { it.transferencia.id })
+  }
+
+  @Test
   fun anUnreadableSourceShowsNoTransfers() = runTest {
     val cuentas = FakeCuentaRepository(listOf(NEQUI, NU))
     val transferencias =
@@ -63,7 +82,7 @@ class RecentTransferenciasViewModelTest {
         RecentTransferenciasViewModel(
             transferencias,
             cuentas,
-            AccountsPreferences(),
+            FakeMonedaPrincipalRepository(Moneda.COP),
             scope = backgroundScope,
         )
     runCurrent()

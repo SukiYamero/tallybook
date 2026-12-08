@@ -130,6 +130,7 @@ internal val viewModelModule = module {
   viewModel {
     ProfileViewModel(
         preferencesRepository = get(),
+        monedaPrincipal = get(),
         export =
             ProfileExportDependencies(
                 source = get(),
@@ -149,8 +150,8 @@ internal val viewModelModule = module {
         computationDispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)),
     )
   }
-  viewModel { CategoriesViewModel(categorias = get(), preferences = get(), suggester = get()) }
-  viewModel { TagsViewModel(etiquetas = get(), preferences = get()) }
+  viewModel { CategoriesViewModel(categorias = get(), monedaPrincipal = get(), suggester = get()) }
+  viewModel { TagsViewModel(etiquetas = get(), monedaPrincipal = get()) }
   viewModel {
     AccountsViewModel(
         cuentas = get(),
@@ -165,7 +166,7 @@ internal val viewModelModule = module {
         presupuestos = get(),
         cuentas = get(),
         categorias = get(),
-        preferences = get(),
+        monedaPrincipal = get(),
         today = CivilToday(get(), get()),
     )
   }
@@ -188,7 +189,7 @@ internal val viewModelModule = module {
             ManageTransferenciaRepositories(
                 transferencias = get(),
                 cuentas = get(),
-                preferences = get(),
+                monedaPrincipal = get(),
             ),
         idGenerator = get(),
         clock = get(),
@@ -197,6 +198,6 @@ internal val viewModelModule = module {
     )
   }
   viewModel {
-    RecentTransferenciasViewModel(transferencias = get(), cuentas = get(), preferences = get())
+    RecentTransferenciasViewModel(transferencias = get(), cuentas = get(), monedaPrincipal = get())
   }
 }
