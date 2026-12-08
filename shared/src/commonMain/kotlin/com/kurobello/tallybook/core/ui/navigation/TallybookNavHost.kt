@@ -19,6 +19,7 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.serialization.NavBackStackSerializer
 import androidx.navigation3.ui.NavDisplay
 import com.kurobello.tallybook.core.ui.catalog.UiCatalogRoute
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackRoute
@@ -235,6 +236,7 @@ private fun AddMovimientoSessionRoute(
             koinViewModel(
                 key = sheetSession.viewModelKey,
                 viewModelStoreOwner = sheetSession.viewModelStoreOwner,
+                scope = LocalDatasetScope.current,
             )
         AddMovimientoSheetRoute(
             visible = sheetSession.isVisible,

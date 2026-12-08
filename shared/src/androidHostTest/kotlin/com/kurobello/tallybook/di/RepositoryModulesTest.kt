@@ -106,19 +106,16 @@ class RepositoryModulesTest {
       assertNotNull(
           application.koin.get<OnboardingViewModel> { parametersOf(OnboardingEntry.FirstLaunch) }
       )
-      assertNotNull(application.koin.get<HomeViewModel>())
+      val datasetScope = controller.currentScope()
+      assertNotNull(datasetScope.get<HomeViewModel>())
       assertNotNull(application.koin.get<MovimientoPhraseParser>())
       assertNotNull(application.koin.get<CategorySuggester>())
       assertNotNull(application.koin.get<MovimientoEntryEngine>())
-      assertNotNull(application.koin.get<AddMovimientoViewModel>())
-      val feedback = application.koin.get<ManagementFeedbackViewModel>()
-      assertNotNull(
-          application.koin.get<ManageMovimientoViewModel> { parametersOf(feedback.queue) }
-      )
-      assertNotNull(
-          application.koin.get<ManageTransferenciaViewModel> { parametersOf(feedback.queue) }
-      )
-      assertNotNull(application.koin.get<RecentTransferenciasViewModel>())
+      assertNotNull(datasetScope.get<AddMovimientoViewModel>())
+      val feedback = datasetScope.get<ManagementFeedbackViewModel>()
+      assertNotNull(datasetScope.get<ManageMovimientoViewModel> { parametersOf(feedback.queue) })
+      assertNotNull(datasetScope.get<ManageTransferenciaViewModel> { parametersOf(feedback.queue) })
+      assertNotNull(datasetScope.get<RecentTransferenciasViewModel>())
     } finally {
       application.koin.get<PreferencesDataStoreFactory>().close()
       application.close()

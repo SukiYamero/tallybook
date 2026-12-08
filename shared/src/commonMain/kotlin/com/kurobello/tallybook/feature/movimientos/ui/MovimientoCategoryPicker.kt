@@ -20,6 +20,7 @@ import com.kurobello.tallybook.core.model.CATEGORIA_OTROS_ID
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.Etiqueta
 import com.kurobello.tallybook.core.ui.account.CuentaPickerSheet
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.tag.EtiquetaPickerSheet
 import com.kurobello.tallybook.feature.categories.viewmodel.QuickCategoryEffect
 import com.kurobello.tallybook.feature.categories.viewmodel.QuickCategoryViewModel
@@ -168,7 +169,7 @@ internal inline fun <reified T : ViewModel> rememberHostScopedViewModel(key: Str
           savedStateRegistryOwner = null,
           defaultCreationExtras = extras,
       )
-  return koinViewModel(key = key, viewModelStoreOwner = owner)
+  return koinViewModel(key = key, viewModelStoreOwner = owner, scope = LocalDatasetScope.current)
 }
 
 /**

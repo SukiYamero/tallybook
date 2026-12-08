@@ -84,6 +84,7 @@ import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.map
 import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.datasetScopeModule
 import com.kurobello.tallybook.di.entryModule
 import com.kurobello.tallybook.di.viewModelModule
 import java.io.Serializable as JavaSerializable
@@ -139,6 +140,7 @@ internal class PrimaryDeviceShell(monedaPrincipal: Moneda = Moneda.USD) {
   val context = koinApplication {
     modules(
         viewModelModule,
+        datasetScopeModule,
         entryModule,
         module {
           single<DeviceLocaleProvider> {

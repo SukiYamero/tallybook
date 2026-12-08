@@ -40,6 +40,8 @@ import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.reporting.ErrorReportSink
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.datasetScopeModule
+import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
 import java.sql.Driver
 import java.sql.DriverManager
@@ -99,6 +101,7 @@ internal class ProfileViewModelGraphHostTest {
     val context = koinApplication {
       modules(
           viewModelModule,
+          datasetScopeModule,
           module {
             single<AppPreferencesRepository> { preferences }
             single<MonedaPrincipalRepository> { monedaPrincipal }
@@ -138,7 +141,7 @@ internal class ProfileViewModelGraphHostTest {
               vmClass = ProfileViewModel::class,
               viewModelStore = owner.viewModelStore,
               extras = defaultExtras(owner),
-              scope = context.koin.scopeRegistry.rootScope,
+              scope = context.koin.testDatasetScope(),
           )
       runCurrent()
       assertEquals(Moneda.COP, vm.uiState.value.stored?.monedaPrincipal)

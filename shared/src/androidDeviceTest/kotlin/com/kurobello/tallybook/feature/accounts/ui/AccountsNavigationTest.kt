@@ -24,12 +24,12 @@ import com.kurobello.tallybook.core.ui.component.TallybookViewportOverlayHost
 import com.kurobello.tallybook.core.ui.navigation.PrimaryDeviceShell
 import com.kurobello.tallybook.core.ui.navigation.TallybookNavHost
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import com.kurobello.tallybook.di.KoinDatasetContext
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.junit.Rule
 import org.junit.Test
-import org.koin.compose.KoinIsolatedContext
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.accounts_edit
 import tallybook.shared.generated.resources.accounts_title
@@ -107,7 +107,7 @@ internal class AccountsNavigationTest {
       composeRule.setContent {
         if (fixture.mounted.value) {
           val owner = fixture.owner.value
-          KoinIsolatedContext(fixture.context) {
+          KoinDatasetContext(fixture.context) {
             CompositionLocalProvider(
                 LocalLifecycleOwner provides owner,
                 LocalViewModelStoreOwner provides owner.viewModelOwner,

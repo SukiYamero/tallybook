@@ -75,8 +75,11 @@ import com.kurobello.tallybook.core.model.RestoreResult
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.map
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.state.RetainedLoadState
 import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.KoinDatasetContext
+import com.kurobello.tallybook.di.datasetScopeModule
 import com.kurobello.tallybook.di.viewModelModule
 import com.kurobello.tallybook.feature.history.ui.HistoryMovimientoRowUi
 import com.kurobello.tallybook.feature.history.ui.rememberHistoryRouteState
@@ -115,7 +118,6 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import org.junit.runner.RunWith
-import org.koin.compose.KoinIsolatedContext
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.KoinApplication
 import org.koin.core.parameter.parametersOf
@@ -291,6 +293,7 @@ private class ShellSuite(private val scope: TestScope) {
     context = koinApplication {
       modules(
           viewModelModule,
+          datasetScopeModule,
           module {
             single<AppPreferencesRepository> { ShellPreferences() }
             single<MonedaPrincipalRepository> { FakeMonedaPrincipalRepository(Moneda.USD) }
@@ -396,7 +399,7 @@ private class ShellHarness(
 
   init {
     composition.setContent {
-      KoinIsolatedContext(context) {
+      KoinDatasetContext(context) {
         CompositionLocalProvider(
             LocalLifecycleOwner provides (activity ?: parent),
             LocalViewModelStoreOwner provides (activity ?: parent.viewModelOwner),
@@ -426,7 +429,7 @@ private class ShellHarness(
             val list = rememberLazyListState()
             when (destination) {
               Home -> {
-                val vm: HomeViewModel = koinViewModel()
+                val vm: HomeViewModel = koinViewModel(scope = LocalDatasetScope.current)
                 val output = rememberHomeRouteState(vm)
                 val rendered = output.value
                 SideEffect {
@@ -435,7 +438,10 @@ private class ShellHarness(
                 }
               }
               History -> {
-                val vm: HistoryViewModel = koinViewModel { parametersOf(presentationLabel) }
+                val vm: HistoryViewModel =
+                    koinViewModel(scope = LocalDatasetScope.current) {
+                      parametersOf(presentationLabel)
+                    }
                 val output = rememberHistoryRouteState(vm, presentationLabel)
                 val rendered = output.value
                 val initial = androidx.compose.runtime.remember(vm, presentationLabel) { rendered }

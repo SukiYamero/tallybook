@@ -39,6 +39,8 @@ import com.kurobello.tallybook.core.model.MovimientoUpdateResult
 import com.kurobello.tallybook.core.model.RestoreResult
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
+import com.kurobello.tallybook.di.KoinDatasetContext
+import com.kurobello.tallybook.di.datasetScopeModule
 import com.kurobello.tallybook.di.viewModelModule
 import com.kurobello.tallybook.feature.movimientos.viewmodel.ManageMovimientoViewModel
 import com.kurobello.tallybook.feature.movimientos.viewmodel.MovimientoManagementPhase
@@ -67,7 +69,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.TimeZone
 import org.junit.runner.RunWith
-import org.koin.compose.KoinIsolatedContext
 import org.koin.core.KoinApplication
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -199,6 +200,7 @@ private class ManagementOwnerSuite(val scope: TestScope) {
     koin = koinApplication {
       modules(
           viewModelModule,
+          datasetScopeModule,
           module {
             single<MovimientoRepository> { repository }
             single<EtiquetaRepository> { FakeEtiquetaRepository() }
@@ -320,7 +322,7 @@ private class ManagementOwnerHarness(
 
   init {
     composition.setContent {
-      KoinIsolatedContext(koin) {
+      KoinDatasetContext(koin) {
         CompositionLocalProvider(
             LocalLifecycleOwner provides activity,
             LocalViewModelStoreOwner provides activity,

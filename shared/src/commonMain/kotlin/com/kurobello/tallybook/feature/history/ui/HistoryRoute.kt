@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.feature.history.viewmodel.HistoryUiState
 import com.kurobello.tallybook.feature.history.viewmodel.HistoryViewModel
 import org.jetbrains.compose.resources.stringResource
@@ -26,7 +27,8 @@ internal fun HistoryRoute(
     onOpenTransferencia: ((String) -> Unit)? = null,
 ) {
   val label = stringResource(Res.string.unknown_category)
-  val viewModel: HistoryViewModel = koinViewModel { parametersOf(label) }
+  val viewModel: HistoryViewModel =
+      koinViewModel(scope = LocalDatasetScope.current) { parametersOf(label) }
   val state = rememberHistoryRouteState(viewModel, label)
   HistoryScreen(
       state.value,

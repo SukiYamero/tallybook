@@ -18,6 +18,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.MovimientoDateRange
 import com.kurobello.tallybook.core.model.StatisticsKey
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.navigation.DestinationModalController
 import com.kurobello.tallybook.core.ui.navigation.PrimaryModalCoordinator
 import com.kurobello.tallybook.feature.statistics.viewmodel.StatisticsActions
@@ -41,7 +42,7 @@ internal fun StatisticsRoute(
     active: Boolean,
     modifier: Modifier = Modifier,
 ) {
-  val viewModel: StatisticsViewModel = koinViewModel()
+  val viewModel: StatisticsViewModel = koinViewModel(scope = LocalDatasetScope.current)
   val state = viewModel.uiState.collectAsStateWithLifecycle()
   val uiState by state
   val controller = remember(viewModel, state) { CategoryDetailController(viewModel, state) }

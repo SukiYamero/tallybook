@@ -12,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
 import com.kurobello.tallybook.core.ui.navigation.Destination
 import com.kurobello.tallybook.core.ui.navigation.DestinationModalController
@@ -33,7 +34,7 @@ internal fun ProfileRoute(
     feedback: ManagementFeedbackQueue,
     modifier: Modifier = Modifier,
 ) {
-  val viewModel: ProfileViewModel = koinViewModel()
+  val viewModel: ProfileViewModel = koinViewModel(scope = LocalDatasetScope.current)
   val state = viewModel.uiState.collectAsStateWithLifecycle()
   val uiState by state
   val controller = remember(viewModel, state) { ProfileSheetController(viewModel, state) }

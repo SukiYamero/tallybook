@@ -28,6 +28,8 @@ import com.kurobello.tallybook.core.model.MovimientoReadCriteria
 import com.kurobello.tallybook.core.model.MovimientoSearchSnapshot
 import com.kurobello.tallybook.core.ui.state.RetainedLoadState
 import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.datasetScopeModule
+import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -69,6 +71,7 @@ internal class StatisticsViewModelGraphHostTest {
         val context = koinApplication {
           modules(
               viewModelModule,
+              datasetScopeModule,
               module {
                 single<MonedaPrincipalRepository> { StatisticsMonedaPrincipal() }
                 single<StatisticsRepository> { statistics }
@@ -130,7 +133,7 @@ private fun KoinApplication.statistics(owner: StatisticsRegistryOwner): Statisti
         vmClass = StatisticsViewModel::class,
         viewModelStore = owner.viewModelStore,
         extras = defaultExtras(owner.viewModelOwner),
-        scope = koin.scopeRegistry.rootScope,
+        scope = koin.testDatasetScope(),
     )
 
 private class StatisticsRegistryOwner(restored: SavedState?) :

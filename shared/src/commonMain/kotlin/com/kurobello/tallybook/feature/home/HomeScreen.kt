@@ -20,6 +20,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import com.kurobello.tallybook.core.ui.component.TallybookButton
 import com.kurobello.tallybook.core.ui.component.TallybookText
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.layout.TallybookScreenFrame
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import com.kurobello.tallybook.feature.driveprobe.ui.DRIVE_PROBE_TITLE
@@ -37,7 +38,7 @@ internal fun HomeRoute(
     onOpenCatalog: (() -> Unit)? = null,
     onSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    viewModel: HomeViewModel = koinViewModel(),
+    viewModel: HomeViewModel = koinViewModel(scope = LocalDatasetScope.current),
     onOpenMovimiento: ((String) -> Unit)? = null,
     onOpenAccounts: (() -> Unit)? = null,
     onOpenStatistics: (() -> Unit)? = null,
