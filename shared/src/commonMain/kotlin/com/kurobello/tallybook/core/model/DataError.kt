@@ -10,5 +10,8 @@ sealed class DataError(message: String, cause: Throwable? = null) : Exception(me
 
   class Local(cause: Throwable) : DataError("Error de almacenamiento local", cause)
 
+  /** The single retained Google dataset slot already belongs to a different dataset. */
+  class RetainedDatasetConflict : DataError("Another Google dataset is already retained")
+
   class Unknown(cause: Throwable) : DataError("Error inesperado", cause)
 }

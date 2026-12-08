@@ -102,4 +102,11 @@ enum class DataOperation(
   ACCOUNT_LINK_OBSERVE("accountLink.observe", OperationKind.READ),
   ACCOUNT_LINK_SET_GUEST("accountLink.setGuest", OperationKind.WRITE),
   ACCOUNT_LINK_SET_GOOGLE("accountLink.setGoogle", OperationKind.WRITE),
+  RETAINED_DATASET_OBSERVE("retainedDataset.observe", OperationKind.READ),
+  RETAINED_DATASET_RETAIN("retainedDataset.retain", OperationKind.WRITE),
+  RETAINED_DATASET_CLEAR_GUEST_PENDING_ERASE(
+      "retainedDataset.clearGuestPendingErase",
+      OperationKind.WRITE,
+  ),
+  RETAINED_DATASET_CLEAR("retainedDataset.clear", OperationKind.WRITE),
 }
