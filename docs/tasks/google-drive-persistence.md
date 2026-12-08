@@ -1,9 +1,10 @@
 # Google access and Drive persistence — planning draft
 
-Status: planning; confirmed product rules are recorded in the canonical business document. Remaining
-questions and native/cloud integration gates are listed below. No application implementation or Cloud
-configuration has been performed. Current committed planning baseline: `990edb8`. Review date:
-2026-10-07.
+Status: increment A (Google sign-in, Drive `appDataFolder` grant, guest choice and Profile linking) is
+implemented on branch `claude/jolly-wescoff-987d9a` and verified on the physical Xiaomi with the
+Testing OAuth client (see [Next executable increment](#next-executable-increment)).
+Increment B (dataset isolation, backup, restore, primary-device transfer) is planned below and not
+started. Confirmed product rules live in the canonical business document. Review date: 2026-12-08.
 
 ## Objective and authority
 
@@ -22,26 +23,52 @@ commit and a verified Drive backup, restart, and restore the same data on a fres
 or another authorized physical Android device.
 Deleting and Undo must be represented by the eventual backup of the current committed dataset.
 
+## Increments
+
+| Increment | Scope | State |
+| --- | --- | --- |
+| A — linking screens | First-launch onboarding (Welcome with Continue with Google / Continue as guest, then the Drive explanation and native consent), Profile entry to link later or sign out, device-scoped account link, same-bearer subject check and an isolated create/read/delete check in `appDataFolder` before the link is stored. No financial data leaves the device. | Implemented; verified on the Xiaomi with the Testing OAuth client (sign-in, consent denial and grant, `appDataFolder` check, Profile link) |
+| B — backup and restore | Guest/Google dataset isolation, revisioned snapshots, upload/verify/retention, discovery and restore, whole-copy choice, primary-device transfer, logout local-access setting, deletion pathway and Play readiness. Stages 2–4 below. | Planned |
+
+Linked-account copy is truthful per increment: in A, `profile_account_google_body` says movements
+stay only on this device and will be backed up to Drive soon. When increment B ships working backups,
+replace it in all locales with the B wording (es: "Tus movimientos se guardan en este dispositivo y se
+respaldan automáticamente en tu Drive.") — not before.
+
+Increment A code map (all under `com.kurobello.tallybook`): `core/model/auth` (account, link, grant,
+scopes, errors), `core/data/auth` (`GoogleAccessClient` native boundary, `DriveAccessVerifier`,
+`AccountLinkRepository` on the device DataStore), `core/network/google/GoogleDriveAccessVerifier`
+(Ktor), `androidMain` `AndroidGoogleAccessClient` (Credential Manager + `AuthorizationClient`, attached
+to the live Activity by `core/ui/auth/GoogleAccessHost`), `feature/onboarding/{ui,viewmodel}`,
+`AppStartupViewModel` (`Onboarding` state while the link is `Undecided`) and the Profile account card
+plus the `GoogleLink` secondary destination. iOS binds an unavailable client, so it skips onboarding
+and stays guest-only until its own increment. The web client ID is passed with
+`-Ptallybook.google.webClientId=<id>`; a blank ID shows a setup error after tapping Google.
+
 ## Repository evidence and consequences
 
 | Observation | Evidence | Consequence and task owner |
 | --- | --- | --- |
-| Real local persistence and mutation flows already exist | `shared/src/commonMain/sqldelight/com/kurobello/tallybook/core/database/{Movimiento,Categoria}.sq`; `core/data/MovimientoRepositoryImpl.kt` | Extend their transaction boundary; do not rebuild movimiento management. Data owner, stage 2. |
-| One database, without account ownership | `core/database/DatabaseDriverFactory.kt`: `tallybook.db`; tables have no account discriminator | Isolate a guest dataset and one retained Google dataset, each with an owner and lifecycle; replace singleton active repository/driver binding safely. Data/session owners, stages 2 and 3. |
-| Currency preference lives in a separate store | `core/data/AppPreferencesRepositoryImpl.kt`; `core/model/AppPreferences.kt` | Restore needs a recoverable SQLDelight/DataStore handoff; a SQL transaction alone cannot restore both. Data owner, stage 2. |
-| Startup only bootstraps preferences and categories | `AppStartupViewModel.kt`; `core/data/LocalDataBootstrapper.kt`; `App.kt` | Resolve interrupted recovery, account state and initial backup selection before the normal shell opens. Session/UI owners, stages 2 and 3. |
-| Google/network dependencies are absent | `gradle/libs.versions.toml`; `shared/build.gradle.kts`; `androidApp/build.gradle.kts` | Add only the chosen authentication packages, Ktor engines and JSON integration needed here. Platform/network owners, stages 1 and 2. |
-| Android manifest has no Internet permission and enables automatic backup | `androidApp/src/main/AndroidManifest.xml` | Add network permission and explicit backup rules; copied session/device metadata must not impersonate an installation. Android owner, stages 1 and 2. |
+| Real local persistence and mutation flows exist for movimientos, transferencias, cuentas, recurrencias, presupuestos, etiquetas and categorías | `shared/src/commonMain/sqldelight/com/kurobello/tallybook/core/database/*.sq`; `core/data/*RepositoryImpl.kt` | Backup snapshots must cover every persisted table, not only movimientos. Extend their transaction boundary; do not rebuild management flows. Data owner, increment B. |
+| Rows already carry sync-ready change stamps | `core/model/ChangeStamp.kt`, `core/data/HybridChangeClock.kt`, `InstallationIdRepository` (device file, excluded from platform backup) | Reuse the installation node and stamps for snapshot revision/lineage instead of inventing a parallel revision counter. Data owner, increment B. |
+| One database, without account ownership | `core/database/DatabaseDriverFactory.kt`: `tallybook.db`; tables have no account discriminator | Isolate a guest dataset and one retained Google dataset, each with an owner and lifecycle; replace singleton active repository/driver binding safely. Data/session owners, increment B. |
+| Preferences are split between a backed-up app file and a device file | `core/data/PreferencesDataStoreFactory.kt` (`PreferencesFile.APP`/`DEVICE`), `AppPreferencesRepositoryImpl.kt`, `androidApp/src/main/res/xml/data_extraction_rules.xml` | Restore needs a recoverable SQLDelight/DataStore handoff. The account link already lives in the device file so a platform restore cannot impersonate a signed-in installation. |
+| Startup gates the shell on bootstrap and the account link | `AppStartupViewModel.kt`, `core/data/LocalDataBootstrapper.kt`, `App.kt` | Increment B adds interrupted recovery and initial backup selection to the same gate. |
+| Google/network dependencies are present for Android only | `gradle/libs.versions.toml`, `shared/build.gradle.kts` (Ktor core + Android engine, Credentials, GoogleId, Play Services Auth) | iOS needs its Ktor engine and Google SDK in its own increment. |
+| Error reporting is live | `core/reporting/*`, Sentry DSN in build config | Auth and Drive failures must never put tokens, emails or file content into reports; `DataOperation` keys carry only the operation. |
 | iOS has no Google URL callback/configuration | `iosApp/iosApp/Info.plist`; `iOSApp.swift`; `ContentView.swift` | Integrate SDK, callback routing, presenter lifecycle and restoration in the deferred iOS increment. |
-| Physical iOS runtime and Android test-runner gaps are documented | [Backlog](../backlog.md) | New target checks cannot be inferred from old compilation. Use bounded diagnosis and manual physical checks where appropriate; record unexecuted automated checks. Verification owner, stage 4. |
+| Android instrumented-test runner needs MIUI op 10021 and manual `am instrument` | `AGENTS.md` §2 | Native Google flows are verified manually on the Xiaomi; host tests cover state machines and HTTP. |
 
-Declared versions were read from the catalog: Kotlin 2.4.10, CMP 1.11.1, AGP 9.0.1, SQLDelight 2.3.2,
-Koin 4.2.2, coroutines 1.9.0 and serialization 1.7.3. Android minSdk is 31 and compile/targetSdk is 36;
-the Xcode project
-declares iOS 18.2 as deployment target. These are declared values, not a new resolved-dependency report.
-Google and Ktor versions must be selected and resolved in stage 1; the SPM bridge is an iOS-follow-up
-gate. Compatibility is not
-established by documentation alone. No unrelated dependency upgrades are authorized by this plan.
+Resolved for increment A (debug runtime classpath, read from Gradle rather than the catalog): Kotlin
+2.4.10, CMP 1.11.1, AGP 9.0.1, Koin 4.2.2, Credentials 1.6.0, GoogleId 1.2.1, Play Services Auth
+22.0.0, Ktor 3.6.0, coroutines 1.11.0 and serialization core/JSON 1.11.0 (the catalog was aligned with the version Ktor 3.6.0 pulls in). Android minSdk is 31 and
+compile/targetSdk is 36; the Xcode project declares iOS 18.2.
+
+Primary contracts: [Credentials releases](https://developer.android.com/jetpack/androidx/releases/credentials),
+[GoogleId identity fields](https://developers.google.com/identity/android-credential-manager/android/reference/com/google/android/libraries/identity/googleid/GoogleIdTokenCredential),
+[Android authorization](https://developer.android.com/identity/authorization) and
+[Ktor releases](https://ktor.io/docs/releases.html). The same-bearer UserInfo `sub` must match the
+Credential Manager `uniqueId` before any Drive request; identity-only sign-in does not prove Drive access.
 
 ## Confirmed scope and remaining decisions
 
@@ -519,6 +546,34 @@ native configuration and integration evidence. No actual Console settings were c
 | Platform automatic backup | Define Android cloud/device-transfer and iOS backup exclusions for session, operation staging and installation identity. Restored app files or surviving iOS Keychain state must not trigger an empty upload or duplicate writer identity. |
 | OAuth production readiness | Review actual scope classification and branding/verification status. Testing has user restrictions; refresh tokens issued for external Testing apps with more than basic identity scopes can expire after seven days. Treat as environment behavior, not a custom weekly-token workaround. [OAuth lifecycle](https://developers.google.com/identity/protocols/oauth2), [production policy](https://developers.google.com/identity/protocols/oauth2/production-readiness/policy-compliance). |
 
+### Maintainer handoff for the first Android Google test
+
+This is the outside action that unblocks the Google half of increment A. Play Console, production
+signing, domain support email and publication come later. The maintainer performs Console
+authentication, account verification and consent. Never send passwords, OAuth client secrets or
+downloaded credential JSON to a coding session.
+
+1. Sign in to [Google Cloud Console](https://console.cloud.google.com/) with the Google account that
+   will administer Tallybook. Inventory the existing Moneta project first. For an isolated
+   development environment use the project selector -> New project, name it `Tallybook Development`
+   and select it. Record its generated project ID; the name alone is not the project ID.
+2. APIs & Services -> Library: enable Google Drive API in the selected project.
+3. Google Auth Platform: set the app name to `Tallybook`, choose a support email and developer contact.
+   Choose External audience and keep it in Testing. In Audience, add the Google account used on the
+   Xiaomi as a test user. Do not enter fictitious privacy/terms URLs; if Console demands a page before
+   testing, keep the setup and report it so the public-page work can unblock it.
+4. Data Access: add `https://www.googleapis.com/auth/drive.appdata` and `openid`. The app requests
+   `openid` with Drive access to prove which account owns the bearer. No full-Drive scope.
+5. Clients -> Create client -> Android, name `Tallybook Android Debug`, package
+   `com.kurobello.tallybook`, SHA-1 `BC:0B:74:D7:9C:8F:FF:FA:C9:E4:59:45:12:56:E6:CC:44:72:3F:3C`
+   (this machine's `~/.android/debug.keystore`, rechecked 2026-12-08; not the future Play signing key).
+6. Create another client in the same project -> Web application, name `Tallybook Android Sign-in`,
+   with no origins or redirect URIs. Copy its **client ID** (ends in `.apps.googleusercontent.com`).
+7. Hand the web client ID to the operator. It is public configuration, not a secret; it is passed as
+   `-Ptallybook.google.webClientId=<client-id>` (or stored in `~/.gradle/gradle.properties`), then the
+   debug APK is rebuilt and installed. The maintainer selects the account and grants or cancels consent
+   on the phone.
+
 ### Google Play readiness for this feature
 
 - Inventory actual identity, financial-data, installation-ID and SDK transfers; align the privacy page,
@@ -669,8 +724,9 @@ are finalized after the integration gate. Shared mutable files have one owner pe
 ### Stage 3 — session, onboarding and backup controls
 
 - One integration owner for `AppStartupViewModel.kt`, `App.kt`, existing navigation/modal owners and DI
-  startup composition. Proposed `feature/account/{ui,viewmodel}` contains guest/account/access-mode,
-  logout-toggle, primary/transfer and backup surfaces without a full multi-profile screen.
+  startup composition. Increment A already ships Welcome/Drive onboarding in `feature/onboarding` and
+  the Profile account card; B adds access-mode, logout-toggle, primary/transfer, backup and recovery
+  surfaces there and in Profile, without a full multi-profile screen.
 - Use existing components/tokens and string resources; match current effects/state conventions.
 - Connect every successful persistence mutation to revision tracking; local success and remote status
   stay distinct. Close retained management/Search/History owners when changing/restoring datasets so
@@ -805,8 +861,9 @@ engineering hours and cannot be guaranteed.
 
 ## Next executable increment
 
-Inspect the existing Cloud project/domain/email routing and Play Console eligibility, then run stage
-1's bounded Android identity/authorization/Drive and primary-transfer/deletion proof. Its outcome settles
-compatibility, ownership, production namespaces and target access before dependent persistence/UI
-work begins. Do not create a replacement Cloud project before checking whether the existing one is
-development-only, usable for production or contains data/branding that should stay isolated.
+Increment A was verified on the Xiaomi on 2026-12-08 with the Testing OAuth client: first-launch
+Welcome, Google sign-in, consent denial ("You cancelled access") and grant, the `appDataFolder`
+create/read/delete check before the link is stored, the link surviving an app restart, signing out
+from Profile, and linking again from Profile (Back returns to Profile; an existing grant skips the
+consent screen). Build with `-Ptallybook.google.webClientId=<web client ID>`; the ID is not committed.
+Next: start increment B with the stage 1 control/deletion proof and the stage 2 data boundary.

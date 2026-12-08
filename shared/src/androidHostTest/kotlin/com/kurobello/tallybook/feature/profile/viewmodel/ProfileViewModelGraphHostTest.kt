@@ -19,6 +19,8 @@ import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.ProblemReportRepositoryImpl
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
@@ -102,6 +104,7 @@ internal class ProfileViewModelGraphHostTest {
             single<TimeZoneProvider> { TimeZoneProvider { TimeZone.UTC } }
             single<AppInfo> { AppInfo { "1.0" } }
             single<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)) { dispatcher }
+            single<AccountLinkRepository> { FakeAccountLinkRepository() }
           },
       )
     }

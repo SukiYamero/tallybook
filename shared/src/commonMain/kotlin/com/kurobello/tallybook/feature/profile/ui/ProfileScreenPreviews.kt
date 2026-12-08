@@ -8,6 +8,7 @@ import com.kurobello.tallybook.core.model.AppPreferences
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import com.kurobello.tallybook.feature.profile.viewmodel.ProfileAccount
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileActions
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileExport
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfilePreferences
@@ -22,7 +23,12 @@ private val previewPreferences =
 @Composable
 internal fun ProfileLightPreview() =
     ProfilePreview(
-        ProfileUiState(previewPreferences, appVersion = "1.0", canReportProblem = true),
+        ProfileUiState(
+            previewPreferences,
+            appVersion = "1.0",
+            canReportProblem = true,
+            account = ProfileAccount.Guest(canLink = true),
+        ),
         dark = false,
     )
 
@@ -30,7 +36,12 @@ internal fun ProfileLightPreview() =
 @Composable
 internal fun ProfileDarkPreview() =
     ProfilePreview(
-        ProfileUiState(previewPreferences, appVersion = "1.0", canReportProblem = true),
+        ProfileUiState(
+            previewPreferences,
+            appVersion = "1.0",
+            canReportProblem = true,
+            account = ProfileAccount.Google("person@example.com"),
+        ),
         dark = true,
     )
 
@@ -94,4 +105,6 @@ private object PreviewProfileActions : ProfileActions {
   override fun onExport(labels: MovimientoCsvLabels) = Unit
 
   override fun onRetry() = Unit
+
+  override fun onSignOut() = Unit
 }

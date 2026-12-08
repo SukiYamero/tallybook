@@ -16,6 +16,15 @@ detekt {
 
 val sentryDsn = providers.gradleProperty("tallybook.sentry.dsn").getOrElse("")
 
+// Public OAuth web client ID used by Credential Manager; blank builds show a setup error on
+// sign-in.
+val googleWebClientId =
+    providers.gradleProperty("tallybook.google.webClientId").getOrElse("").also { id ->
+      require(id.all { it.isLetterOrDigit() || it in ".-_" }) {
+        "tallybook.google.webClientId must be an OAuth client ID"
+      }
+    }
+
 // Debug builds send nothing unless `-Ptallybook.sentry.debug=true` is passed for a device check.
 val sentryInDebug =
     providers.gradleProperty("tallybook.sentry.debug").map(String::toBoolean).getOrElse(false)
@@ -39,6 +48,7 @@ android {
     versionCode = 1
     versionName = "1.0"
     buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
+    buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
   }
   packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
   buildTypes {

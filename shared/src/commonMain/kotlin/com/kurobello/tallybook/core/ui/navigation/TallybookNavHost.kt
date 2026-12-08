@@ -199,8 +199,9 @@ private fun PrimaryRoute(
             feedback = feedback,
         )
     UiCatalog -> UiCatalogRoute()
-    Categories -> CategoriesDestination(navigator)
-    Tags -> TagsDestination(navigator)
+    Categories,
+    Tags,
+    GoogleLink -> ProfileSecondaryDestination(destination, navigator)
     Accounts -> AccountsDestination(navigator, openers.transfer)
     Recurrentes -> RecurrentesDestination(navigator, feedback)
     Presupuestos -> PresupuestosDestination(navigator)
@@ -262,6 +263,7 @@ internal fun primaryContentKey(destination: Destination): String =
       UiCatalog -> "ui-catalog"
       Categories -> "secondary-categories"
       Tags -> "secondary-tags"
+      GoogleLink -> "secondary-google-link"
       Accounts -> "secondary-accounts"
       Recurrentes -> "secondary-recurrentes"
       Presupuestos -> "secondary-presupuestos"
@@ -278,6 +280,7 @@ internal fun destinationName(destination: Destination): String =
       UiCatalog -> "ui-catalog"
       Categories -> "categories"
       Tags -> "tags"
+      GoogleLink -> "google-link"
       Accounts -> "accounts"
       Recurrentes -> "recurrentes"
       Presupuestos -> "presupuestos"

@@ -6,13 +6,26 @@ import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
 import com.kurobello.tallybook.feature.accounts.ui.AccountsRoute
 import com.kurobello.tallybook.feature.budgets.ui.BudgetsRoute
 import com.kurobello.tallybook.feature.categories.ui.CategoriesRoute
+import com.kurobello.tallybook.feature.onboarding.ui.OnboardingRoute
+import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingEntry
 import com.kurobello.tallybook.feature.recurrentes.ui.RecurrentesRoute
 import com.kurobello.tallybook.feature.tags.ui.TagsRoute
 import com.kurobello.tallybook.feature.transfers.ui.recentTransferenciasContent
 import com.kurobello.tallybook.feature.transfers.viewmodel.TransferEntry
 
+/** Secondaries that only open over Profile. */
 @Composable
-internal fun CategoriesDestination(navigator: PrimaryNavigator) {
+internal fun ProfileSecondaryDestination(destination: Destination, navigator: PrimaryNavigator) {
+  when (destination) {
+    Categories -> CategoriesDestination(navigator)
+    Tags -> TagsDestination(navigator)
+    GoogleLink -> OnboardingRoute(entry = OnboardingEntry.Profile, onFinished = navigator::back)
+    else -> Unit
+  }
+}
+
+@Composable
+private fun CategoriesDestination(navigator: PrimaryNavigator) {
   CategoriesRoute(
       modals = navigator.modals,
       active = navigator.state.secondary == Categories,
@@ -22,7 +35,7 @@ internal fun CategoriesDestination(navigator: PrimaryNavigator) {
 }
 
 @Composable
-internal fun TagsDestination(navigator: PrimaryNavigator) {
+private fun TagsDestination(navigator: PrimaryNavigator) {
   TagsRoute(
       modals = navigator.modals,
       active = navigator.state.secondary == Tags,

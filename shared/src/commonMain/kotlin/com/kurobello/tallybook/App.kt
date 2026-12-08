@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.reporting.ErrorReporting
+import com.kurobello.tallybook.core.ui.auth.GoogleAccessHost
 import com.kurobello.tallybook.core.ui.component.TallybookLoadingState
 import com.kurobello.tallybook.core.ui.component.TallybookRotateNotice
 import com.kurobello.tallybook.core.ui.component.TallybookViewportOverlayHost
@@ -25,6 +26,8 @@ import com.kurobello.tallybook.core.ui.navigation.Home
 import com.kurobello.tallybook.core.ui.navigation.TallybookNavHost
 import com.kurobello.tallybook.core.ui.navigation.UiCatalog
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import com.kurobello.tallybook.feature.onboarding.ui.OnboardingRoute
+import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingEntry
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -41,6 +44,7 @@ fun App(
     developmentToolsEnabled: Boolean = false,
     onThemeModeChanged: (ThemeMode) -> Unit = {},
 ) {
+  GoogleAccessHost()
   val display: AppDisplayViewModel = koinViewModel()
   val settings by display.settings.collectAsStateWithLifecycle()
   val resolved = settings
@@ -85,6 +89,8 @@ private fun AppStartupContent(
   val reporting: ErrorReporting = koinInject()
   when (uiState) {
     AppStartupUiState.Initializing -> StartupLoading()
+    AppStartupUiState.Onboarding ->
+        OnboardingRoute(entry = OnboardingEntry.FirstLaunch, onFinished = {})
     AppStartupUiState.Ready ->
         TallybookNavHost(
             startDestination = startDestinationFor(launchMode),

@@ -9,6 +9,8 @@ import com.kurobello.tallybook.core.data.FakeTransferenciaRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
+import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
+import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.RepositoryExportSource
@@ -36,6 +38,7 @@ import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.Transferencia
+import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
 import com.kurobello.tallybook.core.ui.feedback.ManagementSubject
@@ -61,6 +64,35 @@ import kotlinx.datetime.TimeZone
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProfileViewModelTest {
+  @Test
+  fun accountCardFollowsTheStoredLinkAndSignOutReturnsToGuest() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), accountLinks = links)
+    runCurrent()
+    assertEquals(ProfileAccount.Google(TEST_GOOGLE_ACCOUNT.email), vm.uiState.value.account)
+
+    vm.onSignOut()
+    runCurrent()
+
+    assertEquals(ProfileAccount.Guest(canLink = true), vm.uiState.value.account)
+  }
+
+  @Test
+  fun failedSignOutKeepsTheAccountAndShowsTheError() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    links.signOutResult = { DataOutcome.Failure(DataError.Local(IllegalStateException())) }
+    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), accountLinks = links)
+    runCurrent()
+
+    vm.onSignOut()
+    runCurrent()
+
+    assertEquals(
+        ProfileAccount.Google(TEST_GOOGLE_ACCOUNT.email, signOutFailed = true),
+        vm.uiState.value.account,
+    )
+  }
+
   @Test
   fun selectingAnotherCurrencyPersistsItAndRendersTheStoredValue() = runTest {
     val preferences = FakePreferences(AppPreferences(Moneda.COP))
@@ -680,6 +712,7 @@ private fun TestScope.profileViewModel(
     transferencias: FakeTransferenciaRepository = FakeTransferenciaRepository(cuentas),
     reports: FakeProblemReports = FakeProblemReports(),
     canSendReports: Boolean = true,
+    accountLinks: FakeAccountLinkRepository = FakeAccountLinkRepository(),
 ): ProfileViewModel {
   val clock =
       object : Clock {
@@ -709,6 +742,7 @@ private fun TestScope.profileViewModel(
               send = reports.sender::send,
           ),
       appInfo = { "2.1.0" },
+      accountLinks = accountLinks,
       computationDispatcher = StandardTestDispatcher(testScheduler),
       scope = backgroundScope,
   )
