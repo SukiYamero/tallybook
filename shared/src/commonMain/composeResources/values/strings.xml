@@ -64,6 +64,7 @@
     <string name="retry">Reintentar</string>
 
     <string name="home_balance">Balance total</string>
+    <string name="home_today_expenses">Hoy gastaste %1$s</string>
     <string name="home_income">Ingresos</string>
     <string name="home_expenses">Gastos</string>
     <string name="home_recent">Movimientos recientes</string>

@@ -254,7 +254,7 @@ class HomeViewModelTest {
     runCurrent()
 
     assertEquals(2, preferences.subscriptionCount)
-    assertEquals(2, movimientos.summarySubscriptions)
+    assertEquals(4, movimientos.summarySubscriptions)
     assertEquals(2, movimientos.recentSubscriptions)
     assertEquals(2, categorias.subscriptionCount)
     assertNull(viewModel.uiState.value.error)
@@ -488,10 +488,114 @@ class HomeViewModelTest {
     runCurrent()
 
     assertEquals(
-        listOf(Moneda.COP to MovimientoDateRange(LocalDate(2026, 9, 1), LocalDate(2026, 9, 30))),
+        listOf(
+            Moneda.COP to MovimientoDateRange(LocalDate(2026, 9, 1), LocalDate(2026, 9, 30)),
+            Moneda.COP to MovimientoDateRange(LocalDate(2026, 9, 30), LocalDate(2026, 9, 30)),
+        ),
         movimientos.summaryRanges,
     )
     assertEquals(summary(Moneda.COP), vm.uiState.value.summary)
+  }
+
+  @Test
+  fun todayGastosAreTheCivilDaysGastosNotTheMonths() = runTest {
+    val movimientos =
+        FakeMovimientoRepository(
+            recent = DataOutcome.Success(emptyList()),
+            summary = DataOutcome.Success(summary(Moneda.COP)),
+        )
+    movimientos.emitSummary(
+        OCTOBER_24_RANGE,
+        DataOutcome.Success(MovimientoSummary(Money(0, Moneda.COP), Money(80, Moneda.COP))),
+    )
+    val vm =
+        createViewModel(
+            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            movimientos,
+            FakeCategoriaRepository(DataOutcome.Success(emptyList())),
+            backgroundScope,
+        )
+    runCurrent()
+
+    assertEquals(Money(80, Moneda.COP), vm.uiState.value.todayGastos)
+    assertEquals(summary(Moneda.COP), vm.uiState.value.summary)
+  }
+
+  @Test
+  fun todayGastosAreZeroWhenTheDayHasNoGasto() = runTest {
+    val movimientos =
+        FakeMovimientoRepository(
+            recent = DataOutcome.Success(emptyList()),
+            summary = DataOutcome.Success(summary(Moneda.COP)),
+        )
+    movimientos.emitSummary(
+        OCTOBER_24_RANGE,
+        DataOutcome.Success(HomeUiState.emptySummary(Moneda.COP)),
+    )
+    val vm =
+        createViewModel(
+            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            movimientos,
+            FakeCategoriaRepository(DataOutcome.Success(emptyList())),
+            backgroundScope,
+        )
+    runCurrent()
+
+    assertNull(vm.uiState.value.error)
+    assertEquals(Money(0, Moneda.COP), vm.uiState.value.content.cachedValue?.todayGastos)
+  }
+
+  @Test
+  fun aFailedTodayReadIsAHomeError() = runTest {
+    val failure = DataError.Local(IllegalStateException())
+    val movimientos =
+        FakeMovimientoRepository(
+            recent = DataOutcome.Success(emptyList()),
+            summary = DataOutcome.Success(summary(Moneda.COP)),
+        )
+    movimientos.emitSummary(OCTOBER_24_RANGE, DataOutcome.Failure(failure))
+    val vm =
+        createViewModel(
+            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            movimientos,
+            FakeCategoriaRepository(DataOutcome.Success(emptyList())),
+            backgroundScope,
+        )
+    runCurrent()
+
+    assertEquals(failure, vm.uiState.value.error)
+  }
+
+  @Test
+  fun resumingOnANewDayReadsThatDay() = runTest {
+    val clock = MutableClock(Instant.parse("2026-10-24T23:00:00Z"))
+    val movimientos =
+        FakeMovimientoRepository(
+            recent = DataOutcome.Success(emptyList()),
+            summary = DataOutcome.Success(summary(Moneda.COP)),
+        )
+    val vm =
+        createViewModel(
+            FakePreferencesRepository(readyPreferences(Moneda.COP)),
+            movimientos,
+            FakeCategoriaRepository(DataOutcome.Success(emptyList())),
+            backgroundScope,
+            today = today(clock),
+        )
+    runCurrent()
+    assertTrue(movimientos.summaryRanges.any { it.second == OCTOBER_24_RANGE })
+
+    clock.now = Instant.parse("2026-10-25T01:00:00Z")
+    vm.onResume()
+    runCurrent()
+
+    val october25 = LocalDate(2026, 10, 25)
+    assertTrue(
+        movimientos.summaryRanges.takeLast(2).any {
+          it.second == MovimientoDateRange(october25, october25)
+        }
+    )
+    assertFalse(vm.uiState.value.isLoading)
   }
 
   @Test
@@ -511,15 +615,16 @@ class HomeViewModelTest {
             today = today(clock),
         )
     runCurrent()
-    assertEquals(OCTOBER, movimientos.summaryRanges.last().second)
+    assertTrue(movimientos.summaryRanges.any { it.second == OCTOBER })
 
     clock.now = Instant.parse("2026-11-01T12:00:00Z")
     vm.onResume()
     runCurrent()
 
-    assertEquals(
-        MovimientoDateRange(LocalDate(2026, 11, 1), LocalDate(2026, 11, 30)),
-        movimientos.summaryRanges.last().second,
+    assertTrue(
+        movimientos.summaryRanges.takeLast(2).any {
+          it.second == MovimientoDateRange(LocalDate(2026, 11, 1), LocalDate(2026, 11, 30))
+        }
     )
     assertFalse(vm.uiState.value.isLoading)
   }
@@ -930,6 +1035,8 @@ class HomeViewModelTest {
 
     private val recentValues = MutableStateFlow(recent)
     private val summaryValues = MutableStateFlow(summary)
+    private val rangeSummaryValues =
+        mutableMapOf<MovimientoDateRange, MutableStateFlow<DataOutcome<MovimientoSummary>?>>()
     val recentRequests = mutableListOf<Pair<Moneda, Int>>()
     var insertCalls = 0
       private set
@@ -973,7 +1080,7 @@ class HomeViewModelTest {
     ): Flow<DataOutcome<MovimientoSummary>> = flow {
       summaryRanges += moneda to range
       summarySubscriptions += 1
-      emitAll(summaryValues.filterNotNull())
+      emitAll((rangeSummaryValues[range] ?: summaryValues).filterNotNull())
     }
 
     override fun observeCategoryHistory(limit: Int): Flow<DataOutcome<List<CategoryHistoryRow>>> =
@@ -1010,6 +1117,11 @@ class HomeViewModelTest {
 
     fun emitSummary(value: DataOutcome<MovimientoSummary>) {
       summaryValues.value = value
+    }
+
+    /** Answers [range] with [value] instead of the shared summary. */
+    fun emitSummary(range: MovimientoDateRange, value: DataOutcome<MovimientoSummary>) {
+      rangeSummaryValues.getOrPut(range) { MutableStateFlow(null) }.value = value
     }
 
     fun awaitNextSummary() {
@@ -1049,6 +1161,7 @@ class HomeViewModelTest {
   private companion object {
     val OCTOBER = MovimientoDateRange(LocalDate(2026, 10, 1), LocalDate(2026, 10, 31))
     val OCTOBER_24 = LocalDate(2026, 10, 24)
+    val OCTOBER_24_RANGE = MovimientoDateRange(OCTOBER_24, OCTOBER_24)
 
     /**
      * October up to the 24th in COP: every gasto falls on the 1st, so the pace projects the month

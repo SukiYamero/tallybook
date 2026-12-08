@@ -16,10 +16,11 @@ class HomeLoadingPreviewActivity : ComponentActivity() {
     val empty =
         HomeUiState.ready(
             HomeContent(
-                HomeUiState.emptySummary(Moneda.USD),
-                emptyList(),
-                emptyMap(),
-                Money(0, Moneda.USD),
+                summary = HomeUiState.emptySummary(Moneda.USD),
+                recent = emptyList(),
+                categoriasById = emptyMap(),
+                totalBalance = Money(0, Moneda.USD),
+                todayGastos = Money(0, Moneda.USD),
             )
         )
     val state =
