@@ -2,11 +2,10 @@ package com.kurobello.tallybook.feature.budgets.viewmodel
 
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakePresupuestoRepository
 import com.kurobello.tallybook.core.data.MutableClock
 import com.kurobello.tallybook.core.data.TimeZoneProvider
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.BudgetMonth
 import com.kurobello.tallybook.core.model.BudgetStatus
 import com.kurobello.tallybook.core.model.Cuenta
@@ -22,7 +21,6 @@ import com.kurobello.tallybook.core.model.budgetStatus
 import com.kurobello.tallybook.core.text.AmountInputError
 import com.kurobello.tallybook.core.ui.state.RetainedLoadState
 import com.kurobello.tallybook.feature.movimientos.viewmodel.AddFakeCategorias
-import com.kurobello.tallybook.feature.movimientos.viewmodel.AddFakePreferences
 import com.kurobello.tallybook.feature.movimientos.viewmodel.COP_CASH
 import com.kurobello.tallybook.feature.movimientos.viewmodel.addTestCategoria
 import com.kurobello.tallybook.feature.movimientos.viewmodel.testCuenta
@@ -294,6 +292,14 @@ class BudgetsViewModelTest {
   }
 
   @Test
+  fun aMissingPrimaryMonedaLeavesItUnsetAndTheContentLoaded() = runTest {
+    val f = fixture(primary = null)
+
+    assertNull(f.state().primaryMoneda)
+    assertIs<RetainedLoadState.Ready<*>>(f.state().content)
+  }
+
+  @Test
   fun viewMovementsSearchesTheCurrentMonthOnlyOnceTheSheetHides() = runTest {
     val f = fixture()
     val effects = mutableListOf<BudgetsEffect>()
@@ -435,7 +441,7 @@ class BudgetsViewModelTest {
 
   private fun TestScope.fixture(
       cuentas: List<Cuenta> = listOf(COP_CASH),
-      primary: Moneda = Moneda.COP,
+      primary: Moneda? = Moneda.COP,
   ): Fixture {
     val today = LocalDate(2026, 11, 15)
     val repository =
@@ -454,10 +460,7 @@ class BudgetsViewModelTest {
             cuentas = FakeCuentaRepository(cuentas),
             categorias =
                 AddFakeCategorias(DataOutcome.Success(listOf(addTestCategoria("cat_food")))),
-            preferences =
-                AddFakePreferences(
-                    DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(primary)))
-                ),
+            monedaPrincipal = FakeMonedaPrincipalRepository(primary),
             today = CivilToday(clock, TimeZoneProvider { TimeZone.UTC }),
             scope = backgroundScope,
         )

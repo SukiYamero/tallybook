@@ -2,10 +2,10 @@ package com.kurobello.tallybook.feature.budgets.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.CuentaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.PresupuestoRepository
 import com.kurobello.tallybook.core.model.BudgetMonth
 import com.kurobello.tallybook.core.model.BudgetState
@@ -16,7 +16,7 @@ import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.MovimientoDateRange
 import com.kurobello.tallybook.core.model.PresupuestoWrite
 import com.kurobello.tallybook.core.model.monedas
-import com.kurobello.tallybook.core.model.primaryMoneda
+import com.kurobello.tallybook.core.model.requirePrimaryMoneda
 import com.kurobello.tallybook.core.text.AmountInputResult
 import com.kurobello.tallybook.core.text.parseAmountInput
 import com.kurobello.tallybook.core.text.reformatAmountInput
@@ -44,7 +44,7 @@ internal class BudgetsViewModel(
     private val presupuestos: PresupuestoRepository,
     cuentas: CuentaRepository,
     categorias: CategoriaRepository,
-    preferences: AppPreferencesRepository,
+    monedaPrincipal: MonedaPrincipalRepository,
     private val today: CivilToday,
     scope: CoroutineScope? = null,
 ) : ViewModel(), BudgetsActions {
@@ -74,7 +74,7 @@ internal class BudgetsViewModel(
         uiState.update { it.copy(categorias = live) }
       }
     }
-    val primaryMoneda = preferences.preferences.map { it.primaryMoneda() }
+    val primaryMoneda = monedaPrincipal.monedaPrincipal.map { it.requirePrimaryMoneda() }
     coroutineScope.launch {
       primaryMoneda.collect { outcome ->
         if (outcome is DataOutcome.Success) {

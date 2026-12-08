@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.AppInfo
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CivilToday
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
@@ -33,8 +34,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -92,6 +93,7 @@ internal class ProfileProblemReportDependencies(
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ProfileViewModel(
     private val preferencesRepository: AppPreferencesRepository,
+    private val monedaPrincipal: MonedaPrincipalRepository,
     private val export: ProfileExportDependencies,
     private val problemReport: ProfileProblemReportDependencies,
     appInfo: AppInfo,
@@ -125,8 +127,11 @@ internal class ProfileViewModel(
     coroutineScope.launch {
       retryRequests
           .flatMapLatest {
-            preferencesRepository.preferences
-                .map { it.toProfilePreferences() }
+            combine(preferencesRepository.preferences, monedaPrincipal.monedaPrincipal) {
+                    preferences,
+                    moneda ->
+                  toProfilePreferences(preferences, moneda)
+                }
                 .onStart { emit(ProfilePreferences.Loading) }
           }
           .collect { preferences ->
@@ -172,7 +177,7 @@ internal class ProfileViewModel(
   override fun onSelectCurrency(moneda: Moneda) {
     val stored = selectFromSheet(ProfileSheetKind.CURRENCY) ?: return
     if (moneda == stored.monedaPrincipal) return
-    write(ProfileSetting.CURRENCY) { preferencesRepository.setMonedaPrincipal(moneda) }
+    write(ProfileSetting.CURRENCY) { monedaPrincipal.set(moneda) }
   }
 
   override fun onSelectLanguage(appLocale: AppLocale?) {
@@ -319,15 +324,15 @@ internal class ProfileViewModel(
       }
 }
 
-private fun DataOutcome<AppPreferencesState>.toProfilePreferences(): ProfilePreferences =
-    when (this) {
-      is DataOutcome.Success ->
-          when (val state = data) {
-            is AppPreferencesState.Ready -> ProfilePreferences.Ready(state.value)
-            AppPreferencesState.Uninitialized -> ProfilePreferences.Unavailable
-          }
-      is DataOutcome.Failure -> ProfilePreferences.Unavailable
-    }
+private fun toProfilePreferences(
+    device: DataOutcome<AppPreferencesState>,
+    moneda: DataOutcome<Moneda?>,
+): ProfilePreferences {
+  val state = (device as? DataOutcome.Success)?.data as? AppPreferencesState.Ready
+  val primary = (moneda as? DataOutcome.Success)?.data
+  return if (state == null || primary == null) ProfilePreferences.Unavailable
+  else ProfilePreferences.Ready(state.value.copy(monedaPrincipal = primary))
+}
 
 // An unreadable link reads as guest, as startup treats it.
 private fun DataOutcome<AccountLink>.toProfileAccount(googleAvailable: Boolean): ProfileAccount =

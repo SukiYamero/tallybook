@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.CategoriaRepositoryImpl
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
@@ -91,6 +92,7 @@ internal class CategoriesViewModelGraphHostTest {
           entryModule,
           module {
             single<AppPreferencesRepository> { preferences }
+            single<MonedaPrincipalRepository> { monedaPrincipal }
             single<EtiquetaRepository> { FakeEtiquetaRepository() }
             single<CategoriaRepository> { categorias }
           },

@@ -5,7 +5,9 @@ import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakeTransferenciaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
@@ -54,6 +56,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -96,7 +99,8 @@ class ProfileViewModelTest {
   @Test
   fun selectingAnotherCurrencyPersistsItAndRendersTheStoredValue() = runTest {
     val preferences = FakePreferences(AppPreferences(Moneda.COP))
-    val vm = profileViewModel(preferences)
+    val monedas = FakeMonedaPrincipalRepository(Moneda.COP)
+    val vm = profileViewModel(preferences, monedaPrincipal = monedas)
     runCurrent()
     assertEquals(Moneda.COP, vm.uiState.value.stored?.monedaPrincipal)
     assertEquals("2.1.0", vm.uiState.value.appVersion)
@@ -113,7 +117,8 @@ class ProfileViewModelTest {
     assertFalse(vm.uiState.value.canEdit)
     runCurrent()
 
-    assertEquals(listOf<Any?>(Moneda.USD), preferences.writes)
+    assertEquals(Moneda.USD, monedas.stored)
+    assertTrue(preferences.writes.isEmpty())
     assertEquals(Moneda.USD, vm.uiState.value.stored?.monedaPrincipal)
     assertNull(vm.uiState.value.pendingWrite)
     vm.onSheetHidden()
@@ -244,11 +249,42 @@ class ProfileViewModelTest {
   }
 
   @Test
-  fun uninitializedPreferencesAreUnavailable() = runTest {
-    val vm = profileViewModel(FakePreferences(null))
+  fun aMissingCurrencyIsUnavailable() = runTest {
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences(Moneda.COP)),
+            monedaPrincipal = FakeMonedaPrincipalRepository(null),
+        )
     runCurrent()
     assertEquals(ProfilePreferences.Unavailable, vm.uiState.value.preferences)
     assertFalse(vm.uiState.value.canEdit)
+  }
+
+  @Test
+  fun anUnreadableCurrencyIsUnavailableUntilItCanBeRead() = runTest {
+    val monedas = UnreadableMonedaPrincipal()
+    val vm =
+        profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), monedaPrincipal = monedas)
+    runCurrent()
+    assertEquals(ProfilePreferences.Unavailable, vm.uiState.value.preferences)
+    assertFalse(vm.uiState.value.canEdit)
+
+    monedas.readable.value = true
+    runCurrent()
+    assertEquals(Moneda.COP, vm.uiState.value.stored?.monedaPrincipal)
+  }
+
+  @Test
+  fun aFailedCurrencyWriteIsShownOnTheCurrencyAndKeepsTheStoredValue() = runTest {
+    val monedas = RejectingSetMonedaPrincipal(FakeMonedaPrincipalRepository(Moneda.COP))
+    val vm =
+        profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), monedaPrincipal = monedas)
+    runCurrent()
+    assertTrue(vm.onOpenSheet(ProfileSheetKind.CURRENCY))
+    vm.onSelectCurrency(Moneda.USD)
+    runCurrent()
+    assertEquals(ProfileSetting.CURRENCY, vm.uiState.value.failedWrite)
+    assertEquals(Moneda.COP, vm.uiState.value.stored?.monedaPrincipal)
   }
 
   @Test
@@ -704,7 +740,7 @@ private fun transferencia(id: String, descripcion: String) =
     )
 
 private fun TestScope.profileViewModel(
-    preferences: AppPreferencesRepository,
+    preferences: FakePreferences,
     movimientos: ProfileFakeMovimientos = ProfileFakeMovimientos(),
     sharer: FakeSharer = FakeSharer(),
     etiquetas: FakeEtiquetaRepository = FakeEtiquetaRepository(),
@@ -713,6 +749,8 @@ private fun TestScope.profileViewModel(
     reports: FakeProblemReports = FakeProblemReports(),
     canSendReports: Boolean = true,
     accountLinks: FakeAccountLinkRepository = FakeAccountLinkRepository(),
+    monedaPrincipal: MonedaPrincipalRepository =
+        FakeMonedaPrincipalRepository(preferences.initialMoneda),
 ): ProfileViewModel {
   val clock =
       object : Clock {
@@ -720,6 +758,7 @@ private fun TestScope.profileViewModel(
       }
   return ProfileViewModel(
       preferencesRepository = preferences,
+      monedaPrincipal = monedaPrincipal,
       export =
           ProfileExportDependencies(
               source =
@@ -773,8 +812,29 @@ private class FakeProblemReports(
   }
 }
 
+private class UnreadableMonedaPrincipal : MonedaPrincipalRepository {
+  val readable = MutableStateFlow(false)
+
+  override val monedaPrincipal: Flow<DataOutcome<Moneda?>> = readable.map {
+    if (it) DataOutcome.Success(Moneda.COP)
+    else DataOutcome.Failure(DataError.Local(IllegalStateException()))
+  }
+
+  override suspend fun initialize(initial: suspend () -> Moneda): DataOutcome<Unit> =
+      error("Not used by the profile")
+
+  override suspend fun set(moneda: Moneda): DataOutcome<Unit> = error("Not used by the profile")
+}
+
+private class RejectingSetMonedaPrincipal(private val delegate: MonedaPrincipalRepository) :
+    MonedaPrincipalRepository by delegate {
+  override suspend fun set(moneda: Moneda): DataOutcome<Unit> =
+      DataOutcome.Failure(DataError.Local(IllegalStateException()))
+}
+
 private class FakePreferences(initial: AppPreferences?) : AppPreferencesRepository {
   private val stored = MutableStateFlow(initial)
+  val initialMoneda: Moneda? = initial?.monedaPrincipal
   val writes = mutableListOf<Any?>()
   var nextWrite: CompletableDeferred<DataOutcome<Unit>>? = null
   var failNextRead = false
@@ -798,8 +858,8 @@ private class FakePreferences(initial: AppPreferences?) : AppPreferencesReposito
   override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
 
-  override suspend fun setMonedaPrincipal(moneda: Moneda) =
-      write(moneda) { it.copy(monedaPrincipal = moneda) }
+  override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> =
+      error("The currency is written through MonedaPrincipalRepository")
 
   override suspend fun setThemeMode(themeMode: ThemeMode) =
       write(themeMode) { it.copy(themeMode = themeMode) }
