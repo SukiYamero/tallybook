@@ -1,6 +1,6 @@
 # Error reporting — design
 
-Status: approved.
+Status: delivered.
 
 ## Intent
 

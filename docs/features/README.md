@@ -22,7 +22,7 @@ accepted scope, integration details and verification boundaries.
 | Several movimientos in one sentence | DONE | [Add movimiento](add-movimiento.md) |
 | Learning from corrections | DONE | [Add movimiento](add-movimiento.md) |
 | Budgets | DONE | [Budgets](budgets.md) |
-| Error reporting | IN_PROGRESS | [Error reporting](error-reporting.md) |
+| Error reporting | DONE | [Error reporting](error-reporting.md) |
 
 ## Status rules
 

@@ -45,16 +45,13 @@ Host tests cover which failures are reported, the hold-until-resolved queue, onc
 the switch, failed preference reads, the scrub, cached-envelope deletion, and the feedback limit across
 a day change. No test reaches the network.
 
-Pending: physical-device acceptance on the Xiaomi with the real DSN and `-Ptallybook.sentry.debug=true`.
+Accepted by the user on the Xiaomi M2012K11AG with the real DSN and `-Ptallybook.sentry.debug=true`:
+a shell-forced crash arrived as a fatal issue; a movimiento save forced to fail by a database trigger
+whose message held a título and a monto arrived as `movimiento.create`, critical, with that message
+replaced and only app breadcrumbs; two problem reports arrived as user feedback and the third was
+refused in the app; with the switch off neither a crash nor a failed save arrived; SDK
+initialization off the main thread did not crash the app; the new-issue email alert reached the team
+address.
 
-- [ ] A forced crash arrives.
-- [ ] A failed movimiento creation arrives as `movimiento.create`, critical, with breadcrumbs and no
-  user values.
-- [ ] Two problem reports arrive and the third is refused.
-- [ ] The second problem report of the day also notifies the team (feedback notifications), not only
-  the first new issue.
-- [ ] With the switch off nothing arrives.
-- [ ] SDK initialization off the main thread does not crash the app.
-- [ ] Envelopes already queued before turning the switch off may still leave.
-
-Not covered: iOS runtime.
+Not covered: whether every problem report (not only the first issue) notifies the team, envelopes
+already queued in the transport when the switch is turned off, and iOS runtime.

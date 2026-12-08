@@ -145,6 +145,15 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
 
 ## Baja
 
+- **Error reporting follow-ups** — Production repositories default `failures` to
+  `DataFailureReporter.None`, so a DI binding that drops `failures = get()` silently stops reporting
+  (the Koin test covers Movimiento, Transferencia and Recurrencia only). The "Enviar reportes de
+  errores" switch still shows where the sink is a no-op (iOS, builds without a DSN). Events beyond the
+  50-event hold queue during a slow first start are dropped. See [Error reporting](features/error-reporting.md).
+
+- **Flaky `AccountsViewModelTest`** — Failed once in a full host run and passed on rerun; the failure
+  pointed at a Koin scope leaking from `LocalDataBootstrapper`.
+
 - **Search query-change scroll** — `SearchRoute` resets the list with `scrollToItem(0)` when the
   query changes; like the first-entry focus bug, it can wait forever if the list was never measured
   (a restored Search showing a changed query). Switch it to `requestScrollToItem(0)`.
