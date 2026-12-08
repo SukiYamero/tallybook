@@ -8,7 +8,8 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
 
 1. Accesibilidad y verificaciones pendientes en Android → *Accounts acceptance gaps*, *Management
    and Statistics accessibility*, *Profile polish*, *Budgets follow-ups* (TalkBack).
-2. Google login + backup en Drive → [plan](tasks/google-drive-persistence.md).
+2. Google + Drive, entrega B (backup y restore; la vinculación A ya está en `main`) →
+   [plan](tasks/google-drive-persistence.md), *Google linking follow-ups*.
 3. Avisos de recurrentes por confirmar → *Producto*.
 4. Vocabulario de la frase más rico en todos los idiomas → *Richer sentence vocabulary*.
 5. Pulido chico → *Several movimientos follow-ups*, *Learning from corrections follow-ups*,
@@ -144,6 +145,11 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   `Dispatchers.Default`). Mover el test a `commonTest` requiere reescribir esa aserción.
 
 ## Baja
+
+- **Google linking follow-ups** — Signing out does not wait for a Drive authorization still in
+  flight, so a late grant could land after sign-out. `AndroidGoogleAccessClient` has no unit tests; its
+  flows were verified only by hand on the Xiaomi. The Testing OAuth client shows Google's unverified-app
+  warning and expires test-user grants after seven days until branding is verified at Play readiness.
 
 - **Error reporting follow-ups** — Production repositories default `failures` to
   `DataFailureReporter.None`, so a DI binding that drops `failures = get()` silently stops reporting

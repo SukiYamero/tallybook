@@ -27,7 +27,7 @@ Deleting and Undo must be represented by the eventual backup of the current comm
 
 | Increment | Scope | State |
 | --- | --- | --- |
-| A — linking screens | First-launch onboarding (Welcome with Continue with Google / Continue as guest, then the Drive explanation and native consent), Profile entry to link later or sign out, device-scoped account link, same-bearer subject check and an isolated create/read/delete check in `appDataFolder` before the link is stored. No financial data leaves the device. | Implemented; verified on the Xiaomi with the Testing OAuth client (sign-in, consent denial and grant, `appDataFolder` check, Profile link) |
+| A — linking screens | First-launch onboarding (Welcome with Continue with Google / Continue as guest, then the Drive explanation and native consent), Profile entry to link later or sign out, device-scoped account link, same-bearer subject check and an isolated create/read/delete check in `appDataFolder` before the link is stored. No financial data leaves the device. | Accepted and merged into `main`; verified on the Xiaomi with the Testing OAuth client (sign-in, consent denial and grant, `appDataFolder` check, Profile link) |
 | B — backup and restore | Guest/Google dataset isolation, revisioned snapshots, upload/verify/retention, discovery and restore, whole-copy choice, primary-device transfer, logout local-access setting, deletion pathway and Play readiness. Stages 2–4 below. | Planned |
 
 Linked-account copy is truthful per increment: in A, `profile_account_google_body` says movements
