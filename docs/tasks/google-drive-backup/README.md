@@ -137,8 +137,10 @@ Once taken, the accepted rules are written into
   payload as the database would accept it (types, NOT NULL, CHECK, unique keys, counts, owner, digest;
   not creation-form rules, not referential integrity the schema does not enforce), then replace every
   table in one write transaction. Encode decodes its own output before anything is uploaded.
-- Integrity: SHA-256 in the file's `appProperties`, checked on download; upload verified by the
-  response `md5Checksum`/`size`. Neither is encryption or tamper proof.
+- Integrity: SHA-256 in the file's `appProperties`, checked on download. An upload is verified by the
+  first available of: response `md5Checksum` + `size`, response `sha256Checksum` + `size`, or a
+  metadata `size` re-read plus download and SHA-256 (the device probe in
+  [stage-1/task13](stage-1/task13/task.md) selects the branch). Neither is encryption or tamper proof.
 - Size cap 5 MiB on the stored bytes (multipart limit); oversize stays local with status
   `TooLarge`. Resumable upload is a backlog item, measured first.
 
@@ -151,7 +153,12 @@ Once taken, the accepted rules are written into
 - Every cycle lists all Tallybook files of the account (normally a handful). Heads = `snapshot` files
   that no other `snapshot` names as `parent`. A device may publish only when the heads are exactly its
   acknowledged snapshot and no other dataset exists in the account (or there is no Tallybook file at
-  all and its baseline is the confirmed `Empty`). Each upload names that snapshot as `parent`. A
+  all and its baseline is the confirmed `Empty`). Each upload names that snapshot as `parent`.
+- A device whose local data is clean (revision == acknowledged) and that sees exactly one head of its
+  own dataset, other than its acknowledged one, reports Newer copy in Drive, even if its acknowledged
+  file was pruned by another device's retention: it has nothing to lose, so it is never asked to
+  choose. Choice required is only for a dirty device, several heads or another dataset's files
+  (exact table in [stage-2/task8](stage-2/task8/task.md)). A
   whole-copy choice (stage 3) leaves one head by re-kinding the others `protected`/`retired`.
 - A listing that lacks the acknowledged file is confirmed with a get-by-ID before concluding anything:
   found means listing lag (retry later), 404 means it is really gone.
@@ -168,19 +175,23 @@ Once taken, the accepted rules are written into
 - One coordinator per Google dataset session; guest sessions have none. It debounces the dataset's
   table-change notifications (about five seconds after the last one) before reading the revision, so
   a burst of edits costs one query and zero Drive requests. It also runs on shell resume
-  (`LifecycleResumeEffect`), connectivity regained and Back up now. Connectivity callbacks are hints;
+  (`LifecycleResumeEffect`), connectivity regained and Back up now. When the shell stops (ON_STOP) a
+  dirty dataset or a pending debounce is flushed at once (best effort; if the process dies, the next
+  foreground cycle uploads). Connectivity callbacks are hints;
   only a Google response proves availability.
 - Cycle (serialized by a mutex, cancellable with the session; exact steps in
-  [stage-2/task9](stage-2/task9/task.md)): token for the dataset owner (silent, `sub` checked against
+  [stage-2/task9](stage-2/task9/task.md), triggers and status in
+  [stage-2/task10](stage-2/task10/task.md)): token for the dataset owner (silent, `sub` checked against
   the owner, not the live link) → reconcile staged → list → head analysis → capture → persist staged
-  `(fileId, revision, md5)` → re-check link and session epoch → upload → verify md5/size → acknowledge
+  `(fileId, revision, digests)` → re-check link and session epoch → upload → verify (checksum chain) → acknowledge
   `(fileId, revision)` in one SQL write → prune. Revision R+1 committed during the upload stays dirty;
   only R is acknowledged. Every pause is re-evaluated by Back up now.
 - Unknown outcome (timeout, crash after upload): the persisted staged ID is reconciled on the next
-  cycle with a metadata read; matching md5 acknowledges, 404 discards it, a mismatch is deleted (staged
+  cycle with a metadata read; a matching checksum acknowledges, 404 discards it, a mismatch is deleted (staged
   is cleared only after the delete is confirmed).
 - Normal cycle budget: list, generateIds, create (returns md5/size), at most one delete = 3–4 Drive
-  requests, plus one UserInfo subject check per issued token.
+  requests, plus one UserInfo subject check per issued token; +2 (metadata, download) only if the
+  device probe shows Drive returns no checksum for `appDataFolder` files.
 - Errors: 401 invalidates the token and retries once; 429/5xx/`rateLimitExceeded` back off with
   jitter (bounded attempts, then Failed with Retry); `storageQuotaExceeded`, permission and
   configuration errors are not retried automatically. Failure never reverts or relabels a local save.
@@ -214,6 +225,9 @@ Once taken, the accepted rules are written into
 | Revision R+1 committed during upload of R | Acknowledge R only; R+1 stays dirty and uploads next | Coordinator / suspended fake upload + real SQL write |
 | Timeout or process death after Drive accepted the upload | Next cycle reconciles the staged ID: ack on md5 match, re-upload on 404; no duplicate data | Coordinator + Drive client / MockEngine + reopened DB |
 | Another device published (two heads, or head ≠ acknowledged) | Pause with Choice required (or Newer copy in Drive when local is clean); no upload, no prune | Coordinator / table-driven head fixtures |
+| Idle device whose acknowledged file was pruned by another device's retention | Clean + one newer head of this dataset → Newer copy in Drive, never Choice required; dirty → Choice required after a get-by-ID 404 | Head analysis / pruned-ancestor fixtures |
+| App sent to background with unsent edits | ON_STOP flushes at once; a killed process uploads on the next foreground | Coordinator / virtual-time trigger test + device run |
+| Drive returns no checksum, no 409 on retry, no `appProperties` query, or `clearToken` gives no fresh token | Fallback recorded in the device probe applies (download verification, metadata before retry, client-side filter, Reconnect) | Probe on the Xiaomi before stage 2 / stage-2 tests per branch |
 | Two devices associate with an empty Drive at different times | The second sees the first's files (whole-account listing) and pauses instead of creating a second dataset | Coordinator / baseline-empty fixture |
 | Sign-out or sign-in as another account mid-cycle | Token `sub` checked against the dataset owner; link and epoch re-checked before create; nothing reaches another account | Coordinator / suspended fake |
 | Device record unreadable, or a dataset file no record names | Never treated as absent; only a file marked `association = building` is ever deleted automatically | Session + association / failure-injection tests |
@@ -234,8 +248,8 @@ Once taken, the accepted rules are written into
 
 | Stage | Objective | Exit | Review |
 | --- | --- | --- | --- |
-| [1 — Dataset boundary](stage-1/tasks.md) (7 tasks) | Moneda in SQL, dataset identity and per-dataset files, `DatasetSession` + `ActiveDatasetController`, session-scoped DI and shell. Behavior unchanged for the user (guest dataset only). | Host tests prove isolation and clean switching; app behaves as today on the Xiaomi. | Sonnet boundary review, then the parent session's stage-diff review |
-| [2 — Backup from this device](stage-2/tasks.md) (11 tasks) | Snapshot model/codec/store, Google transport and Drive client, silent token, network signal, backup state and head analysis, coordinator, association, Profile status and wording. | Verified backups on the Xiaomi; round trip into a fresh DB; request counts asserted. | Sonnet boundary review, then the parent session's stage-diff review |
+| [1 — Dataset boundary](stage-1/tasks.md) (13 tasks) | Moneda in SQL, dataset identity and per-dataset files, `DatasetSession` + `ActiveDatasetController`, session-scoped DI and shell, Drive contract probe on the device. Behavior unchanged for the user (guest dataset only). | Host tests prove isolation and clean switching; app behaves as today on the Xiaomi. | Sonnet boundary review, then the parent session's stage-diff review |
+| [2 — Backup from this device](stage-2/tasks.md) (14 tasks) | Snapshot model/codec/store, Google transport and Drive client, silent token, network signal, backup state and head analysis, backup cycle, coordinator, startup selection, association and its recovery, Profile status and wording. | Verified backups on the Xiaomi; round trip into a fresh DB; request counts asserted. | Sonnet boundary review, then the parent session's stage-diff review |
 | [3 — Discovery and restore](stage-3/tasks.md) | Fresh-install discovery, preview, whole-copy choice (association and divergence), protected copy, restore. | Restore on a fresh installation or second Android device. | Parent stage-diff review |
 | [4 — Access and erasure](stage-4/tasks.md) | Sign-out local-access setting, account replacement, guest and Google erasure. | Both setting modes and erasure verified on device. | Final independent Sonnet review, then the parent session's pre-merge review |
 

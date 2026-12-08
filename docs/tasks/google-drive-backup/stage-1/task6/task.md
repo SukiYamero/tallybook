@@ -1,43 +1,49 @@
-# Stage 1 / Task 6 — Dataset Koin scope and ViewModel resolution
+# Stage 1 / Task 6 — Dataset identity and the retained-dataset record
 
-Blocks: task7. Blocked by: task2, task5.
+Blocks: task7, task8. Blocked by: nothing.
 
 ## Goal
 
-Every dataset-bound object is created inside the session scope and every shell ViewModel resolves its
-dependencies from it; nothing dataset-bound remains a global singleton.
+Typed dataset identity and the device-scoped record of the single retained Google dataset, with the
+failure semantics the association and startup flows depend on.
 
-## Context
+## Files
 
-- Today `databaseModule` (`TallybookDatabase` single) and `repositoryModule` (14 repositories,
-  bootstrapper, seed providers, export source) are global singles; `viewModelModule` declares ~20
-  `viewModel {}`; about 17 route files call `koinViewModel()`; only `App.kt` and `GoogleAccessHost`
-  call `koinInject()`.
-- `AppDisplayViewModel` takes `CategoriaRepository` + `CategorySeedProvider` to run
-  `localizeSeeded` on locale changes: it would fail to resolve once repositories are scoped.
-- Koin 4.2.2: `koinViewModel(…, scope: Scope = currentKoinScope(), …)` is stable; the `KoinScope`
-  composables are `@KoinExperimentalAPI` (architecture review, javap). Hence our own
-  `LocalDatasetScope` and explicit `scope =` at call sites.
-
-## Changes
-
-- `di/DatasetScope.kt`: `scope(named("DatasetScope")) { … }` holding the database (with `onClose`
-  closing the driver, created from the declared `Dataset` through `DatabaseDriverFactory`), every
-  repository, `MonedaPrincipalRepository`, `LocalDataBootstrapper` (its `initialMoneda` reads the
-  legacy DataStore value only for `Dataset.Guest`), seed providers that read the database, export
-  source, and the shell's `viewModel {}` declarations.
-- App-level (global) stays: dispatchers, clocks, `ChangeClock`, DataStores, `AppPreferencesRepository`
-  (device preferences only), `InstallationIdRepository`, account link, Google client, reporting,
-  locale, voice, `ActiveDatasetController`, `AppStartupViewModel`, `AppDisplayViewModel`.
-- `core/ui/dataset/LocalDatasetScope.kt`: `staticCompositionLocalOf<Scope>` with an error default;
-  every shell route resolves `koinViewModel(scope = LocalDatasetScope.current)`.
-- `AppDisplayViewModel` keeps only display settings; `localizeSeeded` moves to a session-level effect
-  wired in task7 (expose it as a small scoped `SeedLocalizer`).
-- `RepositoryModulesTest`: every scoped definition resolves inside a created scope with a declared
-  `Dataset`; none resolves from the root; `verify()` style checks where the repo already uses them.
+- Create `core/model/dataset/Dataset.kt`:
+  ```kotlin
+  @JvmInline value class DatasetId private constructor(val value: String) {
+    companion object {
+      val GUEST: DatasetId
+      fun parse(raw: String): DatasetId? // [a-z0-9-]{1,64}
+      fun random(): DatasetId            // kotlin.uuid.Uuid, lowercase, never "guest"
+    }
+  }
+  sealed interface Dataset {
+    val id: DatasetId
+    data object Guest : Dataset { override val id = DatasetId.GUEST }
+    data class Google(override val id: DatasetId, val subject: String) : Dataset // id != GUEST, subject not blank
+  }
+  ```
+  (`kotlin.jvm.JvmInline` is already used in common code by `ChangeStamp.kt`.)
+- Create `core/data/dataset/RetainedDatasetRepository.kt` + `Impl` on `PreferencesFile.DEVICE`:
+  ```kotlin
+  data class RetainedDatasetRecord(val dataset: Dataset.Google, val guestPendingErase: Boolean)
+  interface RetainedDatasetRepository {
+    val record: Flow<DataOutcome<RetainedDatasetRecord?>>
+    suspend fun retain(dataset: Dataset.Google, guestPendingErase: Boolean): DataOutcome<Unit> // one edit
+    suspend fun clearGuestPendingErase(): DataOutcome<Unit>
+    suspend fun clear(): DataOutcome<Unit> // erasure only (stage 4)
+  }
+  ```
+  `Success(null)` means the keys are absent. A read failure, or present-but-invalid keys (bad ID,
+  blank subject), is `DataOutcome.Failure` (reported via `DataFailureReporter`), never `Success(null)`.
+  `retain` fails with a typed error when a record of a different subject exists; same subject and ID is
+  idempotent.
+- Binding in an app-level module (`di/AccountLinkModule.kt` or a new `di/DatasetModule.kt`).
+- Tests: `DatasetIdTest` (accepts/rejects, no separators, random never guest), repository tests
+  (absent → null, invalid → failure, IO failure → failure, retain + flag atomic in one edit, other
+  owner refused, idempotent same owner).
 
 ## Checks
 
-Full `:shared:testAndroidHostTest`, detekt, ktfmtCheck, `:androidApp:assembleDebug`,
-`:shared:compileKotlinIosArm64`. The app is not runnable until task7 wires the shell; keep both tasks
-on the same branch and do not install between them.
+detekt, ktfmtCheck, targeted host tests, `:shared:compileKotlinIosArm64`.

@@ -1,34 +1,48 @@
 # Stage 1 — Dataset boundary
 
 Objective: make "which dataset is open" an explicit, owned, switchable thing before anything is
-uploaded. The user-visible app is unchanged at the end of this stage: only the guest dataset exists,
-and it is today's `tallybook.db`. Architecture and rules: [README](../README.md#architecture).
-Execution rules (Sonnet, high effort, one task per subagent, checkpoints):
-[README](../README.md#execution-rules).
+uploaded, and prove on the device the Drive behaviors stage 2 builds on. The user-visible app is
+unchanged at the end of this stage: only the guest dataset exists, and it is today's `tallybook.db`.
+Architecture: [README](../README.md#architecture). Execution rules (Sonnet, high effort, one task per
+subagent, checkpoints): [README](../README.md#execution-rules).
+
+Every task ends with an installable, working app (the branch stays bisectable): transitional bridges
+are named in the task that adds them and the task that removes them.
 
 | Task | Unit | Blocked by |
 | --- | --- | --- |
-| [task1](task1/task.md) | `dataset_preference` table, migration 13→14, `MonedaPrincipalRepository` (tested, not yet wired), revision coverage | — |
-| [task2](task2/task.md) | Make SQL the currency's only source: bootstrap initialization with the legacy migration, the 12 ViewModels, `ProfileScreen` and their tests; currency removed from `AppPreferences` | task1 |
-| [task3](task3/task.md) | `DatasetId`, sealed `Dataset`, `RetainedDatasetRepository` (+ `guestPendingErase`) | — |
-| [task4](task4/task.md) | `DatabaseDriverFactory` per dataset (Android `noBackupDirectory`, iOS guest-only), `deleteDatabase` | task3 |
-| [task5](task5/task.md) | `DatasetSession` + `ActiveDatasetController` (two-phase close), no app wiring | task3, task4 |
-| [task6](task6/task.md) | Dataset Koin scope: move dataset-bound definitions and shell ViewModels, `LocalDatasetScope`, `koinViewModel(scope = …)` call sites, `AppDisplayViewModel` reduced | task2, task5 |
-| [task7](task7/task.md) | Startup and shell wiring: `AppStartupViewModel` through the controller, `key(sessionKey)` + `rememberViewModelStoreOwner`, close acknowledgement, seed-localization effect; device smoke | task6 |
+| [task1](task1/task.md) | `dataset_preference` table, migration 13→14, `MonedaPrincipalRepository`, revision tests (incl. tag-link-only changes) | — |
+| [task2](task2/task.md) | Bootstrapper initializes the SQL currency (legacy migration); `AppPreferencesRepository` reads/writes the currency through it (bridge) | task1 |
+| [task3](task3/task.md) | Consumers batch 1 read `MonedaPrincipalRepository`: Home, History, Search, Statistics, AddMovimiento, Accounts | task2 |
+| [task4](task4/task.md) | Consumers batch 2: Budgets, Categories, Tags, ManageTransferencia, RecentTransferencias, Profile | task2 |
+| [task5](task5/task.md) | Remove the currency from `AppPreferences` (bridge, field, `Uninitialized`), legacy key removal | task3, task4 |
+| [task6](task6/task.md) | `DatasetId`, sealed `Dataset`, `RetainedDatasetRepository` (+ `guestPendingErase`) | — |
+| [task7](task7/task.md) | `DatabaseDriverFactory` per dataset (Android `noBackupDirectory`, iOS guest-only), `deleteDatabase` | task6 |
+| [task8](task8/task.md) | `DatasetSession` + `ActiveDatasetController` (two-phase, refcounted close); tests only, not wired | task6, task7 |
+| [task9](task9/task.md) | Startup opens the guest through the controller; database in the session scope with a global bridge; shell under `key(sessionKey)` + session `ViewModelStoreOwner` + `LocalDatasetScope` + attach/release | task5, task8 |
+| [task10](task10/task.md) | Shell ViewModel declarations into the session scope; `koinViewModel(scope = …)` at the route call sites | task9 |
+| [task11](task11/task.md) | `SeedLocalizer` session effect; `AppDisplayViewModel` reduced to display settings | task9 |
+| [task12](task12/task.md) | Repositories, bootstrapper and dataset-bound definitions into the scope; bridge removed; guest-only legacy currency | task10, task11 |
+| [task13](task13/task.md) | Drive contract probe (debug-only dev tool) run on the Xiaomi: md5/sha256/size on create, 409 retry, `appProperties` query, `clearToken` | — |
 
-Waves: A = task1, task3 (parallel; disjoint files) · B = task2, task4 (parallel) · C = task5 ·
-D = task6 · E = task7. Shared files have one owner per wave: `di/RepositoryModule.kt` and
-`di/ViewModelModule.kt` are edited by task1 (one binding), task2 (wiring of the switched consumers)
-and then rewritten by task6; never two at once.
+Waves (one owner per shared file per wave): A = task1, task6, task13 · B = task2, task7 · C = task3,
+task4 (disjoint ViewModels; `di/ViewModelModule.kt` edited by task3 then task4, sequenced) · D = task5,
+task8 · E = task9 · F = task10, task11 (disjoint: route files vs `AppDisplayViewModel`/shell effect;
+`App.kt` owned by task11) · G = task12.
 
 ## Exit
 
-- Host tests: moneda change stamps and bumps the revision; legacy value migrates once and only into
-  the guest dataset; two datasets opened in sequence never see each other's rows; closing a session
-  waits for the shell, cancels its jobs and closes the driver; a late write after close fails without
-  touching the next dataset; session ViewModels and their saved filter state are cleared on switch.
+- Host tests: currency change stamps and bumps the revision; adding/removing a tag alone bumps it;
+  legacy value migrates once and only into the guest dataset; two datasets opened in sequence never
+  see each other's rows; close waits for every attached shell, survives Activity recreation and a
+  close with no shell; a late write after close fails without touching the next dataset; session
+  ViewModels and their saved filter state are cleared on switch.
 - `./gradlew detekt ktfmtCheck`, `:shared:testAndroidHostTest`, `:androidApp:assembleDebug`,
   `:shared:compileKotlinIosArm64`.
-- Xiaomi smoke on the existing install upgraded in place: data, primary currency, Home, History,
-  Search, Statistics, Profile, add/edit/delete + Undo and onboarding (cleared install) behave as before.
+- Xiaomi smoke on the existing install upgraded in place: data, primary currency (including a change),
+  Home, History, Search, Statistics, Profile, add/edit/delete + Undo, rotation on a screen with a
+  draft, and onboarding on a cleared install behave as before.
+- task13 evidence recorded in
+  [its Evidence section](task13/task.md#evidence-and-fallbacks-fill-in-after-the-run); a behavior that did not hold selects the fallback defined there, which
+  [stage-2/task5](../stage-2/task5/task.md) and [stage-2/task9](../stage-2/task9/task.md) apply.
 - Sonnet boundary review of the stage diff, findings resolved; then the parent session's review.

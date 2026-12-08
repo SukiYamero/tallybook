@@ -1,6 +1,6 @@
 # Stage 2 / Task 3 — `DatasetSnapshotStore`
 
-Blocks: task9, task10, stage 3. Blocked by: task1, task2.
+Blocks: task9, task12, stage 3. Blocked by: task1, task2.
 
 ## Goal
 

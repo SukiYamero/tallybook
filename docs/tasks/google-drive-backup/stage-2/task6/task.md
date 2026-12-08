@@ -1,6 +1,6 @@
 # Stage 2 / Task 6 — Silent Drive token and owner verification
 
-Blocks: task9. Blocked by: task4.
+Blocks: task9, task12. Blocked by: task4.
 
 ## Goal
 

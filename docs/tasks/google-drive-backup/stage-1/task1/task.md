@@ -5,7 +5,7 @@ Blocks: task2. Blocked by: nothing.
 ## Goal
 
 Add the dataset-scoped, stamped home of the primary currency and its repository, fully tested, without
-wiring any consumer yet (task2 switches them in one coherent change).
+wiring any consumer yet (task2 makes it the source of truth behind a bridge).
 
 ## Context
 
@@ -36,6 +36,9 @@ wiring any consumer yet (task2 switches them in one coherent change).
 - Tests (androidHostTest, in-memory SQLDelight): initialize writes SEED once and keeps an existing
   row; `set` stamps with `next()` and raises `selectMaxChangeStamp`; equal value is a no-op (no stamp);
   unknown code fails; `DatabaseSchemaTest` migrates 13 → 14 without loss.
+- Revision coverage (locks in the rule that child-link changes touch the root stamp): adding and
+  removing a tag on an existing movimiento, and on an existing recurrencia, through the real
+  repositories, each raise `selectMaxChangeStamp`; so does deleting an etiqueta that has links.
 
 ## Checks
 

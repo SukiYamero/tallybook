@@ -1,6 +1,6 @@
 # Stage 2 / Task 1 — Snapshot rows, raw queries and coverage tests
 
-Blocks: task2, task3, task5. Blocked by: stage 1.
+Blocks: task2, task3, task5, task8. Blocked by: stage 1.
 
 ## Goal
 
@@ -20,8 +20,9 @@ schema change forgets the snapshot.
   exactly as stored (`@SerialName` = column name; text stamps; Long minor units; ISO civil dates as
   text; nullable columns nullable). `SnapshotTables` lists them with their table names.
 - `core/model/backup/SnapshotFile.kt`: Drive-side descriptor `(fileId, datasetId, kind:
-  Snapshot|Protected|Retired, parentFileId?, revision, sha256, size)` — owned here, consumed by task5,
-  task8, task9.
+  Snapshot|Protected|Retired, parentFileId?, revision, sha256, size?, md5Checksum?, sha256Checksum?)`
+  (`sha256` is our `appProperties` digest; the nullable fields are what Drive reports) — owned here,
+  consumed by task5, task8, task9.
 - Per `.sq` file: `selectAll<Table>Raw`, `insert<Table>Raw` (all columns, stamps preserved, never the
   repository paths that issue stamps or apply creation rules), `deleteAll<Table>`.
 - Mappers row ↔ query result in `core/data/backup/SnapshotRowMappers.kt`.

@@ -1,6 +1,6 @@
 # Stage 2 / Task 7 — `NetworkMonitor`
 
-Blocks: task9. Blocked by: stage 1.
+Blocks: task10. Blocked by: stage 1.
 
 ## Goal
 

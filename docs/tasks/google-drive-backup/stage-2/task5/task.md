@@ -1,6 +1,6 @@
 # Stage 2 / Task 5 — `DriveSnapshotRemote`
 
-Blocks: task9. Blocked by: task4, task1 (`SnapshotFile`).
+Blocks: task9. Blocked by: task4, task1 (`SnapshotFile`), stage-1/task13 (evidence).
 
 ## Goal
 
@@ -15,8 +15,9 @@ with the same pre-generated ID returns 409 if the first succeeded
 ≤ 5 MB; `q` supports `appProperties has { key='k' and value='v' }`, `pageSize` ≤ 1000, no default
 order ([search](https://developers.google.com/workspace/drive/api/guides/search-files)); ≤ 30 private
 properties, 124 bytes per key+value ([properties](https://developers.google.com/workspace/drive/api/guides/properties)).
-`md5Checksum`/`size` on the create response are documented for binary content, not specifically for
-`appDataFolder`: the stage-2 device run records it.
+The device evidence from [stage-1/task13](../../stage-1/task13/task.md) decides the create `fields`
+(`md5Checksum`, `sha256Checksum`, `size`), the 409 handling and whether the `appProperties` filter runs
+server-side or client-side; apply the fallback recorded there for any behavior that did not hold.
 
 ## Files
 
@@ -25,7 +26,7 @@ properties, 124 bytes per key+value ([properties](https://developers.google.com/
   interface SnapshotRemote {
     suspend fun list(grant: DriveAccessGrant): GoogleApiResult<List<SnapshotFile>>  // every Tallybook file, all pages
     suspend fun generateId(grant: DriveAccessGrant): GoogleApiResult<String>
-    suspend fun create(grant: DriveAccessGrant, id: String, metadata: SnapshotFile, bytes: ByteArray): GoogleApiResult<CreatedFile> // md5, size
+    suspend fun create(grant: DriveAccessGrant, id: String, metadata: SnapshotFile, bytes: ByteArray): GoogleApiResult<SnapshotFile> // as created
     suspend fun metadata(grant: DriveAccessGrant, id: String): GoogleApiResult<SnapshotFile?> // null on 404
     suspend fun download(grant: DriveAccessGrant, id: String, maxBytes: Long): GoogleApiResult<ByteArray>
     suspend fun delete(grant: DriveAccessGrant, id: String): GoogleApiResult<Unit> // 404 = success
@@ -33,12 +34,18 @@ properties, 124 bytes per key+value ([properties](https://developers.google.com/
   }
   ```
 - `core/network/google/DriveSnapshotRemote.kt`: `list` uses `spaces=appDataFolder`,
-  `q=appProperties has { key='tallybookKind' }` style filter, explicit `fields`, `pageSize=1000`, and
+  `q=(appProperties has { key='tallybookKind' and value='snapshot' } or … 'protected' or …
+  'retired')` (the `has` form needs a value), plus `trashed=false`, explicit `fields`, `pageSize=1000`, and
   follows `nextPageToken` to the end; a failed page fails the whole listing. Files with missing or
-  invalid properties are skipped and never deleted. `create` on 409 returns `Conflict` (the caller
-  reconciles with `metadata`). Generated IDs are validated (`[A-Za-z0-9_-]{1,256}`).
+  invalid properties are skipped and never deleted. `create` requests
+  `fields=id,md5Checksum,sha256Checksum,size,appProperties`; on 409 it returns `Conflict` (the caller
+  reconciles with `metadata`). Drive's `md5Checksum`, `sha256Checksum` and `size` stay nullable in
+  `SnapshotFile`, so the stage-1/task13 verification chain is applied by the caller. Generated IDs are
+  validated (`[A-Za-z0-9_-]{1,256}`).
 - `core/network/google/DriveBackoff.kt`: `withDriveBackoff` retries only `RateLimited`/`Transient`,
   1 s/2 s/4 s + up to 1 s jitter, 3 attempts, cancellation-aware; injected delay and random for tests.
+- Remove the stage-1 `DriveContractProbe` and its dev-tool entry (this client and its tests cover the
+  same calls).
 - App-level Koin module binding (Android engine; iOS compiles without a binding while Google is
   unavailable).
 - Tests (commonTest, MockEngine): exact URL/query/headers/multipart body per call; multi-page listing;
