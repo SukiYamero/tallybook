@@ -1,0 +1,83 @@
+package com.kurobello.tallybook.core.database
+
+import app.cash.sqldelight.Transacter
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlCursor
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlPreparedStatement
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import java.io.File
+import java.util.Properties
+
+/**
+ * Fails every use after [close], like the Android and iOS drivers do; the JDBC driver would quietly
+ * open a fresh connection to the same file instead.
+ */
+internal class ClosableSqlDriver(private val delegate: SqlDriver) : SqlDriver by delegate {
+  var isClosed = false
+    private set
+
+  override fun execute(
+      identifier: Int?,
+      sql: String,
+      parameters: Int,
+      binders: (SqlPreparedStatement.() -> Unit)?,
+  ): QueryResult<Long> {
+    checkOpen()
+    return delegate.execute(identifier, sql, parameters, binders)
+  }
+
+  override fun <R> executeQuery(
+      identifier: Int?,
+      sql: String,
+      mapper: (SqlCursor) -> QueryResult<R>,
+      parameters: Int,
+      binders: (SqlPreparedStatement.() -> Unit)?,
+  ): QueryResult<R> {
+    checkOpen()
+    return delegate.executeQuery(identifier, sql, mapper, parameters, binders)
+  }
+
+  override fun newTransaction(): QueryResult<Transacter.Transaction> {
+    checkOpen()
+    return delegate.newTransaction()
+  }
+
+  override fun close() {
+    isClosed = true
+    delegate.close()
+  }
+
+  private fun checkOpen() = check(!isClosed) { "The driver is closed" }
+}
+
+/** One real database file per dataset in [directory], with every created driver recorded. */
+internal class FileDatabaseDriverFactory(private val directory: File) : DatabaseDriverFactory {
+  private val created = mutableListOf<Pair<Dataset, ClosableSqlDriver>>()
+
+  val drivers: List<ClosableSqlDriver>
+    get() = created.map { it.second }
+
+  fun driversOf(dataset: Dataset): List<ClosableSqlDriver> =
+      created.filter { it.first == dataset }.map { it.second }
+
+  fun fileOf(dataset: Dataset): File = File(directory, "tallybook-${dataset.id}.db")
+
+  override fun createDriver(dataset: Dataset): SqlDriver {
+    val driver =
+        ClosableSqlDriver(
+            JdbcSqliteDriver(
+                "jdbc:sqlite:${fileOf(dataset).path}",
+                Properties(),
+                TallybookDatabase.Schema,
+            )
+        )
+    created += dataset to driver
+    return driver
+  }
+
+  override fun deleteDatabase(dataset: Dataset) {
+    fileOf(dataset).delete()
+  }
+}

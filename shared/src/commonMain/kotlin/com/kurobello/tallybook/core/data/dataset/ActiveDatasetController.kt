@@ -1,0 +1,149 @@
+package com.kurobello.tallybook.core.data.dataset
+
+import com.kurobello.tallybook.core.data.LocalDataBootstrapper
+import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.koin.core.Koin
+import org.koin.core.scope.Scope
+
+sealed interface ActiveDataset {
+  data object None : ActiveDataset
+
+  data class Open(val session: DatasetSession) : ActiveDataset
+
+  data class Closing(val session: DatasetSession) : ActiveDataset
+}
+
+/**
+ * The only owner that opens, bumps and closes [DatasetSession]s. A close is two-phase: it publishes
+ * [ActiveDataset.Closing] so the shell leaves composition, waits until every attached shell host
+ * released the session key, and only then cancels the jobs and closes the scope and its driver.
+ */
+class ActiveDatasetController(
+    private val koin: Koin,
+    private val ioDispatcher: CoroutineDispatcher,
+    private val bootstrap: suspend (Scope) -> DataOutcome<Unit> = {
+      it.get<LocalDataBootstrapper>().initialize()
+    },
+) {
+  val active: StateFlow<ActiveDataset>
+    field = MutableStateFlow<ActiveDataset>(ActiveDataset.None)
+
+  private val operations = Mutex()
+
+  // Lock-free counts: shell hosts attach and release from the main thread while close waits here.
+  private val shellRefs = MutableStateFlow<Map<SessionKey, Int>>(emptyMap())
+
+  // Only read and written under [operations]; epochs never repeat so a key identifies one shell.
+  private var lastEpoch = 0L
+
+  @Volatile private var openingScope: Scope? = null
+
+  fun attachShell(key: SessionKey) {
+    shellRefs.update { refs -> refs + (key to (refs[key] ?: 0) + 1) }
+  }
+
+  fun releaseShell(key: SessionKey) {
+    shellRefs.update { refs ->
+      when (val count = refs[key]) {
+        null -> refs
+        1 -> refs - key
+        else -> refs + (key to count - 1)
+      }
+    }
+  }
+
+  /** Closes the current session, then opens and bootstraps [dataset]. */
+  suspend fun open(dataset: Dataset): DataOutcome<DatasetSession> = operations.withLock {
+    closeCurrent()
+    openLocked(dataset)
+  }
+
+  /** Publishes a new key on the open session's scope; the driver stays open. */
+  suspend fun bumpEpoch(): DataOutcome<DatasetSession> = operations.withLock {
+    val current = active.value as? ActiveDataset.Open
+    if (current == null) {
+      DataOutcome.Failure(DataError.InvalidInput("No open dataset session to bump"))
+    } else {
+      val bumped = with(current.session) { DatasetSession(dataset, ++lastEpoch, scope, jobs) }
+      active.value = ActiveDataset.Open(bumped)
+      DataOutcome.Success(bumped)
+    }
+  }
+
+  suspend fun close() {
+    operations.withLock { closeCurrent() }
+  }
+
+  internal fun currentScope(): Scope =
+      openingScope
+          ?: when (val current = active.value) {
+            is ActiveDataset.Open -> current.session.scope
+            else -> error("No dataset scope is open")
+          }
+
+  // Every step is idempotent: a cancelled close leaves Closing and the next call resumes it here.
+  private suspend fun closeCurrent() {
+    val session =
+        when (val current = active.value) {
+          ActiveDataset.None -> return
+          is ActiveDataset.Open -> current.session.also { active.value = ActiveDataset.Closing(it) }
+          is ActiveDataset.Closing -> current.session
+        }
+    shellRefs.first { refs -> refs[session.key] == null }
+    session.jobs.coroutineContext.job.cancelAndJoin()
+    withContext(ioDispatcher) { if (!session.scope.closed) session.scope.close() }
+    active.value = ActiveDataset.None
+  }
+
+  // A thrown bootstrap becomes a local failure: driver creation errors surface from the scope.
+  @Suppress("TooGenericExceptionCaught")
+  private suspend fun openLocked(dataset: Dataset): DataOutcome<DatasetSession> {
+    val epoch = ++lastEpoch
+    val scope = koin.createScope("dataset-${dataset.id}-$epoch", datasetScopeQualifier)
+    openingScope = scope
+    var opened = false
+    try {
+      val outcome =
+          try {
+            withContext(ioDispatcher) {
+              scope.declare<Dataset>(dataset)
+              bootstrap(scope)
+            }
+          } catch (error: CancellationException) {
+            throw error
+          } catch (error: Exception) {
+            DataOutcome.Failure(DataError.Local(error))
+          }
+      return when (outcome) {
+        is DataOutcome.Failure -> outcome
+        is DataOutcome.Success -> {
+          val jobs = CoroutineScope(SupervisorJob() + ioDispatcher)
+          val session = DatasetSession(dataset, epoch, scope, jobs)
+          active.value = ActiveDataset.Open(session)
+          opened = true
+          DataOutcome.Success(session)
+        }
+      }
+    } finally {
+      openingScope = null
+      if (!opened) withContext(NonCancellable + ioDispatcher) { scope.close() }
+    }
+  }
+}
