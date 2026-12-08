@@ -6,12 +6,14 @@ import io.sentry.SentryEvent
 import io.sentry.SentryExceptionFactory
 import io.sentry.SentryOptions
 import io.sentry.SentryStackTraceFactory
+import io.sentry.protocol.Device
 import io.sentry.protocol.Message
 import io.sentry.protocol.Request
 import io.sentry.protocol.SentryId
 import io.sentry.protocol.User
 import java.io.StringWriter
 import java.util.Date
+import java.util.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -72,6 +74,54 @@ class ReportScrubTest {
     assertFalse("Almuerzo" in serialize(scrubbed))
   }
 
+  @Test
+  fun `volatile device state is dropped and stable traits survive`() {
+    val event = eventFrom(SQLiteConstraintException("x"))
+    event.contexts.setDevice(
+        Device().apply {
+          model = "Pixel"
+          family = "Pixel"
+          manufacturer = "Google"
+          brand = "google"
+          archs = arrayOf("arm64-v8a")
+          memorySize = MEMORY_SIZE
+          storageSize = STORAGE_SIZE
+          screenDensity = SCREEN_DENSITY
+          locale = "es_AR"
+          timezone = TimeZone.getTimeZone("America/Argentina/Buenos_Aires")
+          batteryLevel = BATTERY_LEVEL
+          isCharging = true
+          batteryTemperature = BATTERY_TEMPERATURE
+          freeMemory = MEMORY_SIZE / 2
+          freeStorage = STORAGE_SIZE / 2
+          externalFreeStorage = STORAGE_SIZE / 2
+          bootTime = Date(1)
+          isLowMemory = true
+        }
+    )
+
+    val device = ReportScrub.scrub(event).contexts.device!!
+
+    assertNull(device.batteryLevel)
+    assertNull(device.isCharging)
+    assertNull(device.batteryTemperature)
+    assertNull(device.freeMemory)
+    assertNull(device.freeStorage)
+    assertNull(device.externalFreeStorage)
+    assertNull(device.bootTime)
+    assertNull(device.isLowMemory)
+    assertEquals("Pixel", device.model)
+    assertEquals("Pixel", device.family)
+    assertEquals("Google", device.manufacturer)
+    assertEquals("google", device.brand)
+    assertEquals(listOf("arm64-v8a"), device.archs?.toList())
+    assertEquals(MEMORY_SIZE, device.memorySize)
+    assertEquals(STORAGE_SIZE, device.storageSize)
+    assertEquals(SCREEN_DENSITY, device.screenDensity)
+    assertEquals("es_AR", device.locale)
+    assertEquals("America/Argentina/Buenos_Aires", device.timezone?.id)
+  }
+
   private fun eventFrom(throwable: Throwable): SentryEvent =
       SentryEvent(throwable).apply {
         eventId = SentryId("0".repeat(SENTRY_ID_LENGTH))
@@ -85,5 +135,10 @@ class ReportScrubTest {
 
   private companion object {
     const val SENTRY_ID_LENGTH = 32
+    const val MEMORY_SIZE = 8_000_000_000L
+    const val STORAGE_SIZE = 128_000_000_000L
+    const val SCREEN_DENSITY = 2.75f
+    const val BATTERY_LEVEL = 80f
+    const val BATTERY_TEMPERATURE = 30f
   }
 }

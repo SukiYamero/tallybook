@@ -34,4 +34,14 @@ class ProblemReportLimitTest {
     assertFalse(isValidProblemReportEmail("a na@example.com"))
     assertFalse(isValidProblemReportEmail("ana@example."))
   }
+
+  @Test
+  fun emailLongerThanTheMaximumIsRefused() {
+    val suffix = "@example.com"
+    val atLimit = "a".repeat(PROBLEM_REPORT_EMAIL_MAX - suffix.length) + suffix
+
+    assertTrue(isValidProblemReportEmail(atLimit))
+    assertTrue(isValidProblemReportEmail(" $atLimit "))
+    assertFalse(isValidProblemReportEmail("a$atLimit"))
+  }
 }

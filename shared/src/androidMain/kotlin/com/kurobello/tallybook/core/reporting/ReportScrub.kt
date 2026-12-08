@@ -41,7 +41,19 @@ internal object ReportScrub {
     extras = null
     breadcrumbs = breadcrumbs?.filter { it.category == APP_BREADCRUMB_CATEGORY }
     contexts.keys().toList().filterNot { it in sdkContexts }.forEach(contexts::remove)
+    contexts.device?.dropVolatileState()
   }
+}
+
+private fun Device.dropVolatileState() {
+  batteryLevel = null
+  isCharging = null
+  batteryTemperature = null
+  freeMemory = null
+  freeStorage = null
+  externalFreeStorage = null
+  bootTime = null
+  isLowMemory = null
 }
 
 /** Problem reports carry only a fixed message of the app's own; the person's text travels apart. */

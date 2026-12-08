@@ -1035,7 +1035,11 @@ sentence, learned rule, the installation node id or any stored value. It keeps t
 stack frames, the operation and the contexts the SDK collects itself (app, device, OS, runtime, GPU and
 trace), plus the SDK's anonymous install id as the user id. Exception messages are replaced by the
 operation name because storage messages can quote values; no request, extras, screenshot or view
-hierarchy is sent.
+hierarchy is sent. The device context keeps only its stable traits (model, family, manufacturer, brand,
+architectures, memory and storage size, screen, locale, timezone); battery, free memory and storage,
+boot time and the low-memory flag are dropped as fingerprinting surface.
+- The Sentry project must keep "Prevent Storing of IP Addresses" on: the app never sends an IP, but
+  Sentry otherwise derives a location from the connection's.
 
 ### The switch
 
@@ -1050,8 +1054,7 @@ hierarchy is sent.
 ### Report a problem
 
 - "Reportar un problema" in Profile opens a sheet: a message (required, up to 1,000 characters) and an
-  optional email for a reply (validated as an email; the error shows once the person leaves the field
-  or tries to send). The row is hidden where reports cannot leave the device: iOS for now, and Android
+  optional email for a reply (validated as an email; the error shows once the person leaves the field). The row is hidden where reports cannot leave the device: iOS for now, and Android
   builds with a blank DSN or debug builds without the opt-in.
 - The text is sent as user feedback. It works with the switch off, carrying the text, the email and
   the same SDK contexts and anonymous install id as an error, without breadcrumbs.

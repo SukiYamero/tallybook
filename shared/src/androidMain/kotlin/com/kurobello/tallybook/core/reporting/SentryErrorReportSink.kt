@@ -66,6 +66,9 @@ internal class SentryErrorReportSink(
       }
 
   private fun send(feedback: ProblemReport, includeContext: Boolean): Boolean {
+    // The SDK starts only once the consent preference resolves; a report sent before that must
+    // still go out, and the options callback keeps purging when the switch is off.
+    if (!Sentry.isEnabled() && started.compareAndSet(false, true)) start()
     if (!Sentry.isEnabled()) return false
     val eventId =
         Sentry.captureMessage(PROBLEM_REPORT_MESSAGE) { scope ->

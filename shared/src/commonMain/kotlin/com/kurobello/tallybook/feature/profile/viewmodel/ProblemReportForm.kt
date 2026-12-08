@@ -41,7 +41,7 @@ internal data class ProblemReportForm(
   val isEmailValid: Boolean
     get() = isValidProblemReportEmail(email)
 
-  /** A half-typed address is not an error until the person leaves the field or tries to send. */
+  /** A half-typed address is not an error until the person leaves the field. */
   val showsEmailError: Boolean
     get() = isEmailTouched && !isEmailValid
 
