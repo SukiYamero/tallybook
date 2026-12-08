@@ -57,6 +57,7 @@ kotlin {
       implementation(libs.compose.uiTooling)
       implementation(libs.koin.android)
       implementation(libs.sqldelight.androidDriver)
+      implementation(libs.androidx.sqlite.framework)
       implementation(libs.androidx.activity.compose)
       implementation(libs.sentry.kmp)
       implementation(libs.ktor.client.android)
