@@ -4,6 +4,7 @@ data class AppPreferences(
     val monedaPrincipal: Moneda,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val appLocale: AppLocale? = null,
+    val errorReportsEnabled: Boolean = true,
 )
 
 sealed interface AppPreferencesState {

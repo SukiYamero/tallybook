@@ -5,6 +5,7 @@ import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.CategoryStatisticsRequest
 import com.kurobello.tallybook.core.model.CategoryStatisticsSnapshot
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.DayGasto
 import com.kurobello.tallybook.core.model.DimensionTotal
@@ -30,6 +31,7 @@ import kotlinx.datetime.yearMonth
 internal class StatisticsRepositoryImpl(
     private val database: TallybookDatabase,
     private val dispatcher: CoroutineDispatcher,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : StatisticsRepository {
 
   private val queries
@@ -39,7 +41,7 @@ internal class StatisticsRepositoryImpl(
     validate(request)?.let {
       return flowOf(DataOutcome.Failure(it))
     }
-    return localSnapshots(dispatcher) {
+    return localSnapshots(dispatcher, failures, DataOperation.STATISTICS_OBSERVE) {
       val (moneda, start, end) = bounds(request.moneda, request.period)
       // Together they watch every table the snapshot reads: movimiento, cuenta, categoria and
       // movimiento_etiqueta.
@@ -59,7 +61,7 @@ internal class StatisticsRepositoryImpl(
     validate(request)?.let {
       return flowOf(DataOutcome.Failure(it))
     }
-    return localSnapshots(dispatcher) {
+    return localSnapshots(dispatcher, failures, DataOperation.STATISTICS_OBSERVE_CATEGORY) {
       val (moneda, start, end) = bounds(request.moneda, request.period)
       // The view behind the largest gastos covers every table the detail reads.
       rereading(

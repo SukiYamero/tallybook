@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.database.Transferencia_con_monedas as Databa
 import com.kurobello.tallybook.core.model.Actividad
 import com.kurobello.tallybook.core.model.ActividadRecentOrder
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.MovimientoDateRange
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.flowOf
 internal class ActividadRepositoryImpl(
     private val database: TallybookDatabase,
     private val dispatcher: CoroutineDispatcher,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : ActividadRepository {
 
   override fun observeActividadRange(
@@ -32,7 +34,7 @@ internal class ActividadRepositoryImpl(
     }
     val start = range.start.toString()
     val end = range.end.toString()
-    return localSnapshots(dispatcher) {
+    return localSnapshots(dispatcher, failures, DataOperation.ACTIVIDAD_OBSERVE_RANGE) {
       val movimientos = database.movimientoQueries.selectMovimientosInRange(moneda.name, start, end)
       val transferencias =
           database.transferenciaQueries.selectTransferenciasInRange(
@@ -51,7 +53,7 @@ internal class ActividadRepositoryImpl(
   }
 
   override fun observeYears(moneda: Moneda): Flow<DataOutcome<List<Int>>> =
-      localSnapshots(dispatcher) {
+      localSnapshots(dispatcher, failures, DataOperation.ACTIVIDAD_OBSERVE_YEARS) {
         val years = database.transferenciaQueries.selectActividadYears(moneda.name)
         rereading(dispatcher, years) { parseYears(years.executeAsList()) }
       }
@@ -73,7 +75,7 @@ internal class ActividadRepositoryImpl(
         }
     if (invalidInput != null) return flowOf(DataOutcome.Failure(invalidInput))
     val cuentaFilter = if (cuentaIds.isEmpty()) 0L else 1L
-    return localSnapshots(dispatcher) {
+    return localSnapshots(dispatcher, failures, DataOperation.ACTIVIDAD_OBSERVE_FILTERED) {
       val movimientos = filteredMovimientos(criteria, categoryIds, etiquetaIds, cuentaIds)
       val transferencias =
           database.transferenciaQueries.selectFilteredTransferencias(

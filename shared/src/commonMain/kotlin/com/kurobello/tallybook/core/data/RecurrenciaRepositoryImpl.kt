@@ -5,6 +5,7 @@ import app.cash.sqldelight.coroutines.mapToList
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Frecuencia
 import com.kurobello.tallybook.core.model.Money
@@ -34,6 +35,7 @@ internal class RecurrenciaRepositoryImpl(
     private val idGenerator: IdGenerator,
     private val clock: Clock,
     private val changeClock: ChangeClock,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : RecurrenciaRepository {
 
   private val queries
@@ -53,7 +55,7 @@ internal class RecurrenciaRepositoryImpl(
             }
           }
           .flowOn(dispatcher)
-          .asLocalDataOutcome()
+          .asLocalDataOutcome(failures, DataOperation.RECURRENCIA_OBSERVE_LIVE)
 
   override fun observePendingCount(today: LocalDate): Flow<DataOutcome<Int>> =
       observeLive(today).map { outcome ->
@@ -64,17 +66,28 @@ internal class RecurrenciaRepositoryImpl(
       movimiento: Movimiento,
       frecuencia: Frecuencia,
       today: LocalDate,
-  ): DataOutcome<Recurrencia> = createAll(listOf(movimiento), frecuencia, today).map { it.single() }
+  ): DataOutcome<Recurrencia> =
+      createAll(listOf(movimiento), frecuencia, today, DataOperation.RECURRENCIA_CREATE).map {
+        it.single()
+      }
 
   override suspend fun createAll(
       movimientos: List<Movimiento>,
       frecuencia: Frecuencia,
       today: LocalDate,
+  ): DataOutcome<List<Recurrencia>> =
+      createAll(movimientos, frecuencia, today, DataOperation.RECURRENCIA_CREATE_ALL)
+
+  private suspend fun createAll(
+      movimientos: List<Movimiento>,
+      frecuencia: Frecuencia,
+      today: LocalDate,
+      operation: DataOperation,
   ): DataOutcome<List<Recurrencia>> {
     movimientos.firstNotNullOfOrNull(::validateMovimiento)?.let {
       return DataOutcome.Failure(it)
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, operation) {
           database.transactionWithResult {
             val missing = movimientos.firstNotNullOfOrNull { writes.rejection(it.changes()) }
             if (missing != null) {
@@ -119,7 +132,7 @@ internal class RecurrenciaRepositoryImpl(
       monto: Money,
       fecha: LocalDate,
   ): DataOutcome<OccurrenceResult> =
-      actOnOldestPending(id, today) { current ->
+      actOnOldestPending(id, today, DataOperation.RECURRENCIA_CONFIRM) { current ->
         val movimiento =
             current.movimiento(
                 id = idGenerator.next(),
@@ -139,7 +152,7 @@ internal class RecurrenciaRepositoryImpl(
       }
 
   override suspend fun skip(id: String, today: LocalDate): DataOutcome<OccurrenceResult> =
-      actOnOldestPending(id, today) { current ->
+      actOnOldestPending(id, today, DataOperation.RECURRENCIA_SKIP) { current ->
         val stamp = changeClock.next()
         database.advanceRecurrencia(current, current.monto, stamp)
         DataOutcome.Success(OccurrenceResult.Done(current.undoOf(movimientoId = null, stamp)))
@@ -148,9 +161,10 @@ internal class RecurrenciaRepositoryImpl(
   private suspend fun actOnOldestPending(
       id: String,
       today: LocalDate,
+      operation: DataOperation,
       act: (Recurrencia) -> DataOutcome<OccurrenceResult>,
   ): DataOutcome<OccurrenceResult> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, operation) {
             database.transactionWithResult {
               val current =
                   selectLive(id)
@@ -170,7 +184,7 @@ internal class RecurrenciaRepositoryImpl(
     validateMovimientoChanges(draft.movimientoChanges())?.let {
       return DataOutcome.Failure(it)
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.RECURRENCIA_UPDATE) {
           database.transactionWithResult {
             val current =
                 selectLive(id)
@@ -205,7 +219,7 @@ internal class RecurrenciaRepositoryImpl(
   }
 
   override suspend fun delete(id: String): DataOutcome<Unit> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.RECURRENCIA_DELETE) {
             database.transactionWithResult {
               if (selectLive(id) == null) {
                 DataOutcome.Failure(unknownRecurrencia(id))
@@ -223,7 +237,7 @@ internal class RecurrenciaRepositoryImpl(
 
   // Both rows carry the stamp the confirm or skip wrote until anything else touches them.
   override suspend fun undo(undo: OccurrenceUndo): DataOutcome<OccurrenceUndoResult> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.RECURRENCIA_UNDO) {
         database.transactionWithResult {
           val recurrenciaStamp =
               queries.selectRecurrenciaById(undo.recurrenciaId).executeAsOneOrNull()?.updated_at

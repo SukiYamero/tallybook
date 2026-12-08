@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kurobello.tallybook.core.model.ThemeMode
+import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.core.ui.component.TallybookLoadingState
 import com.kurobello.tallybook.core.ui.component.TallybookRotateNotice
 import com.kurobello.tallybook.core.ui.component.TallybookViewportOverlayHost
@@ -25,6 +26,7 @@ import com.kurobello.tallybook.core.ui.navigation.TallybookNavHost
 import com.kurobello.tallybook.core.ui.navigation.UiCatalog
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.loading
@@ -80,12 +82,14 @@ private fun AppStartupContent(
     developmentToolsEnabled: Boolean,
     onRetry: () -> Unit,
 ) {
+  val reporting: ErrorReporting = koinInject()
   when (uiState) {
     AppStartupUiState.Initializing -> StartupLoading()
     AppStartupUiState.Ready ->
         TallybookNavHost(
             startDestination = startDestinationFor(launchMode),
             developmentToolsEnabled = developmentToolsEnabled,
+            onNavigated = reporting::navigated,
         )
     AppStartupUiState.Error -> StartupError(onRetry)
   }

@@ -58,6 +58,7 @@ kotlin {
       implementation(libs.koin.android)
       implementation(libs.sqldelight.androidDriver)
       implementation(libs.androidx.activity.compose)
+      implementation(libs.sentry.kmp)
     }
     commonMain.dependencies {
       implementation(libs.compose.runtime)

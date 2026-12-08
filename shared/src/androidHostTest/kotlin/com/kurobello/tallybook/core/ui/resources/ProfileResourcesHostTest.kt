@@ -11,7 +11,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import tallybook.shared.generated.resources.Res
+import tallybook.shared.generated.resources.profile_error_reports
 import tallybook.shared.generated.resources.profile_export_body
+import tallybook.shared.generated.resources.profile_local_body
 import tallybook.shared.generated.resources.profile_theme_dark
 
 @RunWith(RobolectricTestRunner::class)
@@ -41,6 +43,33 @@ class ProfileResourcesHostTest {
       )
       Locale.setDefault(Locale.forLanguageTag("pt-BR"))
       assertEquals("Escuro", getString(Res.string.profile_theme_dark))
+    } finally {
+      Locale.setDefault(original)
+    }
+  }
+
+  @Test
+  fun errorReportsCopyAndLocalCardBodyExistInEverySupportedLocale() = runBlocking {
+    val original = Locale.getDefault()
+    try {
+      val expected =
+          mapOf(
+              "es-CO" to
+                  ("Tus movimientos se guardan en este dispositivo." to
+                      "Enviar reportes de errores"),
+              "es-AR" to
+                  ("Tus movimientos se guardan en este dispositivo." to
+                      "Enviar reportes de errores"),
+              "en-US" to ("Your movements are stored on this device." to "Send error reports"),
+              "pt-BR" to
+                  ("Suas movimentações ficam salvas neste dispositivo." to
+                      "Enviar relatórios de erros"),
+          )
+      expected.forEach { (locale, copy) ->
+        Locale.setDefault(Locale.forLanguageTag(locale))
+        assertEquals(copy.first, getString(Res.string.profile_local_body), locale)
+        assertEquals(copy.second, getString(Res.string.profile_error_reports), locale)
+      }
     } finally {
       Locale.setDefault(original)
     }

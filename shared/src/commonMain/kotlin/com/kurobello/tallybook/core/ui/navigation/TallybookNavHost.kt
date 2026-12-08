@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -44,8 +45,11 @@ import org.koin.compose.viewmodel.koinViewModel
 fun TallybookNavHost(
     startDestination: Destination = Home,
     developmentToolsEnabled: Boolean = false,
+    onNavigated: (String) -> Unit = {},
 ) {
   val navigation = rememberPrimaryNavigation(startDestination)
+  val visible = navigation.value.secondary ?: navigation.value.selected
+  LaunchedEffect(visible) { onNavigated(destinationName(visible)) }
   val sheetSession = remember { AddMovimientoSheetSession() }
   AddMovimientoSheetSessionLifecycle(sheetSession)
   val modals =
@@ -192,6 +196,7 @@ private fun PrimaryRoute(
             modals = navigator.modals,
             active = state.selected == Profile && state.secondary == null,
             onOpenSecondary = navigator::openSecondary,
+            feedback = feedback,
         )
     UiCatalog -> UiCatalogRoute()
     Categories -> CategoriesDestination(navigator)
@@ -260,6 +265,22 @@ internal fun primaryContentKey(destination: Destination): String =
       Accounts -> "secondary-accounts"
       Recurrentes -> "secondary-recurrentes"
       Presupuestos -> "secondary-presupuestos"
+    }
+
+/** Stable lowercase names for breadcrumbs; never derived from `toString()`. */
+internal fun destinationName(destination: Destination): String =
+    when (destination) {
+      Home -> "home"
+      History -> "history"
+      Search -> "search"
+      Statistics -> "statistics"
+      Profile -> "profile"
+      UiCatalog -> "ui-catalog"
+      Categories -> "categories"
+      Tags -> "tags"
+      Accounts -> "accounts"
+      Recurrentes -> "recurrentes"
+      Presupuestos -> "presupuestos"
     }
 
 internal fun destinationBackStackSerializer(): KSerializer<NavBackStack<Destination>> =

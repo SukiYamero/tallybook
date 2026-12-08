@@ -18,4 +18,6 @@ interface AppPreferencesRepository {
 
   /** `null` follows the device language. */
   suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit>
+
+  suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit>
 }

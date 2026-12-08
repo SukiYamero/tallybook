@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.database.Transferencia as StoredTransferenci
 import com.kurobello.tallybook.core.database.Transferencia_con_monedas as DatabaseTransferencia
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Money
@@ -31,13 +32,14 @@ internal class TransferenciaRepositoryImpl(
     private val clock: Clock,
     private val timeZoneProvider: TimeZoneProvider,
     private val changeClock: ChangeClock,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : TransferenciaRepository {
 
   private val queries
     get() = database.transferenciaQueries
 
   override suspend fun getById(id: String): DataOutcome<Transferencia?> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.TRANSFERENCIA_GET_BY_ID) {
         queries.selectTransferenciaById(id).executeAsOneOrNull()?.toDomain()
       }
 
@@ -45,7 +47,7 @@ internal class TransferenciaRepositoryImpl(
     validateShape(transferencia)?.let {
       return DataOutcome.Failure(it)
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.TRANSFERENCIA_CREATE) {
           database.transactionWithResult {
             val invalid = invalidAgainstCuentas(transferencia)
             if (invalid != null) {
@@ -70,7 +72,7 @@ internal class TransferenciaRepositoryImpl(
         ?.let {
           return DataOutcome.Failure(it)
         }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.TRANSFERENCIA_UPDATE) {
           database.transactionWithResult {
             val current =
                 queries.selectTransferenciaById(id).executeAsOneOrNull()?.toDomain()
@@ -104,7 +106,7 @@ internal class TransferenciaRepositoryImpl(
   }
 
   override suspend fun deleteAndCapture(id: String): DataOutcome<Transferencia?> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.TRANSFERENCIA_DELETE) {
         database.transactionWithResult {
           queries.selectTransferenciaById(id).executeAsOneOrNull()?.toDomain()?.also {
             check(
@@ -119,7 +121,7 @@ internal class TransferenciaRepositoryImpl(
     validateShape(transferencia)?.let {
       return DataOutcome.Failure(it)
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.TRANSFERENCIA_RESTORE) {
           database.transactionWithResult {
             val live = queries.selectTransferenciaById(transferencia.id).executeAsOneOrNull()
             if (live != null) {
@@ -165,7 +167,7 @@ internal class TransferenciaRepositoryImpl(
       }
 
   override suspend fun getAll(): DataOutcome<List<Transferencia>> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.TRANSFERENCIA_GET_ALL) {
         queries.selectAllTransferencias().executeAsList().map { it.toDomain() }
       }
 
@@ -182,11 +184,11 @@ internal class TransferenciaRepositoryImpl(
             .asFlow()
             .mapToList(dispatcher)
             .map { rows -> rows.map { it.toDomain() } }
-            .asLocalDataOutcome()
+            .asLocalDataOutcome(failures, DataOperation.TRANSFERENCIA_OBSERVE_RECENT)
       }
 
   override suspend fun defaultOrigin(primary: Moneda): DataOutcome<String?> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.TRANSFERENCIA_DEFAULT_ORIGIN) {
         queries
             .selectDefaultOrigin(cash_id = Cuenta.defaultCashId(primary), primary = primary.name)
             .executeAsOneOrNull()

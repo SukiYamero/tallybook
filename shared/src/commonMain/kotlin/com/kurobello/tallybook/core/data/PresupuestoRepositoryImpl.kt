@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.model.BudgetStatus
 import com.kurobello.tallybook.core.model.BudgetTouch
 import com.kurobello.tallybook.core.model.CATEGORIA_OTROS_ID
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Money
@@ -42,6 +43,7 @@ internal class PresupuestoRepositoryImpl(
     private val idGenerator: IdGenerator,
     private val clock: Clock,
     private val changeClock: ChangeClock,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : PresupuestoRepository {
 
   private val queries
@@ -54,7 +56,7 @@ internal class PresupuestoRepositoryImpl(
           .mapToList(dispatcher)
           .map { rows -> rows.toStatuses(today) }
           .flowOn(dispatcher)
-          .asLocalDataOutcome()
+          .asLocalDataOutcome(failures, DataOperation.PRESUPUESTO_OBSERVE_STATUSES)
 
   override suspend fun create(
       categoriaId: String,
@@ -64,7 +66,7 @@ internal class PresupuestoRepositoryImpl(
     invalidMonto(monto)?.let {
       return DataOutcome.Failure(it)
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.PRESUPUESTO_CREATE) {
           database.transactionWithResult {
             val knownCategoria =
                 categoriaId != CATEGORIA_OTROS_ID &&
@@ -107,7 +109,7 @@ internal class PresupuestoRepositoryImpl(
     invalidMonto(monto)?.let {
       return DataOutcome.Failure(it)
     }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.PRESUPUESTO_UPDATE_MONTO) {
           database.transactionWithResult {
             val current =
                 queries.selectLiveById(id).executeAsOneOrNull()
@@ -129,7 +131,7 @@ internal class PresupuestoRepositoryImpl(
   }
 
   override suspend fun delete(id: String): DataOutcome<Unit> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.PRESUPUESTO_DELETE) {
             database.transactionWithResult {
               if (queries.selectLiveById(id).executeAsOneOrNull() == null) {
                 DataOutcome.Failure(unknownPresupuesto(id))
@@ -142,7 +144,7 @@ internal class PresupuestoRepositoryImpl(
           .flatten()
 
   override suspend fun history(id: String, today: LocalDate): DataOutcome<List<BudgetMonth>> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.PRESUPUESTO_HISTORY) {
             val current =
                 queries.selectLiveById(id).executeAsOneOrNull()
                     ?: return@runLocalDataOperation DataOutcome.Failure(unknownPresupuesto(id))
@@ -183,7 +185,7 @@ internal class PresupuestoRepositoryImpl(
       moneda: Moneda,
       today: LocalDate,
   ): DataOutcome<Money?> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.PRESUPUESTO_SUGGESTION) {
         val start = today.monthsBack(SUGGESTION_LOOKBACK_MONTHS).toString()
         val categoryGasto =
             queries
@@ -209,7 +211,7 @@ internal class PresupuestoRepositoryImpl(
       touches: List<BudgetTouch>,
       today: LocalDate,
   ): DataOutcome<BudgetNotice?> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.PRESUPUESTO_NOTICE) {
         val statuses =
             queries
                 .selectLiveWithSpent(today.firstOfMonth().toString(), today.toString())

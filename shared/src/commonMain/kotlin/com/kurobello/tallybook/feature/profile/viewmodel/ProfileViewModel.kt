@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.AppInfo
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
+import com.kurobello.tallybook.core.data.CivilToday
+import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
@@ -14,23 +16,41 @@ import com.kurobello.tallybook.core.model.AppPreferences
 import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
+import com.kurobello.tallybook.core.model.ProblemReport
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.andThen
+import com.kurobello.tallybook.core.model.canSendProblemReport
+import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
+import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
+import com.kurobello.tallybook.core.ui.feedback.ManagementSubject
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.toLocalDateTime
 
-internal interface ProfileActions {
+internal interface ProblemReportActions {
+  fun onProblemReportMessageChanged(message: String)
+
+  fun onProblemReportEmailChanged(email: String)
+
+  fun onProblemReportEmailLeft()
+
+  fun onSendProblemReport()
+}
+
+internal interface ProfileActions : ProblemReportActions {
   fun onOpenSheet(kind: ProfileSheetKind): Boolean
 
   fun onDismissSheet()
@@ -42,6 +62,8 @@ internal interface ProfileActions {
   fun onSelectLanguage(appLocale: AppLocale?)
 
   fun onSelectTheme(themeMode: ThemeMode)
+
+  fun onErrorReportsChanged(enabled: Boolean)
 
   fun onExport(labels: MovimientoCsvLabels)
 
@@ -55,11 +77,19 @@ internal class ProfileExportDependencies(
     val timeZoneProvider: TimeZoneProvider,
 )
 
+internal class ProfileProblemReportDependencies(
+    val repository: ProblemReportRepository,
+    val today: CivilToday,
+    val canSend: Boolean,
+    val send: suspend (ProblemReport) -> Boolean,
+)
+
 @Suppress("TooManyFunctions")
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ProfileViewModel(
     private val preferencesRepository: AppPreferencesRepository,
     private val export: ProfileExportDependencies,
+    private val problemReport: ProfileProblemReportDependencies,
     appInfo: AppInfo,
     private val computationDispatcher: CoroutineDispatcher,
     scope: CoroutineScope? = null,
@@ -67,9 +97,19 @@ internal class ProfileViewModel(
 
   private val coroutineScope = scope ?: viewModelScope
   private val retryRequests = MutableStateFlow(0L)
+  private var pendingOutcome: ManagementOutcome? = null
+  private val effectChannel = Channel<ProfileEffect>(Channel.BUFFERED)
+
+  val effects: Flow<ProfileEffect> = effectChannel.receiveAsFlow()
 
   val uiState: StateFlow<ProfileUiState>
-    field = MutableStateFlow(ProfileUiState(appVersion = appInfo.versionName()))
+    field =
+        MutableStateFlow(
+            ProfileUiState(
+                appVersion = appInfo.versionName(),
+                canReportProblem = problemReport.canSend,
+            )
+        )
 
   init {
     coroutineScope.launch {
@@ -95,17 +135,28 @@ internal class ProfileViewModel(
   override fun onOpenSheet(kind: ProfileSheetKind): Boolean {
     val current = uiState.value
     val stored = current.stored
-    if (!current.canEdit || current.sheet != null || stored == null) return false
-    uiState.update { it.copy(sheet = ProfileSheet(kind, stored)) }
+    val blocked =
+        current.sheet != null ||
+            (kind == ProfileSheetKind.PROBLEM_REPORT && !current.canReportProblem)
+    if (!current.canEdit || blocked || stored == null) return false
+    uiState.update {
+      it.copy(sheet = ProfileSheet(kind, stored), problemReport = ProblemReportForm())
+    }
+    if (kind == ProfileSheetKind.PROBLEM_REPORT) checkProblemReportLimit()
     return true
   }
 
   override fun onDismissSheet() {
-    uiState.update { it.copy(sheet = it.sheet?.copy(isClosing = true)) }
+    uiState.update {
+      if (it.problemReport.isSending) it else it.copy(sheet = it.sheet?.copy(isClosing = true))
+    }
   }
 
   override fun onSheetHidden() {
-    uiState.update { if (it.sheet?.isClosing == true) it.copy(sheet = null) else it }
+    if (uiState.value.sheet?.isClosing != true) return
+    uiState.update { it.copy(sheet = null) }
+    pendingOutcome?.let { effectChannel.trySend(ProfileEffect.Feedback(it)) }
+    pendingOutcome = null
   }
 
   override fun onSelectCurrency(moneda: Moneda) {
@@ -128,6 +179,51 @@ internal class ProfileViewModel(
     write(ProfileSetting.THEME) { preferencesRepository.setThemeMode(themeMode) }
   }
 
+  override fun onErrorReportsChanged(enabled: Boolean) {
+    val current = uiState.value
+    val stored = current.stored
+    if (!current.canEdit || current.sheet != null || stored == null) return
+    if (enabled == stored.errorReportsEnabled) return
+    write(ProfileSetting.ERROR_REPORTS) { preferencesRepository.setErrorReportsEnabled(enabled) }
+  }
+
+  override fun onProblemReportMessageChanged(message: String) {
+    updateProblemReport { it.copy(message = message, isMessageEdited = true, sendFailed = false) }
+  }
+
+  override fun onProblemReportEmailChanged(email: String) {
+    updateProblemReport { it.copy(email = email, sendFailed = false) }
+  }
+
+  override fun onProblemReportEmailLeft() {
+    updateProblemReport { it.copy(isEmailTouched = true) }
+  }
+
+  override fun onSendProblemReport() {
+    val current = uiState.value
+    val isOpen = current.sheet?.let { it.kind == ProfileSheetKind.PROBLEM_REPORT && !it.isClosing }
+    val form = current.problemReport
+    if (isOpen != true) return
+    if (!form.canSend) {
+      updateProblemReport { it.copy(isEmailTouched = true) }
+      return
+    }
+    updateProblemReport { it.copy(isSending = true, sendFailed = false) }
+    coroutineScope.launch {
+      val today = problemReport.today.date()
+      val report = ProblemReport(form.trimmedMessage, form.email.trim().ifEmpty { null })
+      if (problemReport.send(report)) {
+        // A failed write only loses the day's count; the report is already on its way.
+        problemReport.repository.recordSent(today)
+        finishProblemReport(
+            ManagementOutcome(ManagementSubject.ProblemReport, ManagementFeedbackKind.Sent)
+        )
+      } else {
+        updateProblemReport { it.copy(isSending = false, sendFailed = true) }
+      }
+    }
+  }
+
   override fun onExport(labels: MovimientoCsvLabels) {
     if (uiState.value.export == ProfileExport.EXPORTING) return
     uiState.update { it.copy(export = ProfileExport.EXPORTING) }
@@ -143,6 +239,35 @@ internal class ProfileViewModel(
 
   override fun onRetry() {
     retryRequests.update { it + 1 }
+  }
+
+  private fun updateProblemReport(change: (ProblemReportForm) -> ProblemReportForm) {
+    uiState.update { it.copy(problemReport = change(it.problemReport)) }
+  }
+
+  private fun checkProblemReportLimit() {
+    coroutineScope.launch {
+      val today = problemReport.today.date()
+      // A storage error must not stop the person from reporting, which is when they most need to.
+      val availability =
+          when (val outcome = problemReport.repository.count()) {
+            is DataOutcome.Success ->
+                if (canSendProblemReport(outcome.data, today)) ProblemReportAvailability.OPEN
+                else ProblemReportAvailability.LIMIT_REACHED
+            is DataOutcome.Failure -> ProblemReportAvailability.OPEN
+          }
+      updateProblemReport { it.copy(availability = availability) }
+    }
+  }
+
+  private fun finishProblemReport(outcome: ManagementOutcome) {
+    updateProblemReport { it.copy(isSending = false) }
+    if (uiState.value.sheet == null) {
+      effectChannel.trySend(ProfileEffect.Feedback(outcome))
+      return
+    }
+    pendingOutcome = outcome
+    uiState.update { it.copy(sheet = it.sheet?.copy(isClosing = true)) }
   }
 
   /** Closes the open sheet of [kind] and returns the stored values the selection compares with. */

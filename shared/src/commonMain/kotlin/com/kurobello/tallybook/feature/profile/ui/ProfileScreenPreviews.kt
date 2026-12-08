@@ -21,12 +21,18 @@ private val previewPreferences =
 @Preview
 @Composable
 internal fun ProfileLightPreview() =
-    ProfilePreview(ProfileUiState(previewPreferences, appVersion = "1.0"), dark = false)
+    ProfilePreview(
+        ProfileUiState(previewPreferences, appVersion = "1.0", canReportProblem = true),
+        dark = false,
+    )
 
 @Preview
 @Composable
 internal fun ProfileDarkPreview() =
-    ProfilePreview(ProfileUiState(previewPreferences, appVersion = "1.0"), dark = true)
+    ProfilePreview(
+        ProfileUiState(previewPreferences, appVersion = "1.0", canReportProblem = true),
+        dark = true,
+    )
 
 @Preview
 @Composable
@@ -61,6 +67,7 @@ private fun ProfilePreview(uiState: ProfileUiState, dark: Boolean) {
   }
 }
 
+@Suppress("TooManyFunctions")
 private object PreviewProfileActions : ProfileActions {
   override fun onOpenSheet(kind: ProfileSheetKind) = false
 
@@ -73,6 +80,16 @@ private object PreviewProfileActions : ProfileActions {
   override fun onSelectLanguage(appLocale: AppLocale?) = Unit
 
   override fun onSelectTheme(themeMode: ThemeMode) = Unit
+
+  override fun onErrorReportsChanged(enabled: Boolean) = Unit
+
+  override fun onProblemReportMessageChanged(message: String) = Unit
+
+  override fun onProblemReportEmailChanged(email: String) = Unit
+
+  override fun onProblemReportEmailLeft() = Unit
+
+  override fun onSendProblemReport() = Unit
 
   override fun onExport(labels: MovimientoCsvLabels) = Unit
 

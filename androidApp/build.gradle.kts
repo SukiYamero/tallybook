@@ -14,6 +14,12 @@ detekt {
   config.setFrom("$rootDir/config/detekt.yml")
 }
 
+val sentryDsn = providers.gradleProperty("tallybook.sentry.dsn").getOrElse("")
+
+// Debug builds send nothing unless `-Ptallybook.sentry.debug=true` is passed for a device check.
+val sentryInDebug =
+    providers.gradleProperty("tallybook.sentry.debug").map(String::toBoolean).getOrElse(false)
+
 dependencies {
   implementation(project(":shared"))
 
@@ -32,10 +38,17 @@ android {
     targetSdk = libs.versions.android.targetSdk.get().toInt()
     versionCode = 1
     versionName = "1.0"
+    buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
   }
   packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
   buildTypes {
+    debug {
+      buildConfigField("String", "SENTRY_ENVIRONMENT", "\"development\"")
+      buildConfigField("boolean", "SENTRY_ENABLED", sentryInDebug.toString())
+    }
     release {
+      buildConfigField("String", "SENTRY_ENVIRONMENT", "\"production\"")
+      buildConfigField("boolean", "SENTRY_ENABLED", "true")
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }

@@ -3,6 +3,7 @@ package com.kurobello.tallybook.di
 import com.kurobello.tallybook.AppDisplayViewModel
 import com.kurobello.tallybook.AppStartupViewModel
 import com.kurobello.tallybook.core.data.CivilToday
+import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackViewModel
 import com.kurobello.tallybook.feature.accounts.viewmodel.AccountsViewModel
 import com.kurobello.tallybook.feature.accounts.viewmodel.QuickCuentaViewModel
@@ -19,6 +20,7 @@ import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoViewMo
 import com.kurobello.tallybook.feature.movimientos.viewmodel.ManageMovimientoRepositories
 import com.kurobello.tallybook.feature.movimientos.viewmodel.ManageMovimientoViewModel
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileExportDependencies
+import com.kurobello.tallybook.feature.profile.viewmodel.ProfileProblemReportDependencies
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileViewModel
 import com.kurobello.tallybook.feature.recurrentes.viewmodel.RecurrentesRepositories
 import com.kurobello.tallybook.feature.recurrentes.viewmodel.RecurrentesViewModel
@@ -130,6 +132,13 @@ internal val viewModelModule = module {
                 sharer = get(),
                 clock = get(),
                 timeZoneProvider = get(),
+            ),
+        problemReport =
+            ProfileProblemReportDependencies(
+                repository = get(),
+                today = CivilToday(get(), get()),
+                canSend = get<ErrorReporting>().canSendProblemReport,
+                send = get<ErrorReporting>()::sendProblemReport,
             ),
         appInfo = get(),
         computationDispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)),

@@ -1010,6 +1010,65 @@ migration.
 - Inserts are strict: an ID that exists, live or tombstoned, fails instead of reviving the row. Only
   Undo revives, on the tombstone it captured (see [Editing and deletion](#editing-and-deletion)).
 
+## Error reporting
+
+The team learns about crashes and unexpected storage failures instead of the person suffering them in
+silence, and a person can report a problem in their own words. Integration and verification:
+[Error reporting](features/error-reporting.md).
+
+### What is reported
+
+- **Crashes** (Android; see the known gaps).
+- **Unexpected storage failures**: every `DataError.Local` and `DataError.Unknown` a repository
+  produces, named by the operation (`movimiento.create`, `presupuesto.history`) and whether it was a
+  read or a write. Failing to write a movimiento or a transferencia (create, edit, delete, Undo,
+  recurrence confirm or skip) is tagged critical so it can be alerted on first.
+- **Not reported**: expected outcomes (`DataError.InvalidInput`, an amount above the cap, a duplicate
+  budget, an unknown categoria, a rejected cuenta, cancellation).
+- **Breadcrumbs** are the screen names and the operation names of writes, never their arguments.
+- The same operation failing with the same exception type is reported once per app session.
+
+### Privacy
+
+A report never carries a monto, título, description, category or account name, dictated or typed
+sentence, learned rule, the installation node id or any stored value. It keeps the exception type, the
+stack frames, the operation and the contexts the SDK collects itself (app, device, OS, runtime, GPU and
+trace), plus the SDK's anonymous install id as the user id. Exception messages are replaced by the
+operation name because storage messages can quote values; no request, extras, screenshot or view
+hierarchy is sent. The device context keeps only its stable traits (model, family, manufacturer, brand,
+architectures, memory and storage size, screen, locale, timezone); battery, free memory and storage,
+boot time and the low-memory flag are dropped as fingerprinting surface.
+- The Sentry project must keep "Prevent Storing of IP Addresses" on: the app never sends an IP, but
+  Sentry otherwise derives a location from the connection's.
+
+### The switch
+
+- "Enviar reportes de errores" is on by default and persisted with the app preferences. It takes effect
+  at once, without restarting the app.
+- Off means nothing leaves the device and reports not yet sent are discarded. An envelope the SDK
+  already queued before the person turned it off may still leave.
+- Events raised before the stored choice is known are held, then sent or dropped once it is. A
+  preference read that fails counts as off; an absent choice counts as on. While the choice is loading
+  or unreadable, the switch shows off.
+
+### Report a problem
+
+- "Reportar un problema" in Profile opens a sheet: a message (required, up to 1,000 characters) and an
+  optional email for a reply (validated as an email; the error shows once the person leaves the field). The row is hidden where reports cannot leave the device: iOS for now, and Android
+  builds with a blank DSN or debug builds without the opt-in.
+- The text is sent as user feedback. It works with the switch off, carrying the text, the email and
+  the same SDK contexts and anonymous install id as an error, without breadcrumbs.
+- Two reports per device per calendar day (the device's civil day when the send is handed to the SDK,
+  offline included). At the limit the sheet says another can be sent tomorrow and Send is disabled.
+  The sheet is disabled while preferences are unavailable.
+- The confirmation says the report was received, not that it arrived.
+
+### Known gaps
+
+- Crashes before the stored choice resolves (startup) are not reported, and neither are sessions whose
+  preference read fails.
+- iOS sends nothing yet: its reporter is a no-op until the iOS end-to-end pass.
+
 ## Tema
 
 Sistema (default), claro u oscuro, elegido en Perfil y aplicado también a las barras del sistema.

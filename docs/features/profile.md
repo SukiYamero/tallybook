@@ -8,7 +8,7 @@ owns the destination set and modal admission.
 
 ## Sections
 
-- **Your data.** A card stating that records stay on this device, the Accounts, Categories and Tags
+- **Your data.** A one-sentence card stating that records stay on this device, the Accounts, Categories and Tags
   cards (secondary destinations described in [Accounts](accounts.md),
   [Custom categories](custom-categories.md) and [Tags](tags.md)), and CSV export. The first card is the slot the
   [Google + Drive plan](../tasks/google-drive-persistence.md) replaces with account, access mode and
@@ -17,7 +17,8 @@ owns the destination set and modal admission.
   Dark) is an inline segmented control. All three persist in DataStore and the screen renders the
   stored values, never an optimistic copy. A failed write shows an error under its own row; a read
   failure disables editing and offers Retry.
-- **About.** The platform app version.
+- **About.** The platform app version and the "Reportar un problema" row; `ErrorReportsSwitch`, the error-report
+  switch, is the last element of the screen. Both are described in [Error reporting](error-reporting.md).
 
 ## Integration
 

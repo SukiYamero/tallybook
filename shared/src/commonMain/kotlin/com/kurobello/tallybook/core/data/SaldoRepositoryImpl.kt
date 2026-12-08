@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.database.Cuenta as DatabaseCuenta
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.CreditEstimate
 import com.kurobello.tallybook.core.model.CuentaSaldo
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Money
@@ -21,12 +22,16 @@ import kotlinx.datetime.LocalDate
 internal class SaldoRepositoryImpl(
     private val database: TallybookDatabase,
     private val dispatcher: CoroutineDispatcher,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : SaldoRepository {
 
-  override fun observeSaldos(): Flow<DataOutcome<List<CuentaSaldo>>> = saldos().asLocalDataOutcome()
+  override fun observeSaldos(): Flow<DataOutcome<List<CuentaSaldo>>> =
+      saldos().asLocalDataOutcome(failures, DataOperation.SALDO_OBSERVE_SALDOS)
 
   override fun observeTotales(): Flow<DataOutcome<Map<Moneda, Money>>> =
-      saldos().map { it.totalsByMoneda() }.asLocalDataOutcome()
+      saldos()
+          .map { it.totalsByMoneda() }
+          .asLocalDataOutcome(failures, DataOperation.SALDO_OBSERVE_TOTALES)
 
   // Every card's cycle depends on its own diaCorte, so the cycle sums are one read per card; the
   // transaction keeps them and the balances on the same database state.
@@ -45,7 +50,7 @@ internal class SaldoRepositoryImpl(
               }
             }
           }
-          .asLocalDataOutcome()
+          .asLocalDataOutcome(failures, DataOperation.SALDO_OBSERVE_CREDIT_ESTIMATES)
 
   private fun saldos(): Flow<List<CuentaSaldo>> = saldosQuery().asFlow().mapToList(dispatcher)
 

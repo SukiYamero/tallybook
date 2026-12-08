@@ -7,6 +7,7 @@ internal enum class ManagementSubject {
   Transferencia,
   Recurrencia,
   Presupuesto,
+  ProblemReport,
 }
 
 internal enum class ManagementFeedbackKind {
@@ -20,6 +21,7 @@ internal enum class ManagementFeedbackKind {
   RestoreConflict,
   RestoreMissingCuenta,
   BudgetNotice,
+  Sent,
 }
 
 /**

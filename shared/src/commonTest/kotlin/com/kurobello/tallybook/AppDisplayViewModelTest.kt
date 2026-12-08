@@ -74,6 +74,8 @@ private class DisplayPreferences : AppPreferencesRepository {
 
   override suspend fun setThemeMode(themeMode: ThemeMode) = unused()
 
+  override suspend fun setErrorReportsEnabled(enabled: Boolean) = unused()
+
   override suspend fun setAppLocale(appLocale: AppLocale?) = unused()
 }
 

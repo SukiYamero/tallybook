@@ -27,7 +27,8 @@ class ManagementFeedbackMessagesTest {
     val recordKinds =
         ManagementFeedbackKind.entries.toSet() -
             occurrenceKinds -
-            ManagementFeedbackKind.BudgetNotice
+            ManagementFeedbackKind.BudgetNotice -
+            ManagementFeedbackKind.Sent
     assertEquals(
         recordKinds,
         managementFeedbackMessages.getValue(ManagementSubject.Movimiento).keys,
@@ -46,8 +47,15 @@ class ManagementFeedbackMessagesTest {
         ) + occurrenceKinds,
         managementFeedbackMessages.getValue(ManagementSubject.Recurrencia).keys,
     )
-    val recordSubjects = ManagementSubject.entries.toSet() - ManagementSubject.Presupuesto
-    assertEquals(recordSubjects, managementFeedbackMessages.keys)
+    assertEquals(
+        setOf(ManagementFeedbackKind.Sent),
+        managementFeedbackMessages.getValue(ManagementSubject.ProblemReport).keys,
+    )
+    val recordSubjects =
+        ManagementSubject.entries.toSet() -
+            ManagementSubject.Presupuesto -
+            ManagementSubject.ProblemReport
+    assertEquals(recordSubjects + ManagementSubject.ProblemReport, managementFeedbackMessages.keys)
     recordKinds.forEach { kind ->
       assertNotEquals(
           managementFeedbackMessages.getValue(ManagementSubject.Movimiento).getValue(kind),

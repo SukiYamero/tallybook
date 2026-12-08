@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data
 
 import app.cash.sqldelight.Query
 import app.cash.sqldelight.coroutines.asFlow
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,8 +20,11 @@ import kotlinx.coroutines.yield
 // Queries are built inside the flow so a storage failure while building them is a Local outcome.
 internal fun <T> localSnapshots(
     dispatcher: CoroutineDispatcher,
+    failures: DataFailureReporter,
+    operation: DataOperation,
     source: suspend () -> Flow<T>,
-): Flow<DataOutcome<T>> = flow { emitAll(source()) }.flowOn(dispatcher).asLocalDataOutcome()
+): Flow<DataOutcome<T>> =
+    flow { emitAll(source()) }.flowOn(dispatcher).asLocalDataOutcome(failures, operation)
 
 /**
  * Runs [read] once and again whenever a table behind [queries] changes. A newer change cancels the

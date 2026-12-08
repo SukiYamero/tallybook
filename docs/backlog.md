@@ -105,6 +105,11 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   3-second pause: `IosVoiceDictation` sends no `Pause` or `Segment` yet, so if the on-device
   recognizer restarts its transcription after a pause, map its per-pause results to those events.
   Precise management evidence lives in [Manage movimientos](features/manage-movimientos.md#verification-boundaries).
+  Error reporting too: link Sentry Cocoa through Xcode (the user's step), replace the iOS no-op sink
+  (`ReportingModule.ios.kt`) with the real one and upload dSYMs; see
+  [Error reporting](features/error-reporting.md). The iOS sink must reproduce `ReportScrub`, the
+  consent gate in `beforeSend` and the cached-envelope purge, which live in `androidMain` today, with
+  the same tests.
   Compilation does not establish runtime behavior; follow the physical-device policy in `AGENTS.md`.
 
 ## Media
@@ -139,6 +144,15 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   `Dispatchers.Default`). Mover el test a `commonTest` requiere reescribir esa aserción.
 
 ## Baja
+
+- **Error reporting follow-ups** — Production repositories default `failures` to
+  `DataFailureReporter.None`, so a DI binding that drops `failures = get()` silently stops reporting
+  (the Koin test covers Movimiento, Transferencia and Recurrencia only). The "Enviar reportes de
+  errores" switch still shows where the sink is a no-op (iOS, builds without a DSN). Events beyond the
+  50-event hold queue during a slow first start are dropped. See [Error reporting](features/error-reporting.md).
+
+- **Flaky `AccountsViewModelTest`** — Failed once in a full host run and passed on rerun; the failure
+  pointed at a Koin scope leaking from `LocalDataBootstrapper`.
 
 - **Search query-change scroll** — `SearchRoute` resets the list with `scrollToItem(0)` when the
   query changes; like the first-entry focus bug, it can wait forever if the list was never measured

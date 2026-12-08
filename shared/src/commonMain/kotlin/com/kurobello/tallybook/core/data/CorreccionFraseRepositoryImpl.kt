@@ -6,6 +6,7 @@ import com.kurobello.tallybook.core.database.Correccion_frase
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.CampoCorreccion
 import com.kurobello.tallybook.core.model.CorreccionFrase
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.OrigenFrase
 import kotlin.time.Instant
@@ -17,13 +18,14 @@ internal class CorreccionFraseRepositoryImpl(
     private val database: TallybookDatabase,
     private val dispatcher: CoroutineDispatcher,
     private val changeClock: ChangeClock,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : CorreccionFraseRepository {
 
   private val queries
     get() = database.correccionFraseQueries
 
   override suspend fun insertAll(correcciones: List<CorreccionFrase>): DataOutcome<Unit> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.CORRECCION_FRASE_SAVE) {
         if (correcciones.isNotEmpty()) {
           database.transaction {
             val stamp = changeClock.next().value
@@ -50,7 +52,7 @@ internal class CorreccionFraseRepositoryImpl(
           .asFlow()
           .mapToList(dispatcher)
           .map { rows -> rows.map { it.toDomain() } }
-          .asLocalDataOutcome()
+          .asLocalDataOutcome(failures, DataOperation.CORRECCION_FRASE_OBSERVE_SINCE)
 }
 
 private fun Correccion_frase.toDomain(): CorreccionFrase =

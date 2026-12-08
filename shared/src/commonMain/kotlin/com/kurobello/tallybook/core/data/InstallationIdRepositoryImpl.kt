@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.first
@@ -13,6 +14,7 @@ import okio.IOException
 class InstallationIdRepositoryImpl(
     private val deviceDataStore: DataStore<Preferences>,
     private val backupExclusion: BackupExclusion,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : InstallationIdRepository {
 
   override suspend fun nodeId(): DataOutcome<String> =
@@ -27,9 +29,12 @@ class InstallationIdRepositoryImpl(
           backupExclusion.exclude(PreferencesFile.DEVICE)
           DataOutcome.Success(node)
         } else {
-          DataOutcome.Failure(DataError.Local(IOException("Malformed installation node")))
+          val malformed = IOException("Malformed installation node")
+          failures.onFailure(DataOperation.INSTALLATION_NODE_ID, malformed)
+          DataOutcome.Failure(DataError.Local(malformed))
         }
       } catch (error: IOException) {
+        failures.onFailure(DataOperation.INSTALLATION_NODE_ID, error)
         DataOutcome.Failure(DataError.Local(error))
       }
 

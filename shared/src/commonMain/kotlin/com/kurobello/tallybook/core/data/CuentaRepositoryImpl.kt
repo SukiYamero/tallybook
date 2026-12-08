@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.model.CuentaDraft
 import com.kurobello.tallybook.core.model.CuentaRules
 import com.kurobello.tallybook.core.model.CuentaWrite
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Money
 import kotlin.time.Clock
@@ -24,6 +25,7 @@ internal class CuentaRepositoryImpl(
     private val idGenerator: IdGenerator,
     private val clock: Clock,
     private val changeClock: ChangeClock,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : CuentaRepository {
 
   private val queries
@@ -35,7 +37,7 @@ internal class CuentaRepositoryImpl(
           .asFlow()
           .mapToList(dispatcher)
           .map { rows -> rows.map { it.toDomain() } }
-          .asLocalDataOutcome()
+          .asLocalDataOutcome(failures, DataOperation.CUENTA_OBSERVE_ALL)
 
   override fun observeReferencedIds(): Flow<DataOutcome<Set<String>>> =
       queries
@@ -43,10 +45,10 @@ internal class CuentaRepositoryImpl(
           .asFlow()
           .mapToList(dispatcher)
           .map { it.toSet() }
-          .asLocalDataOutcome()
+          .asLocalDataOutcome(failures, DataOperation.CUENTA_OBSERVE_REFERENCED_IDS)
 
   override suspend fun getById(id: String): DataOutcome<Cuenta?> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.CUENTA_GET_BY_ID) {
         queries.selectCuentaById(id).executeAsOneOrNull()?.toDomain()
       }
 
@@ -56,7 +58,7 @@ internal class CuentaRepositoryImpl(
           is DataOutcome.Failure -> return normalized
           is DataOutcome.Success -> normalized.data
         }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.CUENTA_CREATE) {
       database.transactionWithResult {
         val duplicate = queries.findDuplicate(clean, excludingId = null)
         if (duplicate != null) {
@@ -86,7 +88,7 @@ internal class CuentaRepositoryImpl(
           is DataOutcome.Failure -> return normalized
           is DataOutcome.Success -> normalized.data
         }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.CUENTA_UPDATE) {
           database.transactionWithResult {
             val current =
                 queries.selectCuentaById(id).executeAsOneOrNull()?.toDomain()
@@ -135,7 +137,7 @@ internal class CuentaRepositoryImpl(
   }
 
   override suspend fun setArchivada(id: String, archivada: Boolean): DataOutcome<CuentaArchive> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.CUENTA_SET_ARCHIVADA) {
             database.transactionWithResult {
               val current =
                   queries.selectCuentaById(id).executeAsOneOrNull()?.toDomain()
@@ -165,7 +167,7 @@ internal class CuentaRepositoryImpl(
   // LastActive wins over InUse: the sheet offers archiving for a cuenta in use, which the last
   // active one cannot take either.
   override suspend fun delete(id: String): DataOutcome<CuentaDelete> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.CUENTA_DELETE) {
             database.transactionWithResult {
               val current =
                   queries.selectCuentaById(id).executeAsOneOrNull()?.toDomain()

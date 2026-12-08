@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.database.EtiquetaQueries
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.CategoriaRules
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.ETIQUETA_DESCRIPCION_MAX
 import com.kurobello.tallybook.core.model.Etiqueta
@@ -25,6 +26,7 @@ internal class EtiquetaRepositoryImpl(
     private val idGenerator: IdGenerator,
     private val clock: Clock,
     private val changeClock: ChangeClock,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : EtiquetaRepository {
 
   private val queries
@@ -36,10 +38,10 @@ internal class EtiquetaRepositoryImpl(
           .asFlow()
           .mapToList(dispatcher)
           .map { rows -> rows.toSortedDomain() }
-          .asLocalDataOutcome()
+          .asLocalDataOutcome(failures, DataOperation.ETIQUETA_OBSERVE_ALL)
 
   override suspend fun getAll(): DataOutcome<List<Etiqueta>> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.ETIQUETA_GET_ALL) {
         queries.selectAllEtiquetas().executeAsList().toSortedDomain()
       }
 
@@ -49,7 +51,7 @@ internal class EtiquetaRepositoryImpl(
           .asFlow()
           .mapToList(dispatcher)
           .map { rows -> rows.associate { it.etiqueta_id to it.movimiento_count } }
-          .asLocalDataOutcome()
+          .asLocalDataOutcome(failures, DataOperation.ETIQUETA_OBSERVE_MOVIMIENTO_COUNTS)
 
   override suspend fun create(nombre: String, descripcion: String?): DataOutcome<EtiquetaWrite> {
     val clean =
@@ -57,7 +59,7 @@ internal class EtiquetaRepositoryImpl(
           is DataOutcome.Failure -> return normalized
           is DataOutcome.Success -> normalized.data
         }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.ETIQUETA_CREATE) {
       database.transactionWithResult {
         val duplicate = queries.findDuplicate(clean.nombre, excludingId = null)
         if (duplicate != null) {
@@ -93,7 +95,7 @@ internal class EtiquetaRepositoryImpl(
           is DataOutcome.Failure -> return normalized
           is DataOutcome.Success -> normalized.data
         }
-    return runLocalDataOperation(dispatcher) {
+    return runLocalDataOperation(dispatcher, failures, DataOperation.ETIQUETA_UPDATE) {
           database.transactionWithResult {
             val current = queries.selectEtiquetaById(id).executeAsOneOrNull()?.toDomain()
             val duplicate = current?.let { queries.findDuplicate(clean.nombre, excludingId = id) }
@@ -122,10 +124,12 @@ internal class EtiquetaRepositoryImpl(
   }
 
   override suspend fun countMovimientos(id: String): DataOutcome<Long> =
-      runLocalDataOperation(dispatcher) { queries.countMovimientosForEtiqueta(id).executeAsOne() }
+      runLocalDataOperation(dispatcher, failures, DataOperation.ETIQUETA_COUNT_MOVIMIENTOS) {
+        queries.countMovimientosForEtiqueta(id).executeAsOne()
+      }
 
   override suspend fun delete(id: String): DataOutcome<Unit> =
-      runLocalDataOperation(dispatcher) {
+      runLocalDataOperation(dispatcher, failures, DataOperation.ETIQUETA_DELETE) {
             database.transactionWithResult {
               if (queries.selectEtiquetaById(id).executeAsOneOrNull() == null) {
                 DataOutcome.Failure(unknownEtiqueta(id))
