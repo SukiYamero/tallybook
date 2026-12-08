@@ -30,10 +30,14 @@ status per Google session; flush a dirty dataset when the app leaves the foregro
   outbox read.
 - Triggers ([README — Sync coordinator](../../README.md#sync-coordinator)):
   - changes: `Full` if 5 minutes passed since `last_publish_at`, else one `Full` at the window end;
-  - `onForeground` (including the first) and `NetworkMonitor` false → true: `Full` if the throttle
-    allows, else `CheckOnly`;
+  - `onForeground` (including the first): `Full` if the throttle allows, else `CheckOnly`;
+  - `NetworkMonitor` false → true: the same, but only if dirty, the last cycle ended `Offline` or
+    `DriveFull`, or the last successful listing (kept in memory, absent after process start) is more
+    than 5 minutes old; otherwise nothing (README: flapping networks);
   - `onBackground` (ON_STOP) when dirty (outbox non-empty or no verified base) or a debounce is
-    pending: cancel the debounce, `PublishOnly` at once (best effort);
+    pending: cancel the debounce, `PublishOnly` at once (best effort) — unless an upload completed
+    less than 60 s ago and the dataset has a verified base and nothing staged; then one `PublishOnly`
+    at the 60 s mark (README: why 60 s), cancelled by an earlier cycle;
   - `backUpNow`: clear the pause, `Full` at once.
 - One cycle at a time (`Mutex`); a trigger during a cycle schedules exactly one more. A persisted
   pause blocks change, network and background triggers; `backUpNow` and `onForeground` re-evaluate it
@@ -49,7 +53,10 @@ status per Google session; flush a dirty dataset when the app leaves the foregro
   coalesces into one cycle; a trigger during a cycle → exactly one more; the throttle holds a second
   change upload and runs it at the window end; ON_STOP and Back up now bypass it; ON_STOP never
   compacts; ON_STOP when clean runs nothing; dirty right after association (no verified base) flushes;
-  a paused coordinator ignores change and network triggers but `backUpNow` and foreground
+  ten connectivity flips on a clean, recently listed dataset make zero Drive calls, while a dirty one
+  or one that ended `Offline` runs a cycle; edit → ON_STOP → edit → ON_STOP within 60 s of an upload
+  produces one change file at the 60 s mark, and ON_STOP more than 60 s after the last upload
+  publishes at once; a paused coordinator ignores change and network triggers but `backUpNow` and foreground
   re-evaluate; `drive_full` resumes on connectivity and foreground, not on edits; session close
   cancels an in-flight cycle; zero Drive calls per mutation while offline.
 

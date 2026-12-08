@@ -368,10 +368,20 @@ One cycle at a time for the open Google dataset; exact steps in
 - Throttle: at most one upload every 5 minutes from change triggers. Why: each upload is 3–4 requests
   and one change file; 5 minutes keeps an active session to about 12 files an hour (bounded battery,
   data and compaction frequency) while a phone left idle still converges quickly through the flush
-  rules. Back up now and the ON_STOP flush bypass the throttle; foreground and connectivity regained
-  run a cycle that applies remote files and publishes only if the throttle allows.
+  rules. Back up now and the ON_STOP flush bypass the throttle; foreground runs a cycle that applies
+  remote files and publishes only if the throttle allows.
+- Connectivity regained runs a cycle only if the dataset is dirty, the last cycle ended `Offline` or
+  `Drive full`, or the last successful listing is more than 5 minutes old. Why: a network flapping
+  between Wi-Fi and mobile data would otherwise cost a listing on every switch for nothing; a clean
+  dataset loses nothing by waiting, and foreground pulls remote changes anyway (stage 3).
 - ON_STOP: a dirty dataset or a pending debounce is flushed at once, publish only, no compaction
-  (best effort; if the process dies, the next foreground cycle uploads).
+  (best effort; if the process dies, the next foreground cycle uploads), except when an upload
+  completed less than 60 s ago and the dataset is dirty only through new outbox rows (it has a
+  verified base and nothing staged): then one `PublishOnly` is scheduled for the 60 s mark, which
+  runs if the process is still alive, and otherwise the next foreground uploads. Why 60 s: copying
+  amounts between apps switches every 10–30 s, so one minute turns such a session into one change
+  file instead of one per switch, while the edits exposed to a process death stay at most one minute
+  old and are still on the device.
 - Pauses (Update required, Choice required, Backups missing, Too large, Couldn't verify, Check the
   date, Drive full) are persisted and block automatic triggers; Back up now and foreground re-evaluate
   them, and Drive full is also re-evaluated when connectivity returns, so backups resume by themselves
@@ -482,6 +492,30 @@ no new backend or analytics ([stage-2/task19](stage-2/task19/task.md)).
 
 First slice: stages 1–2 (D4). Stages 3–4 get per-task files (same granularity) before their execution
 starts.
+
+### Size and estimate
+
+About 56 tasks: 13 + 28 written, roughly 15 for stage 3 and 6 for stage 4 once their files are cut.
+Estimate as a range of active orchestration time (subagents working, checks, reviews, fixes, device
+steps), then calendar time:
+
+| Scope | Waves | Active time | Calendar, ~7 h a day | Calendar, ~3 h a day |
+| --- | --- | --- | --- | --- |
+| Stage 1 | 7 | 7–13 h | 1–2 days | 3–5 days |
+| Stage 2 | 11 | 15–31 h | 2–5 days | 1–2 weeks |
+| First slice (1–2) | 18 | 22–44 h | 3–7 days | 1.5–3 weeks |
+| Stages 3–4 (incl. writing their task files) | ~10 | 23–46 h | 4–7 days | 1.5–3 weeks |
+| All of B | ~28 | 45–90 h | 1.5–3 weeks | 3–6 weeks |
+
+Assumptions: calibrated on budgets and error reporting (about 8 implementation tasks each, 1.5–3 h
+from plan to merge), with sync tasks counted at 1.5–3× those because of concurrency and fault tests;
+each wave 40–100 minutes (parallel subagents, then the full host suite and the iOS compile); one
+review-and-fix round per stage (1–4 h); the user available within a day for checkpoints and for the
+device steps (about 30 minutes in stage 1, 1.5–3 h in stage 2, and a tablet plus the Xiaomi in
+stage 3). The upper end assumes the 200-seed simulation finds real merge or compaction bugs (likely
+the largest single unknown), the stage-1 probe selects the download-and-hash fallback, or Google
+consent and MIUI need extra device rounds. Stage 3 is the riskiest stage: two devices, listing lag
+and concurrent compaction are where the simulation and the device runs disagree first.
 
 ## Execution rules
 
