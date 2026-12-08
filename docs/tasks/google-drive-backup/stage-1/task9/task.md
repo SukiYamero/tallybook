@@ -33,6 +33,14 @@ ViewModel store, draft and Undo of the old session.
   DisposableEffect(key) { controller.attachShell(key); onDispose { controller.releaseShell(key) } };
   CompositionLocalProvider(LocalViewModelStoreOwner provides owner, LocalDatasetScope provides
   session.scope) { TallybookNavHost(...) } }`. `Closing`/`None` render the loading state.
+  Attach race (from task8): the controller's close wait sees only attached shells, so a shell that
+  composed but has not run its `DisposableEffect` yet would be closed under. Render the session
+  content only while `active` is `Open` for this key, and attach before anything resolves from the
+  scope (e.g. attach in a `remember(key)` during composition and release in `onDispose`); a test
+  covers close requested in the same frame the shell first composes.
+- Controller API as built in task8: `open`, `bumpEpoch`, `close`, `attachShell`, `releaseShell`,
+  `currentScope()`, `active: StateFlow<ActiveDataset>`; `LocalDataBootstrapper.initialize()` already
+  prepares the `ChangeClock`.
 - Move any back stack or `rememberSaveable` route state holding entity IDs (check `PrimaryNavigator`)
   inside `key(sessionKey)`.
 - A `LifecycleResumeEffect` and a `LifecycleEventEffect(ON_STOP)` in the shell call
