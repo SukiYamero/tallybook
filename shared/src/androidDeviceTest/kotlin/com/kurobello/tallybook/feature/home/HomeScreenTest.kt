@@ -54,6 +54,7 @@ import tallybook.shared.generated.resources.home_recent
 import tallybook.shared.generated.resources.home_search_placeholder
 import tallybook.shared.generated.resources.home_statistics_open
 import tallybook.shared.generated.resources.home_statistics_title
+import tallybook.shared.generated.resources.home_today_expenses
 import tallybook.shared.generated.resources.loading
 import tallybook.shared.generated.resources.navigation_add_movement
 import tallybook.shared.generated.resources.navigation_history
@@ -274,6 +275,40 @@ class HomeScreenTest {
   }
 
   @Test
+  fun balanceCardFooterShowsTodaysGastos() {
+    val footer = runBlocking {
+      getString(Res.string.home_today_expenses, Money(4_500, Moneda.COP).format())
+    }
+    composeRule.setContent { TallybookTheme { HostedHomeScreen(populatedState, {}, {}) } }
+
+    composeRule.onNodeWithText(footer, useUnmergedTree = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun recentMovementsSearchActionOpensSearch() {
+    var searches = 0
+    composeRule.setContent {
+      TallybookTheme { HomeScreen(populatedState, {}, {}, onSearch = { searches += 1 }) }
+    }
+
+    composeRule
+        .onNodeWithContentDescription(localizedString(Res.string.home_search_placeholder))
+        .assertHasClickAction()
+        .performClick()
+    composeRule.runOnIdle { assertEquals(1, searches) }
+  }
+
+  @Test
+  fun withoutASearchCallbackRecentMovementsShowsNoSearchAction() {
+    composeRule.setContent { TallybookTheme { HomeScreen(populatedState, {}, {}) } }
+
+    composeRule.onNodeWithText(localizedString(Res.string.home_recent)).assertIsDisplayed()
+    composeRule
+        .onNodeWithContentDescription(localizedString(Res.string.home_search_placeholder))
+        .assertDoesNotExist()
+  }
+
+  @Test
   fun statisticsCardFollowsTheBalanceAndItsTapOpensStatistics() {
     var opened = 0
     val title = localizedString(Res.string.home_statistics_title)
@@ -393,6 +428,7 @@ class HomeScreenTest {
                 recent = emptyList(),
                 categoriasById = emptyMap(),
                 totalBalance = Money(0, Moneda.COP),
+                todayGastos = Money(0, Moneda.COP),
             )
         )
     val populatedState =
@@ -402,6 +438,7 @@ class HomeScreenTest {
                 recent = listOf(movimiento),
                 categoriasById = mapOf(categoria.id to categoria),
                 totalBalance = Money(250_000, Moneda.COP),
+                todayGastos = Money(4_500, Moneda.COP),
             )
         )
 
@@ -412,6 +449,7 @@ class HomeScreenTest {
                 recent = listOf(movimiento),
                 categoriasById = mapOf(categoria.id to categoria),
                 totalBalance = Money(250_000, Moneda.COP),
+                todayGastos = Money(4_500, Moneda.COP),
                 statistics =
                     HomeStatistics(
                         top =

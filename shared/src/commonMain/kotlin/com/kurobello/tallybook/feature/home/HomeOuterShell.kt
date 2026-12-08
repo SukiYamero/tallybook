@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -38,7 +40,10 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Wallet
 import com.kurobello.tallybook.core.model.CATEGORIA_OTROS_ID
+import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.ui.component.TallybookButton
+import com.kurobello.tallybook.core.ui.component.TallybookIconButton
+import com.kurobello.tallybook.core.ui.component.TallybookIconButtonStyle
 import com.kurobello.tallybook.core.ui.component.TallybookScreenHeader
 import com.kurobello.tallybook.core.ui.component.TallybookSkeletonLine
 import com.kurobello.tallybook.core.ui.component.TallybookSurface
@@ -66,6 +71,7 @@ import tallybook.shared.generated.resources.home_month_income
 import tallybook.shared.generated.resources.home_open_accounts
 import tallybook.shared.generated.resources.home_recent
 import tallybook.shared.generated.resources.home_search_placeholder
+import tallybook.shared.generated.resources.home_today_expenses
 import tallybook.shared.generated.resources.loading
 import tallybook.shared.generated.resources.retry
 
@@ -279,6 +285,23 @@ internal fun LazyListScope.homeBalance(uiState: HomeUiState, onOpenAccounts: (()
                 expenses = stringResource(Res.string.home_month_expenses),
             ),
         action = onOpenAccounts?.let { BalanceCardAction(actionLabel, it) },
+        footerContent = { HomeTodayExpenses(uiState.todayGastos) },
+    )
+  }
+}
+
+@Composable
+private fun HomeTodayExpenses(amount: Money) {
+  Column(verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space12)) {
+    Spacer(
+        Modifier.fillMaxWidth()
+            .height(TallybookTheme.dimensions.borderThin)
+            .background(TallybookTheme.colors.border.subtle)
+    )
+    TallybookText(
+        text = stringResource(Res.string.home_today_expenses, amount.format()),
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+        style = TallybookTheme.typography.balanceLabel,
     )
   }
 }
@@ -286,14 +309,27 @@ internal fun LazyListScope.homeBalance(uiState: HomeUiState, onOpenAccounts: (()
 internal fun LazyListScope.homePopulated(
     uiState: HomeUiState,
     onOpenMovimiento: ((String) -> Unit)? = null,
+    onSearch: (() -> Unit)? = null,
 ) {
   item {
-    TallybookText(
-        text = stringResource(Res.string.home_recent),
-        modifier =
-            Modifier.padding(bottom = TallybookTheme.spacing.space10).semantics { heading() },
-        style = TallybookTheme.typography.title,
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = TallybookTheme.spacing.space10),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      TallybookText(
+          text = stringResource(Res.string.home_recent),
+          modifier = Modifier.weight(1f).semantics { heading() },
+          style = TallybookTheme.typography.title,
+      )
+      if (onSearch != null) {
+        TallybookIconButton(
+            onClick = onSearch,
+            icon = Lucide.Search,
+            contentDescription = stringResource(Res.string.home_search_placeholder),
+            style = TallybookIconButtonStyle.Ghost,
+        )
+      }
+    }
   }
   items(items = uiState.recent, key = { it.id }) { movimiento ->
     MovimientoRow(

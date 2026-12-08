@@ -152,14 +152,14 @@ private fun HomeStatisticsHeader() {
     ) {
       TallybookText(
           text = stringResource(Res.string.home_statistics_more),
-          color = TallybookTheme.colors.brand.primary,
+          color = TallybookTheme.colors.brand.accent,
           style = TallybookTheme.typography.label,
       )
       Image(
           imageVector = Lucide.ChevronRight,
           contentDescription = null,
           modifier = Modifier.size(TallybookTheme.dimensions.iconSmall),
-          colorFilter = ColorFilter.tint(TallybookTheme.colors.brand.primary),
+          colorFilter = ColorFilter.tint(TallybookTheme.colors.brand.accent),
       )
     }
   }

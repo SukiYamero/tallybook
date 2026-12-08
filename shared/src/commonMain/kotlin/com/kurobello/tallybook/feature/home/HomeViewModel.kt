@@ -19,6 +19,7 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.Movimiento
+import com.kurobello.tallybook.core.model.MovimientoDateRange
 import com.kurobello.tallybook.core.model.MovimientoPeriodRanges
 import com.kurobello.tallybook.core.model.MovimientoSummary
 import com.kurobello.tallybook.core.model.StatisticsScope
@@ -128,7 +129,8 @@ internal class HomeViewModel(
             }
       }
 
-  // Every resume resubscribes, so the month is read again then and rolls over like History.
+  // Every resume resubscribes, so the month and the day are read again then and roll over like
+  // History.
   private fun observePersistedHome(moneda: Moneda): Flow<HomeUiState> {
     val date = today.date()
     val month = MovimientoPeriodRanges.calendarMonth(date.yearMonth)
@@ -140,8 +142,16 @@ internal class HomeViewModel(
             repositories.presupuestos.observeStatuses(date).toLoadState(),
             ::HomeExtras,
         )
+    val summaries =
+        combine(
+            repositories.movimientos.observeSummary(moneda, month).toLoadState(),
+            repositories.movimientos
+                .observeSummary(moneda, MovimientoDateRange(date, date))
+                .toLoadState(),
+            ::HomeSummaries,
+        )
     return combine(
-        repositories.movimientos.observeSummary(moneda, month).toLoadState(),
+        summaries,
         repositories.movimientos.observeRecent(moneda, HOME_RECENT_LIMIT).toLoadState(),
         repositories.categorias.observeAll().toLoadState(),
         repositories.saldos.observeTotales().toLoadState(),
@@ -163,6 +173,21 @@ private fun <T> Flow<DataOutcome<T>>.toLoadState(): Flow<LoadState<T>> =
 
 private fun HomeUiState.asFlow(): Flow<HomeUiState> = kotlinx.coroutines.flow.flowOf(this)
 
+/**
+ * Both periods come from the same query, so a failure in either one is a Home error rather than a
+ * hidden part: showing one without the other could contradict it.
+ */
+private class HomeSummaries(
+    val month: LoadState<MovimientoSummary>,
+    val today: LoadState<MovimientoSummary>,
+) {
+  val error: DataError?
+    get() = month.errorOrNull() ?: today.errorOrNull()
+
+  val isLoading: Boolean
+    get() = month is LoadState.Loading || today is LoadState.Loading
+}
+
 /** Reads whose failure only hides their own part of Home. */
 private class HomeExtras(
     val statistics: LoadState<StatisticsSnapshot>,
@@ -172,6 +197,7 @@ private class HomeExtras(
 
 private data class HomeSnapshot(
     val summary: MovimientoSummary?,
+    val todayGastos: Money?,
     val recent: List<Movimiento>?,
     val categoriasById: Map<String, Categoria>?,
     val totalBalance: Money?,
@@ -189,6 +215,7 @@ private data class HomeSnapshot(
             HomeUiState.ready(
                 HomeContent(
                     summary = requireNotNull(summary),
+                    todayGastos = requireNotNull(todayGastos),
                     recent = requireNotNull(recent),
                     categoriasById = requireNotNull(categoriasById),
                     totalBalance = requireNotNull(totalBalance),
@@ -203,7 +230,7 @@ private data class HomeSnapshot(
     /** A failed [HomeExtras] read only hides its card or row, so it is never a Home error. */
     @Suppress("LongParameterList")
     fun from(
-        summary: LoadState<MovimientoSummary>,
+        summaries: HomeSummaries,
         recent: LoadState<List<Movimiento>>,
         categorias: LoadState<List<Categoria>>,
         totales: LoadState<Map<Moneda, Money>>,
@@ -212,7 +239,8 @@ private data class HomeSnapshot(
         today: LocalDate,
     ): HomeSnapshot =
         HomeSnapshot(
-            summary = summary.successOrNull(),
+            summary = summaries.month.successOrNull(),
+            todayGastos = summaries.today.successOrNull()?.gastos,
             recent = recent.successOrNull(),
             categoriasById = categorias.successOrNull()?.associateBy { it.id },
             totalBalance = totales.successOrNull()?.let { it[moneda] ?: Money(0, moneda) },
@@ -221,12 +249,12 @@ private data class HomeSnapshot(
             budgetsToReview =
                 extras.budgets.successOrNull().orEmpty().count { it.state != BudgetState.FINE },
             error =
-                summary.errorOrNull()
+                summaries.error
                     ?: recent.errorOrNull()
                     ?: categorias.errorOrNull()
                     ?: totales.errorOrNull(),
             isLoading =
-                summary is LoadState.Loading ||
+                summaries.isLoading ||
                     recent is LoadState.Loading ||
                     categorias is LoadState.Loading ||
                     totales is LoadState.Loading ||

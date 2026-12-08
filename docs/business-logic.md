@@ -546,7 +546,9 @@ nombres de las categorías predefinidas siguen el idioma activo; la moneda infer
 
 - The balance card shows the total balance of the primary currency (see
   [Balances](#balances-and-credit-card-estimate)), zero while that currency has no account, with this
-  month's ingresos and gastos in the primary currency as secondary values. Tapping it opens Accounts.
+  month's ingresos and gastos in the primary currency as secondary values. Its footer shows today's
+  gastos in the primary currency: the same sum as the month's gastos over the single civil day,
+  shown even when zero. Tapping it opens Accounts.
 - Recent movimientos are the six newest whose account is in the primary currency, filtered before the
   limit and ordered by `fecha DESC, created_at DESC, id DESC`, so newer foreign-currency rows cannot
   hide eligible ones. Transfers are not listed on Home.

@@ -115,7 +115,7 @@ internal fun HomeScreen(
           homeRecurrentes(renderedState, onOpenRecurrentes)
           homeBudgets(renderedState, onOpenBudgets)
           homeStatistics(renderedState, onOpenStatistics)
-          homePopulated(renderedState, onOpenMovimiento)
+          homePopulated(renderedState, onOpenMovimiento, onSearch)
         }
       }
       if (onOpenCatalog != null) {
@@ -146,6 +146,11 @@ internal fun HomeEmptyPreview() {
         HomeUiState.ready(
             HomeContent(
                 summary = HomeUiState.emptySummary(com.kurobello.tallybook.core.model.Moneda.COP),
+                todayGastos =
+                    com.kurobello.tallybook.core.model.Money(
+                        0,
+                        com.kurobello.tallybook.core.model.Moneda.COP,
+                    ),
                 recent = emptyList(),
                 categoriasById = emptyMap(),
                 totalBalance =
@@ -218,6 +223,7 @@ internal fun HomePopulatedPreview() {
                         movimiento.monto,
                         movimiento.monto,
                     ),
+                todayGastos = movimiento.monto,
                 recent = listOf(movimiento),
                 categoriasById = mapOf(categoria.id to categoria),
                 totalBalance =
