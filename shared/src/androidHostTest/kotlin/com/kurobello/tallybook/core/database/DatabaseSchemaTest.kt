@@ -5,6 +5,7 @@ import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.TestChangeClock
 import com.kurobello.tallybook.core.data.seedCashCuentas
@@ -28,6 +29,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 
@@ -350,6 +352,38 @@ class DatabaseSchemaTest {
 
         assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM presupuesto"))
         assertEquals(freshSchema(), driver.schemaObjects())
+      }
+
+  @Test
+  fun `migration from schema 13 adds the empty dataset_preference table and keeps every row`() =
+      withSnapshot(version = 13) { driver ->
+        driver.execute(
+            null,
+            "INSERT INTO presupuesto(id, categoria_id, moneda, monto_minor, created_at, " +
+                "updated_at) VALUES ('p1', 'cat_comida', 'COP', 5000, '2026-01-01T00:00:00Z', " +
+                "'${ChangeStamp.SEED.value}')",
+            0,
+        )
+
+        TallybookDatabase.Schema.migrate(
+            driver,
+            oldVersion = 13,
+            newVersion = TallybookDatabase.Schema.version,
+        )
+
+        assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM dataset_preference"))
+        assertEquals(listOf("p1"), driver.queryStrings("SELECT id FROM presupuesto"))
+        assertEquals(freshSchema(), driver.schemaObjects())
+        val repository =
+            MonedaPrincipalRepositoryImpl(
+                TallybookDatabase(driver),
+                Dispatchers.Unconfined,
+                TestChangeClock(),
+            )
+        runBlocking {
+          assertEquals(DataOutcome.Success(Unit), repository.initialize { Moneda.COP })
+          assertEquals(DataOutcome.Success(Moneda.COP), repository.monedaPrincipal.first())
+        }
       }
 
   @Test
@@ -901,6 +935,7 @@ class DatabaseSchemaTest {
                 "categoria",
                 "correccion_frase",
                 "cuenta",
+                "dataset_preference",
                 "etiqueta",
                 "movimiento",
                 "movimiento_etiqueta",
