@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.feature.movimientos.viewmodel
 
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.MedioPago
@@ -287,7 +288,7 @@ class AddMovimientoCuentaTest {
       createAddViewModel(
               movimientoRepository = movimientos,
               categoriaRepository = AddFakeCategorias(DataOutcome.Success(listOf(food))),
-              preferencesRepository = addPreferences(Moneda.COP),
+              monedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
               cuentaRepository = cuentaRepository,
               scope = backgroundScope,
           )

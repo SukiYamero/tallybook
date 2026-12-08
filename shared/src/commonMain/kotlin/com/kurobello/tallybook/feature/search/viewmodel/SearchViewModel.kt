@@ -3,10 +3,8 @@ package com.kurobello.tallybook.feature.search.viewmodel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.Cuenta
-import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.Etiqueta
 import com.kurobello.tallybook.core.model.MedioPago
 import com.kurobello.tallybook.core.model.Moneda
@@ -59,7 +57,7 @@ internal class SearchViewModel(
   private var observationEpoch = 0L
   private var candidateGeneration = 0L
   private var nextSessionId = 0L
-  private var preferenceLoad: SearchSourceLoad<AppPreferencesState> = SearchSourceLoad.Loading
+  private var preferenceLoad: SearchSourceLoad<Moneda> = SearchSourceLoad.Loading
   private var categoryLoad: SearchSourceLoad<List<Categoria>> = SearchSourceLoad.Loading
   private var etiquetaLoad: SearchSourceLoad<List<Etiqueta>> = SearchSourceLoad.Loading
   private var cuentaLoad: SearchSourceLoad<List<Cuenta>> = SearchSourceLoad.Loading
@@ -316,18 +314,18 @@ internal class SearchViewModel(
 
   private fun receiver(epoch: Long) =
       object : SearchObservationReceiver {
-        override fun onPreferences(reload: Long, load: SearchSourceLoad<AppPreferencesState>) {
+        override fun onPreferences(reload: Long, load: SearchSourceLoad<Moneda>) {
           if (!isActive(epoch, reload)) return
           candidateGeneration += 1
           preferenceLoad = load
-          val primary = (load.data as? AppPreferencesState.Ready)?.value?.monedaPrincipal
+          val primary = load.data
           val currency = primary?.let(inputs.value::viewedMoneda)
           uiState.update { state ->
             state.copy(
                 moneda = currency ?: state.moneda,
                 primary = primary ?: state.primary,
                 years = if (currency != null && currency != state.moneda) null else state.years,
-                preferenceFailure = preferenceFailure(),
+                preferenceFailure = preferenceLoad.failure,
             )
           }
           updatePending(SearchWork.Reading)
@@ -427,18 +425,12 @@ internal class SearchViewModel(
         }
       }
 
-  private fun preferenceFailure(): DataError? =
-      preferenceLoad.failure
-          ?: if (preferenceLoad.data == AppPreferencesState.Uninitialized) {
-            DataError.InvalidInput("Preferences are uninitialized after app startup")
-          } else null
-
   private fun failure(): SearchFailure? {
     val invalid =
         resolveSearchFilters(inputs.value.filters, inputs.value.today)
             as? SearchFilterResolution.Invalid
     return invalid?.let { SearchFailure.InvalidDates(it.failure) }
-        ?: preferenceFailure()?.let { SearchFailure.Repository(SearchSource.Preferences, it) }
+        ?: preferenceLoad.failure?.let { SearchFailure.Repository(SearchSource.Preferences, it) }
         ?: categoryLoad.failure?.let { SearchFailure.Repository(SearchSource.Categories, it) }
         ?: etiquetaLoad.failure?.let { SearchFailure.Repository(SearchSource.Etiquetas, it) }
         ?: cuentaLoad.failure?.let { SearchFailure.Repository(SearchSource.Cuentas, it) }

@@ -29,16 +29,12 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import com.kurobello.tallybook.core.data.ActividadRepositoryImpl
-import com.kurobello.tallybook.core.data.AppPreferencesRepositoryImpl
 import com.kurobello.tallybook.core.data.CategoriaRepositoryImpl
 import com.kurobello.tallybook.core.data.CategorySeedProvider
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
-import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
-import com.kurobello.tallybook.core.data.PreferencesFile
-import com.kurobello.tallybook.core.data.PreferencesPathProvider
 import com.kurobello.tallybook.core.data.TestChangeClock
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.insertCuentaRow
@@ -231,17 +227,8 @@ class HistoryVolumeDeviceTest {
     private val driver =
         RecordingDriver(AndroidSqliteDriver(TallybookDatabase.Schema, context, name))
     private val database = TallybookDatabase(driver)
-    private val factory =
-        PreferencesDataStoreFactory(
-            object : PreferencesPathProvider {
-              override fun path(file: PreferencesFile) =
-                  directory.resolve(file.fileName).absolutePath
-            },
-            Dispatchers.IO,
-        )
     private val monedaPrincipal =
         MonedaPrincipalRepositoryImpl(database, Dispatchers.IO, TestChangeClock())
-    private val preferences = AppPreferencesRepositoryImpl(factory.create(), monedaPrincipal)
     private val movimientos = MovimientoRepositoryImpl(database, Dispatchers.IO, TestChangeClock())
     private val actividades = ActividadRepositoryImpl(database, Dispatchers.IO)
     private val cuentas = FakeCuentaRepository(volumeCuentas)
@@ -275,7 +262,7 @@ class HistoryVolumeDeviceTest {
             )
         viewModel =
             HistoryViewModel(
-                HistoryRepositories(preferences, actividades, categorias, cuentas),
+                HistoryRepositories(monedaPrincipal, actividades, categorias, cuentas),
                 handle,
                 fallback,
                 HistoryDateProvider(
@@ -462,7 +449,6 @@ class HistoryVolumeDeviceTest {
         store.clear()
         viewModel = null
       }
-      factory.close()
       driver.close()
       check(name.startsWith("history-volume-"))
       if (context.getDatabasePath(name).exists()) check(context.deleteDatabase(name))

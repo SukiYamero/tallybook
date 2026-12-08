@@ -10,12 +10,12 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.savedState
 import com.kurobello.tallybook.core.data.ActividadRepository
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.StatisticsRepository
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
@@ -70,7 +70,7 @@ internal class StatisticsViewModelGraphHostTest {
           modules(
               viewModelModule,
               module {
-                single<AppPreferencesRepository> { StatisticsPreferences() }
+                single<MonedaPrincipalRepository> { StatisticsMonedaPrincipal() }
                 single<StatisticsRepository> { statistics }
                 single<ActividadRepository> { NoYears }
                 single<CategoriaRepository> { NoCategorias }

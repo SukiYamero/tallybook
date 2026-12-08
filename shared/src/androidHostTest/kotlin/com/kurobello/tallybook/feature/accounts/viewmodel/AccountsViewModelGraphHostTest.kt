@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.CategorySeedCatalog
 import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.CuentaRepositoryImpl
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.MutableClock
@@ -104,6 +105,7 @@ internal class AccountsViewModelGraphHostTest {
               viewModelModule,
               module {
                 single<AppPreferencesRepository> { preferences }
+                single<MonedaPrincipalRepository> { monedaPrincipal }
                 single<CuentaRepository> { cuentas }
                 single<SaldoRepository> { SaldoRepositoryImpl(database, dispatcher) }
                 single<Clock> { clock }

@@ -1,5 +1,7 @@
 package com.kurobello.tallybook.feature.movimientos.viewmodel
 
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.Cuenta
@@ -20,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -197,7 +200,7 @@ class AddMovimientoViewModelTest {
         createAddViewModel(
             movimientoRepository = repository,
             categoriaRepository = AddFakeCategorias(DataOutcome.Success(listOf(category))),
-            preferencesRepository = addPreferences(Moneda.COP),
+            monedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
             scope = backgroundScope,
         )
 
@@ -371,6 +374,38 @@ class AddMovimientoViewModelTest {
   }
 
   @Test
+  fun monedaPrincipalLoadFailureIsDurableAndPreventsSubmitting() = runTest {
+    val viewModel =
+        createAddViewModel(
+            monedaPrincipalRepository =
+                FailingMonedaPrincipal(
+                    DataOutcome.Failure(DataError.Local(IllegalStateException()))
+                ),
+            scope = backgroundScope,
+        )
+
+    runCurrent()
+
+    assertEquals(MovimientoFormError.PREFERENCES_UNAVAILABLE, viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.canSubmit)
+  }
+
+  @Test
+  fun anUninitializedMonedaPrincipalLeavesTheFormWithoutAPrimaryCurrency() = runTest {
+    val viewModel =
+        createAddViewModel(
+            monedaPrincipalRepository = FakeMonedaPrincipalRepository(null),
+            scope = backgroundScope,
+        )
+
+    runCurrent()
+
+    assertNull(viewModel.uiState.value.error)
+    assertFalse(viewModel.uiState.value.isLoading)
+    assertNull(viewModel.uiState.value.primaryMoneda)
+  }
+
+  @Test
   fun cancelledInsertDoesNotBecomeSaveFailureOrEmitSaved() = runTest {
     val repository = AddSuspendedMovimientos()
     val category = addTestCategoria("food")
@@ -397,7 +432,7 @@ class AddMovimientoViewModelTest {
     val viewModel =
         createAddViewModel(
             categoriaRepository = AddFakeCategorias(DataOutcome.Success(categorias)),
-            preferencesRepository = addPreferences(Moneda.COP),
+            monedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
             scope = backgroundScope,
         )
     runCurrent()
@@ -425,4 +460,14 @@ class AddMovimientoViewModelTest {
     viewModel.onAmountChanged("12.34")
     viewModel.onCategoriaSelected(category.id)
   }
+}
+
+private class FailingMonedaPrincipal(outcome: DataOutcome<Moneda?>) : MonedaPrincipalRepository {
+  override val monedaPrincipal = flowOf(outcome)
+
+  override suspend fun initialize(initial: suspend () -> Moneda): DataOutcome<Unit> =
+      error("Initialization is not expected in this fixture")
+
+  override suspend fun set(moneda: Moneda): DataOutcome<Unit> =
+      error("Writes are not expected in this fixture")
 }

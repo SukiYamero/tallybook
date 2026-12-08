@@ -148,7 +148,7 @@ class FirstMovimientoIntegrationTest {
               HomeViewModel(
                   repositories =
                       HomeRepositories(
-                          preferences,
+                          monedaPrincipal,
                           movimientos,
                           categorias,
                           SaldoRepositoryImpl(database, dispatcher),
@@ -170,6 +170,7 @@ class FirstMovimientoIntegrationTest {
               createMovimientoViewModel(
                   repositories =
                       AddMovimientoRepositories(
+                          monedaPrincipal,
                           preferences,
                           categorias,
                           movimientos,
@@ -203,6 +204,7 @@ class FirstMovimientoIntegrationTest {
               createMovimientoViewModel(
                   repositories =
                       AddMovimientoRepositories(
+                          monedaPrincipal,
                           preferences,
                           categorias,
                           movimientos,
@@ -368,6 +370,7 @@ class FirstMovimientoIntegrationTest {
 
           val repositories =
               AddMovimientoRepositories(
+                  monedaPrincipal,
                   preferences,
                   categorias,
                   movimientos,

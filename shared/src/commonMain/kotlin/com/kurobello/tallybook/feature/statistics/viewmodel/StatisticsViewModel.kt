@@ -4,13 +4,13 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.ActividadRepository
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.StatisticsRepository
-import com.kurobello.tallybook.core.model.AppPreferencesState
+import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.CategoryStatisticsSnapshot
 import com.kurobello.tallybook.core.model.DataError
@@ -53,7 +53,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 
 internal data class StatisticsRepositories(
-    val preferences: AppPreferencesRepository,
+    val monedaPrincipal: MonedaPrincipalRepository,
     val statistics: StatisticsRepository,
     val actividades: ActividadRepository,
     val categorias: CategoriaRepository,
@@ -258,23 +258,17 @@ internal class StatisticsViewModel(
     inputs
         .map { it.reload }
         .distinctUntilChanged()
-        .flatMapLatest { reload -> repositories.preferences.preferences.map { reload to it } }
+        .flatMapLatest { reload ->
+          repositories.monedaPrincipal.monedaPrincipal.map { reload to it.requireMonedaPrincipal() }
+        }
         .collect { (reload, outcome) -> acceptPreferences(reload, outcome) }
   }
 
-  private fun acceptPreferences(reload: Long, outcome: DataOutcome<AppPreferencesState>) {
+  private fun acceptPreferences(reload: Long, outcome: DataOutcome<Moneda>) {
     if (reload != inputs.value.reload) return
     when (outcome) {
       is DataOutcome.Failure -> failContent(outcome.error)
-      is DataOutcome.Success ->
-          when (val state = outcome.data) {
-            AppPreferencesState.Uninitialized ->
-                failContent(
-                    DataError.InvalidInput("Preferences are uninitialized after app startup")
-                )
-            is AppPreferencesState.Ready ->
-                changeInputs { it.copy(primary = state.value.monedaPrincipal) }
-          }
+      is DataOutcome.Success -> changeInputs { it.copy(primary = outcome.data) }
     }
   }
 

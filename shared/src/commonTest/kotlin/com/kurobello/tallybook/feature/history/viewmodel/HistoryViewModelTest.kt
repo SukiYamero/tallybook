@@ -3,18 +3,15 @@ package com.kurobello.tallybook.feature.history.viewmodel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import com.kurobello.tallybook.core.data.ActividadRepository
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CategoryHistoryRow
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
 import com.kurobello.tallybook.core.model.Actividad
 import com.kurobello.tallybook.core.model.ActividadRecentOrder
-import com.kurobello.tallybook.core.model.AppLocale
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.CuentaSelection
@@ -31,7 +28,6 @@ import com.kurobello.tallybook.core.model.MovimientoSearchSnapshot
 import com.kurobello.tallybook.core.model.MovimientoSummary
 import com.kurobello.tallybook.core.model.MovimientoUpdateResult
 import com.kurobello.tallybook.core.model.RestoreResult
-import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.Transferencia
@@ -98,7 +94,7 @@ class HistoryViewModelTest {
     val fixture = HistoryFixture(this, listOf(movimiento("today", TODAY)))
     val vm = fixture.create()
     runCurrent()
-    assertEquals(0, fixture.preferences.source.starts)
+    assertEquals(0, fixture.monedaPrincipal.source.starts)
     val first = backgroundScope.launch { vm.uiState.collect {} }
     val second = backgroundScope.launch { vm.uiState.collect {} }
     runCurrent()
@@ -106,7 +102,7 @@ class HistoryViewModelTest {
         assertIs<RetainedLoadState.Ready<HistoryProjection.Content>>(vm.uiState.value.period)
     assertEquals(1, content.value.movementCount)
     assertEquals(Money(-100, Moneda.USD), content.value.summary.balance)
-    assertEquals(1, fixture.preferences.source.starts)
+    assertEquals(1, fixture.monedaPrincipal.source.starts)
     assertEquals(1, fixture.movimientos.activeRanges)
     first.cancel()
     runCurrent()
@@ -138,7 +134,7 @@ class HistoryViewModelTest {
     advanceTimeBy(1)
     runCurrent()
     assertEquals(0, fixture.movimientos.activeRanges)
-    assertEquals(0, fixture.preferences.source.active)
+    assertEquals(0, fixture.monedaPrincipal.source.active)
     assertEquals(0, fixture.categorias.source.active)
     assertEquals(0, fixture.movimientos.activeYears)
     fixture.movimientos.insert(movimiento("hidden", LocalDate(2024, 2, 23)))
@@ -247,7 +243,7 @@ class HistoryViewModelTest {
           period !is RetainedLoadState.Ready || period.value.groups.all { it.fecha == TODAY }
         }
     )
-    fixture.preferences.setMonedaPrincipal(Moneda.COP)
+    fixture.monedaPrincipal.set(Moneda.COP)
     fixture.movimientos
         .range(Moneda.USD, MovimientoDateRange(TODAY, TODAY))
         .emit(DataOutcome.Success(listOf(movimiento("late-usd", TODAY))))
@@ -331,7 +327,7 @@ class HistoryViewModelTest {
     )
 
     val startupFixture = HistoryFixture(this)
-    startupFixture.preferences.source.emit(DataOutcome.Success(AppPreferencesState.Uninitialized))
+    startupFixture.monedaPrincipal.source.emit(DataOutcome.Success(null))
     val startupVm = startupFixture.create()
     backgroundScope.launch { startupVm.uiState.collect {} }
     runCurrent()
@@ -481,7 +477,7 @@ class HistoryViewModelTest {
     }
     runCurrent()
     assertEquals(0, fixture.movimientos.activeRanges)
-    assertEquals(0, fixture.preferences.source.active)
+    assertEquals(0, fixture.monedaPrincipal.source.active)
     assertTrue(sibling.isActive)
   }
 }
@@ -490,7 +486,7 @@ private val TODAY = LocalDate(2026, 10, 5)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 private class HistoryFixture(private val scope: TestScope, rows: List<Movimiento> = emptyList()) {
-  val preferences = HistoryPreferences()
+  val monedaPrincipal = HistoryMonedaPrincipal()
   val movimientos = HistoryMovimientos(rows)
   val categorias = HistoryCategorias()
   val cuentas = FakeCuentaRepository(listOf(cuenta("cuenta_efectivo_usd", Moneda.USD)))
@@ -500,7 +496,7 @@ private class HistoryFixture(private val scope: TestScope, rows: List<Movimiento
 
   fun create(handle: SavedStateHandle = SavedStateHandle()): HistoryViewModel =
       HistoryViewModel(
-          HistoryRepositories(preferences, movimientos, categorias, cuentas),
+          HistoryRepositories(monedaPrincipal, movimientos, categorias, cuentas),
           handle,
           "Missing category",
           HistoryDateProvider(
@@ -546,27 +542,16 @@ private class HistorySource<T>(initial: DataOutcome<T>?) {
   }
 }
 
-private class HistoryPreferences : AppPreferencesRepository {
-  val source =
-      HistorySource<AppPreferencesState>(
-          DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.USD)))
-      )
-  override val preferences
+private class HistoryMonedaPrincipal : MonedaPrincipalRepository {
+  val source = HistorySource<Moneda?>(DataOutcome.Success(Moneda.USD))
+  override val monedaPrincipal
     get() = source.observe()
 
-  override suspend fun initialize(monedaPrincipal: Moneda) = DataOutcome.Success(Unit)
+  override suspend fun initialize(initial: suspend () -> Moneda): DataOutcome<Unit> =
+      error("Initialization is not expected in this fixture")
 
-  override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> {
-    source.emit(DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(moneda))))
+  override suspend fun set(moneda: Moneda): DataOutcome<Unit> {
+    source.emit(DataOutcome.Success(moneda))
     return DataOutcome.Success(Unit)
   }
 }

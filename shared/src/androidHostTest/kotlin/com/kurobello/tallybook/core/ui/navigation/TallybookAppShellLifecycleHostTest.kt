@@ -39,9 +39,11 @@ import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakePresupuestoRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.data.FakeSaldoRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.PresupuestoRepository
 import com.kurobello.tallybook.core.data.RecurrenciaRepository
@@ -291,6 +293,7 @@ private class ShellSuite(private val scope: TestScope) {
           viewModelModule,
           module {
             single<AppPreferencesRepository> { ShellPreferences() }
+            single<MonedaPrincipalRepository> { FakeMonedaPrincipalRepository(Moneda.USD) }
             single<MovimientoRepository> { repository }
             single<ActividadRepository> { repository }
             single<CuentaRepository> { FakeCuentaRepository(listOf(cashCuenta(Moneda.USD))) }

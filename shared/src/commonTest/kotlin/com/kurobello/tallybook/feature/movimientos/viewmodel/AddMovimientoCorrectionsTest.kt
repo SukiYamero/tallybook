@@ -2,6 +2,7 @@ package com.kurobello.tallybook.feature.movimientos.viewmodel
 
 import com.kurobello.tallybook.core.data.FakeCorreccionFraseRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.IdGenerator
 import com.kurobello.tallybook.core.data.voice.DictationEvent
 import com.kurobello.tallybook.core.data.voice.FakeVoiceDictation
@@ -607,7 +608,7 @@ class AddMovimientoCorrectionsTest {
       createAddViewModel(
               movimientoRepository = movimientos,
               categoriaRepository = AddFakeCategorias(DataOutcome.Success(addSeedCategorias())),
-              preferencesRepository = addPreferences(Moneda.COP),
+              monedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
               cuentaRepository = FakeCuentaRepository(listOf(COP_CASH, NEQUI, NU, USD_CASH)),
               correccionRepository = correcciones,
               clock = clock,

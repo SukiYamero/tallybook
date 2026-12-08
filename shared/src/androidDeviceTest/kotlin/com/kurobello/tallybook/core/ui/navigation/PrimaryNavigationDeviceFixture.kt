@@ -30,10 +30,12 @@ import com.kurobello.tallybook.core.data.DeviceLocaleProvider
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.data.FakeSaldoRepository
 import com.kurobello.tallybook.core.data.FakeTransferenciaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.RecurrenciaRepository
 import com.kurobello.tallybook.core.data.SaldoRepository
@@ -145,6 +147,7 @@ internal class PrimaryDeviceShell(monedaPrincipal: Moneda = Moneda.USD) {
             }
           }
           single<AppPreferencesRepository> { NavigationPreferences(monedaPrincipal) }
+          single<MonedaPrincipalRepository> { FakeMonedaPrincipalRepository(monedaPrincipal) }
           single<MovimientoRepository> { movimientos }
           single<ActividadRepository> { movimientos }
           single<CategoriaRepository> { NavigationCategories() }

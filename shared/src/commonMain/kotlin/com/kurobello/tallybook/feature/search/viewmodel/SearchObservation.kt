@@ -1,11 +1,11 @@
 package com.kurobello.tallybook.feature.search.viewmodel
 
 import com.kurobello.tallybook.core.data.ActividadRepository
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepository
-import com.kurobello.tallybook.core.model.AppPreferencesState
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
+import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataError
@@ -34,7 +34,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 
 internal data class SearchRepositories(
-    val preferences: AppPreferencesRepository,
+    val monedaPrincipal: MonedaPrincipalRepository,
     val actividades: ActividadRepository,
     val categorias: CategoriaRepository,
     val etiquetas: EtiquetaRepository,
@@ -110,7 +110,7 @@ internal data class SearchFrame(
 )
 
 internal interface SearchObservationReceiver {
-  fun onPreferences(reload: Long, load: SearchSourceLoad<AppPreferencesState>)
+  fun onPreferences(reload: Long, load: SearchSourceLoad<Moneda>)
 
   fun onCategories(reload: Long, load: SearchSourceLoad<List<Categoria>>)
 
@@ -212,12 +212,13 @@ private fun observeSearchReads(
     reload: Long,
     receiver: SearchObservationReceiver,
 ): Flow<SearchRead> {
-  val preferences =
-      repositories.preferences.preferences.sourceLoads().onEach {
-        receiver.onPreferences(reload, it)
-      }
-  return combine(preferences, inputs) { preference, input ->
-        val primary = (preference.data as? AppPreferencesState.Ready)?.value?.monedaPrincipal
+  val monedaPrincipal =
+      repositories.monedaPrincipal.monedaPrincipal
+          .map { it.requireMonedaPrincipal() }
+          .sourceLoads()
+          .onEach { receiver.onPreferences(reload, it) }
+  return combine(monedaPrincipal, inputs) { preference, input ->
+        val primary = preference.data
         val criteria = primary?.let { input.criteria(input.viewedMoneda(it)) }
         criteria?.takeIf { input.reload == reload }?.let { SearchReadRequest(it, reload) }
       }

@@ -2,19 +2,16 @@ package com.kurobello.tallybook.feature.search.viewmodel
 
 import androidx.lifecycle.SavedStateHandle
 import com.kurobello.tallybook.core.data.ActividadRepository
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CategoryHistoryRow
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
 import com.kurobello.tallybook.core.model.Actividad
 import com.kurobello.tallybook.core.model.ActividadRecentOrder
-import com.kurobello.tallybook.core.model.AppLocale
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.CuentaSelection
@@ -32,7 +29,6 @@ import com.kurobello.tallybook.core.model.MovimientoSearchSnapshot
 import com.kurobello.tallybook.core.model.MovimientoSummary
 import com.kurobello.tallybook.core.model.MovimientoUpdateResult
 import com.kurobello.tallybook.core.model.RestoreResult
-import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.Transferencia
@@ -56,7 +52,7 @@ internal val EMPRESA = Etiqueta("t_empresa", "Empresa", Instant.parse("2026-01-0
 internal val VIAJE = Etiqueta("t_viaje", "Viaje Chile", Instant.parse("2026-01-01T00:00:00Z"))
 
 internal class SearchFixture(private val scope: TestScope) {
-  val preferences = SearchPreferences()
+  val monedaPrincipal = SearchMonedaPrincipal()
   val categorias = SearchCategorias()
   val movimientos = SearchMovimientos()
   val etiquetas = FakeEtiquetaRepository(listOf(EMPRESA, VIAJE))
@@ -65,7 +61,7 @@ internal class SearchFixture(private val scope: TestScope) {
 
   fun create(dispatcher: CoroutineDispatcher = StandardTestDispatcher(scope.testScheduler)) =
       SearchViewModel(
-          SearchRepositories(preferences, movimientos, categorias, etiquetas, cuentas),
+          SearchRepositories(monedaPrincipal, movimientos, categorias, etiquetas, cuentas),
           SavedStateHandle(),
           "Unknown",
           SearchDateProvider(clock, TimeZoneProvider { TimeZone.UTC }),
@@ -78,25 +74,15 @@ internal class SearchClock(var instant: Instant = Instant.parse("2026-10-06T12:0
   override fun now() = instant
 }
 
-internal class SearchPreferences : AppPreferencesRepository {
-  val source =
-      MutableStateFlow<DataOutcome<AppPreferencesState>?>(
-          DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.USD)))
-      )
-  override val preferences = source.filterNotNull()
+internal class SearchMonedaPrincipal : MonedaPrincipalRepository {
+  val source = MutableStateFlow<DataOutcome<Moneda?>?>(DataOutcome.Success(Moneda.USD))
+  override val monedaPrincipal = source.filterNotNull()
 
-  override suspend fun initialize(monedaPrincipal: Moneda) = DataOutcome.Success(Unit)
+  override suspend fun initialize(initial: suspend () -> Moneda): DataOutcome<Unit> =
+      error("Initialization is not expected in this fixture")
 
-  override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda) = DataOutcome.Success(Unit)
+  override suspend fun set(moneda: Moneda): DataOutcome<Unit> =
+      error("Writes are not expected in this fixture")
 }
 
 internal class SearchCategorias : CategoriaRepository by UnsupportedCategoriaRepository {

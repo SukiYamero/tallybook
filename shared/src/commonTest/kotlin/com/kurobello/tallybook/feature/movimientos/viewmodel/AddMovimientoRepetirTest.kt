@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.feature.movimientos.viewmodel
 
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -212,7 +213,7 @@ class AddMovimientoRepetirTest {
         createAddViewModel(
             movimientoRepository = movimientos,
             categoriaRepository = AddFakeCategorias(DataOutcome.Success(addSeedCategorias())),
-            preferencesRepository = addPreferences(Moneda.COP),
+            monedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
             recurrenciaRepository = recurrencias,
             scope = backgroundScope,
         )

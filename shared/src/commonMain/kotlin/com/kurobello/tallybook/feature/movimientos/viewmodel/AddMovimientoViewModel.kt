@@ -9,6 +9,7 @@ import com.kurobello.tallybook.core.data.CorreccionFraseRepository
 import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.PresupuestoRepository
 import com.kurobello.tallybook.core.data.RecurrenciaRepository
@@ -121,12 +122,13 @@ internal class AddMovimientoViewModel(
   init {
     coroutineScope.launch {
       combine(
-              repositories.preferenceLoadStates(retryLoadRequests).flatMapLatest { preferences ->
-                repositories.cuentaLoadStates(preferences).map { cuentas -> preferences to cuentas }
+              repositories.preferenceLoadStates(retryLoadRequests),
+              repositories.monedaLoadStates(retryLoadRequests).flatMapLatest { moneda ->
+                repositories.cuentaLoadStates(moneda).map { cuentas -> moneda to cuentas }
               },
               repositories.categoriaLoadStates(retryLoadRequests),
-          ) { (preferences, cuentas), categorias ->
-            LoadSnapshot.from(preferences, cuentas, categorias)
+          ) { preferences, (moneda, cuentas), categorias ->
+            LoadSnapshot.from(preferences, moneda, cuentas, categorias)
           }
           .collect { snapshot ->
             preferredLocale.value = snapshot.appLocale
@@ -753,6 +755,7 @@ private class HistoryInputs(
 )
 
 internal data class AddMovimientoRepositories(
+    val monedaPrincipal: MonedaPrincipalRepository,
     val preferences: AppPreferencesRepository,
     val categorias: CategoriaRepository,
     val movimientos: MovimientoRepository,
@@ -774,19 +777,19 @@ private fun AddMovimientoRepositories.preferenceLoadStates(
     retryRequests: Flow<Int>
 ): Flow<LoadState<AppPreferencesState>> = retryRequests.loadStates { preferences.preferences }
 
+private fun AddMovimientoRepositories.monedaLoadStates(
+    retryRequests: Flow<Int>
+): Flow<LoadState<Moneda?>> = retryRequests.loadStates { monedaPrincipal.monedaPrincipal }
+
 /** The live cuentas plus the defaults resolved against them, once the primary currency is known. */
 private data class CuentaCatalog(val cuentas: List<Cuenta>, val defaults: CuentaDefaults)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 private fun AddMovimientoRepositories.cuentaLoadStates(
-    preferences: LoadState<AppPreferencesState>
+    moneda: LoadState<Moneda?>
 ): Flow<LoadState<CuentaCatalog>?> {
   val primary =
-      ((preferences as? LoadState.Value)?.outcome as? DataOutcome.Success)
-          ?.data
-          ?.let { it as? AppPreferencesState.Ready }
-          ?.value
-          ?.monedaPrincipal ?: return flowOf(null)
+      ((moneda as? LoadState.Value)?.outcome as? DataOutcome.Success)?.data ?: return flowOf(null)
   return cuentas
       .observeAll()
       .mapLatest<DataOutcome<List<Cuenta>>, LoadState<CuentaCatalog>?> { outcome ->
@@ -825,6 +828,7 @@ private data class LoadSnapshot(
   companion object {
     fun from(
         preferences: LoadState<AppPreferencesState>,
+        moneda: LoadState<Moneda?>,
         cuentas: LoadState<CuentaCatalog>?,
         categorias: LoadState<List<Categoria>>,
     ): LoadSnapshot {
@@ -837,18 +841,20 @@ private data class LoadSnapshot(
               ?.let { it as? AppPreferencesState.Ready }
               ?.value
       return LoadSnapshot(
-          moneda = loaded?.monedaPrincipal,
+          moneda = ((moneda as? LoadState.Value)?.outcome as? DataOutcome.Success)?.data,
           appLocale = loaded?.appLocale,
           cuentas = (cuentaOutcome as? DataOutcome.Success)?.data,
           categorias =
               (categorias as? LoadState.Value)?.outcome.let { it as? DataOutcome.Success }?.data,
           isLoading =
               preferences is LoadState.Loading ||
+                  moneda is LoadState.Loading ||
                   cuentas is LoadState.Loading ||
                   categorias is LoadState.Loading,
           error =
               when {
-                (preferences as? LoadState.Value)?.outcome is DataOutcome.Failure ->
+                (preferences as? LoadState.Value)?.outcome is DataOutcome.Failure ||
+                    (moneda as? LoadState.Value)?.outcome is DataOutcome.Failure ->
                     MovimientoFormError.PREFERENCES_UNAVAILABLE
                 (categorias as? LoadState.Value)?.outcome is DataOutcome.Failure ->
                     MovimientoFormError.CATEGORIES_UNAVAILABLE
