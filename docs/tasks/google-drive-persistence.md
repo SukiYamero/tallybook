@@ -42,8 +42,8 @@ scopes, errors), `core/data/auth` (`GoogleAccessClient` native boundary, `DriveA
 to the live Activity by `core/ui/auth/GoogleAccessHost`), `feature/onboarding/{ui,viewmodel}`,
 `AppStartupViewModel` (`Onboarding` state while the link is `Undecided`) and the Profile account card
 plus the `GoogleLink` secondary destination. iOS binds an unavailable client, so it skips onboarding
-and stays guest-only until its own increment. The web client ID is passed with
-`-Ptallybook.google.webClientId=<id>`; a blank ID shows a setup error after tapping Google.
+and stays guest-only until its own increment. The web client ID lives in the root `gradle.properties` as
+`tallybook.google.webClientId` (`-P` overrides it); a blank ID shows a setup error after tapping Google.
 
 ## Repository evidence and consequences
 
@@ -569,8 +569,8 @@ downloaded credential JSON to a coding session.
    (this machine's `~/.android/debug.keystore`, rechecked 2026-12-08; not the future Play signing key).
 6. Create another client in the same project -> Web application, name `Tallybook Android Sign-in`,
    with no origins or redirect URIs. Copy its **client ID** (ends in `.apps.googleusercontent.com`).
-7. Hand the web client ID to the operator. It is public configuration, not a secret; it is passed as
-   `-Ptallybook.google.webClientId=<client-id>` (or stored in `~/.gradle/gradle.properties`), then the
+7. Hand the web client ID to the operator. It is public configuration, not a secret; it is stored as
+   `tallybook.google.webClientId` in the root `gradle.properties`, then the
    debug APK is rebuilt and installed. The maintainer selects the account and grants or cancels consent
    on the phone.
 
@@ -865,5 +865,5 @@ Increment A was verified on the Xiaomi on 2026-12-08 with the Testing OAuth clie
 Welcome, Google sign-in, consent denial ("You cancelled access") and grant, the `appDataFolder`
 create/read/delete check before the link is stored, the link surviving an app restart, signing out
 from Profile, and linking again from Profile (Back returns to Profile; an existing grant skips the
-consent screen). Build with `-Ptallybook.google.webClientId=<web client ID>`; the ID is not committed.
+consent screen). The web client ID is committed in the root `gradle.properties`.
 Next: start increment B with the stage 1 control/deletion proof and the stage 2 data boundary.
