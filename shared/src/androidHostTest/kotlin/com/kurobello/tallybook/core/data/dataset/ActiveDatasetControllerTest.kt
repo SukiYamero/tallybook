@@ -185,6 +185,45 @@ class ActiveDatasetControllerTest {
   }
 
   @Test
+  fun `attaching to a session that is not open is refused and leaves nothing to release`() =
+      runTest {
+        val fixture = fixture()
+        val session = fixture.openSession(Dataset.Guest)
+        val unknown = SessionKey(DatasetId.GUEST, session.epoch + 100)
+
+        assertFalse(fixture.controller.attachShell(unknown))
+        val bumped =
+            assertIs<DataOutcome.Success<DatasetSession>>(fixture.controller.bumpEpoch()).data
+        assertFalse(fixture.controller.attachShell(session.key))
+        assertTrue(fixture.controller.attachShell(bumped.key))
+        fixture.controller.releaseShell(bumped.key)
+
+        val closing = launch { fixture.controller.close() }
+        runCurrent()
+
+        assertTrue(closing.isCompleted)
+        assertFalse(fixture.controller.attachShell(bumped.key))
+      }
+
+  @Test
+  fun `a shell that arrives while the close is waiting is refused and the close still completes`() =
+      runTest {
+        val fixture = fixture()
+        val session = fixture.openSession(Dataset.Guest)
+        assertTrue(fixture.controller.attachShell(session.key))
+        val closing = launch { fixture.controller.close() }
+        runCurrent()
+        assertIs<ActiveDataset.Closing>(fixture.controller.active.value)
+
+        assertFalse(fixture.controller.attachShell(session.key))
+        fixture.controller.releaseShell(session.key)
+        runCurrent()
+
+        assertTrue(closing.isCompleted)
+        assertEquals(ActiveDataset.None, fixture.controller.active.value)
+      }
+
+  @Test
   fun `close with no attached shell proceeds at once`() = runTest {
     val fixture = fixture()
     val session = fixture.openSession(Dataset.Guest)

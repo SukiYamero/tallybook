@@ -55,8 +55,18 @@ class ActiveDatasetController(
 
   @Volatile private var openingScope: Scope? = null
 
-  fun attachShell(key: SessionKey) {
+  /**
+   * Holds the session for a shell host; true only while the session with [key] is
+   * [ActiveDataset.Open]. A false result leaves nothing to release and the shell must not resolve
+   * anything from its scope.
+   */
+  fun attachShell(key: SessionKey): Boolean {
     shellRefs.update { refs -> refs + (key to (refs[key] ?: 0) + 1) }
+    // Count first, then look: a close publishes Closing before it counts, so either this look sees
+    // Closing or that count sees this shell. Looking first would let a close finish in between.
+    val open = (active.value as? ActiveDataset.Open)?.session?.key == key
+    if (!open) releaseShell(key)
+    return open
   }
 
   fun releaseShell(key: SessionKey) {

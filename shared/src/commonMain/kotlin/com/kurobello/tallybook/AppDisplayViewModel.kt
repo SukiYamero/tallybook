@@ -23,9 +23,10 @@ data class AppDisplaySettings(
     val appLocale: AppLocale? = null,
 )
 
+/** [categoriaRepository] is lazy: it needs the dataset's database, which opens after this root. */
 class AppDisplayViewModel(
     preferencesRepository: AppPreferencesRepository,
-    private val categoriaRepository: CategoriaRepository,
+    private val categoriaRepository: Lazy<CategoriaRepository>,
     private val categorySeedProvider: CategorySeedProvider,
     scope: CoroutineScope? = null,
 ) : ViewModel() {
@@ -52,7 +53,7 @@ class AppDisplayViewModel(
   fun onLocaleApplied() {
     localization?.cancel()
     localization = coroutineScope.launch {
-      categoriaRepository.localizeSeeded(categorySeedProvider.getCategories())
+      categoriaRepository.value.localizeSeeded(categorySeedProvider.getCategories())
     }
   }
 }

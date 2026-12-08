@@ -8,6 +8,7 @@ val appModules =
         preferencesModule,
         accountLinkModule,
         datasetModule,
+        datasetScopeModule,
         exportModule,
         voiceModule,
         appInfoModule,

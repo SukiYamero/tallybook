@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.di
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.kurobello.tallybook.AppDisplayViewModel
 import com.kurobello.tallybook.AppStartupViewModel
 import com.kurobello.tallybook.core.data.ActividadRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
@@ -19,7 +20,9 @@ import com.kurobello.tallybook.core.data.RecurrenciaRepository
 import com.kurobello.tallybook.core.data.SaldoRepository
 import com.kurobello.tallybook.core.data.StatisticsRepository
 import com.kurobello.tallybook.core.data.TransferenciaRepository
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
+import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.entry.CategorySuggester
 import com.kurobello.tallybook.core.data.entry.MovimientoPhraseParser
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
@@ -28,6 +31,9 @@ import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.InMemoryDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
+import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackViewModel
 import com.kurobello.tallybook.feature.home.HomeViewModel
 import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoViewModel
@@ -39,7 +45,11 @@ import com.kurobello.tallybook.feature.transfers.viewmodel.ManageTransferenciaVi
 import com.kurobello.tallybook.feature.transfers.viewmodel.RecentTransferenciasViewModel
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlinx.coroutines.runBlocking
+import org.koin.core.error.InstanceCreationException
 import org.koin.core.parameter.parametersOf
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -71,6 +81,12 @@ class RepositoryModulesTest {
     }
 
     try {
+      assertFailsWith<InstanceCreationException> { application.koin.get<TallybookDatabase>() }
+      assertNotNull(application.koin.get<AppDisplayViewModel>())
+      assertNotNull(application.koin.get<ErrorReporting>())
+      assertNotNull(application.koin.get<AccountLinkRepository>())
+      val controller = application.koin.get<ActiveDatasetController>()
+      assertIs<DataOutcome.Success<*>>(runBlocking { controller.open(Dataset.Guest) })
       assertNotNull(application.koin.get<MovimientoRepository>())
       assertNotNull(application.koin.get<CategoriaRepository>())
       assertNotNull(application.koin.get<EtiquetaRepository>())
