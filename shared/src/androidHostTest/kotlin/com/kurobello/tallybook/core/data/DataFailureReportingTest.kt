@@ -4,6 +4,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
 import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
+import com.kurobello.tallybook.core.database.InMemoryDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataError
@@ -124,7 +125,7 @@ class DataFailureReportingTest {
     TallybookDatabase.Schema.create(driver)
     val failures = RecordingFailureReporter()
     val testModule = module {
-      single<DatabaseDriverFactory> { DatabaseDriverFactory { driver } }
+      single<DatabaseDriverFactory> { InMemoryDatabaseDriverFactory(driver) }
       single<PreferencesPathProvider> { FailuresPathProvider(directory.toString()) }
       single<DeviceLocaleProvider> { FailuresDeviceLocaleProvider() }
       single<VoiceDictation> { UnavailableVoiceDictation }

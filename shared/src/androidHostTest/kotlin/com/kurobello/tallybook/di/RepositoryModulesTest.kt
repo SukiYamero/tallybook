@@ -26,6 +26,7 @@ import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
 import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
+import com.kurobello.tallybook.core.database.InMemoryDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackViewModel
 import com.kurobello.tallybook.feature.home.HomeViewModel
@@ -51,7 +52,7 @@ class RepositoryModulesTest {
     val directory = createTempDirectory("tallybook-repositories-")
     TallybookDatabase.Schema.create(driver)
     val testDriverModule = module {
-      single<DatabaseDriverFactory> { DatabaseDriverFactory { driver } }
+      single<DatabaseDriverFactory> { InMemoryDatabaseDriverFactory(driver) }
       single<PreferencesPathProvider> {
         RepositoryTestPreferencesPathProvider(directory.toString())
       }

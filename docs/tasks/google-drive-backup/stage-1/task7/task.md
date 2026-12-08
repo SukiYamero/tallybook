@@ -15,6 +15,17 @@ where OS backup and device transfer never reach.
   (`FrameworkSQLiteOpenHelper` then uses `getNoBackupFilesDir`), and SQLDelight 2.3.2 exposes
   `AndroidSqliteDriver(openHelper: SupportSQLiteOpenHelper)` (checked by the architecture review with
   javap; reconfirm and record here).
+- Verified against the resolved artifacts (`./gradlew :shared:dependencies`, then `javap` on the Gradle
+  cache jars): `androidx.sqlite:sqlite:2.6.2` declares
+  `SupportSQLiteOpenHelper.Configuration.Builder.noBackupDirectory(boolean)`, and
+  `androidx.sqlite:sqlite-framework:2.6.2` (`FrameworkSQLiteOpenHelper`, `FrameworkSQLiteOpenHelperFactory`)
+  resolves the file through `SupportSQLiteCompat.Api21Impl.getNoBackupFilesDir(Context)`.
+  `app.cash.sqldelight:android-driver:2.3.2` declares `AndroidSqliteDriver(SupportSQLiteOpenHelper)` and
+  `AndroidSqliteDriver.Callback(SqlSchema, AfterVersion...)`. `sqlite-framework` is not on `shared`'s
+  compile classpath through `android-driver`, so `androidMain` depends on it directly
+  (`androidx-sqlite-framework`, same 2.6.2 as the resolved version).
+- iOS `deleteDatabase` fails fast for every dataset: the Native driver picks its own directory, so a
+  deletion path would be a guess; only stage 2 on Android deletes a Google dataset.
 
 ## Changes
 
