@@ -4,10 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
+import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Etiqueta
 import com.kurobello.tallybook.core.model.EtiquetaWrite
-import com.kurobello.tallybook.core.model.requirePrimaryMoneda
 import com.kurobello.tallybook.core.text.normalizeOptionalText
 import com.kurobello.tallybook.core.ui.tag.searchEtiquetas
 import kotlinx.coroutines.CoroutineScope
@@ -186,7 +186,7 @@ internal class TagsViewModel(
   private fun observeSource(): Flow<TagsSource> {
     val counts =
         monedaPrincipal.monedaPrincipal
-            .map { it.requirePrimaryMoneda() }
+            .map { it.requireMonedaPrincipal() }
             .distinctUntilChanged()
             .flatMapLatest { moneda ->
               when (moneda) {

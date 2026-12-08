@@ -5,11 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.TransferenciaRepository
+import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Transferencia
-import com.kurobello.tallybook.core.model.requirePrimaryMoneda
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +51,7 @@ internal class RecentTransferenciasViewModel(
           ) { recent, live, primaryOutcome ->
             val rows = (recent as? DataOutcome.Success)?.data
             val byId = (live as? DataOutcome.Success)?.data?.associateBy(Cuenta::id)
-            val primary = (primaryOutcome.requirePrimaryMoneda() as? DataOutcome.Success)?.data
+            val primary = (primaryOutcome.requireMonedaPrincipal() as? DataOutcome.Success)?.data
             if (rows == null || byId == null || primary == null) RecentTransferenciasUiState()
             else
                 RecentTransferenciasUiState(

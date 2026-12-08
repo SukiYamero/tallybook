@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.PresupuestoRepository
+import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.BudgetMonth
 import com.kurobello.tallybook.core.model.BudgetState
 import com.kurobello.tallybook.core.model.BudgetStatus
@@ -16,7 +17,6 @@ import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.MovimientoDateRange
 import com.kurobello.tallybook.core.model.PresupuestoWrite
 import com.kurobello.tallybook.core.model.monedas
-import com.kurobello.tallybook.core.model.requirePrimaryMoneda
 import com.kurobello.tallybook.core.text.AmountInputResult
 import com.kurobello.tallybook.core.text.parseAmountInput
 import com.kurobello.tallybook.core.text.reformatAmountInput
@@ -74,7 +74,7 @@ internal class BudgetsViewModel(
         uiState.update { it.copy(categorias = live) }
       }
     }
-    val primaryMoneda = monedaPrincipal.monedaPrincipal.map { it.requirePrimaryMoneda() }
+    val primaryMoneda = monedaPrincipal.monedaPrincipal.map { it.requireMonedaPrincipal() }
     coroutineScope.launch {
       primaryMoneda.collect { outcome ->
         if (outcome is DataOutcome.Success) {

@@ -7,12 +7,12 @@ import com.kurobello.tallybook.core.data.IdGenerator
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
+import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Transferencia
 import com.kurobello.tallybook.core.model.TransferenciaUpdateResult
-import com.kurobello.tallybook.core.model.requirePrimaryMoneda
 import com.kurobello.tallybook.core.ui.component.DismissalDecision
 import com.kurobello.tallybook.core.ui.component.dismissalDecision
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
@@ -250,7 +250,7 @@ internal class ManageTransferenciaViewModel(
 
   private suspend fun read(entry: TransferEntry): ReadResult {
     val primary =
-        (monedaPrincipal.monedaPrincipal.first().requirePrimaryMoneda() as? DataOutcome.Success)
+        (monedaPrincipal.monedaPrincipal.first().requireMonedaPrincipal() as? DataOutcome.Success)
             ?.data
     val live = (cuentas.observeAll().first() as? DataOutcome.Success)?.data
     return if (primary == null || live == null) ReadResult.Failed

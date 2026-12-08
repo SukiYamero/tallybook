@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.entry.CategoryAppearanceSuggester
+import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.CATEGORIA_OTROS_ID
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.CategoriaDelete
@@ -12,7 +13,6 @@ import com.kurobello.tallybook.core.model.CategoriaWrite
 import com.kurobello.tallybook.core.model.CategoryIcon
 import com.kurobello.tallybook.core.model.CategoryTint
 import com.kurobello.tallybook.core.model.DataOutcome
-import com.kurobello.tallybook.core.model.requirePrimaryMoneda
 import com.kurobello.tallybook.core.ui.category.categoryBlocks
 import com.kurobello.tallybook.core.ui.category.categoryGroups
 import kotlinx.coroutines.CoroutineScope
@@ -290,7 +290,7 @@ internal class CategoriesViewModel(
   private fun observeSource(): Flow<CategoriesSource> {
     val counts =
         monedaPrincipal.monedaPrincipal
-            .map { it.requirePrimaryMoneda() }
+            .map { it.requireMonedaPrincipal() }
             .distinctUntilChanged()
             .flatMapLatest { moneda ->
               when (moneda) {
