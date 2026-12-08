@@ -44,13 +44,7 @@ internal val viewModelModule = module {
   viewModel { AppStartupViewModel(datasets = get(), accountLinks = get()) }
   viewModel { DriveProbeViewModel(accountLinks = get(), runner = get()) }
   viewModel { parameters -> OnboardingViewModel(entry = parameters.get(), accountLinks = get()) }
-  viewModel {
-    AppDisplayViewModel(
-        preferencesRepository = get(),
-        categoriaRepository = inject(),
-        categorySeedProvider = get(),
-    )
-  }
+  viewModel { AppDisplayViewModel(preferencesRepository = get()) }
   viewModel {
     HomeViewModel(
         repositories = HomeRepositories(get(), get(), get(), get(), get(), get(), get()),
