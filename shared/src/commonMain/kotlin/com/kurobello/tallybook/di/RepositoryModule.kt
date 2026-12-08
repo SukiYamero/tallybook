@@ -27,6 +27,7 @@ import com.kurobello.tallybook.core.data.RecurrenciaRepository
 import com.kurobello.tallybook.core.data.RecurrenciaRepositoryImpl
 import com.kurobello.tallybook.core.data.SaldoRepository
 import com.kurobello.tallybook.core.data.SaldoRepositoryImpl
+import com.kurobello.tallybook.core.data.SeedLocalizer
 import com.kurobello.tallybook.core.data.StatisticsRepository
 import com.kurobello.tallybook.core.data.StatisticsRepositoryImpl
 import com.kurobello.tallybook.core.data.TransferenciaRepository
@@ -128,6 +129,7 @@ val repositoryModule = module {
     )
   }
   single { CategorySeedProvider() }
+  single { SeedLocalizer(categoriaRepository = get(), categorySeedProvider = get()) }
   single { CuentaSeedProvider(clock = get()) }
   single {
     val database = get<TallybookDatabase>()

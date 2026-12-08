@@ -18,6 +18,7 @@ import com.kurobello.tallybook.core.data.PreferencesPathProvider
 import com.kurobello.tallybook.core.data.PresupuestoRepository
 import com.kurobello.tallybook.core.data.RecurrenciaRepository
 import com.kurobello.tallybook.core.data.SaldoRepository
+import com.kurobello.tallybook.core.data.SeedLocalizer
 import com.kurobello.tallybook.core.data.StatisticsRepository
 import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
@@ -99,6 +100,7 @@ class RepositoryModulesTest {
       assertNotNull(application.koin.get<StatisticsRepository>())
       assertNotNull(application.koin.get<MovimientoExportSource>())
       assertNotNull(application.koin.get<CategorySeedProvider>())
+      assertNotNull(application.koin.get<SeedLocalizer>())
       assertNotNull(application.koin.get<LocalDataBootstrapper>())
       assertNotNull(application.koin.get<AppStartupViewModel>())
       assertNotNull(

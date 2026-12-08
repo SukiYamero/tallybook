@@ -1,13 +1,9 @@
 package com.kurobello.tallybook
 
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
-import com.kurobello.tallybook.core.data.CategoriaRepository
-import com.kurobello.tallybook.core.data.CategorySeedProvider
-import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
 import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.AppPreferences
 import com.kurobello.tallybook.core.model.AppPreferencesState
-import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.ThemeMode
@@ -25,13 +21,7 @@ class AppDisplayViewModelTest {
   @Test
   fun settingsStayUnresolvedUntilReadAndFallBackToDeviceDefaults() = runTest {
     val preferences = DisplayPreferences()
-    val vm =
-        AppDisplayViewModel(
-            preferences,
-            lazyOf(DisplayCategorias()),
-            seedProvider(),
-            backgroundScope,
-        )
+    val vm = AppDisplayViewModel(preferences, backgroundScope)
     runCurrent()
     assertNull(vm.settings.value)
 
@@ -49,26 +39,7 @@ class AppDisplayViewModelTest {
     runCurrent()
     assertEquals(AppDisplaySettings(), vm.settings.value)
   }
-
-  @Test
-  fun appliedLocaleRelocalizesSeededCategoryNames() = runTest {
-    val categorias = DisplayCategorias()
-    val vm =
-        AppDisplayViewModel(
-            DisplayPreferences(),
-            lazyOf(categorias),
-            seedProvider(),
-            backgroundScope,
-        )
-    vm.onLocaleApplied()
-    runCurrent()
-    val localized = categorias.localized.single()
-    assertEquals(59, localized.size)
-    assertEquals("category_comida", localized.first { it.id == "cat_comida" }.nombre)
-  }
 }
-
-private fun seedProvider() = CategorySeedProvider { it.key.removePrefix("string:") }
 
 private class DisplayPreferences : AppPreferencesRepository {
   private val values = MutableSharedFlow<DataOutcome<AppPreferencesState>>()
@@ -82,21 +53,6 @@ private class DisplayPreferences : AppPreferencesRepository {
   override suspend fun setErrorReportsEnabled(enabled: Boolean) = unused()
 
   override suspend fun setAppLocale(appLocale: AppLocale?) = unused()
-}
-
-private class DisplayCategorias : CategoriaRepository by UnsupportedCategoriaRepository {
-  val localized = mutableListOf<List<Categoria>>()
-
-  override suspend fun localizeSeeded(categorias: List<Categoria>): DataOutcome<Unit> {
-    localized += categorias
-    return DataOutcome.Success(Unit)
-  }
-
-  override fun observeAll() = unused()
-
-  override suspend fun getAll() = unused()
-
-  override suspend fun ensureSeeded(categorias: List<Categoria>) = unused()
 }
 
 private fun unused(): Nothing = throw UnsupportedOperationException("Not used by display settings")

@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
+import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.core.ui.auth.GoogleAccessHost
@@ -22,6 +23,7 @@ import com.kurobello.tallybook.core.ui.component.TallybookLoadingState
 import com.kurobello.tallybook.core.ui.component.TallybookRotateNotice
 import com.kurobello.tallybook.core.ui.component.TallybookViewportOverlayHost
 import com.kurobello.tallybook.core.ui.dataset.DatasetSessionShell
+import com.kurobello.tallybook.core.ui.dataset.SeedLocalizationEffect
 import com.kurobello.tallybook.core.ui.locale.ProvideAppLocale
 import com.kurobello.tallybook.core.ui.navigation.Destination
 import com.kurobello.tallybook.core.ui.navigation.Home
@@ -66,7 +68,7 @@ fun App(
             launchMode = launchMode,
             developmentToolsEnabled = developmentToolsEnabled,
             onRetry = viewModel::onRetry,
-            sessionEffects = { LaunchedEffect(resolved.appLocale) { display.onLocaleApplied() } },
+            appLocale = resolved.appLocale,
         )
         TallybookRotateNotice()
       }
@@ -87,7 +89,7 @@ private fun AppStartupContent(
     launchMode: AppLaunchMode,
     developmentToolsEnabled: Boolean,
     onRetry: () -> Unit,
-    sessionEffects: @Composable () -> Unit,
+    appLocale: AppLocale?,
 ) {
   val reporting: ErrorReporting = koinInject()
   val datasets: ActiveDatasetController = koinInject()
@@ -101,7 +103,7 @@ private fun AppStartupContent(
             sessionKey = uiState.sessionKey,
             loading = { StartupLoading() },
         ) {
-          sessionEffects()
+          SeedLocalizationEffect(koinInject(), appLocale, uiState.sessionKey)
           TallybookNavHost(
               startDestination = startDestinationFor(launchMode),
               developmentToolsEnabled = developmentToolsEnabled,
