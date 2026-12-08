@@ -23,6 +23,7 @@ import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
@@ -107,7 +108,8 @@ internal class HistoryViewModelGraphHostTest {
                 },
                 dispatcher,
             )
-        val preferences = AppPreferencesRepositoryImpl(factory.create())
+        val monedaPrincipal = MonedaPrincipalRepositoryImpl(database, dispatcher, TestChangeClock())
+        val preferences = AppPreferencesRepositoryImpl(factory.create(), monedaPrincipal)
         val movimientos = MovimientoRepositoryImpl(database, dispatcher, TestChangeClock())
         val categorias =
             CategoriaRepositoryImpl(
@@ -138,7 +140,7 @@ internal class HistoryViewModelGraphHostTest {
           )
         }
         try {
-          assertEquals(DataOutcome.Success(Unit), preferences.initialize(Moneda.USD))
+          assertEquals(DataOutcome.Success(Unit), monedaPrincipal.initialize { Moneda.USD })
           val typed =
               encodeToSavedState(
                   HistorySavedInput.serializer(),

@@ -5,7 +5,9 @@ import androidx.datastore.preferences.core.Preferences
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.ChangeClock
 import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.InstallationIdRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
@@ -17,7 +19,10 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 
-private val reporterModule = module { single<DataFailureReporter> { DataFailureReporter.None } }
+private val reporterModule = module {
+  single<DataFailureReporter> { DataFailureReporter.None }
+  single<MonedaPrincipalRepository> { FakeMonedaPrincipalRepository() }
+}
 
 class PreferencesModuleTest {
 

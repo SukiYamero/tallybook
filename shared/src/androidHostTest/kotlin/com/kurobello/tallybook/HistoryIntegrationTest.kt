@@ -32,6 +32,7 @@ import com.kurobello.tallybook.core.data.FakePresupuestoRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
@@ -404,7 +405,9 @@ class HistoryIntegrationTest {
             },
             fixture.dispatcher,
         )
-    private val preferences = AppPreferencesRepositoryImpl(factory.create())
+    private val monedaPrincipal =
+        MonedaPrincipalRepositoryImpl(database, fixture.dispatcher, TestChangeClock())
+    private val preferences = AppPreferencesRepositoryImpl(factory.create(), monedaPrincipal)
     val categorias =
         CategoriaRepositoryImpl(
             database,
@@ -487,10 +490,8 @@ class HistoryIntegrationTest {
     suspend fun start() {
       val bootstrap =
           LocalDataBootstrapper(
-              object : DeviceLocaleProvider {
-                override fun currentLanguageTag() = "es-CO"
-              },
-              preferences,
+              monedaPrincipal,
+              { Moneda.COP },
               categorias,
               CategorySeedProvider { it.key },
               CuentaSeedProvider(fixture.clock) { it.key },

@@ -34,6 +34,7 @@ import com.kurobello.tallybook.core.data.CategorySeedProvider
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
@@ -229,7 +230,9 @@ class SearchVolumeDeviceTest {
             },
             Dispatchers.IO,
         )
-    private val preferences = AppPreferencesRepositoryImpl(factory.create())
+    private val monedaPrincipal =
+        MonedaPrincipalRepositoryImpl(database, Dispatchers.IO, TestChangeClock())
+    private val preferences = AppPreferencesRepositoryImpl(factory.create(), monedaPrincipal)
     private val actividades = ActividadRepositoryImpl(database, Dispatchers.IO)
     private val categorias =
         CategoriaRepositoryImpl(
@@ -249,7 +252,7 @@ class SearchVolumeDeviceTest {
       private set
 
     suspend fun startAndSeed() {
-      assertEquals(DataOutcome.Success(Unit), preferences.initialize(Moneda.COP))
+      assertEquals(DataOutcome.Success(Unit), monedaPrincipal.initialize { Moneda.COP })
       assertEquals(
           DataOutcome.Success(Unit),
           categorias.ensureSeeded(CategorySeedProvider().getCategories()),

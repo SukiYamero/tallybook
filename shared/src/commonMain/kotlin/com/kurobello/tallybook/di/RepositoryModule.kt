@@ -1,5 +1,7 @@
 package com.kurobello.tallybook.di
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import com.kurobello.tallybook.core.data.ActividadRepository
 import com.kurobello.tallybook.core.data.ActividadRepositoryImpl
 import com.kurobello.tallybook.core.data.CategoriaRepository
@@ -11,6 +13,7 @@ import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.CuentaRepositoryImpl
 import com.kurobello.tallybook.core.data.CuentaSeedProvider
 import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.data.DeviceLocaleProvider
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepositoryImpl
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
@@ -30,6 +33,8 @@ import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.TransferenciaRepositoryImpl
 import com.kurobello.tallybook.core.data.export.DatabaseMovimientoExportSource
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
+import com.kurobello.tallybook.core.data.initialMonedaPrincipal
+import com.kurobello.tallybook.core.data.legacyMonedaPrincipal
 import com.kurobello.tallybook.core.data.maxStoredChangeStamp
 import com.kurobello.tallybook.core.data.seedDefaultCuenta
 import com.kurobello.tallybook.core.database.TallybookDatabase
@@ -118,7 +123,7 @@ val repositoryModule = module {
         database = get(),
         dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
         changeClock = get(),
-        failures = get(),
+        failures = DeferredDataFailureReporter(inject<DataFailureReporter>()),
     )
   }
   single { CategorySeedProvider() }
@@ -127,9 +132,12 @@ val repositoryModule = module {
     val database = get<TallybookDatabase>()
     val dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO))
     val failures = get<DataFailureReporter>()
+    val localeProvider = get<DeviceLocaleProvider>()
+    val legacyDataStore = get<DataStore<Preferences>>()
     LocalDataBootstrapper(
-        localeProvider = get(),
-        preferencesRepository = get(),
+        monedaPrincipal = get(),
+        initialMoneda =
+            initialMonedaPrincipal(legacyDataStore::legacyMonedaPrincipal, localeProvider),
         categoriaRepository = get(),
         categorySeedProvider = get(),
         cuentaSeedProvider = get(),
