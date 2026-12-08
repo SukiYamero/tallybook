@@ -70,7 +70,9 @@ class InstallationIdRepositoryTest {
         withPreferencesDirectory { directory ->
           val factory = factory(directory)
           try {
-            AppPreferencesRepositoryImpl(factory.create(PreferencesFile.APP)).initialize(Moneda.COP)
+            factory.create(PreferencesFile.APP).edit {
+              it[stringPreferencesKey("moneda_principal")] = Moneda.COP.name
+            }
             val appFile = directory.resolve(PreferencesFile.APP.fileName)
             val appBytes = appFile.readBytes()
 

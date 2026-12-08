@@ -2,15 +2,17 @@ package com.kurobello.tallybook.core.data
 
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.Cuenta
+import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.andThen
-import com.kurobello.tallybook.core.model.primaryMoneda
 import kotlinx.coroutines.flow.first
+import okio.IOException
 
 @Suppress("LongParameterList")
 class LocalDataBootstrapper(
-    private val localeProvider: DeviceLocaleProvider,
-    private val preferencesRepository: AppPreferencesRepository,
+    private val monedaPrincipal: MonedaPrincipalRepository,
+    private val initialMoneda: suspend () -> Moneda,
     private val categoriaRepository: CategoriaRepository,
     private val categorySeedProvider: CategorySeedProvider,
     private val cuentaSeedProvider: CuentaSeedProvider,
@@ -19,17 +21,37 @@ class LocalDataBootstrapper(
     private val storedMaxChangeStamp: suspend () -> DataOutcome<ChangeStamp?>,
 ) {
   suspend fun initialize(): DataOutcome<Unit> {
-    val deviceLocale = resolveDeviceLocale(localeProvider.currentLanguageTag())
-    return preferencesRepository
-        .initialize(monedaForRegion(deviceLocale.region))
+    return initializeMonedaPrincipal()
         .andThen { categoriaRepository.ensureSeeded(categorySeedProvider.getCategories()) }
         .andThen { seedPrimaryCash() }
         .andThen { changeClock.prepare(storedMaxChangeStamp) }
   }
 
+  // The legacy DataStore read is the only part of the initial value that can throw.
+  private suspend fun initializeMonedaPrincipal(): DataOutcome<Unit> =
+      try {
+        monedaPrincipal.initialize(initialMoneda)
+      } catch (error: IOException) {
+        DataOutcome.Failure(DataError.Local(error))
+      }
+
   // The stored primary currency, not the device region: an existing install may differ from it.
   private suspend fun seedPrimaryCash(): DataOutcome<Unit> =
-      preferencesRepository.preferences.first().primaryMoneda().andThen { primary ->
-        seedDefaultCuenta(cuentaSeedProvider.defaultCash(primary))
+      monedaPrincipal.monedaPrincipal.first().andThen { stored ->
+        stored?.let { seedDefaultCuenta(cuentaSeedProvider.defaultCash(it)) }
+            ?: DataOutcome.Failure(
+                DataError.InvalidInput("The primary currency is missing after initialization")
+            )
       }
+}
+
+/**
+ * The currency a dataset without one starts with: the one this install stored before currencies
+ * moved into the dataset, else the one for the device region.
+ */
+internal fun initialMonedaPrincipal(
+    legacyMoneda: suspend () -> Moneda?,
+    localeProvider: DeviceLocaleProvider,
+): suspend () -> Moneda = {
+  legacyMoneda() ?: monedaForRegion(resolveDeviceLocale(localeProvider.currentLanguageTag()).region)
 }

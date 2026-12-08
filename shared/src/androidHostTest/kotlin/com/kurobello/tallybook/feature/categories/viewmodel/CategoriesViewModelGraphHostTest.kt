@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.CategoriaRepositoryImpl
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
@@ -74,7 +75,8 @@ internal class CategoriesViewModelGraphHostTest {
             },
             dispatcher,
         )
-    val preferences = AppPreferencesRepositoryImpl(factory.create())
+    val monedaPrincipal = MonedaPrincipalRepositoryImpl(database, dispatcher, TestChangeClock())
+    val preferences = AppPreferencesRepositoryImpl(factory.create(), monedaPrincipal)
     val movimientos = MovimientoRepositoryImpl(database, dispatcher, TestChangeClock())
     val categorias =
         CategoriaRepositoryImpl(
@@ -99,7 +101,7 @@ internal class CategoriesViewModelGraphHostTest {
           override val viewModelStore = ViewModelStore()
         }
     try {
-      assertEquals(DataOutcome.Success(Unit), preferences.initialize(Moneda.COP))
+      assertEquals(DataOutcome.Success(Unit), monedaPrincipal.initialize { Moneda.COP })
       val vm =
           resolveViewModel(
               vmClass = CategoriesViewModel::class,

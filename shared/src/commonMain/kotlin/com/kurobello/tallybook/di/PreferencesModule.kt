@@ -33,6 +33,7 @@ val preferencesDataModule = module {
   single<AppPreferencesRepository> {
     AppPreferencesRepositoryImpl(
         dataStore = get(),
+        monedaPrincipalRepository = get(),
         failures = DeferredDataFailureReporter(inject<DataFailureReporter>()),
     )
   }
@@ -40,7 +41,7 @@ val preferencesDataModule = module {
     InstallationIdRepositoryImpl(
         deviceDataStore = get(named(PreferencesFile.DEVICE)),
         backupExclusion = get(),
-        failures = get(),
+        failures = DeferredDataFailureReporter(inject<DataFailureReporter>()),
     )
   }
   single<ProblemReportRepository> {
@@ -52,10 +53,11 @@ val preferencesDataModule = module {
 }
 
 /**
- * The reporter reads the preferences repository for its consent switch, so the repository resolves
- * the reporter on first use instead of at construction to avoid a Koin cycle.
+ * The reporter reads the preferences repository for its consent switch, and that repository reads
+ * the dataset currency stamped by the change clock, which reads the installation id. Those
+ * repositories resolve the reporter on first use instead of at construction to avoid a Koin cycle.
  */
-private class DeferredDataFailureReporter(private val delegate: Lazy<DataFailureReporter>) :
+internal class DeferredDataFailureReporter(private val delegate: Lazy<DataFailureReporter>) :
     DataFailureReporter {
   override fun onWrite(operation: DataOperation) = delegate.value.onWrite(operation)
 

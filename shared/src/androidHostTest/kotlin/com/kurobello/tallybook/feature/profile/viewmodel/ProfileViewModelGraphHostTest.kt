@@ -2,6 +2,7 @@ package com.kurobello.tallybook.feature.profile.viewmodel
 
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.kurobello.tallybook.core.data.AppInfo
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.AppPreferencesRepositoryImpl
@@ -11,12 +12,14 @@ import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeTransferenciaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
 import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.ProblemReportRepositoryImpl
+import com.kurobello.tallybook.core.data.TestChangeClock
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
@@ -25,6 +28,7 @@ import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.export.RepositoryExportSource
+import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.AppPreferences
 import com.kurobello.tallybook.core.model.AppPreferencesState
@@ -36,6 +40,8 @@ import com.kurobello.tallybook.core.reporting.ErrorReportSink
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.di.DispatcherQualifier
 import com.kurobello.tallybook.di.viewModelModule
+import java.sql.Driver
+import java.sql.DriverManager
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -76,7 +82,18 @@ internal class ProfileViewModelGraphHostTest {
             },
             dispatcher,
         )
-    val preferences = AppPreferencesRepositoryImpl(factory.create())
+    // DriverManager may have initialized under a plain JVM test's different class loader.
+    val jdbc =
+        Class.forName("org.sqlite.JDBC")
+            .asSubclass(Driver::class.java)
+            .getDeclaredConstructor()
+            .newInstance()
+    DriverManager.registerDriver(jdbc)
+    val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+    TallybookDatabase.Schema.create(driver)
+    val monedaPrincipal =
+        MonedaPrincipalRepositoryImpl(TallybookDatabase(driver), dispatcher, TestChangeClock())
+    val preferences = AppPreferencesRepositoryImpl(factory.create(), monedaPrincipal)
     val sharer = RecordingSharer()
     val context = koinApplication {
       modules(
@@ -113,7 +130,7 @@ internal class ProfileViewModelGraphHostTest {
           override val viewModelStore = ViewModelStore()
         }
     try {
-      assertEquals(DataOutcome.Success(Unit), preferences.initialize(Moneda.COP))
+      assertEquals(DataOutcome.Success(Unit), monedaPrincipal.initialize { Moneda.COP })
       val vm =
           resolveViewModel(
               vmClass = ProfileViewModel::class,
@@ -151,6 +168,8 @@ internal class ProfileViewModelGraphHostTest {
       runCurrent()
       context.close()
       factory.close()
+      driver.close()
+      DriverManager.deregisterDriver(jdbc)
       directory.toFile().deleteRecursively()
       Dispatchers.resetMain()
     }

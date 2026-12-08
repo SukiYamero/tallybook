@@ -1,22 +1,18 @@
 package com.kurobello.tallybook
 
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CategorySeedProvider
 import com.kurobello.tallybook.core.data.CuentaSeedProvider
-import com.kurobello.tallybook.core.data.DeviceLocaleProvider
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.TestChangeClock
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
-import com.kurobello.tallybook.core.model.AppLocale
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
-import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,7 +22,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
@@ -35,25 +30,26 @@ class AppStartupViewModelTest {
 
   @Test
   fun initializesOnceAndExposesReadyAfterBootstrapSucceeds() = runTest {
-    val preferences = FakePreferencesRepository(DataOutcome.Success(Unit))
+    val monedas = FakeMonedaPrincipalRepository()
     val viewModel =
-        AppStartupViewModel(bootstrapper(preferences), FakeAccountLinkRepository(), backgroundScope)
+        AppStartupViewModel(bootstrapper(monedas), FakeAccountLinkRepository(), backgroundScope)
 
     runCurrent()
 
-    assertEquals(1, preferences.initializeCalls)
+    assertEquals(1, monedas.initializeCalls)
     assertEquals(AppStartupUiState.Ready, viewModel.uiState.value)
   }
 
   @Test
   fun exposesFailureUntilRetrySucceeds() = runTest {
-    val preferences =
-        FakePreferencesRepository(
+    val outcomes =
+        listOf(
             DataOutcome.Failure(DataError.Local(IllegalStateException())),
             DataOutcome.Success(Unit),
         )
+    val monedas = FakeMonedaPrincipalRepository(onInitialize = { call -> outcomes[call - 1] })
     val viewModel =
-        AppStartupViewModel(bootstrapper(preferences), FakeAccountLinkRepository(), backgroundScope)
+        AppStartupViewModel(bootstrapper(monedas), FakeAccountLinkRepository(), backgroundScope)
 
     runCurrent()
     assertEquals(AppStartupUiState.Error, viewModel.uiState.value)
@@ -61,25 +57,33 @@ class AppStartupViewModelTest {
     viewModel.onRetry()
     runCurrent()
 
-    assertEquals(2, preferences.initializeCalls)
+    assertEquals(2, monedas.initializeCalls)
     assertEquals(AppStartupUiState.Ready, viewModel.uiState.value)
   }
 
   @Test
   fun ignoresRetryWhileInitializationIsRunning() = runTest {
-    val preferences = SuspendingPreferencesRepository()
+    val started = CompletableDeferred<Unit>()
+    val result = CompletableDeferred<DataOutcome<Unit>>()
+    val monedas =
+        FakeMonedaPrincipalRepository(
+            onInitialize = {
+              started.complete(Unit)
+              result.await()
+            }
+        )
     val viewModel =
-        AppStartupViewModel(bootstrapper(preferences), FakeAccountLinkRepository(), backgroundScope)
+        AppStartupViewModel(bootstrapper(monedas), FakeAccountLinkRepository(), backgroundScope)
 
     runCurrent()
-    preferences.started.await()
+    started.await()
     viewModel.onRetry()
     viewModel.onRetry()
     runCurrent()
-    preferences.result.complete(DataOutcome.Success(Unit))
+    result.complete(DataOutcome.Success(Unit))
     runCurrent()
 
-    assertEquals(1, preferences.initializeCalls)
+    assertEquals(1, monedas.initializeCalls)
     assertEquals(AppStartupUiState.Ready, viewModel.uiState.value)
   }
 
@@ -88,7 +92,7 @@ class AppStartupViewModelTest {
     val links = FakeAccountLinkRepository(AccountLink.Undecided)
     val viewModel =
         AppStartupViewModel(
-            bootstrapper(FakePreferencesRepository(DataOutcome.Success(Unit))),
+            bootstrapper(FakeMonedaPrincipalRepository()),
             links,
             backgroundScope,
         )
@@ -109,13 +113,13 @@ class AppStartupViewModelTest {
 
     val first =
         AppStartupViewModel(
-            bootstrapper(FakePreferencesRepository(DataOutcome.Success(Unit))),
+            bootstrapper(FakeMonedaPrincipalRepository()),
             unsupported,
             backgroundScope,
         )
     val second =
         AppStartupViewModel(
-            bootstrapper(FakePreferencesRepository(DataOutcome.Success(Unit))),
+            bootstrapper(FakeMonedaPrincipalRepository()),
             unreadable,
             backgroundScope,
         )
@@ -125,10 +129,10 @@ class AppStartupViewModelTest {
     assertEquals(AppStartupUiState.Ready, second.uiState.value)
   }
 
-  private fun bootstrapper(preferences: AppPreferencesRepository) =
+  private fun bootstrapper(monedas: MonedaPrincipalRepository) =
       LocalDataBootstrapper(
-          localeProvider = TestDeviceLocaleProvider,
-          preferencesRepository = preferences,
+          monedaPrincipal = monedas,
+          initialMoneda = { Moneda.COP },
           categoriaRepository = SuccessfulCategoriaRepository(),
           categorySeedProvider = CategorySeedProvider { "Category" },
           cuentaSeedProvider = CuentaSeedProvider(StartupClock) { "Cash" },
@@ -136,48 +140,6 @@ class AppStartupViewModelTest {
           changeClock = TestChangeClock(),
           storedMaxChangeStamp = { DataOutcome.Success(null) },
       )
-
-  private open class FakePreferencesRepository(vararg outcomes: DataOutcome<Unit>) :
-      AppPreferencesRepository {
-    private val results = outcomes.iterator()
-    var initializeCalls = 0
-      private set
-
-    override val preferences: Flow<DataOutcome<AppPreferencesState>> =
-        flowOf(DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.COP))))
-
-    override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> {
-      recordInitialize()
-      return results.next()
-    }
-
-    protected fun recordInitialize() {
-      initializeCalls += 1
-    }
-
-    override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
-        DataOutcome.Success(Unit)
-
-    override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
-        DataOutcome.Success(Unit)
-
-    override suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit> =
-        DataOutcome.Success(Unit)
-
-    override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> =
-        DataOutcome.Success(Unit)
-  }
-
-  private class SuspendingPreferencesRepository : FakePreferencesRepository() {
-    val started = CompletableDeferred<Unit>()
-    val result = CompletableDeferred<DataOutcome<Unit>>()
-
-    override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> {
-      recordInitialize()
-      started.complete(Unit)
-      return result.await()
-    }
-  }
 
   private class SuccessfulCategoriaRepository :
       CategoriaRepository by UnsupportedCategoriaRepository {
@@ -190,10 +152,6 @@ class AppStartupViewModelTest {
 
     override suspend fun ensureSeeded(categorias: List<Categoria>): DataOutcome<Unit> =
         DataOutcome.Success(Unit)
-  }
-
-  private data object TestDeviceLocaleProvider : DeviceLocaleProvider {
-    override fun currentLanguageTag(): String = "es-CO"
   }
 }
 

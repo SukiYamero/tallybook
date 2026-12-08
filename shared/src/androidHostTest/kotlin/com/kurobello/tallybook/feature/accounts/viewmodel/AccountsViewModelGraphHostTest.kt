@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.CategorySeedCatalog
 import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.CuentaRepositoryImpl
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.MutableClock
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
@@ -86,7 +87,8 @@ internal class AccountsViewModelGraphHostTest {
                 },
                 dispatcher,
             )
-        val preferences = AppPreferencesRepositoryImpl(factory.create())
+        val monedaPrincipal = MonedaPrincipalRepositoryImpl(database, dispatcher, TestChangeClock())
+        val preferences = AppPreferencesRepositoryImpl(factory.create(), monedaPrincipal)
         val clock = MutableClock(Instant.parse("2026-10-24T12:00:00Z"))
         val cuentas =
             CuentaRepositoryImpl(
@@ -114,7 +116,7 @@ internal class AccountsViewModelGraphHostTest {
               override val viewModelStore = ViewModelStore()
             }
         try {
-          assertEquals(DataOutcome.Success(Unit), preferences.initialize(Moneda.COP))
+          assertEquals(DataOutcome.Success(Unit), monedaPrincipal.initialize { Moneda.COP })
           assertEquals(
               DataOutcome.Success(Unit),
               CategoriaRepositoryImpl(

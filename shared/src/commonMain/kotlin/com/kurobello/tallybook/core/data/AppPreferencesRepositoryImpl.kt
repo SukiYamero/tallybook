@@ -14,21 +14,28 @@ import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.ThemeMode
+import com.kurobello.tallybook.core.model.andThen
+import com.kurobello.tallybook.core.model.map
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import okio.IOException
 
+/**
+ * The primary currency comes from [monedaPrincipalRepository] so existing consumers keep reading it
+ * from here; the bridge goes away once they read that repository directly.
+ */
 class AppPreferencesRepositoryImpl(
     private val dataStore: DataStore<Preferences>,
+    private val monedaPrincipalRepository: MonedaPrincipalRepository,
     private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : AppPreferencesRepository {
 
-  override val preferences: Flow<DataOutcome<AppPreferencesState>> =
+  private val deviceDisplay: Flow<DataOutcome<Preferences>> =
       dataStore.data
-          .map<Preferences, DataOutcome<AppPreferencesState>> { storedPreferences ->
-            DataOutcome.Success(storedPreferences.toAppPreferencesState())
-          }
+          .map<Preferences, DataOutcome<Preferences>> { DataOutcome.Success(it) }
           .catch { error ->
             if (error is IOException) {
               failures.onFailure(DataOperation.PREFERENCES_OBSERVE, error)
@@ -38,17 +45,16 @@ class AppPreferencesRepositoryImpl(
             }
           }
 
-  override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> =
-      edit(DataOperation.PREFERENCES_INITIALIZE) { preferences ->
-        if (preferences[MONEDA_PRINCIPAL_KEY] == null) {
-          preferences[MONEDA_PRINCIPAL_KEY] = monedaPrincipal.name
-        }
+  override val preferences: Flow<DataOutcome<AppPreferencesState>> =
+      combine(deviceDisplay, monedaPrincipalRepository.monedaPrincipal) { display, moneda ->
+        display.andThen { stored -> moneda.map { stored.toAppPreferencesState(it) } }
       }
 
+  override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> =
+      DataOutcome.Success(Unit)
+
   override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> =
-      edit(DataOperation.PREFERENCES_SET_MONEDA_PRINCIPAL) {
-        it[MONEDA_PRINCIPAL_KEY] = moneda.name
-      }
+      monedaPrincipalRepository.set(moneda)
 
   override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
       edit(DataOperation.PREFERENCES_SET_THEME_MODE) { it[THEME_MODE_KEY] = themeMode.name }
@@ -77,11 +83,11 @@ class AppPreferencesRepositoryImpl(
         DataOutcome.Failure(DataError.Local(error))
       }
 
-  private fun Preferences.toAppPreferencesState(): AppPreferencesState {
-    val monedaName = this[MONEDA_PRINCIPAL_KEY] ?: return AppPreferencesState.Uninitialized
+  private fun Preferences.toAppPreferencesState(monedaPrincipal: Moneda?): AppPreferencesState {
+    if (monedaPrincipal == null) return AppPreferencesState.Uninitialized
     return AppPreferencesState.Ready(
         AppPreferences(
-            monedaPrincipal = decode(monedaName, Moneda.entries) { it.name },
+            monedaPrincipal = monedaPrincipal,
             // Display values fall back so an unknown one never hides the money preference.
             themeMode =
                 ThemeMode.entries.firstOrNull { it.name == this[THEME_MODE_KEY] }
@@ -93,13 +99,19 @@ class AppPreferencesRepositoryImpl(
   }
 
   private companion object {
-    val MONEDA_PRINCIPAL_KEY = stringPreferencesKey("moneda_principal")
     val THEME_MODE_KEY = stringPreferencesKey("theme_mode")
     val APP_LOCALE_KEY = stringPreferencesKey("app_locale")
     val ERROR_REPORTS_ENABLED_KEY = booleanPreferencesKey("error_reports_enabled")
   }
 }
 
-private fun <T> decode(stored: String, entries: List<T>, key: (T) -> String): T =
-    entries.firstOrNull { key(it) == stored }
-        ?: throw IOException("Unknown persisted preference value: $stored")
+private val LEGACY_MONEDA_PRINCIPAL_KEY = stringPreferencesKey("moneda_principal")
+
+/**
+ * The currency an install stored in DataStore before it moved into the dataset, or `null` when none
+ * (or an unknown code) is stored. Read once by the migration; the key is never written again.
+ */
+internal suspend fun DataStore<Preferences>.legacyMonedaPrincipal(): Moneda? =
+    data.first()[LEGACY_MONEDA_PRINCIPAL_KEY]?.let { code ->
+      Moneda.entries.firstOrNull { it.name == code }
+    }

@@ -14,6 +14,7 @@ import com.kurobello.tallybook.core.data.FakePresupuestoRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
@@ -88,7 +89,10 @@ class FirstMovimientoIntegrationTest {
 
         try {
           firstPreferencesFactory = PreferencesDataStoreFactory(preferencesPath, dispatcher)
-          val preferences = AppPreferencesRepositoryImpl(firstPreferencesFactory.create())
+          val monedaPrincipal =
+              MonedaPrincipalRepositoryImpl(database, dispatcher, TestChangeClock())
+          val preferences =
+              AppPreferencesRepositoryImpl(firstPreferencesFactory.create(), monedaPrincipal)
           val categorias =
               CategoriaRepositoryImpl(
                   database,
@@ -116,8 +120,8 @@ class FirstMovimientoIntegrationTest {
               )
           val bootstrapper =
               LocalDataBootstrapper(
-                  localeProvider = FixedDeviceLocaleProvider("es-CO"),
-                  preferencesRepository = preferences,
+                  monedaPrincipal = monedaPrincipal,
+                  initialMoneda = { Moneda.COP },
                   categoriaRepository = categorias,
                   categorySeedProvider =
                       CategorySeedProvider { resource ->
@@ -262,7 +266,14 @@ class FirstMovimientoIntegrationTest {
 
           recreatedPreferencesFactory = PreferencesDataStoreFactory(preferencesPath, dispatcher)
           val recreatedPreferences =
-              AppPreferencesRepositoryImpl(recreatedPreferencesFactory.create())
+              AppPreferencesRepositoryImpl(
+                  recreatedPreferencesFactory.create(),
+                  MonedaPrincipalRepositoryImpl(
+                      TallybookDatabase(databaseDriver),
+                      dispatcher,
+                      TestChangeClock(),
+                  ),
+              )
           val recreatedCategorias =
               CategoriaRepositoryImpl(
                   TallybookDatabase(databaseDriver),
@@ -311,7 +322,10 @@ class FirstMovimientoIntegrationTest {
             )
 
         try {
-          val preferences = AppPreferencesRepositoryImpl(preferencesFactory.create())
+          val monedaPrincipal =
+              MonedaPrincipalRepositoryImpl(database, dispatcher, TestChangeClock())
+          val preferences =
+              AppPreferencesRepositoryImpl(preferencesFactory.create(), monedaPrincipal)
           val categorias =
               CategoriaRepositoryImpl(
                   database,
@@ -339,8 +353,8 @@ class FirstMovimientoIntegrationTest {
               )
           val bootstrapper =
               LocalDataBootstrapper(
-                  localeProvider = FixedDeviceLocaleProvider("es-CO"),
-                  preferencesRepository = preferences,
+                  monedaPrincipal = monedaPrincipal,
+                  initialMoneda = { Moneda.COP },
                   categoriaRepository = categorias,
                   categorySeedProvider = CategorySeedProvider { resource -> resource.key },
                   cuentaSeedProvider = CuentaSeedProvider(FixedClock(FIXED_INSTANT)) { it.key },
