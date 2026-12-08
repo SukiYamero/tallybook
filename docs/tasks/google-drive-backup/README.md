@@ -245,7 +245,8 @@ files are applied.
   `formatVersion`, `datasetId`, `node` (publishing installation), `sha256` (of the stored bytes); a
   base adds `contentHash` (canonical hash of its content), `manifestSha256` and `sup0`…`sup7` (the
   bases it supersedes). The base payload carries its manifest: the IDs of every file whose content it
-  includes. Listing filters on `tallybookKind` and never touches other files, including Moneta's.
+  includes. Listing reads all of `appDataFolder` and filters on `tallybookKind` client-side (the
+  key-only `has` query is rejected, stage-1/task13); it never touches other files, including Moneta's.
 - Current bases = bases no listed base supersedes; the protection base = a base superseded by a
   current one. Uncovered changes = change files not in any read manifest. A device has applied a file
   when it is in `sync_applied_file` (its own files are recorded at acknowledgement; a base's manifest
@@ -346,8 +347,8 @@ One cycle at a time for the open Google dataset; exact steps in
 6. Compaction if its trigger and preconditions hold (not on the ON_STOP flush); then pending cleanup.
 
 - Normal cycle budget: list, generateIds, create, at most one delete = 3–4 Drive requests, plus one
-  UserInfo subject check per issued token, plus one download per file from another device; +2 per
-  upload only if the probe shows Drive returns no checksum.
+  UserInfo subject check per issued token, plus one download per file from another device (the probe confirmed
+  `md5Checksum` + `size` on create, so verification costs no extra request).
 - Errors: 401 invalidates the token and retries once; 429/5xx/`rateLimitExceeded` back off with
   jitter (bounded attempts, then Failed with Retry); `storageQuotaExceeded` is its own state, Drive
   full (no retry loop and no free-space pre-check, since `about.storageQuota` is not guaranteed with

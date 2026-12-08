@@ -17,7 +17,7 @@ order ([search](https://developers.google.com/workspace/drive/api/guides/search-
 properties, 124 bytes per key+value ([properties](https://developers.google.com/workspace/drive/api/guides/properties)).
 The device evidence from [stage-1/task13](../../stage-1/task13/task.md) decides the create `fields`
 (`md5Checksum`, `sha256Checksum`, `size`), the 409 handling and whether the `appProperties` filter runs
-server-side or client-side; apply the fallback recorded there for any behavior that did not hold.
+server-side or client-side (decided: client-side, see `list` below); apply the fallback recorded there for any behavior that did not hold.
 
 ## Files
 
@@ -44,9 +44,10 @@ server-side or client-side; apply the fallback recorded there for any behavior t
   data class Listing(val files: List<SyncFile>, val serverTime: Instant?)
   ```
 - `core/network/google/DriveSyncRemote.kt`: `list` uses `spaces=appDataFolder`, `trashed=false`, a
-  `q` that matches any `tallybookKind` value (if the `has` form needs a value — confirmed by
-  stage-1/task13 — query each known kind and also list without `q`, filtering client-side for unknown
-  kinds; the probe decides which), explicit `fields` (`id, appProperties, size, md5Checksum,
+  no `q` (stage-1/task13: the key-only `appProperties has` form is rejected with 400, so only a
+  client-side filter also sees unknown kinds); a file without `tallybookKind` is dropped from the
+  listing (not Tallybook's, e.g. Moneta's in a reused project), any `tallybookKind` value is kept;
+  explicit `fields` (`id, appProperties, size, md5Checksum,
   sha256Checksum`), `pageSize=1000`, follows `nextPageToken` to the end; a failed page fails the whole
   listing. `create` writes the `appProperties` of [README — Drive layout](../../README.md#drive-layout)
   (`sup0`…`sup7` for supersedes; ≤ 30 properties, ≤ 124 bytes each) and requests the same `fields`;
