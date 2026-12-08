@@ -11,7 +11,7 @@ owns the destination set and modal admission.
 - **Your data.** A one-sentence card stating that records stay on this device, the Accounts, Categories and Tags
   cards (secondary destinations described in [Accounts](accounts.md),
   [Custom categories](custom-categories.md) and [Tags](tags.md)), and CSV export. The first card is the slot the
-  [Google + Drive plan](../tasks/google-drive-persistence.md) replaces with account, access mode and
+  [Google + Drive backup spec](../tasks/google-drive-backup/README.md) replaces with account, access mode and
   backup status.
 - **Preferences.** Main currency and language open one shared option sheet; theme (System, Light,
   Dark) is an inline segmented control. All three persist in DataStore and the screen renders the

@@ -9,7 +9,7 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
 1. Accesibilidad y verificaciones pendientes en Android → *Accounts acceptance gaps*, *Management
    and Statistics accessibility*, *Profile polish*, *Budgets follow-ups* (TalkBack).
 2. Google + Drive, entrega B (backup y restore; la vinculación A ya está en `main`) →
-   [plan](tasks/google-drive-persistence.md), *Google linking follow-ups*.
+   [spec](tasks/google-drive-backup/README.md), *Google linking follow-ups*.
 3. Avisos de recurrentes por confirmar → *Producto*.
 4. Vocabulario de la frase más rico en todos los idiomas → *Richer sentence vocabulary*.
 5. Pulido chico → *Several movimientos follow-ups*, *Learning from corrections follow-ups*,
@@ -190,7 +190,7 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
 
 - **Sync engine** — Tombstones are never purged and stamps are issued without an outbox. Tombstone
   compaction and the HLC/outbox/conflict engine itself are a separate feature after the Google + Drive
-  backup ([plan](tasks/google-drive-persistence.md)).
+  backup ([spec](tasks/google-drive-backup/README.md)).
 
 - **Sentence amount above the cap** — The phrase parser still detects amounts above
   `Money.MAX_MINOR_UNITS`; only Save routes them to the form's amount error. Reject or flag them at

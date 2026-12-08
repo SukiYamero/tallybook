@@ -1119,5 +1119,5 @@ Drive persistence. The complete HLC/outbox/conflict-merge engine is a separate f
   are excluded.
 
 Implementation contracts, unresolved device/deletion gates and delivery evidence live in the active
-[Google + Drive plan](tasks/google-drive-persistence.md). These rules describe accepted scope, not
+[Google + Drive backup spec](tasks/google-drive-backup/README.md). These rules describe accepted scope, not
 already implemented behavior.
