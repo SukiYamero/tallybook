@@ -42,8 +42,10 @@ after the account holds a verified backup. Joining an existing dataset is stage 
   before step 5 deletes the `building` file (sidecars first) and leaves the guest untouched.
 - `mergeGuestInto(open Google dataset)` (for `offerMergeGuest`): the Google session stays open; the
   guest database is opened privately, `captureBase`, `mergeIn` into the open Google dataset (its
-  triggers enqueue the moved rows), `restampForSync`, `guestPendingErase = true`; the guest file is
-  deleted after the next verified upload (task24).
+  triggers enqueue the moved rows), `restampForSync`, then sets the flag through a new
+  `RetainedDatasetRepository.markGuestPendingErase()` (stage-1 `retain` is idempotent for the same
+  dataset and never re-arms the flag); the guest file is deleted after the next verified upload
+  (task24).
 - The opened Google session's coordinator sees no verified base, so it is dirty and its first cycle
   uploads the base.
 
