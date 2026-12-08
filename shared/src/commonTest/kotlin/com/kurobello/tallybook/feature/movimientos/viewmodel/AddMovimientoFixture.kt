@@ -131,12 +131,9 @@ private object AddFixedLocale : DeviceLocaleProvider {
 
 internal class AddFakePreferences(
     initial: DataOutcome<AppPreferencesState> =
-        DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.USD)))
+        DataOutcome.Success(AppPreferencesState.Ready(AppPreferences()))
 ) : AppPreferencesRepository {
   override val preferences = MutableStateFlow<DataOutcome<AppPreferencesState>>(initial)
-
-  override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
 
   override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
@@ -145,9 +142,6 @@ internal class AddFakePreferences(
       DataOutcome.Success(Unit)
 
   override suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
 }
 

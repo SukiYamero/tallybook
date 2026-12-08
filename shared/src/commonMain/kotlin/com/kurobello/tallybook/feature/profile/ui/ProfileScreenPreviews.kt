@@ -13,11 +13,14 @@ import com.kurobello.tallybook.feature.profile.viewmodel.ProfileActions
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileExport
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfilePreferences
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSetting
+import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSettings
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSheetKind
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileUiState
 
 private val previewPreferences =
-    ProfilePreferences.Ready(AppPreferences(Moneda.COP, ThemeMode.SYSTEM, AppLocale.ES))
+    ProfilePreferences.Ready(
+        ProfileSettings(Moneda.COP, AppPreferences(ThemeMode.SYSTEM, AppLocale.ES))
+    )
 
 @Preview
 @Composable

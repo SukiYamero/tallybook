@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.feature.profile.viewmodel
 
 import com.kurobello.tallybook.core.model.AppPreferences
+import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
 
 internal data class ProfileUiState(
@@ -17,7 +18,7 @@ internal data class ProfileUiState(
   val canEdit: Boolean
     get() = preferences is ProfilePreferences.Ready && pendingWrite == null
 
-  val stored: AppPreferences?
+  val stored: ProfileSettings?
     get() = (preferences as? ProfilePreferences.Ready)?.value
 
   /**
@@ -25,16 +26,19 @@ internal data class ProfileUiState(
    * treats it.
    */
   val errorReportsEnabled: Boolean
-    get() = stored?.errorReportsEnabled == true
+    get() = stored?.device?.errorReportsEnabled == true
 }
 
 internal sealed interface ProfilePreferences {
   data object Loading : ProfilePreferences
 
-  data class Ready(val value: AppPreferences) : ProfilePreferences
+  data class Ready(val value: ProfileSettings) : ProfilePreferences
 
   data object Unavailable : ProfilePreferences
 }
+
+/** The stored settings the screen edits: the dataset currency beside the device preferences. */
+internal data class ProfileSettings(val monedaPrincipal: Moneda, val device: AppPreferences)
 
 internal enum class ProfileSetting {
   CURRENCY,
@@ -60,7 +64,7 @@ internal sealed interface ProfileEffect {
  */
 internal data class ProfileSheet(
     val kind: ProfileSheetKind,
-    val openedWith: AppPreferences,
+    val openedWith: ProfileSettings,
     val isClosing: Boolean = false,
 )
 

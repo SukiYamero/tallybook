@@ -7,7 +7,6 @@ import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
-import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.ProblemReport
 import com.kurobello.tallybook.core.model.ThemeMode
 import kotlin.test.Test
@@ -30,7 +29,7 @@ class ErrorReportingTest {
   private val sink = RecordingSink()
   private val preferences =
       MutableStateFlow<DataOutcome<AppPreferencesState>>(
-          DataOutcome.Success(AppPreferencesState.Uninitialized)
+          DataOutcome.Success(AppPreferencesState.Ready(AppPreferences()))
       )
 
   private fun TestScope.reporting(sink: ErrorReportSink = this@ErrorReportingTest.sink) =
@@ -41,9 +40,7 @@ class ErrorReportingTest {
       )
 
   private fun ready(enabled: Boolean) =
-      DataOutcome.Success(
-          AppPreferencesState.Ready(AppPreferences(Moneda.COP, errorReportsEnabled = enabled))
-      )
+      DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(errorReportsEnabled = enabled)))
 
   @Test
   fun enabledByDefaultWhenPreferenceAbsent() = runTest {
@@ -254,10 +251,6 @@ class ErrorReportingTest {
 
   private class FakePreferences(override val preferences: Flow<DataOutcome<AppPreferencesState>>) :
       AppPreferencesRepository {
-    override suspend fun initialize(monedaPrincipal: Moneda) = DataOutcome.Success(Unit)
-
-    override suspend fun setMonedaPrincipal(moneda: Moneda) = DataOutcome.Success(Unit)
-
     override suspend fun setThemeMode(themeMode: ThemeMode) = DataOutcome.Success(Unit)
 
     override suspend fun setAppLocale(appLocale: AppLocale?) = DataOutcome.Success(Unit)

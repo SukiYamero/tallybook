@@ -690,10 +690,7 @@ private val shellStorageOrder =
 
 private class ShellPreferences : AppPreferencesRepository {
   override val preferences: Flow<DataOutcome<AppPreferencesState>> =
-      MutableStateFlow(DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.USD))))
-
-  override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
+      MutableStateFlow(DataOutcome.Success(AppPreferencesState.Ready(AppPreferences())))
 
   override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
@@ -702,9 +699,6 @@ private class ShellPreferences : AppPreferencesRepository {
       DataOutcome.Success(Unit)
 
   override suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
 }
 

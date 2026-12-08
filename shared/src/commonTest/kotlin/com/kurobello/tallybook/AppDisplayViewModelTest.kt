@@ -10,7 +10,6 @@ import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
-import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.ThemeMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,14 +29,12 @@ class AppDisplayViewModelTest {
     runCurrent()
     assertNull(vm.settings.value)
 
-    preferences.emit(DataOutcome.Success(AppPreferencesState.Uninitialized))
+    preferences.emit(DataOutcome.Success(AppPreferencesState.Ready(AppPreferences())))
     runCurrent()
     assertEquals(AppDisplaySettings(), vm.settings.value)
 
     preferences.emit(
-        DataOutcome.Success(
-            AppPreferencesState.Ready(AppPreferences(Moneda.COP, ThemeMode.DARK, AppLocale.EN))
-        )
+        DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(ThemeMode.DARK, AppLocale.EN)))
     )
     runCurrent()
     assertEquals(AppDisplaySettings(ThemeMode.DARK, AppLocale.EN), vm.settings.value)
@@ -67,10 +64,6 @@ private class DisplayPreferences : AppPreferencesRepository {
   override val preferences: Flow<DataOutcome<AppPreferencesState>> = values
 
   suspend fun emit(value: DataOutcome<AppPreferencesState>) = values.emit(value)
-
-  override suspend fun initialize(monedaPrincipal: Moneda) = unused()
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda) = unused()
 
   override suspend fun setThemeMode(themeMode: ThemeMode) = unused()
 

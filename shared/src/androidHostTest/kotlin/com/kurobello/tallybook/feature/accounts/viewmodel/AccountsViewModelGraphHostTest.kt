@@ -89,7 +89,7 @@ internal class AccountsViewModelGraphHostTest {
                 dispatcher,
             )
         val monedaPrincipal = MonedaPrincipalRepositoryImpl(database, dispatcher, TestChangeClock())
-        val preferences = AppPreferencesRepositoryImpl(factory.create(), monedaPrincipal)
+        val preferences = AppPreferencesRepositoryImpl(factory.create())
         val clock = MutableClock(Instant.parse("2026-10-24T12:00:00Z"))
         val cuentas =
             CuentaRepositoryImpl(

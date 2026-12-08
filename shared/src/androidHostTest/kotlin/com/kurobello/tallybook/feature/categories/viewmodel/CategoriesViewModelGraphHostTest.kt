@@ -77,7 +77,7 @@ internal class CategoriesViewModelGraphHostTest {
             dispatcher,
         )
     val monedaPrincipal = MonedaPrincipalRepositoryImpl(database, dispatcher, TestChangeClock())
-    val preferences = AppPreferencesRepositoryImpl(factory.create(), monedaPrincipal)
+    val preferences = AppPreferencesRepositoryImpl(factory.create())
     val movimientos = MovimientoRepositoryImpl(database, dispatcher, TestChangeClock())
     val categorias =
         CategoriaRepositoryImpl(

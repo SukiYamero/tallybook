@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.MedioPago
 import com.kurobello.tallybook.core.model.Moneda
@@ -88,6 +89,66 @@ class LocalDataBootstrapperTest {
     assertIs<DataError.Local>(assertIs<DataOutcome.Failure>(outcome).error)
     assertEquals(0, categoriaRepository.seedCalls)
   }
+
+  @Test
+  fun `initialize removes the legacy currency after storing the dataset currency`() = runTest {
+    val events = mutableListOf<String>()
+    val bootstrapper =
+        bootstrapper(
+            monedaPrincipal = recordingMonedas(events),
+            removeLegacyMoneda = { events += "removeLegacy" },
+            categoriaRepository = FakeCategoriaRepository(DataOutcome.Success(Unit), events),
+        )
+
+    assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
+    assertEquals(listOf("moneda", "removeLegacy", "seed"), events)
+  }
+
+  @Test
+  fun `initialize keeps the legacy currency when the dataset currency is not stored`() = runTest {
+    val failure = DataOutcome.Failure(DataError.Local(IllegalStateException("currency failed")))
+    var removals = 0
+    val bootstrapper =
+        bootstrapper(
+            monedaPrincipal = FakeMonedaPrincipalRepository(onInitialize = { failure }),
+            removeLegacyMoneda = { removals += 1 },
+        )
+
+    assertEquals(failure, bootstrapper.initialize())
+    assertEquals(0, removals)
+  }
+
+  @Test
+  fun `a failed legacy removal is reported without failing startup and retried next time`() =
+      runTest {
+        val reporter = RecordingFailureReporter()
+        val error = IOException("legacy store unwritable")
+        var removals = 0
+        val categoriaRepository = FakeCategoriaRepository(DataOutcome.Success(Unit))
+        val bootstrapper =
+            bootstrapper(
+                monedaPrincipal = FakeMonedaPrincipalRepository(),
+                removeLegacyMoneda = {
+                  removals += 1
+                  if (removals == 1) throw error
+                },
+                failures = reporter,
+                categoriaRepository = categoriaRepository,
+            )
+
+        assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
+        assertEquals(
+            listOf<Pair<DataOperation, Throwable>>(
+                DataOperation.PREFERENCES_REMOVE_LEGACY_MONEDA_PRINCIPAL to error
+            ),
+            reporter.failures,
+        )
+        assertEquals(1, categoriaRepository.seedCalls)
+
+        assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
+        assertEquals(2, removals)
+        assertEquals(1, reporter.failures.size)
+      }
 
   @Test
   fun `initialize returns a category seed failure`() = runTest {
@@ -383,6 +444,8 @@ class LocalDataBootstrapperTest {
   private fun bootstrapper(
       monedaPrincipal: MonedaPrincipalRepository = FakeMonedaPrincipalRepository(),
       initialMoneda: suspend () -> Moneda = { Moneda.COP },
+      removeLegacyMoneda: suspend () -> Unit = {},
+      failures: DataFailureReporter = DataFailureReporter.None,
       categoriaRepository: CategoriaRepository = FakeCategoriaRepository(DataOutcome.Success(Unit)),
       categorySeedProvider: CategorySeedProvider = CategorySeedProvider { resource ->
         resource.key
@@ -394,12 +457,14 @@ class LocalDataBootstrapperTest {
       LocalDataBootstrapper(
           monedaPrincipal = monedaPrincipal,
           initialMoneda = initialMoneda,
+          removeLegacyMoneda = removeLegacyMoneda,
           categoriaRepository = categoriaRepository,
           categorySeedProvider = categorySeedProvider,
           cuentaSeedProvider = CuentaSeedProvider(FixedClock) { resource -> resource.key },
           seedDefaultCuenta = seedDefaultCuenta,
           changeClock = changeClock,
           storedMaxChangeStamp = storedMaxChangeStamp,
+          failures = failures,
       )
 
   private fun TestScope.databaseBootstrapper(
@@ -500,6 +565,16 @@ class LocalDataBootstrapperTest {
     const val NODE = "0123456789abcdef"
     val NOW: Instant = Instant.parse("2026-10-24T09:00:00Z")
     const val SEEDED_CASH_ID: String = "cuenta-generated"
+  }
+
+  private class RecordingFailureReporter : DataFailureReporter {
+    val failures = mutableListOf<Pair<DataOperation, Throwable>>()
+
+    override fun onWrite(operation: DataOperation) = Unit
+
+    override fun onFailure(operation: DataOperation, cause: Throwable) {
+      failures += operation to cause
+    }
   }
 
   private fun recordingMonedas(events: MutableList<String>) =

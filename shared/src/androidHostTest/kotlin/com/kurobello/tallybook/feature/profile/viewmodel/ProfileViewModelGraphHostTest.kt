@@ -94,7 +94,7 @@ internal class ProfileViewModelGraphHostTest {
     TallybookDatabase.Schema.create(driver)
     val monedaPrincipal =
         MonedaPrincipalRepositoryImpl(TallybookDatabase(driver), dispatcher, TestChangeClock())
-    val preferences = AppPreferencesRepositoryImpl(factory.create(), monedaPrincipal)
+    val preferences = AppPreferencesRepositoryImpl(factory.create())
     val sharer = RecordingSharer()
     val context = koinApplication {
       modules(
@@ -154,8 +154,8 @@ internal class ProfileViewModelGraphHostTest {
       vm.onSheetHidden()
       runCurrent()
 
-      val expected = AppPreferences(Moneda.ARS, ThemeMode.DARK, AppLocale.PT_BR)
-      assertEquals(expected, vm.uiState.value.stored)
+      val expected = AppPreferences(ThemeMode.DARK, AppLocale.PT_BR)
+      assertEquals(ProfileSettings(Moneda.ARS, expected), vm.uiState.value.stored)
       assertEquals(
           DataOutcome.Success(AppPreferencesState.Ready(expected)),
           preferences.preferences.first(),

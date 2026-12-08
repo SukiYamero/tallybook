@@ -317,7 +317,7 @@ private fun PreferenceFields(uiState: ProfileUiState, actions: ProfileActions) {
   TallybookSelectionField(
       label = stringResource(Res.string.profile_language_label),
       value =
-          stored?.let { languageLabel(it.appLocale) }
+          stored?.let { languageLabel(it.device.appLocale) }
               ?: unavailable.takeIf { uiState.preferences == ProfilePreferences.Unavailable },
       placeholder = "",
       onClick = { actions.onOpenSheet(ProfileSheetKind.LANGUAGE) },
@@ -347,7 +347,7 @@ private fun ThemeField(
             ThemeMode.entries.map {
               TallybookSegmentOption(it, stringResource(it.labelResource()))
             },
-        selected = uiState.stored?.themeMode ?: ThemeMode.SYSTEM,
+        selected = uiState.stored?.device?.themeMode ?: ThemeMode.SYSTEM,
         onSelect = actions::onSelectTheme,
         modifier = Modifier.fillMaxWidth(),
         enabled = uiState.canEdit,
@@ -405,7 +405,7 @@ private fun ProfileSheetHost(uiState: ProfileUiState, actions: ProfileActions) {
               title = stringResource(Res.string.profile_language_label),
               note = stringResource(Res.string.profile_language_note),
               options = languageOptions(),
-              selected = stored.appLocale,
+              selected = stored.device.appLocale,
               onSelect = actions::onSelectLanguage,
               onDismiss = actions::onDismissSheet,
               onHidden = actions::onSheetHidden,

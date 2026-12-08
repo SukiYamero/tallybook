@@ -154,6 +154,5 @@ private fun DataOutcome<AppPreferencesState>.errorReportsEnabled(): Boolean =
       is DataOutcome.Success ->
           when (val state = data) {
             is AppPreferencesState.Ready -> state.value.errorReportsEnabled
-            AppPreferencesState.Uninitialized -> true
           }
     }

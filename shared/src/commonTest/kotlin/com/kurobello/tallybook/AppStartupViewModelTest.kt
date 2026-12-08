@@ -133,6 +133,7 @@ class AppStartupViewModelTest {
       LocalDataBootstrapper(
           monedaPrincipal = monedas,
           initialMoneda = { Moneda.COP },
+          removeLegacyMoneda = {},
           categoriaRepository = SuccessfulCategoriaRepository(),
           categorySeedProvider = CategorySeedProvider { "Category" },
           cuentaSeedProvider = CuentaSeedProvider(StartupClock) { "Cash" },
