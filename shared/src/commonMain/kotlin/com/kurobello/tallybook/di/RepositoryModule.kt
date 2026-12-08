@@ -14,6 +14,8 @@ import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepositoryImpl
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.PresupuestoRepository
@@ -105,6 +107,14 @@ val repositoryModule = module {
   }
   single<CorreccionFraseRepository> {
     CorreccionFraseRepositoryImpl(
+        database = get(),
+        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+        changeClock = get(),
+        failures = get(),
+    )
+  }
+  single<MonedaPrincipalRepository> {
+    MonedaPrincipalRepositoryImpl(
         database = get(),
         dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
         changeClock = get(),

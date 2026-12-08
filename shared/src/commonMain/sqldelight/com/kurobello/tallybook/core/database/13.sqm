@@ -1,0 +1,5 @@
+CREATE TABLE dataset_preference (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    moneda_principal TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
