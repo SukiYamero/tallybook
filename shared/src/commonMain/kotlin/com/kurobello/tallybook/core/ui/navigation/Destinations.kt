@@ -26,3 +26,5 @@ import kotlinx.serialization.Serializable
 @Serializable data object Recurrentes : Destination
 
 @Serializable data object Presupuestos : Destination
+
+@Serializable data object GoogleLink : Destination

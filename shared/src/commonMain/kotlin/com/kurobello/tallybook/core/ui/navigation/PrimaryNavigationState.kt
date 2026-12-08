@@ -88,7 +88,8 @@ private fun Destination.opensOver(primary: Destination): Boolean =
     when (this) {
       UiCatalog -> true
       Categories,
-      Tags -> primary == Profile
+      Tags,
+      GoogleLink -> primary == Profile
       Accounts,
       Recurrentes,
       Presupuestos -> primary == Home || primary == Profile
@@ -109,6 +110,7 @@ internal fun initialPrimaryNavigation(start: Destination): PrimaryNavigationStat
       UiCatalog -> PrimaryNavigationState(secondary = UiCatalog)
       Categories,
       Tags,
+      GoogleLink,
       Accounts,
       Recurrentes,
       Presupuestos -> PrimaryNavigationState(Profile, profileVisited = true, secondary = start)

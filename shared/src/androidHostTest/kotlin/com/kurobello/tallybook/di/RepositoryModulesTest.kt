@@ -19,6 +19,7 @@ import com.kurobello.tallybook.core.data.RecurrenciaRepository
 import com.kurobello.tallybook.core.data.SaldoRepository
 import com.kurobello.tallybook.core.data.StatisticsRepository
 import com.kurobello.tallybook.core.data.TransferenciaRepository
+import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.entry.CategorySuggester
 import com.kurobello.tallybook.core.data.entry.MovimientoPhraseParser
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
@@ -31,6 +32,8 @@ import com.kurobello.tallybook.feature.home.HomeViewModel
 import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoViewModel
 import com.kurobello.tallybook.feature.movimientos.viewmodel.ManageMovimientoViewModel
 import com.kurobello.tallybook.feature.movimientos.viewmodel.MovimientoEntryEngine
+import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingEntry
+import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingViewModel
 import com.kurobello.tallybook.feature.transfers.viewmodel.ManageTransferenciaViewModel
 import com.kurobello.tallybook.feature.transfers.viewmodel.RecentTransferenciasViewModel
 import kotlin.io.path.createTempDirectory
@@ -55,6 +58,7 @@ class RepositoryModulesTest {
       single<DeviceLocaleProvider> { RepositoryTestDeviceLocaleProvider() }
       // The Android recognizer needs an Android context this JVM test does not start Koin with.
       single<VoiceDictation> { UnavailableVoiceDictation }
+      single<GoogleAccessClient> { GoogleAccessClient.Unsupported }
       single { CategorySeedProvider { "Category" } }
       // AppStartupViewModel bootstraps in the background; a resource-backed seed name would throw
       // there and leak into whichever coroutine test runs next.
@@ -80,6 +84,9 @@ class RepositoryModulesTest {
       assertNotNull(application.koin.get<CategorySeedProvider>())
       assertNotNull(application.koin.get<LocalDataBootstrapper>())
       assertNotNull(application.koin.get<AppStartupViewModel>())
+      assertNotNull(
+          application.koin.get<OnboardingViewModel> { parametersOf(OnboardingEntry.FirstLaunch) }
+      )
       assertNotNull(application.koin.get<HomeViewModel>())
       assertNotNull(application.koin.get<MovimientoPhraseParser>())
       assertNotNull(application.koin.get<CategorySuggester>())

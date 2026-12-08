@@ -12,6 +12,7 @@ internal data class ProfileUiState(
     val appVersion: String = "",
     val problemReport: ProblemReportForm = ProblemReportForm(),
     val canReportProblem: Boolean = false,
+    val account: ProfileAccount = ProfileAccount.Loading,
 ) {
   val canEdit: Boolean
     get() = preferences is ProfilePreferences.Ready && pendingWrite == null
@@ -67,4 +68,16 @@ internal enum class ProfileExport {
   IDLE,
   EXPORTING,
   FAILED,
+}
+
+internal sealed interface ProfileAccount {
+  data object Loading : ProfileAccount
+
+  data class Guest(val canLink: Boolean) : ProfileAccount
+
+  data class Google(
+      val email: String,
+      val isSigningOut: Boolean = false,
+      val signOutFailed: Boolean = false,
+  ) : ProfileAccount
 }

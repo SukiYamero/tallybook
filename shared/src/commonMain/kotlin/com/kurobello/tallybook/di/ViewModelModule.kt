@@ -19,6 +19,7 @@ import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoReposi
 import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoViewModel
 import com.kurobello.tallybook.feature.movimientos.viewmodel.ManageMovimientoRepositories
 import com.kurobello.tallybook.feature.movimientos.viewmodel.ManageMovimientoViewModel
+import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingViewModel
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileExportDependencies
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileProblemReportDependencies
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileViewModel
@@ -39,7 +40,8 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 internal val viewModelModule = module {
-  viewModel { AppStartupViewModel(bootstrapper = get()) }
+  viewModel { AppStartupViewModel(bootstrapper = get(), accountLinks = get()) }
+  viewModel { parameters -> OnboardingViewModel(entry = parameters.get(), accountLinks = get()) }
   viewModel {
     AppDisplayViewModel(
         preferencesRepository = get(),
@@ -141,6 +143,7 @@ internal val viewModelModule = module {
                 send = get<ErrorReporting>()::sendProblemReport,
             ),
         appInfo = get(),
+        accountLinks = get(),
         computationDispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)),
     )
   }

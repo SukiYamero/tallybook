@@ -5,9 +5,18 @@ import com.kurobello.tallybook.core.reporting.ErrorReportingConfig
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
-fun initKoinAndroid(context: Context, config: ErrorReportingConfig) {
+fun initKoinAndroid(
+    context: Context,
+    config: ErrorReportingConfig,
+    googleAccess: GoogleAccessConfig,
+) {
   initKoin {
     androidContext(context)
-    modules(module { single { config } })
+    modules(
+        module {
+          single { config }
+          single { googleAccess }
+        }
+    )
   }
 }

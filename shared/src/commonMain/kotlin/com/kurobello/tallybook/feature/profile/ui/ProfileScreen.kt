@@ -36,7 +36,6 @@ import com.composables.icons.lucide.Hash
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.PiggyBank
 import com.composables.icons.lucide.Repeat
-import com.composables.icons.lucide.Smartphone
 import com.composables.icons.lucide.Tags
 import com.composables.icons.lucide.Wallet
 import com.kurobello.tallybook.core.model.ThemeMode
@@ -56,6 +55,7 @@ import com.kurobello.tallybook.core.ui.layout.TallybookScreenFrame
 import com.kurobello.tallybook.core.ui.navigation.Accounts
 import com.kurobello.tallybook.core.ui.navigation.Categories
 import com.kurobello.tallybook.core.ui.navigation.Destination
+import com.kurobello.tallybook.core.ui.navigation.GoogleLink
 import com.kurobello.tallybook.core.ui.navigation.Presupuestos
 import com.kurobello.tallybook.core.ui.navigation.Recurrentes
 import com.kurobello.tallybook.core.ui.navigation.Tags
@@ -86,7 +86,6 @@ import tallybook.shared.generated.resources.profile_export_title
 import tallybook.shared.generated.resources.profile_exporting
 import tallybook.shared.generated.resources.profile_language_label
 import tallybook.shared.generated.resources.profile_language_note
-import tallybook.shared.generated.resources.profile_local_body
 import tallybook.shared.generated.resources.profile_preferences_error
 import tallybook.shared.generated.resources.profile_recurrentes_body
 import tallybook.shared.generated.resources.profile_recurrentes_label
@@ -130,7 +129,11 @@ internal fun ProfileScreen(
           style = TallybookTheme.typography.headline,
       )
       ProfileSection(stringResource(Res.string.profile_section_data)) {
-        LocalDataCard()
+        AccountCard(
+            account = uiState.account,
+            onLink = { onOpenSecondary(GoogleLink) },
+            onSignOut = actions::onSignOut,
+        )
         dataDestinations.forEach { card ->
           NavigationCard(
               icon = card.icon,
@@ -202,30 +205,6 @@ private fun ProfileSection(title: String, content: @Composable () -> Unit) {
   Column(verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space12)) {
     TallybookSectionHeading(title)
     content()
-  }
-}
-
-@Composable
-private fun LocalDataCard() {
-  TallybookSurface(modifier = Modifier.fillMaxWidth()) {
-    Row(
-        modifier = Modifier.padding(TallybookTheme.spacing.space16),
-        horizontalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space12),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Image(
-          imageVector = Lucide.Smartphone,
-          contentDescription = null,
-          modifier = Modifier.size(TallybookTheme.dimensions.iconLarge),
-          colorFilter = ColorFilter.tint(TallybookTheme.colors.brand.primary),
-      )
-      TallybookText(
-          stringResource(Res.string.profile_local_body),
-          modifier = Modifier.weight(1f),
-          color = TallybookTheme.colors.foreground.secondary,
-          style = TallybookTheme.typography.bodySmall,
-      )
-    }
   }
 }
 

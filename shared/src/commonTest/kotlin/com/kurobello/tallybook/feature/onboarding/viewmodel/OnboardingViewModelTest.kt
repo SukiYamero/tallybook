@@ -1,0 +1,193 @@
+package com.kurobello.tallybook.feature.onboarding.viewmodel
+
+import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
+import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
+import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.auth.AccountLink
+import com.kurobello.tallybook.core.model.auth.GoogleAccessError
+import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.auth.GoogleAccount
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class OnboardingViewModelTest {
+
+  @Test
+  fun duplicateSignInStartsOneNativeRequest() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val result = CompletableDeferred<GoogleAccessResult<GoogleAccount>>()
+    links.signInResult = { result.await() }
+    val viewModel = viewModel(links)
+
+    viewModel.onContinueWithGoogle()
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+    assertEquals(1, links.signInCalls)
+    assertTrue(viewModel.uiState.value.isBusy)
+
+    result.complete(GoogleAccessResult.Success(TEST_GOOGLE_ACCOUNT))
+    runCurrent()
+
+    assertEquals(
+        TEST_GOOGLE_ACCOUNT,
+        assertIs<OnboardingUiState.DriveAccess>(viewModel.uiState.value).account,
+    )
+    assertTrue(links.connectedAccounts.isEmpty(), "Drive waits for an explicit Allow")
+  }
+
+  @Test
+  fun signInFailureStaysOnWelcomeWithTheError() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    links.signInResult = { GoogleAccessResult.Failure(GoogleAccessError.ConfigurationMissing) }
+    val viewModel = viewModel(links)
+
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+
+    assertEquals(
+        OnboardingUiState.Welcome(error = GoogleAccessError.ConfigurationMissing),
+        viewModel.uiState.value,
+    )
+  }
+
+  @Test
+  fun allowingDriveLinksTheAccountAndFinishes() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val viewModel = viewModel(links)
+    viewModel.onAllowDrive()
+    runCurrent()
+    assertTrue(links.connectedAccounts.isEmpty(), "Drive needs a signed-in account first")
+
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+    viewModel.onAllowDrive()
+    viewModel.onAllowDrive()
+    runCurrent()
+
+    assertEquals(listOf(TEST_GOOGLE_ACCOUNT), links.connectedAccounts)
+    assertEquals(OnboardingEffect.Finished, viewModel.effects.first())
+    assertEquals(DataOutcome.Success(AccountLink.Google(TEST_GOOGLE_ACCOUNT)), links.state.value)
+  }
+
+  @Test
+  fun deniedDriveKeepsTheExplanationWithTheErrorAndNothingLinked() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    links.connectResult = { GoogleAccessResult.Failure(GoogleAccessError.PermissionDenied) }
+    val viewModel = viewModel(links)
+
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+    viewModel.onAllowDrive()
+    runCurrent()
+
+    assertEquals(
+        OnboardingUiState.DriveAccess(
+            TEST_GOOGLE_ACCOUNT,
+            error = GoogleAccessError.PermissionDenied,
+        ),
+        viewModel.uiState.value,
+    )
+    assertEquals(DataOutcome.Success(AccountLink.Undecided), links.state.value)
+  }
+
+  @Test
+  fun backFromDriveCancelsTheRequestAndReturnsToWelcome() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val pending = CompletableDeferred<GoogleAccessResult<GoogleAccount>>()
+    links.connectResult = { pending.await() }
+    val viewModel = viewModel(links)
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+    viewModel.onAllowDrive()
+    runCurrent()
+
+    viewModel.onBack()
+    pending.complete(GoogleAccessResult.Success(TEST_GOOGLE_ACCOUNT))
+    runCurrent()
+
+    assertEquals(OnboardingUiState.Welcome(), viewModel.uiState.value)
+    assertEquals(DataOutcome.Success(AccountLink.Undecided), links.state.value)
+  }
+
+  @Test
+  fun skippingOnFirstLaunchRecordsGuestAndFinishes() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val viewModel = viewModel(links)
+
+    viewModel.onSkip()
+    runCurrent()
+
+    assertEquals(1, links.guestCalls)
+    assertEquals(OnboardingEffect.Finished, viewModel.effects.first())
+  }
+
+  @Test
+  fun skippingAfterDeniedDriveStillRecordsGuest() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    links.connectResult = { GoogleAccessResult.Failure(GoogleAccessError.Cancelled) }
+    val viewModel = viewModel(links)
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+    viewModel.onAllowDrive()
+    runCurrent()
+
+    viewModel.onSkip()
+    runCurrent()
+
+    assertEquals(DataOutcome.Success(AccountLink.Guest), links.state.value)
+    assertEquals(OnboardingEffect.Finished, viewModel.effects.first())
+  }
+
+  @Test
+  fun failedGuestChoiceStaysWithAnError() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    links.guestFails = true
+    val viewModel = viewModel(links)
+
+    viewModel.onSkip()
+    runCurrent()
+
+    assertEquals(
+        OnboardingUiState.Welcome(error = GoogleAccessError.LocalStorage),
+        viewModel.uiState.value,
+    )
+  }
+
+  @Test
+  fun skippingFromProfileClosesWithoutTouchingTheLink() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Guest)
+    val viewModel = viewModel(links, OnboardingEntry.Profile)
+
+    viewModel.onSkip()
+    runCurrent()
+
+    assertEquals(0, links.guestCalls)
+    assertEquals(OnboardingEffect.Finished, viewModel.effects.first())
+  }
+
+  @Test
+  fun backOnWelcomeClosesOnlyFromProfile() = runTest {
+    val firstLaunch = viewModel(FakeAccountLinkRepository(AccountLink.Undecided))
+    firstLaunch.onBack()
+    runCurrent()
+    assertEquals(OnboardingUiState.Welcome(), firstLaunch.uiState.value)
+
+    val profile = viewModel(FakeAccountLinkRepository(), OnboardingEntry.Profile)
+    profile.onBack()
+    assertEquals(OnboardingEffect.Finished, profile.effects.first())
+  }
+
+  private fun TestScope.viewModel(
+      links: FakeAccountLinkRepository,
+      entry: OnboardingEntry = OnboardingEntry.FirstLaunch,
+  ) = OnboardingViewModel(entry, links, backgroundScope)
+}

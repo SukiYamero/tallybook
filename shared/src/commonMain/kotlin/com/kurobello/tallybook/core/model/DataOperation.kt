@@ -96,4 +96,7 @@ enum class DataOperation(
   INSTALLATION_NODE_ID("installation.nodeId", OperationKind.READ),
   PROBLEM_REPORT_COUNT("problemReport.count", OperationKind.READ),
   PROBLEM_REPORT_RECORD("problemReport.record", OperationKind.WRITE),
+  ACCOUNT_LINK_OBSERVE("accountLink.observe", OperationKind.READ),
+  ACCOUNT_LINK_SET_GUEST("accountLink.setGuest", OperationKind.WRITE),
+  ACCOUNT_LINK_SET_GOOGLE("accountLink.setGoogle", OperationKind.WRITE),
 }

@@ -8,6 +8,7 @@ import com.kurobello.tallybook.core.data.DeviceLocaleProvider
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
 import com.kurobello.tallybook.core.data.TestChangeClock
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
+import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.AppPreferences
 import com.kurobello.tallybook.core.model.AppPreferencesState
@@ -16,6 +17,7 @@ import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.ThemeMode
+import com.kurobello.tallybook.core.model.auth.AccountLink
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Clock
@@ -34,7 +36,8 @@ class AppStartupViewModelTest {
   @Test
   fun initializesOnceAndExposesReadyAfterBootstrapSucceeds() = runTest {
     val preferences = FakePreferencesRepository(DataOutcome.Success(Unit))
-    val viewModel = AppStartupViewModel(bootstrapper(preferences), backgroundScope)
+    val viewModel =
+        AppStartupViewModel(bootstrapper(preferences), FakeAccountLinkRepository(), backgroundScope)
 
     runCurrent()
 
@@ -49,7 +52,8 @@ class AppStartupViewModelTest {
             DataOutcome.Failure(DataError.Local(IllegalStateException())),
             DataOutcome.Success(Unit),
         )
-    val viewModel = AppStartupViewModel(bootstrapper(preferences), backgroundScope)
+    val viewModel =
+        AppStartupViewModel(bootstrapper(preferences), FakeAccountLinkRepository(), backgroundScope)
 
     runCurrent()
     assertEquals(AppStartupUiState.Error, viewModel.uiState.value)
@@ -64,7 +68,8 @@ class AppStartupViewModelTest {
   @Test
   fun ignoresRetryWhileInitializationIsRunning() = runTest {
     val preferences = SuspendingPreferencesRepository()
-    val viewModel = AppStartupViewModel(bootstrapper(preferences), backgroundScope)
+    val viewModel =
+        AppStartupViewModel(bootstrapper(preferences), FakeAccountLinkRepository(), backgroundScope)
 
     runCurrent()
     preferences.started.await()
@@ -76,6 +81,48 @@ class AppStartupViewModelTest {
 
     assertEquals(1, preferences.initializeCalls)
     assertEquals(AppStartupUiState.Ready, viewModel.uiState.value)
+  }
+
+  @Test
+  fun firstLaunchShowsOnboardingUntilAChoiceIsRecorded() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val viewModel =
+        AppStartupViewModel(
+            bootstrapper(FakePreferencesRepository(DataOutcome.Success(Unit))),
+            links,
+            backgroundScope,
+        )
+
+    runCurrent()
+    assertEquals(AppStartupUiState.Onboarding, viewModel.uiState.value)
+
+    links.continueAsGuest()
+    runCurrent()
+    assertEquals(AppStartupUiState.Ready, viewModel.uiState.value)
+  }
+
+  @Test
+  fun onboardingIsSkippedWhenGoogleIsUnavailableOrTheLinkIsUnreadable() = runTest {
+    val unsupported = FakeAccountLinkRepository(AccountLink.Undecided, googleAvailable = false)
+    val unreadable = FakeAccountLinkRepository(AccountLink.Undecided)
+    unreadable.state.value = DataOutcome.Failure(DataError.Local(IllegalStateException()))
+
+    val first =
+        AppStartupViewModel(
+            bootstrapper(FakePreferencesRepository(DataOutcome.Success(Unit))),
+            unsupported,
+            backgroundScope,
+        )
+    val second =
+        AppStartupViewModel(
+            bootstrapper(FakePreferencesRepository(DataOutcome.Success(Unit))),
+            unreadable,
+            backgroundScope,
+        )
+    runCurrent()
+
+    assertEquals(AppStartupUiState.Ready, first.uiState.value)
+    assertEquals(AppStartupUiState.Ready, second.uiState.value)
   }
 
   private fun bootstrapper(preferences: AppPreferencesRepository) =

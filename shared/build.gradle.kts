@@ -59,6 +59,11 @@ kotlin {
       implementation(libs.sqldelight.androidDriver)
       implementation(libs.androidx.activity.compose)
       implementation(libs.sentry.kmp)
+      implementation(libs.ktor.client.android)
+      implementation(libs.androidx.credentials)
+      implementation(libs.androidx.credentials.playServicesAuth)
+      implementation(libs.googleid)
+      implementation(libs.playServices.auth)
     }
     commonMain.dependencies {
       implementation(libs.compose.runtime)
@@ -77,6 +82,8 @@ kotlin {
       implementation(libs.kotlinx.coroutines.core)
       implementation(libs.kotlinx.datetime)
       implementation(libs.kotlinx.serialization.core)
+      implementation(libs.kotlinx.serialization.json)
+      implementation(libs.ktor.client.core)
       implementation(libs.koin.core)
       implementation(libs.koin.compose)
       implementation(libs.koin.composeViewmodel)
@@ -89,6 +96,7 @@ kotlin {
     iosMain.dependencies { implementation(libs.sqldelight.nativeDriver) }
     commonTest.dependencies {
       implementation(libs.compose.uiTest)
+      implementation(libs.ktor.client.mock)
       implementation(libs.kotlin.test)
       implementation(libs.kotlinx.coroutines.test)
       implementation(libs.kotlinx.serialization.json)

@@ -1,0 +1,41 @@
+package com.kurobello.tallybook.feature.onboarding.ui
+
+import androidx.compose.runtime.Composable
+import com.kurobello.tallybook.core.model.auth.GoogleAccessError
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+import tallybook.shared.generated.resources.Res
+import tallybook.shared.generated.resources.google_access_error_busy
+import tallybook.shared.generated.resources.google_access_error_cancelled
+import tallybook.shared.generated.resources.google_access_error_cleanup_pending
+import tallybook.shared.generated.resources.google_access_error_config_missing
+import tallybook.shared.generated.resources.google_access_error_identity_mismatch
+import tallybook.shared.generated.resources.google_access_error_invalid_response
+import tallybook.shared.generated.resources.google_access_error_local_storage
+import tallybook.shared.generated.resources.google_access_error_network
+import tallybook.shared.generated.resources.google_access_error_permission_denied
+import tallybook.shared.generated.resources.google_access_error_rate_limited
+import tallybook.shared.generated.resources.google_access_error_remote_failure
+import tallybook.shared.generated.resources.google_access_error_unauthorized
+import tallybook.shared.generated.resources.google_access_error_unavailable
+
+@Composable
+internal fun googleAccessErrorText(error: GoogleAccessError): String =
+    stringResource(error.message())
+
+private fun GoogleAccessError.message(): StringResource =
+    when (this) {
+      GoogleAccessError.ConfigurationMissing -> Res.string.google_access_error_config_missing
+      GoogleAccessError.Cancelled -> Res.string.google_access_error_cancelled
+      GoogleAccessError.Busy -> Res.string.google_access_error_busy
+      GoogleAccessError.Unavailable -> Res.string.google_access_error_unavailable
+      GoogleAccessError.PermissionDenied -> Res.string.google_access_error_permission_denied
+      GoogleAccessError.IdentityMismatch -> Res.string.google_access_error_identity_mismatch
+      GoogleAccessError.InvalidResponse -> Res.string.google_access_error_invalid_response
+      GoogleAccessError.Network -> Res.string.google_access_error_network
+      GoogleAccessError.Unauthorized -> Res.string.google_access_error_unauthorized
+      GoogleAccessError.RateLimited -> Res.string.google_access_error_rate_limited
+      GoogleAccessError.RemoteFailure -> Res.string.google_access_error_remote_failure
+      GoogleAccessError.CleanupPending -> Res.string.google_access_error_cleanup_pending
+      GoogleAccessError.LocalStorage -> Res.string.google_access_error_local_storage
+    }

@@ -454,6 +454,7 @@ private class ShellHarness(
               UiCatalog,
               Categories,
               Tags,
+              GoogleLink,
               Accounts,
               Recurrentes,
               Presupuestos -> Unit

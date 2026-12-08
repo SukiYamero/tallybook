@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.TimeZoneProvider
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
@@ -19,6 +20,7 @@ import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.ProblemReport
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.andThen
+import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.canSendProblemReport
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
@@ -68,6 +70,8 @@ internal interface ProfileActions : ProblemReportActions {
   fun onExport(labels: MovimientoCsvLabels)
 
   fun onRetry()
+
+  fun onSignOut()
 }
 
 internal class ProfileExportDependencies(
@@ -84,13 +88,14 @@ internal class ProfileProblemReportDependencies(
     val send: suspend (ProblemReport) -> Boolean,
 )
 
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LongParameterList")
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ProfileViewModel(
     private val preferencesRepository: AppPreferencesRepository,
     private val export: ProfileExportDependencies,
     private val problemReport: ProfileProblemReportDependencies,
     appInfo: AppInfo,
+    private val accountLinks: AccountLinkRepository,
     private val computationDispatcher: CoroutineDispatcher,
     scope: CoroutineScope? = null,
 ) : ViewModel(), ProfileActions {
@@ -112,6 +117,11 @@ internal class ProfileViewModel(
         )
 
   init {
+    coroutineScope.launch {
+      accountLinks.link.collect { link ->
+        uiState.update { it.copy(account = link.toProfileAccount(accountLinks.googleAvailable)) }
+      }
+    }
     coroutineScope.launch {
       retryRequests
           .flatMapLatest {
@@ -241,6 +251,20 @@ internal class ProfileViewModel(
     retryRequests.update { it + 1 }
   }
 
+  override fun onSignOut() {
+    val account = uiState.value.account as? ProfileAccount.Google ?: return
+    if (account.isSigningOut) return
+    uiState.update { it.copy(account = account.copy(isSigningOut = true, signOutFailed = false)) }
+    coroutineScope.launch {
+      if (accountLinks.signOut() is DataOutcome.Failure) {
+        uiState.update {
+          val current = it.account as? ProfileAccount.Google ?: return@update it
+          it.copy(account = current.copy(isSigningOut = false, signOutFailed = true))
+        }
+      }
+    }
+  }
+
   private fun updateProblemReport(change: (ProblemReportForm) -> ProblemReportForm) {
     uiState.update { it.copy(problemReport = change(it.problemReport)) }
   }
@@ -303,4 +327,13 @@ private fun DataOutcome<AppPreferencesState>.toProfilePreferences(): ProfilePref
             AppPreferencesState.Uninitialized -> ProfilePreferences.Unavailable
           }
       is DataOutcome.Failure -> ProfilePreferences.Unavailable
+    }
+
+// An unreadable link reads as guest, as startup treats it.
+private fun DataOutcome<AccountLink>.toProfileAccount(googleAvailable: Boolean): ProfileAccount =
+    when (val link = (this as? DataOutcome.Success)?.data) {
+      is AccountLink.Google -> ProfileAccount.Google(link.account.email)
+      AccountLink.Guest,
+      AccountLink.Undecided,
+      null -> ProfileAccount.Guest(canLink = googleAvailable)
     }
