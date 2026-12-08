@@ -1,42 +1,30 @@
-# Stage 2 / Task 6 — Silent Drive token and owner verification
+# Stage 2 / Task 6 — Size, time and memory at 10k, 20k and 50k movimientos
 
-Blocks: task9, task12. Blocked by: task4.
+Blocks: stage-2 exit. Blocked by: task5.
 
 ## Goal
 
-Common code obtains a Drive token for the dataset owner without UI, proves it belongs to that owner,
-and can invalidate a rejected one; sign-out no longer races an in-flight authorization.
-
-## Context
-
-- `AndroidGoogleAccessClient.authorizeDrive` runs inside `guarded`, which needs a resumed Activity and
-  returns `Busy` while another native operation holds the mutex.
-- [Android authorization](https://developer.android.com/identity/authorization): `authorize()` returns
-  a token without UI when the scopes were granted (`hasResolution()` false); an application-context
-  client exists; tokens are cached ~1 h; `clearToken` evicts a token. Using `clearToken` after an HTTP
-  401 is our inference — the stage-2 device run records it.
-- Backlog "Google linking follow-ups": sign-out does not wait for an in-flight authorization.
+Measure what a real base costs before anything relies on the cap, and record the numbers the
+backlog's resumable-upload trigger refers to.
 
 ## Files
 
-- `GoogleAccessClient`: add
-  ```kotlin
-  suspend fun driveToken(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant> // never presents UI
-  suspend fun invalidate(grant: DriveAccessGrant)
-  ```
-  and `GoogleAccessError.ConsentRequired`. `Unsupported` returns `Unavailable`.
-- `AndroidGoogleAccessClient`: `driveToken` uses the application-context `AuthorizationClient`, no
-  Activity, not the interactive mutex; `hasResolution()` → `ConsentRequired` via a pure, unit-tested
-  mapping function. `signOut` cancels and awaits any in-flight authorization before clearing state.
-  Remove the backlog item when done.
-- `core/data/auth/VerifiedDriveTokens.kt`: `suspend fun forOwner(owner: Dataset.Google):
-  GoogleAccessResult<DriveAccessGrant>` — takes the account from the link only when the link's subject
-  equals `owner.subject` (else `IdentityMismatch`), calls `driveToken`, checks UserInfo `sub` against
-  `owner.subject` once per issued token through `GoogleApiTransport`, caches verified grants in memory
-  keyed by subject; `invalidate` drops the cache entry too.
-- Tests: fake client + MockEngine: mismatch on link subject, mismatch on `sub`, cache hit makes no
-  UserInfo call, invalidate forces re-verification, `ConsentRequired` propagates.
+- `androidHostTest/.../sync/SyncCodecSizeTest.kt`: generates realistic datasets (movimientos with
+  titles, descriptions, tags, several cuentas and categorías, tombstones at 5 %, recurrencias and
+  budgets) at 10k, 20k and 50k movimientos with a fixed seed; encodes and decodes each.
+  - Asserts: 50k stays under the cap; compressed size grows roughly linearly (each step within 2.5×
+    the previous per-movimiento size); the decoder reads the input once through a counting source.
+  - Records (test output, not assertions, because JVM heap is not deterministic): compressed bytes,
+    bytes per movimiento, encode and decode time, peak heap sampled from `Runtime`.
+- Write the measured numbers into this file's Evidence section and into the README's Size bullet if
+  they differ materially from the user's estimate (≈ 75 B per movimiento).
+- Tagged so the default host suite runs only the 10k case; the full run is a named Gradle test filter
+  used at the stage exit.
+
+## Evidence
+
+_Filled in by the run._
 
 ## Checks
 
-detekt, ktfmtCheck, targeted tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.
+detekt, ktfmtCheck, the full-size run once.

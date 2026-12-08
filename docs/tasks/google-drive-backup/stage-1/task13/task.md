@@ -1,6 +1,6 @@
 # Stage 1 / Task 13 — Drive contract probe on the device
 
-Blocks: stage-2/task5, stage-2/task9 (their verification step depends on the evidence). Blocked by:
+Blocks: stage-2/task10, stage-2/task15 (their verification step depends on the evidence). Blocked by:
 nothing; runs in wave A.
 
 ## Goal
@@ -14,9 +14,12 @@ on, using non-financial bytes in the linked account's `appDataFolder`, and recor
    returns `md5Checksum` (and/or `sha256Checksum`) and `size` matching the local bytes.
 2. Repeating the same create with the same pre-generated ID returns 409 and no second file.
 3. `files.list` with `spaces=appDataFolder` and `q=appProperties has { key='tallybookKind' and
-   value='probe' }` returns the probe file (also check right after the create, to observe listing lag).
+   value='probe' }` returns the probe file (also check right after the create, to observe listing lag);
+   also record whether a key-only form (`appProperties has { key='tallybookKind' }`) is accepted, and
+   whether an `or` of two `has` clauses works, since stage 2 must also list unknown future kinds.
 4. `clearToken` on the current token followed by a new `authorize()` returns a working token (a
    request with the cleared token is also tried and its status recorded).
+5. Drive responses carry a `Date` header (stage 2's clock check compares the device clock with it).
 
 ## Implementation
 
@@ -26,7 +29,7 @@ on, using non-financial bytes in the linked account's `appDataFolder`, and recor
   `core/network/google/DriveContractProbe.kt`. Files carry `tallybookKind=probe`, contain a fixed
   non-financial JSON, and are deleted at the end (and at the start, if a previous run left any).
 - Output: a result list on screen (no tokens, no emails) and one `Logcat` line per behavior.
-- The probe is removed in stage-2/task5 once `DriveSnapshotRemote` and its tests cover the same calls.
+- The probe is removed in stage-2/task10 once `DriveSyncRemote` and its tests cover the same calls.
 - Tests: MockEngine test of the probe's request sequence (so it is reviewed code, not a script).
 
 ## Evidence and fallbacks (fill in after the run)
@@ -34,7 +37,7 @@ on, using non-financial bytes in the linked account's `appDataFolder`, and recor
 - md5/sha256/size on create: _result_. Verification chain, decided now: `md5Checksum` + `size` →
   else `sha256Checksum` + `size` (compared with the SHA-256 the coordinator already computes) → else a
   metadata re-read for `size` plus a download and local SHA-256 comparison (+2 requests per cycle).
-  Staged reconciliation uses the same chain. stage-2/task9 implements the chain behind one
+  Staged reconciliation uses the same chain. stage-2/task15 implements the chain behind one
   `verifyUpload` step so only the selected branch differs; the README budget states the result.
 - 409 on retried ID: _result_. If not 409, reconciliation relies on `metadata(id)` before any retry.
 - `appProperties has` in `appDataFolder`: _result_. If unsupported, list all `appDataFolder` files and

@@ -13,10 +13,10 @@ Planned tasks:
 - **Guest erasure** — offline, confirmation only; deletes the guest database and guest-owned local
   artifacts.
 - **Google erasure** — fresh owner authentication, Drive access and connectivity; stops the
-  coordinator, deletes every Tallybook file of the account (including `protected`), verifies the
-  listing is empty, then deletes the local dataset and retained record and revokes access. Partial
-  failure stays visibly pending and blocks re-upload; other devices pause with `baseline_missing`
-  (D3).
+  coordinator, deletes every Tallybook file of the account (bases, protection bases and changes),
+  verifies the listing is empty, then deletes the local dataset and retained record and revokes
+  access. Partial failure stays visibly pending and blocks re-upload; other devices pause with
+  `backups_missing` and show the D3 choice.
 - **Final independent review of B** (Sonnet, adversarial), then user acceptance on the Xiaomi.
 
 Play readiness (production project, branding verification, public privacy/deletion pages, Play

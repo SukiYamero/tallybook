@@ -17,7 +17,7 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
    *Sentence amount above the cap*,
    *`ioDispatcher` en iOS*, *Unified Custom date-range picker*, *Recurrentes copy*.
 6. Resto de *Accounts follow-ups* (transferencias desde la frase, FX, inversiones, excluir del total).
-7. Infra → *Taxonomía de errores* (con Drive), *Sync engine* (después de Drive), *Detekt con Gradle 10*, *CI*.
+7. Infra → *Taxonomía de errores* (con Drive), *Sync follow-ups* (después de Drive), *Detekt con Gradle 10*, *CI*.
 8. Prueba completa en iPhone físico, en una sola pasada cuando Android esté terminado (Android es el
    objetivo primero; cada feature mantiene compilando iOS mientras tanto) → *iOS physical end-to-end*.
 
@@ -188,9 +188,15 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   - Investment and asset accounts.
   - Excluding an account from totals.
 
-- **Sync engine** — Tombstones are never purged and stamps are issued without an outbox. Tombstone
-  compaction and the HLC/outbox/conflict engine itself are a separate feature after the Google + Drive
-  backup ([spec](tasks/google-drive-backup/README.md)).
+- **Sync follow-ups** — After the Google + Drive increment B
+  ([spec](tasks/google-drive-backup/README.md)), which builds the outbox and row-level merge:
+  - Tombstone compaction (tombstones are never purged today).
+  - Per-year archive bases, without locking past years (merge stays independent of file grouping).
+  - Resumable upload for bases; trigger: a measured base above 4 MiB (the multipart cap is 5 MiB,
+    about 70k movimientos).
+  - Background upload with WorkManager (today: foreground, ON_STOP flush and reopen).
+  - A local redacted sync log for "Report a problem"; trigger: a sync problem report that the
+    breadcrumbs could not explain.
 
 - **Sentence amount above the cap** — The phrase parser still detects amounts above
   `Money.MAX_MINOR_UNITS`; only Save routes them to the form's amount error. Reject or flag them at

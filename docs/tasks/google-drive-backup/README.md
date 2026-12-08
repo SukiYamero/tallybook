@@ -1,10 +1,10 @@
-# Google + Drive — increment B: backup and restore
+# Google + Drive — increment B: backup and multi-device sync
 
 Status: planning. Increment A (Google sign-in, Drive `appDataFolder` consent, onboarding, Profile
 account card) is on `main` (merge `eb282f98`). This folder is the single active spec for increment B.
 Product rules live in
-[Business logic — Alcance del MVP](../../business-logic.md#alcance-del-mvp) and
-[Change stamps and tombstones](../../business-logic.md#change-stamps-and-tombstones); workflow, the
+[Business logic — Access, association and backup](../../business-logic.md#access-association-and-backup)
+and [Change stamps and tombstones](../../business-logic.md#change-stamps-and-tombstones); workflow, the
 external-API gate and verification policy live in [docs/README.md](../../README.md). Nothing here is
 implemented until a stage says so.
 
@@ -12,14 +12,16 @@ implemented until a stage says so.
 
 A linked Google account today only proves Drive access: movimientos stay in one unowned
 `tallybook.db` and Profile says they "will be backed up soon". Increment B makes linking meaningful:
-the Google-owned data lives in its own dataset, every local change is backed up to the hidden Drive
-`appDataFolder` as an immutable, verified snapshot, and a fresh installation can restore it. Guest
-data never uploads before an explicit association.
+the Google-owned data lives in its own dataset, every local change is published to the hidden Drive
+`appDataFolder` as a small immutable change file on top of a compressed base, and every device linked
+to the account merges the others' changes row by row. There is no primary device and no whole-copy
+choice in normal use. Guest data never uploads before an explicit association.
 
-Observable acceptance for B as a whole: on the Xiaomi, link Google, keep this device's data, create /
-edit / delete a movimiento, see Profile report a verified backup; reinstall (or use a second Android
-device), sign in, preview and restore the same data (IDs, exact amounts, dates, categories, cuentas,
-primary currency, balances).
+Observable acceptance for B as a whole: on the Xiaomi, link Google, move this device's data into the
+account, create / edit / delete a movimiento, see Profile report a verified backup; link a second
+Android device, which joins the same dataset; edits on either device appear on the other (IDs, exact
+amounts, dates, categories, cuentas, primary currency, balances), including concurrent edits and
+deletions resolved by the merge rules below.
 
 ## Scope
 
@@ -27,34 +29,36 @@ In B (staged, see [Stages](#stages)):
 
 - Dataset isolation: guest dataset and one retained Google dataset, each its own SQLite file and its
   own session-scoped object graph; only the active one is exposed.
-- Full-fidelity snapshot of every persisted table (rows, stamps, tombstones, child links, primary
-  currency), versioned JSON, digest-checked.
-- Drive client for `appDataFolder` snapshots: list, pre-generated IDs, multipart create, verify,
-  download, delete, retention.
-- Backup coordinator: local-first, coalesced, foreground/connectivity/manual retry, head-chain
-  divergence detection, verified acknowledgement, two normal backups plus one protected copy.
-- Association (guest → Google), discovery and restore with whole-copy choice and protected copy.
+- Row model of every persisted table (rows, stamps, tombstones, child links, primary currency), a
+  canonical content hash, and a pure row-level merge (last writer wins per aggregate by
+  `ChangeStamp`).
+- An outbox fed by SQL triggers; publication of change files; a compressed base; compaction that
+  deletes only what a verified base provably contains.
+- Drive client for `appDataFolder`: list, pre-generated IDs, multipart create, verify, download,
+  delete.
+- Sync coordinator: local-first, coalesced and throttled, foreground/connectivity/ON_STOP/manual
+  triggers, verified acknowledgement, merge of other devices' files in one transaction.
+- Association (guest → Google, moving the data), joining an existing dataset from another device,
+  the "backups disappeared" choice (D3), whole-copy choice only for exceptional states.
 - Sign-out local-access setting, account mismatch, guest and Google erasure.
 
-Out of B: the HLC/outbox/merge sync engine ([backlog](../../backlog.md) "Sync engine"), a profile
-registry or switcher, the iOS runtime (iOS stays guest-only and must keep compiling), background
-scheduling, end-to-end encryption, Moneta data, the rename to "Tallyki" and Google branding
-verification (both Play readiness).
+Out of B: a profile registry or switcher, the iOS runtime (iOS stays guest-only and must keep
+compiling), background scheduling (WorkManager), end-to-end encryption, Moneta data, per-year
+archives, tombstone compaction, resumable upload, the rename to "Tallyki" and Google branding
+verification (both Play readiness). Backlog entries record each with its trigger.
 
-## Decisions pending the user
+## Decisions (taken)
 
-These change product behavior or data-loss trade-offs. The spec is written with the recommended
-option; tasks that depend on a decision say so and stay gated until it is taken.
-Once taken, the accepted rules are written into
-[Business logic — Access, association and backup](../../business-logic.md#access-association-and-backup)
-(which still describes the primary-device role) and this table is removed.
+The user decided D1–D4 on 2026-12-08; the product rules are in
+[Business logic — Access, association and backup](../../business-logic.md#access-association-and-backup).
 
-| ID | Decision | Recommendation | Consequence if rejected |
-| --- | --- | --- | --- |
-| D1 | Replace the explicit "primary device + Become primary" role with head-chain divergence detection: any device linked to the account publishes only when its last acknowledged snapshot is still the only head in Drive; otherwise it stops and asks which complete copy to keep. | Accept. Drive v3 has no conditional write, so a primary marker is advisory last-writer-wins anyway; the head chain gives the same protection (nothing uploads over unseen data) with one fewer concept, screen and control file. | Add a `control` file, a takeover journal and a Become primary flow (stage 3), and a live race proof that cannot show atomicity. |
-| D2 | When a guest links Google and keeps this device's data, the data **moves** into the Google dataset and the guest dataset is emptied. | Move. Two live copies of the same money on one device diverge silently. | Guest keeps its own copy; sign-out to guest shows the old data. |
-| D3 | After Drive erasure from another device (or from Google's "Delete hidden app data"), a device whose acknowledged snapshot disappeared **asks** before uploading its copy again; there is no cross-device erasure record. Known limits, true of either design: a device already between listing and upload when the erasure runs can land one snapshot afterwards (the eraser re-lists after a short delay and deletes it), and another device's local copy stays on that device until its owner erases it there. | Accept. No automatic resurrection in the normal case, no extra control file. | Add a minimal erasure-generation file and quarantine flow (stage 4); the in-flight window still exists. |
-| D4 | Slicing: first slice = stages 1–2 (dataset boundary + backup from this device, including first association when Drive has no Tallybook backup). Restore/copy choice is stage 3, sign-out access setting and erasure stage 4, Play readiness a separate increment. | Accept. | Re-plan the slice. |
+- **D1** Row-level merge, no primary device, base + change files from the start, compaction with
+  manifest-only cleanup and a canonical-hash check (this README).
+- **D2** Linking moves this device's data into the Google dataset after confirmation; the guest
+  dataset is emptied.
+- **D3** When this device's backups disappeared from Drive, ask: back up again, not now, or erase from
+  this phone (second confirmation). No cross-device erasure record.
+- **D4** First slice = stages 1–2; stages re-cut for the merge model below.
 
 ## Architecture
 
@@ -67,7 +71,7 @@ Once taken, the accepted rules are written into
   migration and existing data stays guest-owned. It keeps today's OS backup; after D2's move it is
   empty, so a reinstall restored from an OS backup taken before the move can bring old guest data back
   as guest data (accepted: it never becomes Google-owned without a new association).
-- Google dataset: random ID generated at association (or adopted from a restored snapshot), file
+- Google dataset: random ID generated at association (or adopted when joining an existing dataset), file
   `tallybook-<id>.db` opened through `SupportSQLiteOpenHelper.Configuration.noBackupDirectory(true)`
   on Android, so OS backup and device transfer never resurrect a Google dataset whose Drive state they
   cannot know. iOS opens only the guest dataset until its own increment.
@@ -79,24 +83,20 @@ Once taken, the accepted rules are written into
 ### Dataset-scoped state lives in the dataset's database
 
 - `moneda_principal` moves from the APP DataStore into a stamped single-row SQL table
-  (`dataset_preference`). A snapshot and a restore then touch one store inside one SQLite
-  transaction, with no cross-store handoff journal. Theme, language and error-report consent stay
-  device preferences. The legacy DataStore value seeds only the guest dataset, once, and is then
-  removed; other datasets take the region default (new) or the snapshot value (restore).
-- The local data revision is the dataset's maximum `ChangeStamp` (`selectMaxChangeStamp`, extended to
-  `dataset_preference`). The canonical stamp rules guarantee that every real mutation issues a new
-  stamp and no-ops none, so no new counter, trigger or repository change is needed. Dirty = local
-  revision ≠ acknowledged revision. Writes that stamp `SEED` (seeding) and seeded-name localization
-  (presentation) do not raise it, by design: every installation recreates them at bootstrap.
-- Backup bookkeeping (`backup_state`) is a dataset-scoped, unstamped SQL table, excluded from
-  snapshots and from `selectMaxChangeStamp`.
-- Schema today is version 13; `dataset_preference` is migration `13.sqm` (→14), `backup_state`
-  `14.sqm` (→15), each with its generated `databases/N.db` for `verifyMigrations`.
+  (`dataset_preference`), so one SQLite transaction covers every synced row. Theme, language and
+  error-report consent stay device preferences. The legacy DataStore value seeds only the guest
+  dataset, once, and is then removed; other datasets take the region default (new) or the merged value.
+- Sync bookkeeping (`sync_state`, `sync_outbox`, `sync_staged`, `sync_staged_plan`,
+  `sync_applied_file`, `sync_base_manifest`, `sync_cleanup`, `sync_quarantine`) lives in
+  dataset-scoped, unstamped SQL tables, never synced and allowlisted by the coverage tests.
+  `SyncStateStore` is the only code that writes them.
+- Schema today is version 13; `dataset_preference` is migration `13.sqm` (→14), the sync tables and
+  outbox triggers `14.sqm` (→15), each with its generated `databases/N.db` for `verifyMigrations`.
 
 ### Dataset session
 
 - `DatasetSession` owns everything bound to one open dataset: driver/`TallybookDatabase`,
-  repositories, bootstrapper, snapshot store and (Google only) the backup coordinator, plus a
+  repositories, bootstrapper, sync store and (Google only) the sync coordinator, plus a
   `CoroutineScope` for its jobs. It is a Koin scope created by the controller with the `Dataset`
   declared in it; dataset-bound definitions and the shell's ViewModels are declared in that scope.
   App-level singletons stay global: dispatchers, clock, `ChangeClock` (installation node), DataStores
@@ -112,89 +112,290 @@ Once taken, the accepted rules are written into
   `rememberViewModelStoreOwner` (as `ManageMovimientoOwner` already does), so every ViewModel,
   draft and Undo of the session is cleared with it. The primary navigation's per-entry stores already
   nest under the current owner.
-- Restore into the open dataset is in place: `replaceWith` in one transaction, then an epoch bump
-  (new shell, drafts and Undo gone) and `ChangeClock.prepare`; the driver stays open. Only association
-  and sign-out switch datasets.
+- Remote changes are merged in place in one transaction; screens are reactive, so no epoch bump is
+  needed. A whole-copy replacement (exceptional states only) is `replaceWith` in one transaction, then
+  an epoch bump (new shell, drafts and Undo gone) and `ChangeClock.prepare`.
+- Switching datasets (startup, sign-out, linking, association, erasure) is owned by one app-level
+  `DatasetTransitions` running on an app-level scope, never by a session ViewModel: closing a session
+  disposes the shell, so work and progress UI that outlive it live above `key(sessionKey)`. It keeps
+  observing the account link and the retained record and re-runs startup selection when they change
+  (sign-out closes the Google session and opens the guest; a new link offers association). A failure
+  after the guest session was closed reopens the guest, deletes a `building` dataset file and offers
+  Retry.
 - `AppDisplayViewModel` keeps only display settings; seeded-category localization runs as a session
   effect keyed by locale and session.
 
-### Snapshot
+### Rows, aggregates and canonical form
 
-- Envelope v1 (UTF-8 JSON, gzip when the common okio supports it on both targets): `format`,
-  `formatVersion`, `schemaVersion`, `datasetId`, `ownerSubject`, `sourceNode` (installation node,
-  already public inside stamps), `parentFileId`, `revision` (max stamp), `capturedAt` (display only),
-  `counts` per table, `preferences` and `tables` with every row of every snapshot table — `movimiento`,
-  `movimiento_etiqueta`, `categoria`, `etiqueta`, `cuenta`, `transferencia`, `recurrencia`,
-  `recurrencia_etiqueta`, `presupuesto`, `correccion_frase`, `dataset_preference` — stamps and
-  tombstones included. A raw dump is simpler than re-synthesizing stamps, restore needs them for the
-  revision and `ChangeClock.prepare`, and the future sync engine can merge per entity by stamp.
-- Coverage is enforced by tests, not discipline: tables in `sqlite_master` minus an allowlist equal
-  the snapshot tables; each table's `PRAGMA table_info` columns equal its row DTO's serial names; every
-  table with `updated_at` appears in `selectMaxChangeStamp`.
-- A newer `schemaVersion` or `formatVersion` is rejected ("update the app"); an older one decodes with
-  each added column's migration default, tested per migration.
-- Capture: one SQLite read transaction (WAL, so writers are not blocked). Restore: validate the whole
-  payload as the database would accept it (types, NOT NULL, CHECK, unique keys, counts, owner, digest;
-  not creation-form rules, not referential integrity the schema does not enforce), then replace every
-  table in one write transaction. Encode decodes its own output before anything is uploaded.
-- Integrity: SHA-256 in the file's `appProperties`, checked on download. An upload is verified by the
-  first available of: response `md5Checksum` + `size`, response `sha256Checksum` + `size`, or a
-  metadata `size` re-read plus download and SHA-256 (the device probe in
-  [stage-1/task13](stage-1/task13/task.md) selects the branch). Neither is encryption or tamper proof.
-- Size cap 5 MiB on the stored bytes (multipart limit); oversize stays local with status
-  `TooLarge`. Resumable upload is a backlog item, measured first.
+- Synced tables (schema 15): `movimiento`, `movimiento_etiqueta`, `categoria`, `etiqueta`, `cuenta`,
+  `transferencia`, `recurrencia`, `recurrencia_etiqueta`, `presupuesto`, `correccion_frase`,
+  `dataset_preference`. Each has a `@Serializable` row type mirroring every column as stored.
+  Coverage is enforced by tests: tables in `sqlite_master` minus the allowlist equal the synced
+  tables; each table's `PRAGMA table_info` equals its row type; every stamped table is in
+  `selectMaxChangeStamp` and has outbox triggers.
+- An aggregate is a root row (stamped table, keyed by `(table, id)`) plus the child rows it owns
+  (`movimiento_etiqueta` with its movimiento, `recurrencia_etiqueta` with its recurrencia). The
+  repositories already bump the root's stamp on any child change (stage-1/task1 locks this in), so the
+  root stamp versions the whole aggregate.
+- `SEED` is reserved, in a Google dataset, for app-provided rows every installation creates
+  identically by ID: the system (`origen = 'sistema'`) categorías. Every other row stamped `SEED` —
+  default cash cuentas, the seeded `dataset_preference`, and user rows that migration 6 stamped `SEED`
+  (legacy custom categorías, movimientos with an unparseable `created_at`) — is restamped with a real
+  stamp when it enters a Google dataset (association, merge-in of guest data), and a Google dataset's
+  bootstrap writes its default cash cuenta and preference with real stamps (a join skips the default
+  cash, which the merged data provides). So outside the system categorías, every synced row has a real
+  stamp and converges by last writer wins.
+- Rows stamped `SEED` are never published and are excluded from the canonical hash (an app update may
+  add system categorías on one device first; reads already tolerate a missing categoría).
+- Canonical form: non-`SEED` aggregates sorted by `(table, id)` (SQL `ORDER BY` locally, a sorted
+  map for folded content), children sorted by key, fields in declaration order, one fixed JSON
+  encoding streamed into SHA-256. A system categoría contributes every field but `nombre` (localized
+  per device, never stamped).
 
-### Drive layout and head chain
+### Merge
 
-- Each snapshot is one immutable file in `appDataFolder`, created with a pre-generated ID and
-  `appProperties`: `tallybookKind=snapshot|protected|retired`, `format`, `datasetId`, `parent`
-  (file ID or `none`), `revision`, `sha256`. Only `tallybookKind` ever changes afterwards (metadata
-  PATCH). Listing filters on `tallybookKind` and never touches other files, including Moneta's.
-- Every cycle lists all Tallybook files of the account (normally a handful). Heads = `snapshot` files
-  that no other `snapshot` names as `parent`. A device may publish only when the heads are exactly its
-  acknowledged snapshot and no other dataset exists in the account (or there is no Tallybook file at
-  all and its baseline is the confirmed `Empty`). Each upload names that snapshot as `parent`.
-- A device whose local data is clean (revision == acknowledged) and that sees exactly one head of its
-  own dataset, other than its acknowledged one, reports Newer copy in Drive, even if its acknowledged
-  file was pruned by another device's retention: it has nothing to lose, so it is never asked to
-  choose. Choice required is only for a dirty device, several heads or another dataset's files
-  (exact table in [stage-2/task8](stage-2/task8/task.md)). A
-  whole-copy choice (stage 3) leaves one head by re-kinding the others `protected`/`retired`.
-- A listing that lacks the acknowledged file is confirmed with a get-by-ID before concluding anything:
-  found means listing lag (retry later), 404 means it is really gone.
-- Two devices racing between list and upload both create children of the same parent: two heads.
-  Both files survive (immutable), the next check sees the fork and pauses for an explicit whole-copy
-  choice (D1). Nothing is overwritten; there is no claim of mutual exclusion.
-- Retention after a verified upload: keep the new head and its parent as the two normal backups,
-  delete older ancestors on this chain only. Other heads are never pruned automatically. At most one
-  `protected` copy survives until a newer one is verified. Leftover ancestors (a failed delete) are
-  simply found and deleted by the next cycle's listing.
+`merge(local, incoming)` is a pure function over aggregates, used for applying files to the database
+and for building bases; its result does not depend on how rows are grouped into files or on the order
+files are applied.
 
-### Backup coordinator
+- Per `(table, id)`, the aggregate with the higher root `ChangeStamp` wins whole (root fields and its
+  child set). Tombstones are aggregates like any other: an edit stamped after a deletion revives the
+  row, a deletion stamped after an edit removes it. Stamps from different installations never tie
+  (the node is part of the stamp); equal stamps mean the same write. `SEED` rows never travel; if one
+  arrives anyway (an older file), the receiver keeps its own row (insert if absent). A system
+  categoría keeps the receiver's localized `nombre` whatever wins.
+- Laws, property-tested on generated aggregates and compared through the canonical hash:
+  commutative, associative, idempotent, independent of grouping.
+- Applying to the database (stage 3): one write transaction per batch of files:
+  `ChangeClock.observe(maxIncomingStamp)` first (bounded, see clock limits), so repair stamps and every
+  later local write are above what was merged (an edit made after seeing a row always beats it); write
+  each winning aggregate (root upsert, replace its child set); the repairs below; drop outbox entries
+  whose row now carries another node's stamp (a local unpublished edit that lost); mark the files
+  applied. Screens observe SQL, so they update once, after commit.
+- Repairs keep the local invariants that two devices can break together. Each writes content fully
+  determined by the merged rows, so devices that repair concurrently converge even though their repair
+  stamps differ. They turn a merged deletion that the local rules would have refused into the
+  alternative those rules offer:
+  - a tombstoned cuenta still referenced by a live movimiento or transferencia is revived archived;
+  - a tombstoned custom categoría still used by a live movimiento or presupuesto is revived hidden;
+  - links from live movimientos/recurrencias to a tombstoned etiqueta are removed (deleting a tag
+    unlinks it locally too), bumping the root;
+  - two live presupuestos for the same `(categoria, moneda)`: the one with the higher stamp stays, the
+    others are tombstoned;
+  - no live, non-archived cuenta left (two devices archived the last two): the most recently stamped
+    archived cuenta is unarchived.
+  Limit: repairs see what has been applied so far; if listing lag hides a file, a repair may revive a
+  row that a later file would have left deleted. The user's next deletion settles it.
+- Accepted outcomes (no repair):
+  - the same name created on two devices (categoría, etiqueta, cuenta) gives two live rows with
+    different IDs; both keep their movimientos and the user may rename or delete one. Uniqueness
+    lookups tolerate several matches, an edit that keeps the name skips the duplicate check, and
+    creating a third with that name is still refused;
+  - edit vs. delete on different devices: the later stamp wins (above);
+  - a live recurrencia referencing a tombstoned cuenta or categoría: already a valid local state
+    (confirming it fails with the template-problem message);
+  - a recurrencia occurrence confirmed on two devices produces one movimiento, because its ID is
+    derived from `(recurrencia_id, fecha_ancla, occurrence date)` (the anchor keeps a re-dated series
+    from colliding with an earlier confirm); confirming an occurrence whose movimiento is already live
+    only advances the template; Pagado and Saltar of the same occurrence → Pagado (a movimiento exists).
+- Pending decision P1 (recommended, in the spec as written): in a Google dataset a cuenta's currency
+  and type are locked once it exists. Movimientos, transferencias and recurrencias take their currency
+  from the cuenta and their medio was validated against its type, so a currency or type change merged
+  with another device's new movimiento would silently reinterpret an amount; no repair can recover it.
+  Today the lock applies only while the cuenta is referenced, which one device cannot know for others.
+  A different currency or type means a new cuenta.
+- Clock limits. Stamps are hybrid logical clocks: causality is respected (observe on merge), and
+  concurrent edits are ordered by device wall clocks, so a device whose clock runs ahead by less than
+  the tolerance wins concurrent conflicts. A wrong clock is kept out of Drive by three rules:
+  - a device whose clock differs from Google's `Date` header by more than 10 minutes does not publish
+    and shows "Check this phone's date and time";
+  - once the clock is right, own unpublished rows stamped more than 10 minutes ahead of Google's time
+    (written while it was wrong) are restamped before capture: the clock is reset to the current time
+    and those rows get fresh stamps in one transaction. This is safe because such stamps never left
+    the device (the first rule blocked them);
+  - stage 3: a received file with a stamp more than 24 hours ahead of Google's time is quarantined
+    (not applied, reported, never deleted), and `observe` never advances past that bound, so one bad
+    device can neither drag every clock into the future nor push a stamp toward the format's maximum.
 
-- One coordinator per Google dataset session; guest sessions have none. It debounces the dataset's
-  table-change notifications (about five seconds after the last one) before reading the revision, so
-  a burst of edits costs one query and zero Drive requests. It also runs on shell resume
-  (`LifecycleResumeEffect`), connectivity regained and Back up now. When the shell stops (ON_STOP) a
-  dirty dataset or a pending debounce is flushed at once (best effort; if the process dies, the next
-  foreground cycle uploads). Connectivity callbacks are hints;
-  only a Google response proves availability.
-- Cycle (serialized by a mutex, cancellable with the session; exact steps in
-  [stage-2/task9](stage-2/task9/task.md), triggers and status in
-  [stage-2/task10](stage-2/task10/task.md)): token for the dataset owner (silent, `sub` checked against
-  the owner, not the live link) → reconcile staged → list → head analysis → capture → persist staged
-  `(fileId, revision, digests)` → re-check link and session epoch → upload → verify (checksum chain) → acknowledge
-  `(fileId, revision)` in one SQL write → prune. Revision R+1 committed during the upload stays dirty;
-  only R is acknowledged. Every pause is re-evaluated by Back up now.
-- Unknown outcome (timeout, crash after upload): the persisted staged ID is reconciled on the next
-  cycle with a metadata read; a matching checksum acknowledges, 404 discards it, a mismatch is deleted (staged
-  is cleared only after the delete is confirmed).
-- Normal cycle budget: list, generateIds, create (returns md5/size), at most one delete = 3–4 Drive
-  requests, plus one UserInfo subject check per issued token; +2 (metadata, download) only if the
-  device probe shows Drive returns no checksum for `appDataFolder` files.
+### Outbox and publication
+
+- `AFTER INSERT` and `AFTER UPDATE` triggers on every stamped table insert `(table, id)` into
+  `sync_outbox` (ignore if present). Triggers run inside the writing transaction, so a write can never
+  commit outside the outbox, whatever order transactions commit in (a max-stamp watermark would miss a
+  transaction that issued its stamp first and committed last). Dirty = outbox not empty, or no verified base yet (an associated dataset
+  before its first upload).
+- A change file holds the current aggregates of the outbox keys whose stamp has this installation's
+  node; capture deletes every other outbox key (a row overwritten by a merged row, or a `SEED`
+  write), so the outbox empties. Capture reads the outbox and the
+  rows in one read transaction and stages `(table, id, stamp)` in `sync_staged`; acknowledgement
+  deletes each staged key from the outbox only if the row still has the staged stamp, so an edit made
+  during the upload stays dirty and publishes next.
+- A base holds every aggregate of the dataset (tombstones included) and is the first file of every
+  dataset (association, "back up again"). After a base is acknowledged, every outbox key captured with
+  it is cleared the same way.
+
+### Drive layout
+
+- Every file is immutable, in `appDataFolder`, created with a pre-generated ID, gzip-compressed JSON
+  (mandatory: okio common if it provides it, else `expect`/`actual` with `java.util.zip` on Android;
+  iOS unsupported while guest-only). `appProperties`: `tallybookKind=base|change`, `format`,
+  `formatVersion`, `datasetId`, `node` (publishing installation), `sha256` (of the stored bytes); a
+  base adds `contentHash` (canonical hash of its content), `manifestSha256` and `sup0`…`sup7` (the
+  bases it supersedes). The base payload carries its manifest: the IDs of every file whose content it
+  includes. Listing filters on `tallybookKind` and never touches other files, including Moneta's.
+- Current bases = bases no listed base supersedes; the protection base = a base superseded by a
+  current one. Uncovered changes = change files not in any read manifest. A device has applied a file
+  when it is in `sync_applied_file` (its own files are recorded at acknowledgement; a base's manifest
+  marks every file it includes as applied).
+- Forward compatibility: any listed Tallybook file with a newer `formatVersion` or an unknown
+  `tallybookKind` pauses the device with "Update the app": it never publishes, compacts or deletes.
+  Any schema change that adds synced data bumps `formatVersion`, so an older app never rewrites a base
+  without it.
+- Integrity: `sha256` checked on every download; an upload is verified by the first available of:
+  response `md5Checksum` + `size`, response `sha256Checksum` + `size`, or a metadata `size` re-read
+  plus download and SHA-256 (the device probe in [stage-1/task13](stage-1/task13/task.md) selects the
+  branch). Neither is encryption or tamper proof.
+- Size: Drive documents the multipart limit as 5 MB, so a stored file is capped at 5,000,000 bytes
+  minus a 64 KiB margin for the multipart metadata. Measured locally by the user, about 75 B per
+  gzipped movimiento: 10k ≈ 0.75 MB, 50k ≈ 3.75 MB, the cap ≈ 65k movimientos. Over the cap the status
+  is Too large and data stays local; resumable upload is a backlog item triggered when a measured base
+  passes 4 MiB.
+- Decode validates every enum-like column against this app's known values (including categoría
+  `icono` and `color`, whose mappers would otherwise throw); an unknown value means a newer app wrote
+  it → Update required.
+- Unreadable files: a change file whose download fails its `sha256` or decode is quarantined
+  (`sync_quarantine`: not applied, never in a manifest, never deleted, reported) and syncing goes on;
+  an unreadable base, or a quarantined file this device needs for compaction, pauses with "Couldn't
+  verify the backup" until Back up now retries it. A file with bad `appProperties` is listed as
+  unreadable and handled the same way.
+
+### Compaction and cleanup
+
+The riskiest step: the only one that deletes data from Drive. Invariants: a file is deleted only if it
+is in the manifest of a base that this device uploaded and verified; never by age or order; the
+previous base survives until the next one is verified.
+
+- Trigger, checked after a successful publish: uncovered changes ≥ 50, or their total bytes ≥
+  max(256 KiB, half the current base). Why: a joining device downloads the base plus one request per
+  uncovered change (≈ 0.3–1 s each on mobile), so 50 bounds the first sync to under a minute and the
+  byte rule keeps it under 1.5× the base; with the upload throttle a heavy day produces about 30
+  change files, so compaction runs every few days and costs one base download and upload.
+- Preconditions, checked on a fresh listing taken at the start of compaction (never the one the cycle
+  published against, which lacks the file just uploaded): the device is caught up (every listed file
+  of the dataset applied, none quarantined), its outbox is empty, no pause, at most 8 current bases.
+  Compaction never runs on the ON_STOP flush.
+- Steps; the plan is persisted with the staged base (`sync_staged_plan`), so a crash resumes or
+  abandons safely:
+  1. Manifest M = every listed file of the dataset (current and protection bases, changes).
+  2. Download each current base and uncovered change in M (a protection base is not downloaded: a
+     current base already contains it), check its `sha256`, decode, and fold them with `merge` into
+     the new content (from Drive's bytes, not from the local database). A 404 aborts (another device
+     compacted; the next cycle applies its base).
+  3. Verify: `canonicalHash(new content)` must equal `canonicalHash(local database)` read in one
+     transaction with an empty outbox. On a mismatch, re-list once after a short delay (listing lag)
+     and retry from step 1; a second mismatch pauses with "Couldn't verify the backup", reports the
+     event (counts only) and deletes nothing.
+  4. Encode, self-decode, stage with its plan, upload as a base with `sup` = the current bases in M
+     and the manifest M; verify the upload with the integrity chain; acknowledge it, which in one
+     transaction records the base and its manifest as applied, sets the verified base and installs
+     the cleanup set from the plan.
+  5. Cleanup set = M minus the bases that were current at step 1 (they become the protection); delete
+     each; failed deletes stay in the set and are retried; 404 counts as done.
+- Concurrency: two devices compacting at once produce two current bases with disjoint cleanup sets;
+  each deletes only its own manifest, and a change uploaded meanwhile is in neither manifest, so it
+  survives. Both bases are valid (merge is commutative); other devices apply both; the next compaction
+  folds them (its `sup` lists both). A device that downloads a file just deleted gets 404 and re-lists.
+- Why two checks, not more: the canonical hash at step 3 is the runtime guard (the only check that
+  sees real data, catching a merge, codec or capture bug before anything is deleted); a deterministic
+  multi-device simulation (fake Drive, two or three devices, seeded random edits, deletions, offline
+  periods, kills at every step, listing lag, concurrent compaction) is the test-time guard for protocol
+  races no unit test enumerates. It asserts convergence of every device's canonical hash, no row lost
+  beyond last-writer-wins, and no deleted file outside a verified manifest. A separate periodic audit
+  is not added: it would download everything, and step 3 already compares remote and local state at
+  every compaction.
+
+### Sync cycle
+
+One cycle at a time for the open Google dataset; exact steps in
+[stage-2/task16](stage-2/task16/task.md) (publish), [stage-2/task15](stage-2/task15/task.md)
+(upload verification and reconcile), [stage-2/task13](stage-2/task13/task.md) (listing analysis),
+[stage-2/task17](stage-2/task17/task.md) (compaction) and stage 3 (apply):
+
+1. Link is Google with `subject == owner.subject`; token for the dataset owner (silent, `sub`
+   checked against the owner, not the live link).
+2. Reconcile a staged upload: metadata of the staged ID; integrity match → acknowledge (with its
+   persisted plan); 404 → discard; mismatch → delete it, clear staged only after the delete is
+   confirmed.
+3. List every Tallybook file (all pages) and classify:
+   - a newer format or unknown kind → Update required;
+   - another dataset's files → Choice required (stage 2; pending decision P2 below);
+   - Backups missing (D3) only when this device has applied a base of this dataset (its own or
+     another device's, recorded as the last known bases of its last successful listing), no base of
+     this dataset is listed, every last known base answers 404 by ID, and the same holds on the next
+     cycle too (listing lag cannot fake it twice);
+   - clock check against the `Date` header, then the stamp repair if needed.
+4. Apply every unapplied file of this dataset (current bases first, then uncovered changes) in one
+   merge transaction (stage 3; in stage 2 an unapplied file pauses with Choice required until stage 3
+   lands, because nothing but this database's own acknowledged uploads can be applied yet).
+5. If dirty and the trigger allows publishing: capture the change file, or the first base when the
+   dataset has none (its manifest may name only files this database applied, so it never claims
+   another device's edits), stage, re-check link and session epoch, upload, verify, acknowledge.
+6. Compaction if its trigger and preconditions hold (not on the ON_STOP flush); then pending cleanup.
+
+- Normal cycle budget: list, generateIds, create, at most one delete = 3–4 Drive requests, plus one
+  UserInfo subject check per issued token, plus one download per file from another device; +2 per
+  upload only if the probe shows Drive returns no checksum.
 - Errors: 401 invalidates the token and retries once; 429/5xx/`rateLimitExceeded` back off with
-  jitter (bounded attempts, then Failed with Retry); `storageQuotaExceeded`, permission and
-  configuration errors are not retried automatically. Failure never reverts or relabels a local save.
+  jitter (bounded attempts, then Failed with Retry); `storageQuotaExceeded` is its own state, Drive
+  full (no retry loop and no free-space pre-check, since `about.storageQuota` is not guaranteed with
+  `drive.appdata` only); permission and configuration errors are not retried automatically. Failure
+  never reverts or relabels a local save.
+- Pending decision P2 (recommended for stage 3): two devices that associate with an empty Drive at
+  the same moment each create a dataset (Drive has no conditional write). Instead of a whole-copy
+  choice, the dataset with the lower ID wins deterministically: the other device adopts that ID, merges
+  its own rows into it (merge ignores dataset boundaries) and publishes them, and its former dataset's
+  files are deleted only after its rows are verified in the winner's next base. The whole-copy choice
+  then remains only for unreadable bases and files of a different owner.
+
+### Sync coordinator
+
+- One coordinator per Google dataset session (a `SessionLifecycleListener`); guest sessions have
+  none. It debounces the dataset's table-change notifications (5 s after the last one) before reading
+  the outbox, so a burst of edits costs one query and zero Drive requests.
+- Triggers come from a SQLDelight query that reads every stamped table (so SQLDelight notifies it on
+  any repository write; triggers' own inserts into `sync_outbox` are invisible to SQLDelight's
+  listeners), started by the session's `onOpen` hook.
+- Throttle: at most one upload every 5 minutes from change triggers. Why: each upload is 3–4 requests
+  and one change file; 5 minutes keeps an active session to about 12 files an hour (bounded battery,
+  data and compaction frequency) while a phone left idle still converges quickly through the flush
+  rules. Back up now and the ON_STOP flush bypass the throttle; foreground and connectivity regained
+  run a cycle that applies remote files and publishes only if the throttle allows.
+- ON_STOP: a dirty dataset or a pending debounce is flushed at once, publish only, no compaction
+  (best effort; if the process dies, the next foreground cycle uploads).
+- Pauses (Update required, Choice required, Backups missing, Too large, Couldn't verify, Check the
+  date, Drive full) are persisted and block automatic triggers; Back up now and foreground re-evaluate
+  them, and Drive full is also re-evaluated when connectivity returns, so backups resume by themselves
+  once space exists. Profile offers "Liberar espacio", opening Google's storage page through Compose's
+  `LocalUriHandler`.
+
+### Observability
+
+Through the existing consent-aware error reporting ([Error reporting](../../features/error-reporting.md));
+no new backend or analytics ([stage-2/task19](stage-2/task19/task.md)).
+
+- Events (bugs or data-safety signals): content-hash mismatch, compaction aborted, merge invariant
+  violation, upload verification failure, unreadable file (digest or decode), a newer-format file, a
+  base first crossing 2 MiB and 4 MiB, the same non-retryable failure in three consecutive cycles,
+  Drive full.
+- Breadcrumbs (travel with events, never sent alone): cycle start/end with the step reached,
+  compaction start/verified/cleanup counts, pause reasons.
+- Payloads are built only from enums, buckets and small integers (reason codes, counts, size and
+  duration buckets, `formatVersion`/`schemaVersion`); the types cannot hold row content, amounts,
+  names, emails, subjects, tokens or Drive file IDs, and the Android scrub allow-lists the tag keys.
+  The report switch, the hold-until-consent queue and per-process dedupe apply.
+- No local sync log for "Report a problem": breadcrumbs already travel with events and with reports
+  sent while reporting is on; a persisted log is a backlog item triggered by a sync problem report the
+  breadcrumbs could not explain.
 
 ### Platform boundaries
 
@@ -205,43 +406,69 @@ Once taken, the accepted rules are written into
 - `NetworkMonitor` (commonMain interface, Android `ConnectivityManager` callback, iOS always
   available) feeds the coordinator and is unregistered when its collector stops.
 - Ktor stays the only HTTP stack through one `GoogleApiTransport`: bearer only to
-  `https://www.googleapis.com`, no redirects, per-call body caps and size-scaled timeouts. Tokens never
-  reach DataStore, SQL, snapshots, logs or reports; `DataOperation` keys name only the operation.
+  `https://www.googleapis.com`, no redirects, per-call body caps and size-scaled timeouts; it exposes the
+  response `Date` header for the clock check. Tokens never
+  reach DataStore, SQL, sync files, logs or reports; `DataOperation` keys name only the operation.
 
 ### Extension points (not built now)
 
-- Sync engine: snapshots already carry every stamp and tombstone, and `sourceNode`/`parent` give
-  lineage; the engine can replace the coordinator's publish step without a data migration.
 - Multiple profiles: `DatasetId` + scoped session + per-file storage; a registry replaces the single
   retained-dataset slot.
-- iOS: all contracts are in commonMain; iOS adds a `GoogleAccessClient`, a Darwin Ktor engine and a
-  `NetworkMonitor`.
+- iOS: all contracts are in commonMain; iOS adds a `GoogleAccessClient`, a Darwin Ktor engine, a
+  `NetworkMonitor` and its gzip `actual`.
+- Per-year archive bases (past years in their own base, still mergeable) and tombstone compaction are
+  backlog items; merge stays a pure function independent of file grouping, so neither changes it.
 
 ## Boundary matrix
 
 | Input or failure | Required outcome | Owner / verification |
 | --- | --- | --- |
-| Mutation in a Google dataset while offline, token expired or consent revoked | Local commit stands; status Pending / Permission required; zero Drive requests per mutation | Coordinator / fake client request count |
-| Revision R+1 committed during upload of R | Acknowledge R only; R+1 stays dirty and uploads next | Coordinator / suspended fake upload + real SQL write |
-| Timeout or process death after Drive accepted the upload | Next cycle reconciles the staged ID: ack on md5 match, re-upload on 404; no duplicate data | Coordinator + Drive client / MockEngine + reopened DB |
-| Another device published (two heads, or head ≠ acknowledged) | Pause with Choice required (or Newer copy in Drive when local is clean); no upload, no prune | Coordinator / table-driven head fixtures |
-| Idle device whose acknowledged file was pruned by another device's retention | Clean + one newer head of this dataset → Newer copy in Drive, never Choice required; dirty → Choice required after a get-by-ID 404 | Head analysis / pruned-ancestor fixtures |
-| App sent to background with unsent edits | ON_STOP flushes at once; a killed process uploads on the next foreground | Coordinator / virtual-time trigger test + device run |
-| Drive returns no checksum, no 409 on retry, no `appProperties` query, or `clearToken` gives no fresh token | Fallback recorded in the device probe applies (download verification, metadata before retry, client-side filter, Reconnect) | Probe on the Xiaomi before stage 2 / stage-2 tests per branch |
-| Two devices associate with an empty Drive at different times | The second sees the first's files (whole-account listing) and pauses instead of creating a second dataset | Coordinator / baseline-empty fixture |
-| Sign-out or sign-in as another account mid-cycle | Token `sub` checked against the dataset owner; link and epoch re-checked before create; nothing reaches another account | Coordinator / suspended fake |
-| Device record unreadable, or a dataset file no record names | Never treated as absent; only a file marked `association = building` is ever deleted automatically | Session + association / failure-injection tests |
-| Acknowledged snapshot missing from Drive (erased or hidden data deleted) | Pause and ask before uploading (D3); never treat as Empty | Coordinator / 404 + empty listing fixtures |
-| No Tallybook backups and baseline confirmed Empty (first association) | Upload the first snapshot with `parent=none` | Coordinator |
-| Listing fails / paginates | Failure is not Empty; all pages are read | Drive client / MockEngine multi-page and 5xx |
+| Mutation in a Google dataset while offline, token expired or consent revoked | Local commit stands; outbox keeps it; status Pending / Reconnect Drive; zero Drive requests per mutation | Coordinator / fake client request count |
+| A transaction that issued its stamp first commits last | Its row is in the outbox (trigger in the same transaction) and is published | Outbox / two interleaved transactions on a file-backed DB |
+| Edit committed during an upload | Acknowledgement keeps it (stamp differs from staged); it publishes next | Publish / suspended fake upload + real SQL write |
+| Timeout or process death after Drive accepted the upload | Next cycle reconciles the staged ID: ack on integrity match, re-upload on 404; no duplicate | Publish + Drive client / MockEngine + reopened DB |
+| Same row edited on two devices | Higher stamp wins on both; canonical hashes converge | Merge / property tests + simulation |
+| Edit on one device, delete on another | Later stamp wins (revive or remove) on both | Merge / fixtures |
+| Cuenta deleted on A while B adds a movimiento to it | Cuenta revived archived on both; balance intact | Repairs / fixture + simulation |
+| Custom categoría deleted on A while B uses it | Revived hidden; movimiento keeps its category | Repairs / fixture |
+| Tag deleted on A while B links it | Link removed on both, root bumped | Repairs / fixture |
+| Budget for the same categoría and moneda created on both | One stays (higher stamp), the other tombstoned | Repairs / fixture |
+| Same name created on two devices | Two live rows; lookups do not crash; creation of a third is refused | Repositories / duplicate fixtures |
+| Same recurrencia occurrence confirmed on two devices | One movimiento (derived ID); template advanced once | Recurrencia / fixture |
+| Local unpublished edit loses to a newer merged row | Outbox entry dropped; nothing stale is published | Apply / fixture |
+| Device clock off by more than 10 minutes from Google | No publish; "Check this phone's date and time" | Publish / `Date` header fixture |
+| Rows stamped in the future while the clock was wrong, clock now right | Restamped before capture; nothing future-stamped reaches Drive | Clock guard / fixture with a future HLC |
+| Received stamp far in the future (stage 3) | File quarantined, `observe` bounded; no device's clock jumps | Apply / fixture |
+| Cuenta currency or type changed on A while B adds a movimiento to it | Cannot happen: locked in Google datasets (P1) | Repositories / lock test |
+| App update adds a system categoría on one device first | Not published, not hashed; reads tolerate it missing elsewhere | Canonical hash / SEED fixture |
+| Two devices with different region currencies join | Preference rows carry real stamps; one primary currency wins on both | Association + merge / fixture |
+| Compaction right after publishing in the same cycle | Fresh listing includes the just-uploaded file; hashes match | Compaction / fixture |
+| A change file fails its digest or decode | Quarantined, reported, never deleted; syncing continues; compaction pauses until retried | Apply + compaction / corrupted fixture |
+| Device erased locally, rejoins later (stage 3) | Its old files are downloaded (applied set is per database), not skipped | Listing analysis / fixture |
+| Empty listing once because of lag | Not Backups missing: needs a 404 for every last known base on two consecutive cycles | Listing analysis / fixture |
+| Compaction while another device uploads a change | The change is outside the manifest and survives | Compaction / simulation |
+| Two devices compact at once | Two current bases, both valid; each deletes only its own manifest; folded next time | Compaction / simulation |
+| Kill during compaction at any step | Resumes or abandons; no file deleted before the new base is verified | Compaction / failure injection |
+| Reconstructed base hash ≠ local hash | Pause "Couldn't verify the backup"; no delete; reported without content | Compaction / corrupted fixture |
+| Download of a file deleted by another device's cleanup | 404 → re-list; its content is in a listed base | Apply / simulation |
+| File with a newer format or unknown kind | Update required; no publish, compaction or delete | Listing analysis / fixtures |
+| Another dataset's files or an unreadable file in the account | Choice required (exceptional); nothing deleted | Listing analysis / fixtures |
+| This device's backups disappeared (erased or hidden data deleted) | Ask: back up again / not now / erase from this phone (second confirmation) (D3) | Listing analysis + D3 flow |
+| Sign-out or sign-in as another account mid-cycle | Token `sub` checked against the owner; link and epoch re-checked before create | Publish / suspended fake |
+| Device record unreadable, or a dataset file no record names | Never treated as absent; only a file marked `association = building` is deleted automatically | Session + association / failure injection |
+| Listing fails / paginates | Failure is not empty; all pages are read | Drive client / MockEngine multi-page and 5xx |
 | 401, 403 by reason, 429, 5xx | Classified: refresh once / no retry / bounded backoff | Drive client / MockEngine reason table |
-| Snapshot over 5 MiB, malformed, wrong owner, future format, bad digest | Rejected before any write; local data intact | Codec / fixtures + transaction rollback |
+| Base over 5 MiB | Too large; data stays local; backlog trigger recorded | Codec / 10k/20k/50k size test |
+| Drive storage full (`storageQuotaExceeded`) | Drive full status with "Liberar espacio"; no retry loop; resumes on foreground, connectivity or Back up now; one event | Cycle + coordinator / MockEngine 403 reason |
+| A sync event or breadcrumb is reported | Only enum, bucket and integer tags; nothing with content, amounts, names, emails, subjects, tokens or file IDs; switch respected | Telemetry / privacy assertions + scrub test |
+| Malformed, wrong owner, future format, bad digest | Rejected before any write; local data intact | Codec / fixtures + rollback |
 | Long extremes, CLP vs two-decimal currencies, tombstones, child links, legacy missing categoría | Round trip reproduces every row exactly | Codec / domain-derived fixtures |
-| Session switch while a job or ViewModel is mid-operation | Shell leaves composition first; old jobs cancelled and joined before the driver closes; old ViewModels and saved filter state cleared; late results cannot write the new dataset | Session / suspended job + store clear test |
-| Listing lags behind a just-acknowledged create | Get-by-ID confirms the file; treated as lag, no false pause | Coordinator / listing-without-file fixture |
-| Fresh install links during onboarding (guest has only seeds) | No "keep this device's data" prompt; the Google dataset is created directly | Association / revision == SEED fixture |
-| App upgrade with existing data and a link from increment A | Data stays guest; linking asks before moving it (D2) | Session / migration test |
-| Moneda change | Stamped SQL write; marks the dataset dirty; captured in snapshots | Data / repository + revision test |
+| Session switch while a job or ViewModel is mid-operation | Shell leaves composition first; jobs joined before the driver closes; late results cannot write the next dataset | Session / suspended job test |
+| Fresh install links during onboarding (guest has only seeds) | No move prompt; the Google dataset is created directly | Association / seeds-only fixture (by row identity, not stamp) |
+| Association, then the first upload fails (too large, offline, Drive full) | The guest file is kept until the Google dataset has a verified base; a too-large dataset is caught by a dry-run encode before the move is offered | Association / failure injection |
+| Guest data created after signing out, then the same account signs in | Offered to move into the retained Google dataset (merge); nothing stranded silently | Dataset transitions / fixture |
+| Sign-out while a Google session is open | The Google session closes and the guest opens; no Google screen survives | Dataset transitions / test |
+| App upgrade with existing data and a link from increment A | Data stays guest; linking asks before moving it (D2) | Startup selection / migration test |
 | OS backup / device transfer | Google datasets and the device file are never restored by the OS | Platform / exclusion check on device |
 
 ## Stages
@@ -249,12 +476,12 @@ Once taken, the accepted rules are written into
 | Stage | Objective | Exit | Review |
 | --- | --- | --- | --- |
 | [1 — Dataset boundary](stage-1/tasks.md) (13 tasks) | Moneda in SQL, dataset identity and per-dataset files, `DatasetSession` + `ActiveDatasetController`, session-scoped DI and shell, Drive contract probe on the device. Behavior unchanged for the user (guest dataset only). | Host tests prove isolation and clean switching; app behaves as today on the Xiaomi. | Sonnet boundary review, then the parent session's stage-diff review |
-| [2 — Backup from this device](stage-2/tasks.md) (14 tasks) | Snapshot model/codec/store, Google transport and Drive client, silent token, network signal, backup state and head analysis, backup cycle, coordinator, startup selection, association and its recovery, Profile status and wording. | Verified backups on the Xiaomi; round trip into a fresh DB; request counts asserted. | Sonnet boundary review, then the parent session's stage-diff review |
-| [3 — Discovery and restore](stage-3/tasks.md) | Fresh-install discovery, preview, whole-copy choice (association and divergence), protected copy, restore. | Restore on a fresh installation or second Android device. | Parent stage-diff review |
+| [2 — Backup engine on this device](stage-2/tasks.md) (28 tasks) | Row model, canonical hash, pure merge, codec with gzip, outbox, Drive client, tokens, network, listing analysis, clock guard, upload verification, publish cycle, compaction and cleanup, coordinator, telemetry, startup selection and dataset transitions, association (move) and its UI, recovery, D3 choice, debug sync tools, Profile status, single-device simulation. | Verified base + change files on the Xiaomi; compaction verified and cleaned; request counts asserted. | Sonnet boundary review, then the parent session's stage-diff review |
+| [3 — Multi-device sync](stage-3/tasks.md) | Apply other devices' files (merge transaction, repairs, clock observe), deterministic occurrence IDs, duplicate tolerance, joining an existing dataset, concurrent compaction, multi-device simulation, exceptional whole-copy choice. | Two Android devices converge, including concurrent edits and compaction. | Sonnet boundary review, then the parent session's stage-diff review |
 | [4 — Access and erasure](stage-4/tasks.md) | Sign-out local-access setting, account replacement, guest and Google erasure. | Both setting modes and erasure verified on device. | Final independent Sonnet review, then the parent session's pre-merge review |
 
-First slice to agree with the user: stages 1–2 (D4). Stages 3–4 get per-task files (same granularity)
-before their execution starts.
+First slice: stages 1–2 (D4). Stages 3–4 get per-task files (same granularity) before their execution
+starts.
 
 ## Execution rules
 
@@ -272,15 +499,15 @@ before their execution starts.
 - Every task: `./gradlew detekt ktfmtCheck`, `:shared:testAndroidHostTest` (targeted first),
   `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.
 - Integration contract: real file-backed SQLDelight → production codec → production Ktor client with
-  `MockEngine` → acknowledgement, and back through restore into a fresh database. MockEngine proves our
+  `MockEngine` → acknowledgement, and back through merge into a fresh database. MockEngine proves our
   side of the contract only; Drive behavior is proved on the device.
-- Device (Xiaomi, confirmed before each install): stage 1 smoke of today's flows; stage 2 backup,
-  offline edit then reconnect, kill during upload, revoked consent; stage 3 restore on a fresh
-  install; stage 4 both setting modes and erasure. Google consent is done by the user by hand.
+- Device (Xiaomi, confirmed before each install): stage 1 smoke of today's flows; stage 2 base and change files,
+  offline edit then reconnect, kill during upload, compaction, revoked consent; stage 3 two devices
+  (Xiaomi + Android tablet) converging; stage 4 both setting modes and erasure. Google consent is done by the user by hand.
   Testing OAuth grants expire after 7 days; a Permission required status after that is expected.
 - External-API gate (docs/README.md): resolved versions and primary contracts recorded in the task
   that first uses them (Drive v3, `AuthorizationClient`, Koin scopes, lifecycle ViewModel stores,
-  androidx.sqlite `noBackupDirectory`, okio digests/gzip), from the resolved artifacts, not memory.
+  androidx.sqlite `noBackupDirectory`, okio digests/gzip, SQLite triggers in SQLDelight migrations), from the resolved artifacts, not memory.
 
 ## Google Cloud, platform configuration and Play readiness
 

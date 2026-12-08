@@ -1,27 +1,32 @@
-# Stage 2 / Task 3 — `DatasetSnapshotStore`
+# Stage 2 / Task 3 — Canonical form and content hash
 
-Blocks: task9, task12, stage 3. Blocked by: task1, task2.
+Blocks: task4, task5, task8, task17. Blocked by: task1, task2.
 
 ## Goal
 
-Capture a coherent committed dataset and replace a dataset's content atomically.
+One deterministic digest of a dataset's synced content, equal on every device that holds the same
+data, used to verify compaction and association before anything is deleted.
 
 ## Files
 
-- `core/data/backup/DatasetSnapshotStore.kt` (dataset-scoped):
+- `core/model/sync/CanonicalContent.kt` (pure, commonMain):
   ```kotlin
-  suspend fun capture(owner: Dataset.Google, parentFileId: String?): DataOutcome<SnapshotEnvelope> // one read transaction
-  suspend fun replaceWith(envelope: SnapshotEnvelope): DataOutcome<Unit> // one write transaction
-  suspend fun revision(): DataOutcome<ChangeStamp?>
+  object CanonicalContent {
+    fun hash(sortedAggregates: Sequence<SyncAggregate>): String // SHA-256 hex; input must be sorted by AggregateKey
+  }
   ```
-  `capture` reads every snapshot table and `selectMaxChangeStamp` inside one transaction (WAL; confirm
-  the journal mode). `replaceWith` deletes every snapshot table and inserts all rows raw; any failure
-  rolls back everything. It never touches `backup_state`. Callers prepare `ChangeClock` afterwards.
-- Tests (androidHostTest, file-backed SQLDelight): capture → encode → decode → `replaceWith` into a
-  fresh database equals the source table by table, including the primary currency; a forced failure in
-  the middle of `replaceWith` leaves the destination byte-identical; a write committed during a
-  capture is either fully in or fully out.
+  The caller supplies sorted input (SQL `ORDER BY` per table in table order, or a sorted map); the
+  function checks the order while streaming and fails on a violation instead of sorting (so 50k
+  aggregates never need a second copy). Children by key, fields in declaration order, one fixed JSON
+  encoding (no pretty printing, explicit nulls), streamed into `sha256Digest()`. Exclusions
+  ([README](../../README.md#rows-aggregates-and-canonical-form)): an aggregate whose root is stamped
+  `ChangeStamp.SEED` contributes nothing; a categoría with `origen = 'sistema'` contributes every
+  field but `nombre`.
+- Tests (commonTest): any field change changes the hash (one case per table); SEED aggregates do not
+  affect it; system categoría names in two languages hash equal, custom categoría names do not; an
+  out-of-order input fails; a fixed golden fixture hash, so an accidental encoding change fails
+  (changing the encoding is a `formatVersion` change).
 
 ## Checks
 
-detekt, ktfmtCheck, targeted host tests, `:shared:compileKotlinIosArm64`.
+detekt, ktfmtCheck, targeted tests, `:shared:compileKotlinIosArm64`.

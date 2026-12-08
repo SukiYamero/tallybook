@@ -32,7 +32,7 @@ Tests only; task9 wires it into the app.
   }
   interface SessionLifecycleListener { fun onForeground(); fun onBackground() }
   ```
-  No listener is declared in stage 1; the backup coordinator is the first (stage-2/task10).
+  No listener is declared in stage 1; the sync coordinator is the first (stage-2/task18, which also adds `onOpen`).
 - `core/data/dataset/ActiveDatasetController.kt` (app-level single):
   ```kotlin
   sealed interface ActiveDataset {

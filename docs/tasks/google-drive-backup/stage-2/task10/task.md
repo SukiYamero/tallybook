@@ -1,47 +1,67 @@
-# Stage 2 / Task 10 — `BackupCoordinator`: triggers, scheduling and status
+# Stage 2 / Task 10 — `DriveSyncRemote`
 
-Blocks: task12, task14. Blocked by: task7, task9.
+Blocks: task13, task15, task16, task17, task26. Blocked by: task1, task9, stage-1/task13 (evidence).
 
 ## Goal
 
-Run `BackupCycle` at the right moments, never twice at once, never on a request storm, and expose
-one status per Google session. Also flush a dirty dataset when the app leaves the foreground.
+Typed sync-file operations on `appDataFolder`; HTTP and Drive only, no sync policy.
+
+## Context
+
+Primary contracts (checked 2026-12-08): v3 has no conditional writes or ETags
+([v2→v3](https://developers.google.com/workspace/drive/api/guides/v2-to-v3-reference)); a retried create
+with the same pre-generated ID returns 409 if the first succeeded
+([uploads](https://developers.google.com/workspace/drive/api/guides/manage-uploads)); multipart for
+≤ 5 MB; `q` supports `appProperties has { key='k' and value='v' }`, `pageSize` ≤ 1000, no default
+order ([search](https://developers.google.com/workspace/drive/api/guides/search-files)); ≤ 30 private
+properties, 124 bytes per key+value ([properties](https://developers.google.com/workspace/drive/api/guides/properties)).
+The device evidence from [stage-1/task13](../../stage-1/task13/task.md) decides the create `fields`
+(`md5Checksum`, `sha256Checksum`, `size`), the 409 handling and whether the `appProperties` filter runs
+server-side or client-side; apply the fallback recorded there for any behavior that did not hold.
 
 ## Files
 
-- `core/data/backup/BackupCoordinator.kt`, declared in the dataset scope for `Dataset.Google` only, as
-  a `SessionLifecycleListener` (stage-1/task8), started on the session's `jobs`:
+- `core/model/sync/SyncFile.kt` (Drive-side descriptor, owned here, consumed by task13, task15–17):
+  `Recognized(fileId, kind: SyncFileKind, datasetId, node, formatVersion, sha256, contentHash?,
+  manifestSha256?, supersedes: List<String>, size?, md5Checksum?, sha256Checksum?)`,
+  `Unrecognized(fileId, kindValue, formatVersion?)` (unknown `tallybookKind` or a newer format) and
+  `Unreadable(fileId, reason)` (a known kind with missing or invalid properties). Nothing is skipped
+  silently: listing analysis decides.
+- `core/data/sync/SyncRemote.kt` (common interface):
   ```kotlin
-  class BackupCoordinator(...) : SessionLifecycleListener {
-    val status: StateFlow<BackupStatus>
-    fun start()                           // collects triggers; cancelled with the session
-    suspend fun backUpNow(): BackupStatus // manual; re-evaluates any persisted pause
-    override fun onForeground()
-    override fun onBackground()
+  interface SyncRemote {
+    suspend fun list(grant: DriveAccessGrant): GoogleApiResult<Listing> // every file with tallybookKind, all pages, + serverTime
+    suspend fun generateIds(grant: DriveAccessGrant, count: Int): GoogleApiResult<List<String>>
+    suspend fun create(grant: DriveAccessGrant, id: String, properties: SyncFileProperties, bytes: ByteArray): GoogleApiResult<SyncFile.Recognized>
+    suspend fun metadata(grant: DriveAccessGrant, id: String): GoogleApiResult<SyncFile?> // null on 404
+    suspend fun download(grant: DriveAccessGrant, id: String, maxBytes: Long): GoogleApiResult<ByteArray>
+    suspend fun delete(grant: DriveAccessGrant, id: String): GoogleApiResult<Unit> // 404 = success
   }
+  data class SyncFileProperties(
+    val kind: SyncFileKind, val datasetId: DatasetId, val node: String, val formatVersion: Int,
+    val sha256: String, val contentHash: String?, val manifestSha256: String?, val supersedes: List<String>,
+  )
+  data class Listing(val files: List<SyncFile>, val serverTime: Instant?)
   ```
-- Triggers:
-  - dataset table-change notifications, debounced ~5 s after the last one, then a revision read;
-  - `onForeground` (shell resume, including the first);
-  - `NetworkMonitor` false → true;
-  - `backUpNow`;
-  - `onBackground` (ON_STOP): if the dataset is dirty or a debounce is pending, cancel the debounce and
-    start a cycle at once. Best effort: if the process is killed, the next session's first foreground
-    cycle uploads.
-- One cycle at a time (`Mutex`); a trigger during a cycle schedules exactly one more. A persisted
-  pause blocks change, network and background triggers; `backUpNow` and `onForeground` re-evaluate it
-  (clear, then run the cycle, which re-pauses if the condition holds).
-- `status` starts from `BackupStateStore` (last backup time, pause, dirty) and is then updated from
-  each cycle's result and `BackingUp` while one runs.
-- Dataset-scope module: the cycle and coordinator definitions; `start()` on session open.
-- Tests (androidHostTest, virtual time, fake cycle where useful and the real one once): a burst of
-  edits coalesces into one cycle; a trigger during a cycle → exactly one more; ON_STOP with a pending
-  debounce runs immediately; ON_STOP when clean runs nothing; a paused coordinator ignores change and
-  network triggers but `backUpNow` and foreground re-evaluate; session close cancels an in-flight cycle
-  (an in-flight create may still land: the next session's step 3 reconciles it); zero Drive calls per
-  mutation while offline.
+- `core/network/google/DriveSyncRemote.kt`: `list` uses `spaces=appDataFolder`, `trashed=false`, a
+  `q` that matches any `tallybookKind` value (if the `has` form needs a value — confirmed by
+  stage-1/task13 — query each known kind and also list without `q`, filtering client-side for unknown
+  kinds; the probe decides which), explicit `fields` (`id, appProperties, size, md5Checksum,
+  sha256Checksum`), `pageSize=1000`, follows `nextPageToken` to the end; a failed page fails the whole
+  listing. `create` writes the `appProperties` of [README — Drive layout](../../README.md#drive-layout)
+  (`sup0`…`sup7` for supersedes; ≤ 30 properties, ≤ 124 bytes each) and requests the same `fields`;
+  on 409 it returns `Conflict` (the caller reconciles with `metadata`). Generated IDs are validated
+  (`[A-Za-z0-9_-]{1,256}`).
+- `core/network/google/DriveBackoff.kt`: `withDriveBackoff` retries only `RateLimited`/`Transient`,
+  1 s/2 s/4 s + up to 1 s jitter, 3 attempts, cancellation-aware; injected delay and random for tests.
+- Remove the stage-1 `DriveContractProbe` and its dev-tool entry (this client and its tests cover the
+  same calls).
+- App-level Koin module binding (Android engine; iOS compiles without a binding while Google is
+  unavailable).
+- Tests (commonTest, MockEngine): exact URL/query/headers/multipart body per call; multi-page listing;
+  recognized/unrecognized/unreadable classification; 404/409/401/403-by-reason/429/5xx; download cap;
+  backoff schedule; `serverTime` passed through.
 
 ## Checks
 
-Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.
-The app is unchanged for the user (no Google dataset exists until task12).
+detekt, ktfmtCheck, targeted tests, `:shared:compileKotlinIosArm64`.

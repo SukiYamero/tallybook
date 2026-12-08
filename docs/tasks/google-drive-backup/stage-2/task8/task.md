@@ -1,61 +1,42 @@
-# Stage 2 / Task 8 — Backup state and head analysis
+# Stage 2 / Task 8 — `SyncLocalStore`: capture, local hash, restamp, replace
 
-Blocks: task9, task12. Blocked by: stage 1 (uses `SnapshotFile` from task1; if task1 has not
-landed, depend on task1 too).
+Blocks: task14, task16, task17, task22. Blocked by: task1, task3, task7.
 
 ## Goal
 
-The durable bookkeeping of one Google dataset's backups, and the pure decision of whether this device
-may publish given a Drive listing. Both are fully testable without HTTP.
+Read coherent sets of local aggregates for publication and verification, and prepare a dataset's
+rows for sync, composing `SyncStateStore` inside its transactions.
 
 ## Files
 
-- `BackupState.sq` + `14.sqm` (→ schema 15) + generated `databases/15.db`: single row
-  (`id = 1`): `owner_subject`, `baseline` (`unknown` | `empty` | `acknowledged`),
-  `acknowledged_file_id`, `acknowledged_revision`, `staged_file_id`, `staged_parent_file_id`,
-  `staged_revision`, `staged_md5`, `staged_sha256`, `staged_size`, `last_backup_at`, `pause` (`none` |
-  `choice_required` | `remote_newer` | `baseline_missing` | `too_large`), `association` (`building` |
-  `ready`), plus `association_revision` and `association_counts` (journal for task12/task13). Unstamped;
-  task1's coverage test allowlists it.
-- `core/data/backup/BackupStateStore.kt` (dataset-scoped): typed read/observe and one method per
-  transition, each a single SQL write: `create(owner, baseline, association)`, `stage(...)`,
-  `acknowledgeStaged(now)`, `clearStaged()`, `pause(reason)`, `clearPause()`,
-  `markAssociationReady(revision, counts)`. Absent row reads as `unknown` baseline. `localClean` means
-  local revision == `acknowledged_revision` (only defined for an acknowledged baseline).
-- `core/model/backup/HeadAnalysis.kt` (pure):
+- `core/data/sync/SyncLocalStore.kt`, constructed from `(TallybookDatabase, SyncStateStore,
+  dispatcher, node)` only (usable on a privately opened database). Every method is one transaction:
   ```kotlin
-  fun analyze(state: BackupStateSnapshot, files: List<SnapshotFile>, datasetId: DatasetId, localClean: Boolean): HeadDecision
-  sealed interface HeadDecision {
-    data class Publish(val parentFileId: String?) : HeadDecision
-    data object UpToDate : HeadDecision
-    data class ConfirmAcknowledged(val fileId: String) : HeadDecision // listing lacks it: get-by-ID first
-    data class Pause(val reason: PauseReason) : HeadDecision
-  }
+  suspend fun captureBase(): DataOutcome<CapturedContent>     // every non-SEED aggregate, ordered + outbox keys/stamps
+  suspend fun captureChanges(): DataOutcome<CapturedContent?> // outbox keys with this node's stamp; null if none
+  suspend fun localHash(): DataOutcome<LocalHash>             // canonical hash + outbox size
+  suspend fun restampForSync(clock: ChangeClock): DataOutcome<Int> // every non-system SEED row gets a real stamp
+  suspend fun mergeIn(aggregates: Sequence<SyncAggregate>): DataOutcome<Unit> // SyncMerge into this database
+  suspend fun replaceWith(aggregates: Sequence<SyncAggregate>): DataOutcome<Unit>
   ```
-  Rules (README head chain). Heads = `Snapshot` files not named as parent by another `Snapshot`; a
-  head equal to `staged_file_id` is ours; "foreign" = any Tallybook file of another `datasetId`;
-  `Protected`/`Retired` files are never heads.
-  - Baseline `acknowledged(f)`:
-    - heads == {f}, no foreign → `UpToDate` when clean, else `Publish(f)`;
-    - clean, no foreign, exactly one head h ≠ f → `Pause(RemoteNewer)`, whether or not `f` still
-      exists (retention on another device may have pruned it; a clean device must never be offered a
-      choice that could supersede newer data);
-    - `f` absent from the listing and no heads → `ConfirmAcknowledged(f)` (caller: found → listing lag;
-      404 → `Pause(BaselineMissing)`);
-    - dirty and `f` absent from the listing with heads present → `ConfirmAcknowledged(f)` (caller:
-      found → lag, retry later; 404 → `Pause(ChoiceRequired)`);
-    - anything else (dirty with another head, several heads, foreign files) → `Pause(ChoiceRequired)`.
-  - Baseline `empty`: no Tallybook file at all → `Publish(null)`; else `Pause(ChoiceRequired)`.
-  - Baseline `unknown` → `Pause(ChoiceRequired)`.
-- `retentionVictims(files, newHead): List<String>` (pure): own-chain ancestors beyond the new head's
-  parent; never protected/retired/other branches.
-- Tests: table-driven `analyze` and `retentionVictims` (single head, fork, foreign dataset, own staged
-  head, pruned ancestors, protected/retired present, empty Drive, unknown baseline, and the idle-device
-  rows: clean with `f` pruned and one newer head → `RemoteNewer`; clean with `f` pruned and two heads →
-  `ChoiceRequired`; dirty with `f` pruned → `ConfirmAcknowledged` → `ChoiceRequired` on 404; clean with
-  `f` missing and no heads → `ConfirmAcknowledged` → `BaselineMissing` on 404);
-  `BackupStateStore` transitions on file-backed SQLDelight, migration 14 → 15.
+  - `captureChanges` deletes from the outbox every key whose row carries another node's stamp or
+    `SEED` (a merged row, a seed write), so the outbox can empty.
+  - `restampForSync` gives every row stamped `SEED` that is not a system categoría (default cash
+    cuentas, `dataset_preference`, migration-6 user rows) a fresh stamp, one per row, in one
+    transaction ([README](../../README.md#rows-aggregates-and-canonical-form)).
+  - `mergeIn` applies `SyncMerge.merge` against the current rows (root upsert, child set replaced);
+    used by association to move guest rows into an existing Google dataset; the triggers enqueue what
+    it writes.
+  - `replaceWith` deletes every synced table and upserts all rows raw, clearing the outbox; any
+    failure rolls back everything.
+  - Callers prepare `ChangeClock` after `mergeIn`/`replaceWith`. Confirm WAL journal mode in a test.
+- Tests (androidHostTest, file-backed): a key overwritten by another node's stamp and a SEED write
+  are dropped by `captureChanges`; `localHash` equals `CanonicalContent.hash` of a full capture; a
+  write committed during a capture is either fully in or fully out; `restampForSync` leaves system
+  categorías alone and stamps the rest above the stored maximum; `mergeIn` keeps the newer of two
+  rows and enqueues only what changed; a forced failure in `replaceWith` leaves the destination
+  unchanged.
 
 ## Checks
 
-detekt, ktfmtCheck, targeted host tests, `:shared:compileKotlinIosArm64`.
+detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.

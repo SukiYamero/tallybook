@@ -1008,9 +1008,10 @@ migration.
   ignores them.
 - Deleting sets `deleted_at = updated_at = next stamp`; the row keeps its fields and owned child rows
   are removed. Every read, count, aggregate, uniqueness check, export and suggestion source excludes
-  tombstones. Tombstones are never purged; compaction belongs to the sync engine.
+  tombstones. Tombstones are never purged (tombstone compaction is a backlog item).
 - Inserts are strict: an ID that exists, live or tombstoned, fails instead of reviving the row. Only
-  Undo revives, on the tombstone it captured (see [Editing and deletion](#editing-and-deletion)).
+  Undo revives, on the tombstone it captured (see [Editing and deletion](#editing-and-deletion)), plus
+  the sync merge and its repairs (see [Access, association and backup](#access-association-and-backup)).
 
 ## Error reporting
 
@@ -1025,6 +1026,11 @@ silence, and a person can report a problem in their own words. Integration and v
   produces, named by the operation (`movimiento.create`, `presupuesto.history`) and whether it was a
   read or a write. Failing to write a movimiento or a transferencia (create, edit, delete, Undo,
   recurrence confirm or skip) is tagged critical so it can be alerted on first.
+- **Backup and sync signals**: a content check that fails before old backups are replaced, an
+  aborted compaction, a merge rule violation, an upload that fails verification, an unreadable or
+  newer-format backup file, a base growing past 2 MiB and 4 MiB, the same failure three times in a
+  row and Drive full. They carry reason codes, counts and size or duration ranges only, with
+  breadcrumbs of the sync steps reached; never data, names, emails, account identifiers or file IDs.
 - **Not reported**: expected outcomes (`DataError.InvalidInput`, an amount above the cap, a duplicate
   budget, an unknown categoria, a rejected cuenta, cancellation).
 - **Breadcrumbs** are the screen names and the operation names of writes, never their arguments.
@@ -1081,37 +1087,60 @@ De dónde salen los colores/tokens concretos: ver `docs/stack.md`.
 The MVP includes a local-only guest mode and an optional Google-connected mode. Cloud backup requires
 Google authentication and explicit Drive permission; guest data never uploads before association.
 The connected acceptance flow is sign in, grant Drive, create a movimiento, and verify local plus
-Drive persistence. The complete HLC/outbox/conflict-merge engine is a separate feature.
+Drive persistence; a second device linked to the same account merges the same data.
 
 ### Access, association and backup
 
-- One primary device publishes the account's accepted backup. Retained Google-owned data can be
-  created, edited, deleted and restored with Undo locally without connectivity, regardless of the
-  cached primary role. Upload requires connectivity, authentication as the owner, Drive permission
-  and a fresh primary-device check. A secondary must explicitly become primary before publishing.
-  Taking that role preserves pending local data; it does not restore a cloud copy over it.
+- **No primary device.** Every device linked to the account publishes its own changes and merges
+  everyone else's. Retained Google-owned data can be created, edited, deleted and restored with Undo
+  locally without connectivity. Upload requires connectivity, authentication as the owner and Drive
+  permission. Cloud failure never reverses a successful local mutation or reports a false backup
+  success.
+- **Merge by row.** For each entity (a row with the child rows it owns), the version with the later
+  change stamp wins on every device, deletions included: an edit made after a deletion brings the row
+  back, a deletion made after an edit removes it. There is no whole-copy choice in normal use. When
+  two devices together break a rule one device enforces, the merge applies what that rule offers
+  locally: a deleted account still used by a movimiento or transfer comes back archived; a deleted
+  custom category still used by a movimiento or a budget comes back hidden; links to a deleted tag
+  are removed; of two budgets for the same category and currency, the later one stays; if no active
+  account is left, the most recently changed archived one is unarchived. The same name created on
+  two devices gives two entries the user can rename or delete. A recurrencia occurrence confirmed on
+  two devices creates one movimiento; editing a same-named entry without renaming it is allowed. A device whose clock differs from Google's by more than ten
+  minutes does not publish and asks to check the date and time.
+- **Association moves the data.** When a guest links Google and the account has no Tallybook backup,
+  a guest with only predefined data gets the Google dataset directly; otherwise the app asks
+  "¿Pasar tus datos a tu cuenta de Google?" — "Tus movimientos, cuentas y categorías de este teléfono
+  pasan a {email} y se respaldan en tu Drive. El modo invitado queda vacío." — "Pasar a mi cuenta" /
+  "Ahora no". Moving empties the guest dataset once the account has its first verified backup (until
+  then the guest copy is kept, hidden); "Ahora no" changes nothing and the move stays available from
+  Profile. A dataset too large to back up is not offered the move. Guest data created after signing
+  out is offered to move into the retained account data when the same account signs in again. When the account already
+  has a Tallybook dataset, the device joins it and its guest data is moved into it by the same merge.
 - Guest data and retained Google-owned data are isolated. The MVP exposes no multiple-account/profile
   switcher. Its storage ownership must nevertheless support these two access modes without mixing data.
 - A Google-account setting controls local access after explicit sign-out. When enabled, the same
   retained account dataset remains locally readable and editable without login. Backup requires
-  signing in again to the same account and checking current cloud ownership. When disabled, Google-owned data
-  stays inaccessible until authentication; entering guest mode opens separate local data.
-- Association or recovery previews available copies and requires confirmation of the complete dataset
-  to keep. Apply that copy by replacement, not additive merging. Preserve a recovery copy before
-  destructive replacement; new data from another stale installation must not silently overwrite the
-  choice. Cancelling leaves existing data and ownership unchanged.
-- Guest and accessible Google-owned datasets persist mutations without connectivity or cloud checks.
-  Eligible connected sessions
-  retry pending backup when connectivity returns while the app is foregrounded or on reopen;
-  signed-out local access and guest mode never upload automatically. No closed-app upload is promised.
-  Cloud failure does not reverse a successful local mutation or report a false backup success.
-- Before publication, compare pending local data and the current accepted Drive copy against the
-  last acknowledged baseline. If both changed, require confirmation of which complete copy to keep;
-  replace the other only after protecting it. No automatic field/record merging or newest-wins choice.
-  A new primary checks this divergence before uploading. Changed candidates invalidate a stale choice.
-- Drive copies use hidden app-specific storage. Retain two normal verified backups and one protected
-  recovery copy before a restoration that replaces nonempty data. Permission and local mode govern
-  whether the protective copy belongs in Drive or remains only on the device.
+  signing in again to the same account. When disabled, Google-owned data stays inaccessible until
+  authentication; entering guest mode opens separate local data.
+- Eligible connected sessions back up changes a few seconds after the last edit (at most once every
+  few minutes), when the app leaves the foreground, when connectivity returns while it is open, on
+  reopen and on "Back up now"; signed-out local access and guest mode never upload. No closed-app
+  upload is promised.
+- **Backups disappeared (no erasure record).** When this device's backups are no longer in Drive
+  (erased from another device or Google's "Delete hidden app data"), it asks: "Volver a respaldar",
+  "No por ahora" or "Borrar de este teléfono"; erasing asks again: "Esto borra tus datos de este
+  teléfono y no se puede deshacer". It never uploads again on its own.
+- **Drive full.** When Google Drive has no space, Profile says "Tu Google Drive no tiene espacio.
+  Tus datos siguen guardados en este teléfono." with "Liberar espacio", which opens Google's storage
+  page. The app does not retry in a loop or check free space in advance; it tries again when it
+  returns to the foreground, when connectivity returns and on "Back up now".
+- **Exceptional whole-copy choice.** Only for files of another dataset in the account or unreadable
+  files: the user picks the complete copy to keep, the other is protected before replacement, and
+  nothing is merged additively across datasets. A file written by a newer app version stops this
+  device until it is updated; it never publishes over it.
+- Drive copies use hidden app-specific storage: a compressed base plus small change files. A base
+  replaces older files only after it is verified to contain exactly what they held; the previous base
+  is kept until the next one is verified.
 - Guest/local-only erasure can run offline after confirmation. Erasing Google-associated local and
   Drive data requires authentication as its owner, Drive authorization, connectivity and confirmation.
   Partial deletion stays visibly incomplete and cannot be followed by automatic re-upload. The exact

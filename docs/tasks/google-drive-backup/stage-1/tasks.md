@@ -44,5 +44,5 @@ task8 · E = task9 · F = task10, task11 (disjoint: route files vs `AppDisplayVi
   draft, and onboarding on a cleared install behave as before.
 - task13 evidence recorded in
   [its Evidence section](task13/task.md#evidence-and-fallbacks-fill-in-after-the-run); a behavior that did not hold selects the fallback defined there, which
-  [stage-2/task5](../stage-2/task5/task.md) and [stage-2/task9](../stage-2/task9/task.md) apply.
+  [stage-2/task10](../stage-2/task10/task.md) and [stage-2/task15](../stage-2/task15/task.md) apply.
 - Sonnet boundary review of the stage diff, findings resolved; then the parent session's review.

@@ -1,45 +1,32 @@
-# Stage 2 / Task 2 — `SnapshotCodec`
+# Stage 2 / Task 2 — Platform seams: gzip and streaming digests
 
-Blocks: task3. Blocked by: task1.
+Blocks: task3, task5. Blocked by: stage 1.
 
 ## Goal
 
-Encode a snapshot to verifiable bytes and decode only what the database would accept, so a corrupt,
-foreign or future payload never reaches a write.
+Streaming gzip and streaming SHA-256/MD5 usable from common code, decided on evidence from the
+resolved dependencies before anything is built on them.
 
 ## Files
 
-- `core/model/backup/SnapshotEnvelope.kt`: `format = "tallybook.snapshot"`, `formatVersion = 1`,
-  `schemaVersion`, `datasetId`, `ownerSubject`, `sourceNode`, `parentFileId?`, `revision`,
-  `capturedAt`, `counts: Map<String, Int>`, `tables` (task1 rows).
-- `core/data/backup/SnapshotCodec.kt`:
+- Evidence first (recorded in this file): the resolved okio version in the Gradle dependency report,
+  and whether its common source set offers `GzipSink`/`GzipSource` (or `Deflater`/`Inflater`) and a
+  streaming hashing sink for Android and iOS Native. Declare okio explicitly in the version catalog if
+  it is only transitive today.
+- `core/data/sync/Compression.kt` and `core/data/sync/StreamingDigest.kt`: okio in common if the
+  evidence says so; otherwise `expect`/`actual` — Android with `java.util.zip` and
+  `java.security.MessageDigest`, iOS `actual`s that fail as unsupported (iOS is guest-only).
   ```kotlin
-  class SnapshotCodec(private val maxBytes: Long = 5L * 1024 * 1024) {
-    fun encode(envelope: SnapshotEnvelope): SnapshotEncodeResult // Encoded(bytes, sha256, md5) | TooLarge | NotRestorable(reason)
-    fun decode(bytes: ByteArray, expected: SnapshotExpectation): SnapshotDecodeResult
-  }
-  data class SnapshotExpectation(val ownerSubject: String, val sha256: String?)
+  interface StreamingDigest { fun update(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size); fun hex(): String }
+  fun sha256Digest(): StreamingDigest
+  fun md5Digest(): StreamingDigest
+  fun gzip(sink: okio.Sink): okio.Sink           // or the expect/actual equivalent
+  fun gunzip(source: okio.Source, maxInflated: Long): okio.Source // fails past maxInflated
   ```
-  Decode checks, in order, before allocating beyond the cap: size; digest (when expected); gzip/JSON
-  parse; `format`; `formatVersion` and `schemaVersion` not newer than this app (else
-  `UpdateRequired`); owner; counts equal row lists; unique primary keys; NOT NULL and `CHECK`
-  constraints of the schema; known enum and currency codes (unknown → `UpdateRequired`); amounts as
-  JSON integers only (reject floats, fractions, strings, out-of-Long); canonical stamp text; ISO date
-  text. Not checked: creation-form rules and referential integrity the schema does not enforce
-  (legacy dangling references are preserved). Older `schemaVersion` decodes with each added column's
-  migration default. Errors name the reason only, never content.
-  `encode` decodes its own output once (owner = envelope owner) and returns `NotRestorable` instead of
-  bytes that could not be restored.
-- Compression: check whether the resolved okio provides gzip (or deflate) in common code for Android
-  and iOS Native. If yes, payloads are gzip and the cap applies to compressed bytes; if not, plain
-  JSON and add "snapshot cap / resumable upload" to `docs/backlog.md`. Record the evidence here.
-- Digests: okio `ByteString.sha256()`/`md5()` (declare okio explicitly in the version catalog if it
-  is only transitive today; confirm common availability in the resolved version).
-- Tests: a domain-derived fixture (tombstones, revived rows, `Money.MAX_MINOR_UNITS`, CLP and two-decimal
-  currencies, legacy movimiento without categoría, tags on movimientos and recurrencias,
-  hidden/renamed categories, transfers, budgets, correction rules) encodes and decodes equal; each
-  rejection above has a case; an older-schema fixture decodes with defaults.
+- Tests (commonTest where the platform allows, androidHostTest otherwise): known-answer vectors for
+  SHA-256 and MD5 (empty, short, multi-chunk); gzip round trip; `gunzip` fails past the inflated cap
+  (zip-bomb fixture); interoperability with `java.util.zip` output.
 
 ## Checks
 
-detekt, ktfmtCheck, targeted host tests, `:shared:compileKotlinIosArm64`.
+detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.
