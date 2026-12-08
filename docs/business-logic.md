@@ -421,7 +421,9 @@ stored (see [Balances and credit-card estimate](#balances-and-credit-card-estima
   transfer references the account, and always for a default cash account, whose ID names its currency
   (`CuentaWrite.CurrencyLocked`); the type is locked while referenced, because stored medios were
   validated against it (`CuentaWrite.TypeLocked`). The account sheet shows locked type and currency as
-  read-only before Save.
+  read-only before Save. In a Google account's data both are locked from creation, referenced or not:
+  another device may already have recorded movimientos against them, and a merged change would
+  reinterpret their amounts. A different currency or type means a new account.
 - Archiving removes the account from pickers and sentence detection; its balance still counts in
   totals and it stays under Archived in Accounts. Unarchiving is allowed. The last non-archived
   account cannot be archived or deleted.
@@ -1134,8 +1136,12 @@ Drive persistence; a second device linked to the same account merges the same da
   Tus datos siguen guardados en este teléfono." with "Liberar espacio", which opens Google's storage
   page. The app does not retry in a loop or check free space in advance; it tries again when it
   returns to the foreground, when connectivity returns and on "Back up now".
-- **Exceptional whole-copy choice.** Only for files of another dataset in the account or unreadable
-  files: the user picks the complete copy to keep, the other is protected before replacement, and
+- **Two copies from the same moment.** If two devices link the same empty Drive at the same moment,
+  each creates its own copy; the one with the lower identifier wins on both, the other device moves
+  its data into it with the same merge, and its own copy in Drive is deleted only after the winner's
+  next verified backup holds that data.
+- **Exceptional whole-copy choice.** Only for unreadable files or files of another owner in the
+  account: the user picks the complete copy to keep, the other is protected before replacement, and
   nothing is merged additively across datasets. A file written by a newer app version stops this
   device until it is updated; it never publishes over it.
 - Drive copies use hidden app-specific storage: a compressed base plus small change files. A base

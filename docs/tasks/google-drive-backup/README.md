@@ -49,7 +49,7 @@ verification (both Play readiness). Backlog entries record each with its trigger
 
 ## Decisions (taken)
 
-The user decided D1–D4 on 2026-12-08; the product rules are in
+The user decided D1–D4, P1 and P2 on 2026-12-08; the product rules are in
 [Business logic — Access, association and backup](../../business-logic.md#access-association-and-backup).
 
 - **D1** Row-level merge, no primary device, base + change files from the start, compaction with
@@ -59,6 +59,9 @@ The user decided D1–D4 on 2026-12-08; the product rules are in
 - **D3** When this device's backups disappeared from Drive, ask: back up again, not now, or erase from
   this phone (second confirmation). No cross-device erasure record.
 - **D4** First slice = stages 1–2; stages re-cut for the merge model below.
+- **P1** In a Google dataset a cuenta's currency and type are locked once it exists ([Merge](#merge)).
+- **P2** Two datasets created by an association race converge into the lower `DatasetId`
+  ([Sync cycle](#sync-cycle)).
 
 ## Architecture
 
@@ -198,7 +201,7 @@ files are applied.
     derived from `(recurrencia_id, fecha_ancla, occurrence date)` (the anchor keeps a re-dated series
     from colliding with an earlier confirm); confirming an occurrence whose movimiento is already live
     only advances the template; Pagado and Saltar of the same occurrence → Pagado (a movimiento exists).
-- Pending decision P1 (recommended, in the spec as written): in a Google dataset a cuenta's currency
+- Decision P1: in a Google dataset a cuenta's currency
   and type are locked once it exists. Movimientos, transferencias and recurrencias take their currency
   from the cuenta and their medio was validated against its type, so a currency or type change merged
   with another device's new movimiento would silently reinterpret an amount; no repair can recover it.
@@ -328,7 +331,7 @@ One cycle at a time for the open Google dataset; exact steps in
    confirmed.
 3. List every Tallybook file (all pages) and classify:
    - a newer format or unknown kind → Update required;
-   - another dataset's files → Choice required (stage 2; pending decision P2 below);
+   - another dataset's files → Choice required in stage 2; converged by decision P2 in stage 3;
    - Backups missing (D3) only when this device has applied a base of this dataset (its own or
      another device's, recorded as the last known bases of its last successful listing), no base of
      this dataset is listed, every last known base answers 404 by ID, and the same holds on the next
@@ -350,7 +353,7 @@ One cycle at a time for the open Google dataset; exact steps in
   full (no retry loop and no free-space pre-check, since `about.storageQuota` is not guaranteed with
   `drive.appdata` only); permission and configuration errors are not retried automatically. Failure
   never reverts or relabels a local save.
-- Pending decision P2 (recommended for stage 3): two devices that associate with an empty Drive at
+- Decision P2 (stage 3): two devices that associate with an empty Drive at
   the same moment each create a dataset (Drive has no conditional write). Instead of a whole-copy
   choice, the dataset with the lower ID wins deterministically: the other device adopts that ID, merges
   its own rows into it (merge ignores dataset boundaries) and publishes them, and its former dataset's

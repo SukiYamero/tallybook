@@ -31,7 +31,7 @@ Planned tasks (each one boundary with its own tests):
   `(recurrencia_id, fecha_ancla, occurrence date)`; confirming an occurrence whose movimiento is live
   only advances the template; a tombstone with that ID is revived; Undo unchanged. Business logic
   updated in [Recurrentes](../../../business-logic.md#recurrentes) in the same task.
-- **Cuenta currency and type lock (pending decision P1)** — in a Google dataset a cuenta's currency
+- **Cuenta currency and type lock (decision P1)** — in a Google dataset a cuenta's currency
   and type cannot change once it exists; the edit form disables them with the reason; a repository
   test refuses the change. Business logic updated in the same task. Must land before the join task.
 - **Join an existing dataset** — association that finds this account's dataset: adopt its
@@ -39,7 +39,7 @@ Planned tasks (each one boundary with its own tests):
   the applied set belongs to the database, so a rejoin with a new database downloads them again), then
   move the guest's rows in with `restampForSync` + `mergeIn` (D2 move semantics: guest emptied after
   the next verified base) and publish them as a change file. Replaces task22's `BackupsFound` stop.
-- **Dataset convergence (pending decision P2)** — two datasets created by an association race: the
+- **Dataset convergence (decision P2)** — two datasets created by an association race: the
   lower `DatasetId` wins; the other device adopts it, merges its rows in and publishes them; its former
   dataset's files are deleted only after its rows are verified in the winner's next base. Simulation
   scenario with two devices associating at once.
@@ -49,8 +49,7 @@ Planned tasks (each one boundary with its own tests):
   deletions, offline devices that return after compactions, clock skew within the tolerance, kills at
   every step; invariants: every device converges to the same canonical hash, no row lost beyond
   last-writer-wins, no deleted file outside a verified manifest.
-- **Exceptional whole-copy choice** — unreadable bases or files of a different owner (and, if P2 is
-  rejected, another dataset's files): preview (account, capture date, source device, counts,
+- **Exceptional whole-copy choice** — unreadable bases or files of a different owner: preview (account, capture date, source device, counts,
   currencies), choose the complete copy to keep, protect the other (a local artifact for this device's
   copy; Drive files of the losing dataset are kept, never deleted by the choice), then `replaceWith` +
   epoch bump + `ChangeClock.prepare`.
