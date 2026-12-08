@@ -33,7 +33,6 @@ val preferencesDataModule = module {
   single<AppPreferencesRepository> {
     AppPreferencesRepositoryImpl(
         dataStore = get(),
-        monedaPrincipalRepository = get(),
         failures = DeferredDataFailureReporter(inject<DataFailureReporter>()),
     )
   }
@@ -53,9 +52,9 @@ val preferencesDataModule = module {
 }
 
 /**
- * The reporter reads the preferences repository for its consent switch, and that repository reads
- * the dataset currency stamped by the change clock, which reads the installation id. Those
- * repositories resolve the reporter on first use instead of at construction to avoid a Koin cycle.
+ * The reporter reads the preferences repository for its consent switch, and the repositories it
+ * depends on report through the reporter. They resolve it on first use instead of at construction
+ * to avoid a Koin cycle.
  */
 internal class DeferredDataFailureReporter(private val delegate: Lazy<DataFailureReporter>) :
     DataFailureReporter {

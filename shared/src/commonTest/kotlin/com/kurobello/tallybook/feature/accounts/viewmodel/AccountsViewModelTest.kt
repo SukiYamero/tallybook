@@ -1,24 +1,18 @@
 package com.kurobello.tallybook.feature.accounts.viewmodel
 
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakeSaldoRepository
 import com.kurobello.tallybook.core.data.MutableClock
 import com.kurobello.tallybook.core.data.TimeZoneProvider
-import com.kurobello.tallybook.core.model.AppLocale
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.CreditEstimate
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.CuentaSaldo
 import com.kurobello.tallybook.core.model.DataError
-import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.MovimientoDateRange
-import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.ui.account.CuentaBalance
 import com.kurobello.tallybook.feature.transfers.viewmodel.TransferEntry
@@ -32,7 +26,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -659,25 +652,6 @@ private class AccountsFixture(
     scope.backgroundScope.launch { vm.effects.collect { effects += it } }
     return effects
   }
-}
-
-internal class AccountsPreferences : AppPreferencesRepository {
-  val moneda = MutableStateFlow(Moneda.COP)
-
-  override val preferences: Flow<DataOutcome<AppPreferencesState>> = moneda.map {
-    DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(it)))
-  }
-
-  override suspend fun initialize(monedaPrincipal: Moneda) = DataOutcome.Success(Unit)
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda) = DataOutcome.Success(Unit)
-
-  override suspend fun setThemeMode(themeMode: ThemeMode) = DataOutcome.Success(Unit)
-
-  override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setAppLocale(appLocale: AppLocale?) = DataOutcome.Success(Unit)
 }
 
 private fun AccountsViewModel.ready(): AccountsContent.Ready =

@@ -70,7 +70,7 @@ class ProfileViewModelTest {
   @Test
   fun accountCardFollowsTheStoredLinkAndSignOutReturnsToGuest() = runTest {
     val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), accountLinks = links)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), accountLinks = links)
     runCurrent()
     assertEquals(ProfileAccount.Google(TEST_GOOGLE_ACCOUNT.email), vm.uiState.value.account)
 
@@ -84,7 +84,7 @@ class ProfileViewModelTest {
   fun failedSignOutKeepsTheAccountAndShowsTheError() = runTest {
     val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
     links.signOutResult = { DataOutcome.Failure(DataError.Local(IllegalStateException())) }
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), accountLinks = links)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), accountLinks = links)
     runCurrent()
 
     vm.onSignOut()
@@ -98,7 +98,7 @@ class ProfileViewModelTest {
 
   @Test
   fun selectingAnotherCurrencyPersistsItAndRendersTheStoredValue() = runTest {
-    val preferences = FakePreferences(AppPreferences(Moneda.COP))
+    val preferences = FakePreferences(AppPreferences())
     val monedas = FakeMonedaPrincipalRepository(Moneda.COP)
     val vm = profileViewModel(preferences, monedaPrincipal = monedas)
     runCurrent()
@@ -110,7 +110,11 @@ class ProfileViewModelTest {
     vm.onSelectLanguage(AppLocale.EN)
     vm.onSelectCurrency(Moneda.USD)
     assertEquals(
-        ProfileSheet(ProfileSheetKind.CURRENCY, AppPreferences(Moneda.COP), isClosing = true),
+        ProfileSheet(
+            ProfileSheetKind.CURRENCY,
+            ProfileSettings(Moneda.COP, AppPreferences()),
+            isClosing = true,
+        ),
         vm.uiState.value.sheet,
     )
     assertEquals(ProfileSetting.CURRENCY, vm.uiState.value.pendingWrite)
@@ -127,8 +131,9 @@ class ProfileViewModelTest {
 
   @Test
   fun languageAndThemeSelectionsPersistOnlyRealChanges() = runTest {
-    val preferences = FakePreferences(AppPreferences(Moneda.MXN, ThemeMode.SYSTEM, AppLocale.ES))
-    val vm = profileViewModel(preferences)
+    val preferences = FakePreferences(AppPreferences(ThemeMode.SYSTEM, AppLocale.ES))
+    val vm =
+        profileViewModel(preferences, monedaPrincipal = FakeMonedaPrincipalRepository(Moneda.MXN))
     runCurrent()
     vm.onSelectTheme(ThemeMode.SYSTEM)
     vm.onOpenSheet(ProfileSheetKind.LANGUAGE)
@@ -143,12 +148,15 @@ class ProfileViewModelTest {
     vm.onSelectLanguage(null)
     runCurrent()
     assertEquals(listOf<Any?>(ThemeMode.DARK, null), preferences.writes)
-    assertEquals(AppPreferences(Moneda.MXN, ThemeMode.DARK, null), vm.uiState.value.stored)
+    assertEquals(
+        ProfileSettings(Moneda.MXN, AppPreferences(ThemeMode.DARK, null)),
+        vm.uiState.value.stored,
+    )
   }
 
   @Test
   fun pendingWriteBlocksEditsAndFailureIsShownOnTheFailedSettingOnly() = runTest {
-    val preferences = FakePreferences(AppPreferences(Moneda.COP))
+    val preferences = FakePreferences(AppPreferences())
     val pending = CompletableDeferred<DataOutcome<Unit>>()
     preferences.nextWrite = pending
     val vm = profileViewModel(preferences)
@@ -162,7 +170,7 @@ class ProfileViewModelTest {
     pending.complete(DataOutcome.Failure(DataError.Local(IllegalStateException())))
     runCurrent()
     assertEquals(ProfileSetting.THEME, vm.uiState.value.failedWrite)
-    assertEquals(ThemeMode.SYSTEM, vm.uiState.value.stored?.themeMode)
+    assertEquals(ThemeMode.SYSTEM, vm.uiState.value.stored?.device?.themeMode)
 
     assertTrue(vm.onOpenSheet(ProfileSheetKind.CURRENCY))
     vm.onSelectCurrency(Moneda.COP)
@@ -171,7 +179,7 @@ class ProfileViewModelTest {
 
   @Test
   fun errorReportsSwitchReflectsPreference() = runTest {
-    val preferences = FakePreferences(AppPreferences(Moneda.COP, errorReportsEnabled = false))
+    val preferences = FakePreferences(AppPreferences(errorReportsEnabled = false))
     val vm = profileViewModel(preferences)
     runCurrent()
     assertFalse(vm.uiState.value.errorReportsEnabled)
@@ -179,7 +187,7 @@ class ProfileViewModelTest {
 
   @Test
   fun errorReportsSwitchShowsOffUntilThePreferenceIsRead() = runTest {
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)))
+    val vm = profileViewModel(FakePreferences(AppPreferences()))
     assertEquals(ProfilePreferences.Loading, vm.uiState.value.preferences)
     assertFalse(vm.uiState.value.errorReportsEnabled)
     runCurrent()
@@ -188,7 +196,7 @@ class ProfileViewModelTest {
 
   @Test
   fun errorReportsSwitchShowsOffWhenThePreferenceCannotBeRead() = runTest {
-    val preferences = FakePreferences(AppPreferences(Moneda.COP)).apply { failNextRead = true }
+    val preferences = FakePreferences(AppPreferences()).apply { failNextRead = true }
     val vm = profileViewModel(preferences)
     runCurrent()
     assertEquals(ProfilePreferences.Unavailable, vm.uiState.value.preferences)
@@ -197,7 +205,7 @@ class ProfileViewModelTest {
 
   @Test
   fun togglingErrorReportsWritesPreference() = runTest {
-    val preferences = FakePreferences(AppPreferences(Moneda.COP))
+    val preferences = FakePreferences(AppPreferences())
     val vm = profileViewModel(preferences)
     runCurrent()
     vm.onErrorReportsChanged(true)
@@ -212,7 +220,7 @@ class ProfileViewModelTest {
 
   @Test
   fun failedErrorReportsWriteKeepsPreviousValue() = runTest {
-    val preferences = FakePreferences(AppPreferences(Moneda.COP))
+    val preferences = FakePreferences(AppPreferences())
     preferences.nextWrite =
         CompletableDeferred(DataOutcome.Failure(DataError.Local(IllegalStateException())))
     val vm = profileViewModel(preferences)
@@ -225,8 +233,9 @@ class ProfileViewModelTest {
 
   @Test
   fun readFailureClosesTheSheetAndBlocksEditsUntilRetrySucceeds() = runTest {
-    val preferences = FakePreferences(AppPreferences(Moneda.BRL))
-    val vm = profileViewModel(preferences)
+    val preferences = FakePreferences(AppPreferences())
+    val vm =
+        profileViewModel(preferences, monedaPrincipal = FakeMonedaPrincipalRepository(Moneda.BRL))
     runCurrent()
     assertTrue(vm.onOpenSheet(ProfileSheetKind.CURRENCY))
     preferences.failNextRead = true
@@ -234,7 +243,11 @@ class ProfileViewModelTest {
     runCurrent()
     assertEquals(ProfilePreferences.Unavailable, vm.uiState.value.preferences)
     assertEquals(
-        ProfileSheet(ProfileSheetKind.CURRENCY, AppPreferences(Moneda.BRL), isClosing = true),
+        ProfileSheet(
+            ProfileSheetKind.CURRENCY,
+            ProfileSettings(Moneda.BRL, AppPreferences()),
+            isClosing = true,
+        ),
         vm.uiState.value.sheet,
     )
     vm.onSheetHidden()
@@ -252,7 +265,7 @@ class ProfileViewModelTest {
   fun aMissingCurrencyIsUnavailable() = runTest {
     val vm =
         profileViewModel(
-            FakePreferences(AppPreferences(Moneda.COP)),
+            FakePreferences(AppPreferences()),
             monedaPrincipal = FakeMonedaPrincipalRepository(null),
         )
     runCurrent()
@@ -263,8 +276,7 @@ class ProfileViewModelTest {
   @Test
   fun anUnreadableCurrencyIsUnavailableUntilItCanBeRead() = runTest {
     val monedas = UnreadableMonedaPrincipal()
-    val vm =
-        profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), monedaPrincipal = monedas)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), monedaPrincipal = monedas)
     runCurrent()
     assertEquals(ProfilePreferences.Unavailable, vm.uiState.value.preferences)
     assertFalse(vm.uiState.value.canEdit)
@@ -277,8 +289,7 @@ class ProfileViewModelTest {
   @Test
   fun aFailedCurrencyWriteIsShownOnTheCurrencyAndKeepsTheStoredValue() = runTest {
     val monedas = RejectingSetMonedaPrincipal(FakeMonedaPrincipalRepository(Moneda.COP))
-    val vm =
-        profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), monedaPrincipal = monedas)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), monedaPrincipal = monedas)
     runCurrent()
     assertTrue(vm.onOpenSheet(ProfileSheetKind.CURRENCY))
     vm.onSelectCurrency(Moneda.USD)
@@ -297,7 +308,7 @@ class ProfileViewModelTest {
         )
     val vm =
         profileViewModel(
-            FakePreferences(AppPreferences(Moneda.COP)),
+            FakePreferences(AppPreferences()),
             movimientos,
             sharer,
             etiquetas,
@@ -347,7 +358,7 @@ class ProfileViewModelTest {
     transferencias.deleteAndCapture("gone")
     val vm =
         profileViewModel(
-            FakePreferences(AppPreferences(Moneda.COP)),
+            FakePreferences(AppPreferences()),
             sharer = sharer,
             cuentas = cuentas,
             transferencias = transferencias,
@@ -374,7 +385,7 @@ class ProfileViewModelTest {
     val transferencias = FakeTransferenciaRepository(cuentas)
     val vm =
         profileViewModel(
-            FakePreferences(AppPreferences(Moneda.COP)),
+            FakePreferences(AppPreferences()),
             sharer = sharer,
             cuentas = cuentas,
             transferencias = transferencias,
@@ -396,7 +407,7 @@ class ProfileViewModelTest {
 
   @Test
   fun problemReportIsOfferedWhenTheSinkCanSend() = runTest {
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), canSendReports = true)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), canSendReports = true)
     runCurrent()
 
     assertTrue(vm.uiState.value.canReportProblem)
@@ -408,7 +419,7 @@ class ProfileViewModelTest {
     val reports = FakeProblemReports()
     val vm =
         profileViewModel(
-            FakePreferences(AppPreferences(Moneda.COP)),
+            FakePreferences(AppPreferences()),
             reports = reports,
             canSendReports = false,
         )
@@ -423,7 +434,7 @@ class ProfileViewModelTest {
   @Test
   fun emptyMessageCannotBeSent() = runTest {
     val reports = FakeProblemReports()
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), reports = reports)
     runCurrent()
     vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
     runCurrent()
@@ -444,7 +455,7 @@ class ProfileViewModelTest {
   @Test
   fun overLongMessageRejected() = runTest {
     val reports = FakeProblemReports()
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), reports = reports)
     runCurrent()
     vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
     runCurrent()
@@ -463,7 +474,7 @@ class ProfileViewModelTest {
   @Test
   fun invalidEmailRejectedBlankAllowed() = runTest {
     val reports = FakeProblemReports()
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), reports = reports)
     runCurrent()
     vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
     runCurrent()
@@ -484,7 +495,7 @@ class ProfileViewModelTest {
 
   @Test
   fun invalidEmailErrorShowsOnlyAfterLeavingTheField() = runTest {
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)))
+    val vm = profileViewModel(FakePreferences(AppPreferences()))
     runCurrent()
     vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
     runCurrent()
@@ -500,7 +511,7 @@ class ProfileViewModelTest {
   @Test
   fun invalidEmailErrorShowsAfterASendAttempt() = runTest {
     val reports = FakeProblemReports()
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), reports = reports)
     runCurrent()
     vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
     runCurrent()
@@ -518,7 +529,7 @@ class ProfileViewModelTest {
   @Test
   fun sendRecordsCountAndQueuesConfirmation() = runTest {
     val reports = FakeProblemReports()
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), reports = reports)
     val effects = mutableListOf<ProfileEffect>()
     backgroundScope.launch { vm.effects.collect { effects += it } }
     runCurrent()
@@ -555,7 +566,7 @@ class ProfileViewModelTest {
   @Test
   fun blankEmailGoesOutAsNull() = runTest {
     val reports = FakeProblemReports()
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), reports = reports)
     runCurrent()
     vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
     runCurrent()
@@ -572,7 +583,7 @@ class ProfileViewModelTest {
   fun limitReachedDisablesSendAndShowsLine() = runTest {
     val reports =
         FakeProblemReports(DataOutcome.Success(ProblemReportCount(LocalDate(2026, 10, 15), 2)))
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), reports = reports)
     runCurrent()
     vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
     assertEquals(ProblemReportAvailability.CHECKING, vm.uiState.value.problemReport.availability)
@@ -594,7 +605,7 @@ class ProfileViewModelTest {
   fun yesterdaysFullCountDoesNotBlockToday() = runTest {
     val reports =
         FakeProblemReports(DataOutcome.Success(ProblemReportCount(LocalDate(2026, 10, 14), 2)))
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), reports = reports)
     runCurrent()
     vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
     runCurrent()
@@ -605,7 +616,7 @@ class ProfileViewModelTest {
   @Test
   fun unreadableCounterStillAllowsSendingAndRecordsAfterwards() = runTest {
     val reports = FakeProblemReports(DataOutcome.Failure(DataError.Local(IllegalStateException())))
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), reports = reports)
     runCurrent()
     vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
     runCurrent()
@@ -623,7 +634,7 @@ class ProfileViewModelTest {
   fun sinkFailureKeepsSheetOpenAndRecordsNothing() = runTest {
     val reports = FakeProblemReports()
     reports.sender.result = false
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), reports = reports)
     val effects = mutableListOf<ProfileEffect>()
     backgroundScope.launch { vm.effects.collect { effects += it } }
     runCurrent()
@@ -652,7 +663,7 @@ class ProfileViewModelTest {
     val reports = FakeProblemReports()
     val gate = CompletableDeferred<Boolean>()
     reports.sender.gate = gate
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)), reports = reports)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), reports = reports)
     runCurrent()
     vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
     runCurrent()
@@ -673,7 +684,7 @@ class ProfileViewModelTest {
 
   @Test
   fun reopeningTheSheetStartsWithAnEmptyForm() = runTest {
-    val vm = profileViewModel(FakePreferences(AppPreferences(Moneda.COP)))
+    val vm = profileViewModel(FakePreferences(AppPreferences()))
     runCurrent()
     vm.onOpenSheet(ProfileSheetKind.PROBLEM_REPORT)
     runCurrent()
@@ -749,8 +760,7 @@ private fun TestScope.profileViewModel(
     reports: FakeProblemReports = FakeProblemReports(),
     canSendReports: Boolean = true,
     accountLinks: FakeAccountLinkRepository = FakeAccountLinkRepository(),
-    monedaPrincipal: MonedaPrincipalRepository =
-        FakeMonedaPrincipalRepository(preferences.initialMoneda),
+    monedaPrincipal: MonedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
 ): ProfileViewModel {
   val clock =
       object : Clock {
@@ -832,9 +842,8 @@ private class RejectingSetMonedaPrincipal(private val delegate: MonedaPrincipalR
       DataOutcome.Failure(DataError.Local(IllegalStateException()))
 }
 
-private class FakePreferences(initial: AppPreferences?) : AppPreferencesRepository {
+private class FakePreferences(initial: AppPreferences) : AppPreferencesRepository {
   private val stored = MutableStateFlow(initial)
-  val initialMoneda: Moneda? = initial?.monedaPrincipal
   val writes = mutableListOf<Any?>()
   var nextWrite: CompletableDeferred<DataOutcome<Unit>>? = null
   var failNextRead = false
@@ -845,21 +854,8 @@ private class FakePreferences(initial: AppPreferences?) : AppPreferencesReposito
       emit(DataOutcome.Failure(DataError.Local(IllegalStateException())))
       return@flow
     }
-    stored.collect { value ->
-      emit(
-          DataOutcome.Success(
-              if (value == null) AppPreferencesState.Uninitialized
-              else AppPreferencesState.Ready(value)
-          )
-      )
-    }
+    stored.collect { value -> emit(DataOutcome.Success(AppPreferencesState.Ready(value))) }
   }
-
-  override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> =
-      error("The currency is written through MonedaPrincipalRepository")
 
   override suspend fun setThemeMode(themeMode: ThemeMode) =
       write(themeMode) { it.copy(themeMode = themeMode) }
@@ -876,7 +872,7 @@ private class FakePreferences(initial: AppPreferences?) : AppPreferencesReposito
   ): DataOutcome<Unit> {
     writes += value
     val outcome = nextWrite?.also { nextWrite = null }?.await() ?: DataOutcome.Success(Unit)
-    if (outcome is DataOutcome.Success) stored.value = stored.value?.let(change)
+    if (outcome is DataOutcome.Success) stored.value = change(stored.value)
     return outcome
   }
 }

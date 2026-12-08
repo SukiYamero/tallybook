@@ -36,6 +36,7 @@ import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.initialMonedaPrincipal
 import com.kurobello.tallybook.core.data.legacyMonedaPrincipal
 import com.kurobello.tallybook.core.data.maxStoredChangeStamp
+import com.kurobello.tallybook.core.data.removeLegacyMonedaPrincipal
 import com.kurobello.tallybook.core.data.seedDefaultCuenta
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import kotlinx.coroutines.CoroutineDispatcher
@@ -138,12 +139,14 @@ val repositoryModule = module {
         monedaPrincipal = get(),
         initialMoneda =
             initialMonedaPrincipal(legacyDataStore::legacyMonedaPrincipal, localeProvider),
+        removeLegacyMoneda = legacyDataStore::removeLegacyMonedaPrincipal,
         categoriaRepository = get(),
         categorySeedProvider = get(),
         cuentaSeedProvider = get(),
         seedDefaultCuenta = { database.seedDefaultCuenta(it, get(), dispatcher, failures) },
         changeClock = get(),
         storedMaxChangeStamp = { database.maxStoredChangeStamp(dispatcher, failures) },
+        failures = failures,
     )
   }
   single<SaldoRepository> {

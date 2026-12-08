@@ -14,7 +14,6 @@ import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.export.buildMovimientoCsv
 import com.kurobello.tallybook.core.model.AppLocale
-import com.kurobello.tallybook.core.model.AppPreferences
 import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
@@ -182,7 +181,7 @@ internal class ProfileViewModel(
 
   override fun onSelectLanguage(appLocale: AppLocale?) {
     val stored = selectFromSheet(ProfileSheetKind.LANGUAGE) ?: return
-    if (appLocale == stored.appLocale) return
+    if (appLocale == stored.device.appLocale) return
     write(ProfileSetting.LANGUAGE) { preferencesRepository.setAppLocale(appLocale) }
   }
 
@@ -190,7 +189,7 @@ internal class ProfileViewModel(
     val current = uiState.value
     val stored = current.stored
     if (!current.canEdit || current.sheet != null || stored == null) return
-    if (themeMode == stored.themeMode) return
+    if (themeMode == stored.device.themeMode) return
     write(ProfileSetting.THEME) { preferencesRepository.setThemeMode(themeMode) }
   }
 
@@ -198,7 +197,7 @@ internal class ProfileViewModel(
     val current = uiState.value
     val stored = current.stored
     if (!current.canEdit || current.sheet != null || stored == null) return
-    if (enabled == stored.errorReportsEnabled) return
+    if (enabled == stored.device.errorReportsEnabled) return
     write(ProfileSetting.ERROR_REPORTS) { preferencesRepository.setErrorReportsEnabled(enabled) }
   }
 
@@ -300,7 +299,7 @@ internal class ProfileViewModel(
   }
 
   /** Closes the open sheet of [kind] and returns the stored values the selection compares with. */
-  private fun selectFromSheet(kind: ProfileSheetKind): AppPreferences? {
+  private fun selectFromSheet(kind: ProfileSheetKind): ProfileSettings? {
     val current = uiState.value
     val sheet = current.sheet?.takeIf { it.kind == kind && !it.isClosing }
     if (sheet == null || !current.canEdit) return null
@@ -331,7 +330,7 @@ private fun toProfilePreferences(
   val state = (device as? DataOutcome.Success)?.data as? AppPreferencesState.Ready
   val primary = (moneda as? DataOutcome.Success)?.data
   return if (state == null || primary == null) ProfilePreferences.Unavailable
-  else ProfilePreferences.Ready(state.value.copy(monedaPrincipal = primary))
+  else ProfilePreferences.Ready(ProfileSettings(primary, state.value))
 }
 
 // An unreadable link reads as guest, as startup treats it.

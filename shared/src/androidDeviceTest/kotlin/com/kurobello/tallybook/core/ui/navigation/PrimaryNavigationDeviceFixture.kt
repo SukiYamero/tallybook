@@ -146,7 +146,7 @@ internal class PrimaryDeviceShell(monedaPrincipal: Moneda = Moneda.USD) {
               override fun currentLanguageTag() = "es-CO"
             }
           }
-          single<AppPreferencesRepository> { NavigationPreferences(monedaPrincipal) }
+          single<AppPreferencesRepository> { NavigationPreferences() }
           single<MonedaPrincipalRepository> { FakeMonedaPrincipalRepository(monedaPrincipal) }
           single<MovimientoRepository> { movimientos }
           single<ActividadRepository> { movimientos }
@@ -562,14 +562,9 @@ private val navigationStorageOrder =
         .thenByDescending { it.createdAt }
         .thenByDescending { it.id }
 
-private class NavigationPreferences(monedaPrincipal: Moneda) : AppPreferencesRepository {
+private class NavigationPreferences : AppPreferencesRepository {
   override val preferences: Flow<DataOutcome<AppPreferencesState>> =
-      MutableStateFlow(
-          DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(monedaPrincipal)))
-      )
-
-  override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
+      MutableStateFlow(DataOutcome.Success(AppPreferencesState.Ready(AppPreferences())))
 
   override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
@@ -578,9 +573,6 @@ private class NavigationPreferences(monedaPrincipal: Moneda) : AppPreferencesRep
       DataOutcome.Success(Unit)
 
   override suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
 }
 

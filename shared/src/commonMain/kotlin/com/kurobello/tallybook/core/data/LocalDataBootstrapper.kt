@@ -3,6 +3,7 @@ package com.kurobello.tallybook.core.data
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.andThen
@@ -13,12 +14,14 @@ import okio.IOException
 class LocalDataBootstrapper(
     private val monedaPrincipal: MonedaPrincipalRepository,
     private val initialMoneda: suspend () -> Moneda,
+    private val removeLegacyMoneda: suspend () -> Unit,
     private val categoriaRepository: CategoriaRepository,
     private val categorySeedProvider: CategorySeedProvider,
     private val cuentaSeedProvider: CuentaSeedProvider,
     private val seedDefaultCuenta: suspend (Cuenta) -> DataOutcome<Unit>,
     private val changeClock: ChangeClock,
     private val storedMaxChangeStamp: suspend () -> DataOutcome<ChangeStamp?>,
+    private val failures: DataFailureReporter = DataFailureReporter.None,
 ) {
   suspend fun initialize(): DataOutcome<Unit> {
     return initializeMonedaPrincipal()
@@ -30,10 +33,22 @@ class LocalDataBootstrapper(
   // The legacy DataStore read is the only part of the initial value that can throw.
   private suspend fun initializeMonedaPrincipal(): DataOutcome<Unit> =
       try {
-        monedaPrincipal.initialize(initialMoneda)
+        monedaPrincipal.initialize(initialMoneda).also {
+          if (it is DataOutcome.Success) dropLegacyMoneda()
+        }
       } catch (error: IOException) {
         DataOutcome.Failure(DataError.Local(error))
       }
+
+  // Only after the dataset holds the currency, so a failed removal is retried by the next bootstrap
+  // without losing the value; it never blocks startup.
+  private suspend fun dropLegacyMoneda() {
+    try {
+      removeLegacyMoneda()
+    } catch (error: IOException) {
+      failures.onFailure(DataOperation.PREFERENCES_REMOVE_LEGACY_MONEDA_PRINCIPAL, error)
+    }
+  }
 
   // The stored primary currency, not the device region: an existing install may differ from it.
   private suspend fun seedPrimaryCash(): DataOutcome<Unit> =

@@ -54,8 +54,6 @@ import com.kurobello.tallybook.core.data.seedDefaultCuenta
 import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
 import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.TallybookDatabase
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.CategoryIcon
 import com.kurobello.tallybook.core.model.CategoryTint
@@ -408,7 +406,7 @@ class HistoryIntegrationTest {
         )
     private val monedaPrincipal =
         MonedaPrincipalRepositoryImpl(database, fixture.dispatcher, TestChangeClock())
-    private val preferences = AppPreferencesRepositoryImpl(factory.create(), monedaPrincipal)
+    private val preferences = AppPreferencesRepositoryImpl(factory.create())
     val categorias =
         CategoriaRepositoryImpl(
             database,
@@ -494,6 +492,7 @@ class HistoryIntegrationTest {
           LocalDataBootstrapper(
               monedaPrincipal,
               { Moneda.COP },
+              {},
               categorias,
               CategorySeedProvider { it.key },
               CuentaSeedProvider(fixture.clock) { it.key },
@@ -503,8 +502,8 @@ class HistoryIntegrationTest {
           )
       assertEquals(DataOutcome.Success(Unit), bootstrap.initialize())
       assertEquals(
-          DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.COP))),
-          preferences.preferences.first(),
+          DataOutcome.Success<Moneda?>(Moneda.COP),
+          monedaPrincipal.monedaPrincipal.first(),
       )
       assertEquals(59, assertSuccess(categorias.getAll()).size)
       history.onPresentationChanged("Unknown category")
