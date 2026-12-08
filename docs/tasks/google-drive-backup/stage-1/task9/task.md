@@ -54,3 +54,18 @@ Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compi
 Xiaomi (confirm the single device first): install over the existing app; run the stage-1 smoke in
 [tasks.md](../tasks.md#exit) including rotation with a draft open; `tallybook.db` unchanged, no
 `no_backup/tallybook-*.db` yet.
+
+## As built
+
+- `attachShell(key)` returns `Boolean`: it counts first and then checks that the key is the `Open`
+  session, so a close that already published `Closing` either sees the count or the shell is refused
+  (a refused attach leaves nothing to release). `DatasetSessionShell` attaches in a `RememberObserver`
+  during composition, before anything resolves from the scope; the observer releases on forget or
+  abandon.
+- `AppDisplayViewModel` takes `Lazy<CategoriaRepository>` and the locale localization effect runs inside
+  the shell: global repositories resolve their database from the scope being opened, so none may be
+  created before `open`.
+- `AppStartupViewModel` reuses an already open guest session (a new Activity over a live process) and
+  derives `Ready(sessionKey)` from `controller.active`, so a bump re-keys the shell.
+- Bridge to remove in task12: `databaseModule`'s `single<TallybookDatabase>` resolving
+  `ActiveDatasetController.currentScope()`.

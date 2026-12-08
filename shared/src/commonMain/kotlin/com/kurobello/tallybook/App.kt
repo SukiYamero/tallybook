@@ -14,12 +14,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.core.ui.auth.GoogleAccessHost
 import com.kurobello.tallybook.core.ui.component.TallybookLoadingState
 import com.kurobello.tallybook.core.ui.component.TallybookRotateNotice
 import com.kurobello.tallybook.core.ui.component.TallybookViewportOverlayHost
+import com.kurobello.tallybook.core.ui.dataset.DatasetSessionShell
 import com.kurobello.tallybook.core.ui.locale.ProvideAppLocale
 import com.kurobello.tallybook.core.ui.navigation.Destination
 import com.kurobello.tallybook.core.ui.navigation.Home
@@ -55,7 +57,6 @@ fun App(
   val currentOnThemeModeChanged by rememberUpdatedState(onThemeModeChanged)
   LaunchedEffect(resolved.themeMode) { currentOnThemeModeChanged(resolved.themeMode) }
   ProvideAppLocale(resolved.appLocale?.languageTag) {
-    LaunchedEffect(resolved.appLocale) { display.onLocaleApplied() }
     TallybookTheme(darkTheme = resolved.themeMode.isDark(isSystemInDarkTheme())) {
       TallybookViewportOverlayHost {
         val viewModel: AppStartupViewModel = koinViewModel()
@@ -65,6 +66,7 @@ fun App(
             launchMode = launchMode,
             developmentToolsEnabled = developmentToolsEnabled,
             onRetry = viewModel::onRetry,
+            sessionEffects = { LaunchedEffect(resolved.appLocale) { display.onLocaleApplied() } },
         )
         TallybookRotateNotice()
       }
@@ -85,18 +87,27 @@ private fun AppStartupContent(
     launchMode: AppLaunchMode,
     developmentToolsEnabled: Boolean,
     onRetry: () -> Unit,
+    sessionEffects: @Composable () -> Unit,
 ) {
   val reporting: ErrorReporting = koinInject()
+  val datasets: ActiveDatasetController = koinInject()
   when (uiState) {
     AppStartupUiState.Initializing -> StartupLoading()
     AppStartupUiState.Onboarding ->
         OnboardingRoute(entry = OnboardingEntry.FirstLaunch, onFinished = {})
-    AppStartupUiState.Ready ->
-        TallybookNavHost(
-            startDestination = startDestinationFor(launchMode),
-            developmentToolsEnabled = developmentToolsEnabled,
-            onNavigated = reporting::navigated,
-        )
+    is AppStartupUiState.Ready ->
+        DatasetSessionShell(
+            controller = datasets,
+            sessionKey = uiState.sessionKey,
+            loading = { StartupLoading() },
+        ) {
+          sessionEffects()
+          TallybookNavHost(
+              startDestination = startDestinationFor(launchMode),
+              developmentToolsEnabled = developmentToolsEnabled,
+              onNavigated = reporting::navigated,
+          )
+        }
     AppStartupUiState.Error -> StartupError(onRetry)
   }
 }

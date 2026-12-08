@@ -41,13 +41,13 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 internal val viewModelModule = module {
-  viewModel { AppStartupViewModel(bootstrapper = get(), accountLinks = get()) }
+  viewModel { AppStartupViewModel(datasets = get(), accountLinks = get()) }
   viewModel { DriveProbeViewModel(accountLinks = get(), runner = get()) }
   viewModel { parameters -> OnboardingViewModel(entry = parameters.get(), accountLinks = get()) }
   viewModel {
     AppDisplayViewModel(
         preferencesRepository = get(),
-        categoriaRepository = get(),
+        categoriaRepository = inject(),
         categorySeedProvider = get(),
     )
   }

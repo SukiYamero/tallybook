@@ -25,7 +25,13 @@ class AppDisplayViewModelTest {
   @Test
   fun settingsStayUnresolvedUntilReadAndFallBackToDeviceDefaults() = runTest {
     val preferences = DisplayPreferences()
-    val vm = AppDisplayViewModel(preferences, DisplayCategorias(), seedProvider(), backgroundScope)
+    val vm =
+        AppDisplayViewModel(
+            preferences,
+            lazyOf(DisplayCategorias()),
+            seedProvider(),
+            backgroundScope,
+        )
     runCurrent()
     assertNull(vm.settings.value)
 
@@ -47,7 +53,13 @@ class AppDisplayViewModelTest {
   @Test
   fun appliedLocaleRelocalizesSeededCategoryNames() = runTest {
     val categorias = DisplayCategorias()
-    val vm = AppDisplayViewModel(DisplayPreferences(), categorias, seedProvider(), backgroundScope)
+    val vm =
+        AppDisplayViewModel(
+            DisplayPreferences(),
+            lazyOf(categorias),
+            seedProvider(),
+            backgroundScope,
+        )
     vm.onLocaleApplied()
     runCurrent()
     val localized = categorias.localized.single()
