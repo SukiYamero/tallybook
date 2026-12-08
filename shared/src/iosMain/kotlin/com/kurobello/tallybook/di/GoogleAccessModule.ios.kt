@@ -4,6 +4,7 @@ import com.kurobello.tallybook.core.data.auth.DriveAccessVerifier
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.network.google.DriveProbeRunner
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
@@ -12,5 +13,8 @@ internal actual val googleAccessModule: Module = module {
   single<GoogleAccessClient> { GoogleAccessClient.Unsupported }
   single<DriveAccessVerifier> {
     DriveAccessVerifier { _, _ -> GoogleAccessResult.Failure(GoogleAccessError.Unavailable) }
+  }
+  single<DriveProbeRunner> {
+    DriveProbeRunner { GoogleAccessResult.Failure(GoogleAccessError.Unavailable) }
   }
 }
