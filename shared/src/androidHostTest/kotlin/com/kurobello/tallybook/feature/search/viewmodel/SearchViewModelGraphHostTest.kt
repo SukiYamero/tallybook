@@ -44,6 +44,8 @@ import com.kurobello.tallybook.core.model.Movimiento
 import com.kurobello.tallybook.core.model.SearchTipo
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.datasetScopeModule
+import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
 import java.sql.Driver
 import java.sql.DriverManager
@@ -116,6 +118,7 @@ internal class SearchViewModelGraphHostTest {
     val context = koinApplication {
       modules(
           viewModelModule,
+          datasetScopeModule,
           module {
             single<AppPreferencesRepository> { preferences }
             single<MonedaPrincipalRepository> { monedaPrincipal }
@@ -187,7 +190,7 @@ private fun KoinApplication.search(owner: SearchRegistryOwner): SearchViewModel 
         vmClass = SearchViewModel::class,
         viewModelStore = owner.viewModelStore,
         extras = defaultExtras(owner.viewModelOwner),
-        scope = koin.scopeRegistry.rootScope,
+        scope = koin.testDatasetScope(),
         parameters = { parametersOf("Sin categoría") },
     )
 

@@ -26,3 +26,16 @@ still global (scope resolution falls back to the root), so the app stays runnabl
 
 Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`;
 quick Xiaomi pass over each primary destination and one secondary screen per feature.
+
+## As built
+
+- Scoped: every shell ViewModel, including `DriveProbeViewModel`, `ManagementFeedbackViewModel` and
+  the quick-create `QuickCategoryViewModel`/`QuickCuentaViewModel`. Global: `AppStartupViewModel`,
+  `AppDisplayViewModel` and `OnboardingViewModel` (its route also renders before any session opens,
+  where `LocalDatasetScope` has no value; it only needs the account link).
+- `koinViewModel(…, scope = LocalDatasetScope.current)` and `ScopeDSL.viewModel` (both in
+  `org.koin.core.module.dsl`) confirmed by `javap` on Koin 4.2.2.
+- `DatasetScopeTest` opens the guest through the controller and resolves each scoped ViewModel in
+  that scope (it must not resolve from the root). Host harnesses that build a `koinApplication`
+  now include `datasetScopeModule` and provide `LocalDatasetScope` (`KoinDatasetContext`) or resolve
+  with `testDatasetScope()`.

@@ -70,7 +70,9 @@ import com.kurobello.tallybook.core.model.MovimientoSummary
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.ui.state.RetainedLoadState
 import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.datasetScopeModule
 import com.kurobello.tallybook.di.entryModule
+import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
 import com.kurobello.tallybook.feature.history.ui.HistoryMovimientoRowUi
 import com.kurobello.tallybook.feature.history.ui.HistoryRowUi
@@ -448,6 +450,7 @@ class HistoryIntegrationTest {
       context = koinApplication {
         modules(
             viewModelModule,
+            datasetScopeModule,
             entryModule,
             module {
               single<DeviceLocaleProvider> {
@@ -521,7 +524,7 @@ class HistoryIntegrationTest {
           T::class,
           owner.viewModelStore,
           extras = defaultExtras(owner.viewModelOwner),
-          scope = context.koin.scopeRegistry.rootScope,
+          scope = context.koin.testDatasetScope(),
           parameters = { parametersOf("Unknown category") },
       )
     }

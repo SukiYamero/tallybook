@@ -27,6 +27,7 @@ import com.kurobello.tallybook.core.ui.navigation.PrimaryDeviceShell
 import com.kurobello.tallybook.core.ui.navigation.TallybookNavHost
 import com.kurobello.tallybook.core.ui.testing.closeSoftKeyboard
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import com.kurobello.tallybook.di.KoinDatasetContext
 import com.kurobello.tallybook.feature.transfers.viewmodel.TransferDraftState
 import com.kurobello.tallybook.feature.transfers.viewmodel.TransferEntry
 import com.kurobello.tallybook.feature.transfers.viewmodel.TransferFormActions
@@ -38,7 +39,6 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.junit.Rule
 import org.junit.Test
-import org.koin.compose.KoinIsolatedContext
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.account_transfer
 import tallybook.shared.generated.resources.accounts_recent_transfers
@@ -93,7 +93,7 @@ internal class TransferFormTest {
     fixture.cuentas.cuentas.value += NEQUI
     composeRule.setContent {
       val owner = fixture.owner.value
-      KoinIsolatedContext(fixture.context) {
+      KoinDatasetContext(fixture.context) {
         CompositionLocalProvider(
             LocalLifecycleOwner provides owner,
             LocalViewModelStoreOwner provides owner.viewModelOwner,

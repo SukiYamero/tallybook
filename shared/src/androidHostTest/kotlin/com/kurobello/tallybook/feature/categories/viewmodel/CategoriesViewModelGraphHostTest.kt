@@ -27,7 +27,9 @@ import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.Movimiento
 import com.kurobello.tallybook.core.model.TipoMovimiento
+import com.kurobello.tallybook.di.datasetScopeModule
 import com.kurobello.tallybook.di.entryModule
+import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
 import java.sql.Driver
 import java.sql.DriverManager
@@ -89,6 +91,7 @@ internal class CategoriesViewModelGraphHostTest {
     val context = koinApplication {
       modules(
           viewModelModule,
+          datasetScopeModule,
           entryModule,
           module {
             single<AppPreferencesRepository> { preferences }
@@ -109,7 +112,7 @@ internal class CategoriesViewModelGraphHostTest {
               vmClass = CategoriesViewModel::class,
               viewModelStore = owner.viewModelStore,
               extras = defaultExtras(owner),
-              scope = context.koin.scopeRegistry.rootScope,
+              scope = context.koin.testDatasetScope(),
           )
       runCurrent()
       assertEquals(

@@ -22,6 +22,7 @@ import com.kurobello.tallybook.core.ui.component.TallybookScreenSnackbar
 import com.kurobello.tallybook.core.ui.component.TallybookSnackbarDuration
 import com.kurobello.tallybook.core.ui.component.TallybookSnackbarMessage
 import com.kurobello.tallybook.core.ui.component.TallybookSnackbarStatus
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.navigation.DestinationModalController
 import com.kurobello.tallybook.core.ui.navigation.PrimaryModalCoordinator
 import com.kurobello.tallybook.feature.tags.viewmodel.TagSheetRequest
@@ -47,7 +48,7 @@ internal fun TagsRoute(
     onShowTag: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-  val viewModel: TagsViewModel = koinViewModel()
+  val viewModel: TagsViewModel = koinViewModel(scope = LocalDatasetScope.current)
   val state = viewModel.uiState.collectAsStateWithLifecycle()
   val uiState by state
   val controller = remember(viewModel, state) { TagSheetController(viewModel, state) }

@@ -47,6 +47,8 @@ import com.kurobello.tallybook.core.model.MovimientoSummary
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.ui.state.RetainedLoadState
 import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.datasetScopeModule
+import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
 import com.kurobello.tallybook.feature.history.ui.HistoryMovimientoRowUi
 import java.sql.Driver
@@ -123,6 +125,7 @@ internal class HistoryViewModelGraphHostTest {
         val context = koinApplication {
           modules(
               viewModelModule,
+              datasetScopeModule,
               module {
                 single<AppPreferencesRepository> { preferences }
                 single<MonedaPrincipalRepository> { monedaPrincipal }
@@ -277,7 +280,7 @@ private fun KoinApplication.history(owner: HistoryRegistryOwner): HistoryViewMod
         vmClass = HistoryViewModel::class,
         viewModelStore = owner.viewModelStore,
         extras = defaultExtras(owner.viewModelOwner),
-        scope = koin.scopeRegistry.rootScope,
+        scope = koin.testDatasetScope(),
         parameters = { parametersOf("Sin categoría") },
     )
 

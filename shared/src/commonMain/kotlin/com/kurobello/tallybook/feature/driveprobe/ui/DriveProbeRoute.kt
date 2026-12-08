@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kurobello.tallybook.core.network.google.DriveProbeResult
 import com.kurobello.tallybook.core.ui.component.TallybookButton
 import com.kurobello.tallybook.core.ui.component.TallybookText
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.layout.TallybookScreenFrame
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import com.kurobello.tallybook.feature.driveprobe.viewmodel.DriveProbeActions
@@ -23,7 +24,7 @@ import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
 internal fun DriveProbeRoute(modifier: Modifier = Modifier) {
-  val viewModel: DriveProbeViewModel = koinViewModel()
+  val viewModel: DriveProbeViewModel = koinViewModel(scope = LocalDatasetScope.current)
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   DriveProbeScreen(uiState = uiState, actions = viewModel, modifier = modifier)
 }

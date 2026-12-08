@@ -33,6 +33,8 @@ import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.Movimiento
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
+import com.kurobello.tallybook.di.datasetScopeModule
+import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
 import java.sql.Driver
 import java.sql.DriverManager
@@ -103,6 +105,7 @@ internal class AccountsViewModelGraphHostTest {
         val context = koinApplication {
           modules(
               viewModelModule,
+              datasetScopeModule,
               module {
                 single<AppPreferencesRepository> { preferences }
                 single<MonedaPrincipalRepository> { monedaPrincipal }
@@ -138,7 +141,7 @@ internal class AccountsViewModelGraphHostTest {
                   vmClass = AccountsViewModel::class,
                   viewModelStore = owner.viewModelStore,
                   extras = defaultExtras(owner),
-                  scope = context.koin.scopeRegistry.rootScope,
+                  scope = context.koin.testDatasetScope(),
               )
           runCurrent()
           assertEquals(listOf(Money(0, Moneda.COP)), vm.ready().totals)

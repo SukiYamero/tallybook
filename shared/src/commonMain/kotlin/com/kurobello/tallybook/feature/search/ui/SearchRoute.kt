@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.navigation.DestinationModalController
 import com.kurobello.tallybook.core.ui.navigation.PrimaryModalCoordinator
 import com.kurobello.tallybook.feature.search.viewmodel.SearchActions
@@ -57,7 +58,8 @@ internal fun SearchRoute(
 ) {
   val label = stringResource(Res.string.unknown_category)
   val locale = LocalLocale.current.toLanguageTag()
-  val viewModel: SearchViewModel = koinViewModel { parametersOf(label) }
+  val viewModel: SearchViewModel =
+      koinViewModel(scope = LocalDatasetScope.current) { parametersOf(label) }
   val state = rememberSearchRouteState(viewModel, label, locale)
   val list = rememberLazyListState()
   val fieldFocus = remember { FocusRequester() }

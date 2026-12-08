@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
 import com.kurobello.tallybook.feature.transfers.viewmodel.ManageTransferenciaViewModel
 import com.kurobello.tallybook.feature.transfers.viewmodel.TransferEntry
@@ -25,7 +26,9 @@ internal fun rememberManageTransferenciaViewModel(
     feedback: ManagementFeedbackQueue,
 ): ManageTransferenciaViewModel {
   val viewModel: ManageTransferenciaViewModel =
-      koinViewModel(viewModelStoreOwner = owner) { parametersOf(feedback) }
+      koinViewModel(viewModelStoreOwner = owner, scope = LocalDatasetScope.current) {
+        parametersOf(feedback)
+      }
   val state = viewModel.uiState.collectAsStateWithLifecycle()
   val controller = remember(viewModel, state) { ManageTransferenciaController(viewModel, state) }
   DisposableEffect(modals, controller) {

@@ -12,6 +12,7 @@ import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.ui.account.TransferenciaRowContent
 import com.kurobello.tallybook.core.ui.component.TallybookSectionHeading
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.date.fullCivilDate
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import com.kurobello.tallybook.feature.transfers.viewmodel.RecentTransferencia
@@ -28,7 +29,7 @@ import tallybook.shared.generated.resources.transfer_with_moneda
 /** The Accounts screen's trailing list items; [onOpen] reopens a transfer in its sheet. */
 @Composable
 internal fun recentTransferenciasContent(onOpen: (id: String) -> Unit): LazyListScope.() -> Unit {
-  val viewModel: RecentTransferenciasViewModel = koinViewModel()
+  val viewModel: RecentTransferenciasViewModel = koinViewModel(scope = LocalDatasetScope.current)
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   return { recentTransferencias(state, onOpen) }
 }

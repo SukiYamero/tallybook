@@ -25,6 +25,7 @@ import com.kurobello.tallybook.core.ui.component.TallybookScreenSnackbar
 import com.kurobello.tallybook.core.ui.component.TallybookSnackbarDuration
 import com.kurobello.tallybook.core.ui.component.TallybookSnackbarMessage
 import com.kurobello.tallybook.core.ui.component.TallybookSnackbarStatus
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.navigation.DestinationModalController
 import com.kurobello.tallybook.core.ui.navigation.PrimaryModalCoordinator
 import com.kurobello.tallybook.feature.accounts.viewmodel.AccountSheetRequest
@@ -60,7 +61,7 @@ internal fun AccountsRoute(
     onViewMovements: ((cuentaId: String, moneda: Moneda) -> Unit)? = null,
     trailingContent: LazyListScope.() -> Unit = {},
 ) {
-  val viewModel: AccountsViewModel = koinViewModel()
+  val viewModel: AccountsViewModel = koinViewModel(scope = LocalDatasetScope.current)
   val state = viewModel.uiState.collectAsStateWithLifecycle()
   val uiState by state
   val controller = remember(viewModel, state) { AccountSheetController(viewModel, state) }
