@@ -132,14 +132,25 @@ internal class AndroidGoogleAccessClient(
         }
       }
 
+  override suspend fun clearToken(grant: DriveAccessGrant): GoogleAccessResult<Unit> =
+      withContext(mainDispatcher) {
+        try {
+          val request = ClearTokenRequest.builder().setToken(grant.accessToken).build()
+          authorization.clearToken(request).await()
+          if (issuedToken == grant.accessToken) issuedToken = null
+          GoogleAccessResult.Success(Unit)
+        } catch (error: ApiException) {
+          GoogleAccessResult.Failure(googleApiError(error.statusCode))
+        }
+      }
+
   private suspend fun resolve(result: AuthorizationResult): AuthorizationResult {
     if (!result.hasResolution()) return result
     val intent = result.pendingIntent ?: throw NativeInvalidResponse()
     val pending = CompletableDeferred<Intent?>()
     pendingAuthorization = pending
-    if (!launchConsent(IntentSenderRequest.Builder(intent.intentSender).build())) {
-      throw NativeUnavailable()
-    }
+    val request = IntentSenderRequest.Builder(intent.intentSender).build()
+    if (!launchConsent(presentableHost()?.launch, request)) throw NativeUnavailable()
     val data =
         try {
           pending.await()
@@ -147,18 +158,6 @@ internal class AndroidGoogleAccessClient(
           if (pendingAuthorization === pending) pendingAuthorization = null
         }
     return authorization.getAuthorizationResultFromIntent(data)
-  }
-
-  private fun launchConsent(request: IntentSenderRequest): Boolean {
-    val launch = presentableHost()?.launch ?: return false
-    return try {
-      launch(request)
-      true
-    } catch (_: ActivityNotFoundException) {
-      false
-    } catch (_: IllegalStateException) {
-      false
-    }
   }
 
   private suspend fun <T> guarded(
@@ -210,6 +209,21 @@ private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { conti
     if (continuation.isActive) continuation.resumeWithException(error)
   }
   addOnCanceledListener { continuation.cancel() }
+}
+
+private fun launchConsent(
+    launch: ((IntentSenderRequest) -> Unit)?,
+    request: IntentSenderRequest,
+): Boolean {
+  if (launch == null) return false
+  return try {
+    launch(request)
+    true
+  } catch (_: ActivityNotFoundException) {
+    false
+  } catch (_: IllegalStateException) {
+    false
+  }
 }
 
 private fun googleApiError(status: Int): GoogleAccessError =

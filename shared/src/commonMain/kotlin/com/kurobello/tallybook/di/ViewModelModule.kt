@@ -10,6 +10,7 @@ import com.kurobello.tallybook.feature.accounts.viewmodel.QuickCuentaViewModel
 import com.kurobello.tallybook.feature.budgets.viewmodel.BudgetsViewModel
 import com.kurobello.tallybook.feature.categories.viewmodel.CategoriesViewModel
 import com.kurobello.tallybook.feature.categories.viewmodel.QuickCategoryViewModel
+import com.kurobello.tallybook.feature.driveprobe.viewmodel.DriveProbeViewModel
 import com.kurobello.tallybook.feature.history.viewmodel.HistoryDateProvider
 import com.kurobello.tallybook.feature.history.viewmodel.HistoryRepositories
 import com.kurobello.tallybook.feature.history.viewmodel.HistoryViewModel
@@ -41,6 +42,7 @@ import org.koin.dsl.module
 
 internal val viewModelModule = module {
   viewModel { AppStartupViewModel(bootstrapper = get(), accountLinks = get()) }
+  viewModel { DriveProbeViewModel(accountLinks = get(), runner = get()) }
   viewModel { parameters -> OnboardingViewModel(entry = parameters.get(), accountLinks = get()) }
   viewModel {
     AppDisplayViewModel(
