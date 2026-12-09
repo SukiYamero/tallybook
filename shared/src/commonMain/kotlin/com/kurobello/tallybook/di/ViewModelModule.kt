@@ -7,6 +7,8 @@ import com.kurobello.tallybook.feature.association.viewmodel.DatasetAssociationG
 import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingViewModel
 import com.kurobello.tallybook.feature.sync.viewmodel.BackupsMissingViewModel
 import com.kurobello.tallybook.feature.sync.viewmodel.SessionBackupsMissingGateway
+import com.kurobello.tallybook.feature.sync.viewmodel.SessionWholeCopyChoiceGateway
+import com.kurobello.tallybook.feature.sync.viewmodel.WholeCopyChoiceViewModel
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
@@ -27,6 +29,12 @@ internal val viewModelModule = module {
                 transitions = get(),
                 erasure = get(),
             ),
+        foreground = get(),
+    )
+  }
+  viewModel {
+    WholeCopyChoiceViewModel(
+        gateway = SessionWholeCopyChoiceGateway(datasets = get(), transitions = get()),
         foreground = get(),
     )
   }

@@ -15,6 +15,7 @@ val appModules =
         appInfoModule,
         reportingModule,
         databaseDriverModule,
+        protectedCopyModule,
         repositoryModule,
         syncHooksModule,
         syncScopeModule,

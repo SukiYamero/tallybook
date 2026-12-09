@@ -12,6 +12,6 @@
     <string name="dataset_failed_join_title">We couldn’t join your data</string>
     <string name="dataset_working_converge">Combining your Drive data. What you recorded is still saved on this phone.</string>
     <string name="dataset_failed_converge_title">We couldn’t combine your Drive data</string>
-    <string name="dataset_working_whole_copy">Switching to the Drive copy. Your previous copy stays saved inside the app.</string>
-    <string name="dataset_failed_whole_copy_title">We couldn’t switch to the Drive copy</string>
+    <string name="dataset_working_whole_copy">Applying your choice. Your data stays safe in the meantime.</string>
+    <string name="dataset_failed_whole_copy_title">We couldn’t apply your choice</string>
 </resources>

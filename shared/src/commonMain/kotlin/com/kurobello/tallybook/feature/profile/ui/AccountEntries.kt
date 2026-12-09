@@ -7,24 +7,29 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kurobello.tallybook.feature.association.ui.LocalAssociationOfferEntry
 import com.kurobello.tallybook.feature.sync.ui.LocalBackupsMissingEntry
+import com.kurobello.tallybook.feature.sync.ui.LocalWholeCopyChoiceEntry
 
 /** The sheets other features own that Profile can reopen; `null` while there is nothing to open. */
 @Immutable
 internal class AccountEntries(
     val backupsMissing: (() -> Unit)? = null,
     val association: (() -> Unit)? = null,
+    val choice: (() -> Unit)? = null,
 )
 
 @Composable
 internal fun rememberAccountEntries(): AccountEntries {
   val missing = LocalBackupsMissingEntry.current
   val offer = LocalAssociationOfferEntry.current
+  val choice = LocalWholeCopyChoiceEntry.current
   val missingAvailable by missing.isAvailable.collectAsStateWithLifecycle()
   val offerAvailable by offer.offerAvailable.collectAsStateWithLifecycle()
-  return remember(missing, offer, missingAvailable, offerAvailable) {
+  val choiceAvailable by choice.isAvailable.collectAsStateWithLifecycle()
+  return remember(missing, offer, choice, missingAvailable, offerAvailable, choiceAvailable) {
     AccountEntries(
         backupsMissing = missing::onOpen.takeIf { missingAvailable },
         association = offer::onOpenOffer.takeIf { offerAvailable },
+        choice = choice::onOpen.takeIf { choiceAvailable },
     )
   }
 }

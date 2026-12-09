@@ -165,6 +165,7 @@ private fun BackupActionButton(
         BackupAction.FREE_UP_SPACE -> actions::onFreeUpSpace
         BackupAction.OPEN_STORE -> actions::onOpenStore
         BackupAction.SHOW_BACKUPS_MISSING -> entries.backupsMissing ?: return
+        BackupAction.SHOW_CHOICE -> entries.choice ?: return
       }
   val label =
       if (action == BackupAction.RECONNECT && backup.isReconnecting) {

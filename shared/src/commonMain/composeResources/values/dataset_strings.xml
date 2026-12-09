@@ -12,6 +12,6 @@
     <string name="dataset_failed_join_title">No pudimos unir tus datos</string>
     <string name="dataset_working_converge">Uniendo tus datos de Drive. Lo que registraste sigue guardado en este teléfono.</string>
     <string name="dataset_failed_converge_title">No pudimos unir tus datos de Drive</string>
-    <string name="dataset_working_whole_copy">Cambiando a la copia de Drive. La copia anterior queda guardada dentro de la app.</string>
-    <string name="dataset_failed_whole_copy_title">No pudimos cambiar a la copia de Drive</string>
+    <string name="dataset_working_whole_copy">Aplicando tu elección. Tus datos están a salvo mientras tanto.</string>
+    <string name="dataset_failed_whole_copy_title">No pudimos aplicar tu elección</string>
 </resources>

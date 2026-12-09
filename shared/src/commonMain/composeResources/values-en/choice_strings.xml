@@ -1,0 +1,45 @@
+<resources>
+    <string name="choice_title">Your data doesn’t match what’s in Drive</string>
+    <string name="choice_body">One copy in Drive can’t be read. Choose which one to keep.</string>
+    <string name="choice_loading">Comparing your copies</string>
+    <string name="choice_card_this_phone">This phone</string>
+    <string name="choice_card_drive">Drive</string>
+    <string name="choice_card_drive_unreadable">No copy in Drive can be read</string>
+    <string name="choice_card_age_now">Updated just now</string>
+    <plurals name="choice_card_age_minutes">
+        <item quantity="one">Updated %1$d minute ago</item>
+        <item quantity="other">Updated %1$d minutes ago</item>
+    </plurals>
+    <plurals name="choice_card_age_hours">
+        <item quantity="one">Updated %1$d hour ago</item>
+        <item quantity="other">Updated %1$d hours ago</item>
+    </plurals>
+    <plurals name="choice_card_age_days">
+        <item quantity="one">Updated %1$d day ago</item>
+        <item quantity="other">Updated %1$d days ago</item>
+    </plurals>
+    <plurals name="choice_count_movimientos">
+        <item quantity="one">%1$d movement</item>
+        <item quantity="other">%1$d movements</item>
+    </plurals>
+    <plurals name="choice_count_cuentas">
+        <item quantity="one">%1$d account</item>
+        <item quantity="other">%1$d accounts</item>
+    </plurals>
+    <plurals name="choice_count_categorias">
+        <item quantity="one">%1$d category</item>
+        <item quantity="other">%1$d categories</item>
+    </plurals>
+    <string name="choice_card_currencies">Currencies: %1$s</string>
+    <string name="choice_card_device">Device %1$s</string>
+    <string name="choice_keep">Keep this phone’s copy</string>
+    <string name="choice_use_drive">Use the Drive copy</string>
+    <string name="choice_not_now">Not now</string>
+    <string name="choice_confirm_title">Use the Drive copy?</string>
+    <string name="choice_confirm_body">This phone’s data will be replaced with what’s in Drive. Your current copy stays saved inside the app, but you won’t be able to open or recover it yourself.</string>
+    <string name="choice_problem_cannot_protect">We couldn’t save this phone’s internal copy, so nothing was changed.</string>
+    <string name="choice_problem_drive_unreadable">We couldn’t read the Drive copy and nothing was changed. Try again.</string>
+    <string name="choice_problem_failed">We couldn’t complete your choice and nothing was changed. Try again.</string>
+    <string name="choice_problem_unavailable">This choice is no longer available and nothing was changed.</string>
+    <string name="choice_profile_action">Choose a copy</string>
+</resources>
