@@ -46,7 +46,7 @@ private fun recordOf(
     dataset: Dataset.Google,
     claim: GuestClaim = GuestClaim.None,
     erasePending: Boolean = false,
-) = RetainedRecord(dataset, claim, googleErasePending = erasePending)
+) = RetainedRecord(dataset, claim, googleErasePending = TEST_ERASE_PLAN.takeIf { erasePending })
 
 private fun stateOf(vararg records: RetainedRecord) = RetainedState(records.toList())
 

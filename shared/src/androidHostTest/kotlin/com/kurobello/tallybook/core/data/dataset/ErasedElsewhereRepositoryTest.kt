@@ -93,7 +93,7 @@ class ErasedElsewhereRepositoryTest {
     withDeviceStore { store ->
       val repository = RetainedDatasetRepositoryImpl(store)
       repository.retain(a, false)
-      repository.markGoogleErasePending(a.subject)
+      repository.markGoogleErasePending(a.subject, TEST_ERASE_PLAN)
       val before = store.data.first()
 
       val marked = repository.markErasedElsewhere(a.subject, setOf(a.id), null)
@@ -151,7 +151,7 @@ class ErasedElsewhereRepositoryTest {
       repository.markErasedElsewhere(a.subject, setOf(a.id), null)
       val before = store.data.first()
 
-      val marked = repository.markGoogleErasePending(a.subject)
+      val marked = repository.markGoogleErasePending(a.subject, TEST_ERASE_PLAN)
 
       assertIs<DataError.ErasePendingException>(assertIs<DataOutcome.Failure>(marked).error)
       assertEquals(before, store.data.first())
@@ -306,7 +306,7 @@ class ErasedElsewhereRepositoryTest {
       val repository = RetainedDatasetRepositoryImpl(store)
       repository.retain(a, false)
       repository.retain(b, false)
-      repository.markGoogleErasePending(a.subject)
+      repository.markGoogleErasePending(a.subject, TEST_ERASE_PLAN)
 
       repository.clear(b.subject, ClearAuthority.LocalErase)
       repository.clear(a.subject, ClearAuthority.ErasureCompleted)

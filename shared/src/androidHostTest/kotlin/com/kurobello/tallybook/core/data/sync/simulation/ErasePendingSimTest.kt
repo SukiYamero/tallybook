@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.dataset.GuestEraser
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.StartupSelection
 import com.kurobello.tallybook.core.data.dataset.TransitionState
+import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
@@ -41,7 +42,12 @@ class ErasePendingSimTest {
         // The confirmation: the gate first, then the marker, then the session closes.
         gate.hold(subject)
         a.background()
-        assertEquals(Unit, (repository.markGoogleErasePending(subject) as DataOutcome.Success).data)
+        assertEquals(
+            Unit,
+            (repository.markGoogleErasePending(subject, ErasePlan(setOf(datasetId), "marker-a"))
+                    as DataOutcome.Success)
+                .data,
+        )
         controller.close()
         controller.ensureOpen(Dataset.Guest)
         gate.release(subject)

@@ -58,11 +58,15 @@ internal class DatasetRecovery(
     private val failures: DataFailureReporter,
     private val owedSignOut: OwedSignOut = OwedSignOut(retained, accountLinks, failures),
     private val erasedElsewhere: ErasedElsewhereFinisher? = null,
+    // A provider: the eraser reaches the platform's export storage, which startup must not need
+    // until an erase has something to delete.
+    private val guestCopyEraser: (() -> RetainedDatasetEraser)? = null,
 ) : StartupRecovery {
   @Suppress("TooGenericExceptionCaught")
   override suspend fun recover(scope: TransitionScope) {
     owedSignOut.finish()
     releaseForeignClaim()
+    eraseGuestCopiesOfPendingErasures()
     finishErasedElsewhere()
     val outcome = retained.state.first()
     // A failed read of the store means no file can be called unrecorded, so nothing is deleted.
@@ -121,6 +125,27 @@ internal class DatasetRecovery(
       throw error
     } catch (_: Exception) {
       // Already reported and signalled by the finisher.
+    }
+  }
+
+  /**
+   * Deletes the moved guest copy of every account whose own erase is pending, before anything is
+   * selected: a phone that stays offline then never opens that copy as a usable guest, which the
+   * erase would delete anyway. It needs no network, never throws, and leaves a claim that could not
+   * be released for the next start.
+   */
+  @Suppress("TooGenericExceptionCaught")
+  private suspend fun eraseGuestCopiesOfPendingErasures() {
+    val provide = guestCopyEraser ?: return
+    try {
+      val state = (retained.state.first() as? DataOutcome.Success)?.data ?: return
+      state.records
+          .filter { it.googleErasePending != null && it.guestClaim == GuestClaim.Moved }
+          .forEach { provide().eraseGuestCopy(it.dataset.subject) }
+    } catch (error: CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      failures.onFailure(DataOperation.DATASET_ERASE_GUEST, error)
     }
   }
 

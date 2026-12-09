@@ -156,6 +156,7 @@ enum class DataOperation(
   DATASET_JOIN("dataset.join", OperationKind.WRITE),
   DATASET_CONVERGE("dataset.converge", OperationKind.WRITE),
   ERASED_ELSEWHERE("dataset.erasedElsewhere", OperationKind.WRITE),
+  GOOGLE_ERASE_RESUME("dataset.googleEraseResume", OperationKind.WRITE),
   SYNC_CYCLE("sync.cycle", OperationKind.WRITE),
   SYNC_APPLY("sync.apply", OperationKind.WRITE),
   SYNC_CHOICE("sync.choice", OperationKind.WRITE),

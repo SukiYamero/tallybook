@@ -87,6 +87,28 @@ internal class RetainedDatasetEraser(
     }
   }
 
+  /**
+   * Deletes the guest database, even one that cannot be read, when [subject]'s record holds the
+   * guest claim, then releases the claim: a moved copy is account data and only a safety copy of
+   * the dataset, so an erase of the account must never leave it usable. It needs no network and
+   * repeating it is safe: with the claim released it does nothing. The file goes first, so a kill
+   * in between leaves a claim over a missing file, which the next run only clears. An open guest
+   * session is closed before the delete and opened again over a fresh file.
+   */
+  suspend fun eraseGuestCopy(subject: String) {
+    val record = retained.state.first().orThrow().recordOf(subject)
+    if (record?.guestClaim != GuestClaim.Moved) return
+    val guestOpen = datasets.sessionDataset() == Dataset.Guest
+    if (guestOpen) datasets.close()
+    storage.delete(Dataset.Guest)
+    retained.clearGuestPendingErase(subject).orThrow()
+    if (guestOpen) {
+      datasets
+          .ensureOpen(Dataset.Guest)
+          .fold(onSuccess = {}, onFailure = { throw OpenFailure(Dataset.Guest, it) })
+    }
+  }
+
   private suspend fun ownedDatasets(
       state: RetainedState,
       subject: String,
@@ -116,7 +138,8 @@ internal class RetainedDatasetEraser(
 private fun ClearAuthority.refuses(record: RetainedRecord): Boolean =
     when (this) {
       ClearAuthority.LocalErase -> record.eraseLocked
-      ClearAuthority.ErasureCompleted -> record.erasedElsewhere != null
+      ClearAuthority.ErasureCompleted,
+      ClearAuthority.ErasureCompletedSilently -> record.erasedElsewhere != null
       ClearAuthority.ErasedElsewhere -> record.erasedElsewhere == null
     }
 

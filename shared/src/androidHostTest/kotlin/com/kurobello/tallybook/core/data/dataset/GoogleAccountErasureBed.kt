@@ -9,7 +9,9 @@ import com.kurobello.tallybook.core.data.dataset.ErasureCast.A_DATASET
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.B_DATASET
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.B_FORMER
 import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
+import com.kurobello.tallybook.core.data.platform.DeviceModel
 import com.kurobello.tallybook.core.data.sync.DriveErasure
+import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.data.sync.FakeDriveClient
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
@@ -28,6 +30,7 @@ import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
+import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import com.kurobello.tallybook.core.model.dataset.Dataset
@@ -77,6 +80,11 @@ internal object ErasureCast {
 private val GRANT = DriveAccessGrant("seed", GoogleScopes.driveAccess)
 private val FILE_BYTES = byteArrayOf(1, 2, 3)
 
+/** A device name the test sets; `null` is a device with no usable name. */
+internal class FakeDeviceModel(var name: String?) : DeviceModel {
+  override fun name(): String? = name
+}
+
 private object BedNode : InstallationIdRepository {
   override suspend fun nodeId(): DataOutcome<String> = DataOutcome.Success(OWN_NODE)
 }
@@ -96,14 +104,14 @@ internal class MarkerSpy(
 
   var beforeMark: suspend () -> Unit = {}
 
-  override suspend fun markGoogleErasePending(subject: String): DataOutcome<Unit> {
+  override suspend fun markGoogleErasePending(subject: String, plan: ErasePlan): DataOutcome<Unit> {
     markCalls++
     gateHeldAtMark = gate.isHeld(subject)
     beforeMark()
     return if (failMarks) {
       DataOutcome.Failure(DataError.Local(IOException("DataStore")))
     } else {
-      delegate.markGoogleErasePending(subject)
+      delegate.markGoogleErasePending(subject, plan)
     }
   }
 }
@@ -119,6 +127,7 @@ internal class ErasureBed(
     state: RetainedState,
     val remote: SyncRemote,
     userInfoEngine: MockEngine = subjectEngine(),
+    withRecovery: Boolean = false,
 ) {
   val files = LocalDataBed(directory)
   val fixture = TransitionsFixture(test, directory, requireGoogleFile = true)
@@ -129,7 +138,6 @@ internal class ErasureBed(
   val artifacts = FakeLocalArtifacts()
   val reached = mutableListOf<SyncCheckpoint>()
   var atCheckpoint: suspend (SyncCheckpoint) -> Unit = {}
-  val transitions: DatasetTransitions = fixture.transitions(test.backgroundScope)
 
   private val checkpoints = SyncCheckpoints {
     reached += it
@@ -137,9 +145,10 @@ internal class ErasureBed(
   }
   private val dispatcher: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler)
   val storage = AssociationStorage(fixture.controller, fixture.factory, BedNode, dispatcher)
+  val driveClient = FakeDriveClient()
   private val tokens =
       VerifiedDriveTokens(
-          FakeDriveClient(),
+          driveClient,
           fixture.links,
           GoogleApiTransport(createGoogleHttpClient(userInfoEngine)),
       )
@@ -153,6 +162,32 @@ internal class ErasureBed(
           gate,
       )
   val guestEraser = GuestEraser(retained, fixture.controller, storage, DataFailureReporter.None)
+  private val owedSignOut = OwedSignOut(retained, fixture.links)
+
+  // The startup recovery of the production graph: it runs the guest-copy step of a pending erase.
+  private val recovery =
+      if (withRecovery) {
+        DatasetRecovery(
+            retained,
+            storage,
+            guestEraser,
+            NoOrphanLedger,
+            RecordingOrphanReporter(),
+            fixture.links,
+            DataFailureReporter.None,
+            owedSignOut,
+            guestCopyEraser = { eraser },
+        )
+      } else {
+        StartupRecovery.None
+      }
+  val transitions: DatasetTransitions = fixture.transitions(test.backgroundScope, recovery)
+
+  val deviceModel = FakeDeviceModel("Test phone")
+
+  /** Every interactive owner proof the erasure asked for, and what the person did there. */
+  val ownerProofs = mutableListOf<Dataset.Google>()
+  var ownerProofResult: GoogleAccessResult<GoogleAccount> = GoogleAccessResult.Success(ACCOUNT_A)
 
   val erasure =
       GoogleAccountErasure(
@@ -160,13 +195,29 @@ internal class ErasureBed(
           datasets = fixture.controller,
           retained = retained,
           accountLinks = fixture.links,
-          network = network,
           eraser = eraser,
           storage = storage,
           gate = gate,
           checkpoints = checkpoints,
+          owedSignOut = owedSignOut,
+          deviceModel = deviceModel,
+          ownerProof = {
+            ownerProofs += it
+            ownerProofResult
+          },
           driveFor = { OwnerDrive(it, tokens, remote, pause = {}) },
           erasureFor = { DriveErasure(it, telemetry, checkpoints, wait = {}) },
+      )
+
+  val resumer =
+      PendingErasureResumer(
+          erasure = erasure,
+          transitions = transitions,
+          retained = retained,
+          accountLinks = fixture.links,
+          network = network,
+          foreground = fixture.foreground,
+          scope = test.backgroundScope,
       )
 
   init {
@@ -274,7 +325,7 @@ internal fun retainedOf(vararg records: RetainedRecord) = RetainedState(records.
 internal fun recordA(
     claim: GuestClaim = GuestClaim.None,
     former: Dataset.Google? = null,
-    marked: Boolean = false,
+    marked: ErasePlan? = null,
 ) = RetainedRecord(A_DATASET, claim, former?.id, marked)
 
 internal fun recordB(claim: GuestClaim = GuestClaim.None, former: Dataset.Google? = B_FORMER) =

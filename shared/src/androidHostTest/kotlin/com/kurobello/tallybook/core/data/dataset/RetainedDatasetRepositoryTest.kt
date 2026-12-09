@@ -466,7 +466,7 @@ class RetainedDatasetRepositoryTest {
       val repository = RetainedDatasetRepositoryImpl(counting)
       repository.retain(aFormer, true)
       repository.convergeTo(aFormer, a)
-      repository.markGoogleErasePending(a.subject)
+      repository.markGoogleErasePending(a.subject, TEST_ERASE_PLAN)
       repository.retain(b, false)
       val before = repository.current()
       val updates = counting.updates
@@ -764,15 +764,15 @@ class RetainedDatasetRepositoryTest {
     withDeviceStore { store ->
       store.edit {
         it[DOCUMENT] =
-            """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"absent","e":true}],""" +
-                """"last":"subject-A"}"""
+            """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"absent","e":true,""" +
+                """"p":{"i":["0a1b2c3d-4e5f"],"m":"marker-test"}}],"last":"subject-A"}"""
       }
 
       assertEquals(
-          RetainedRecord(a, GuestClaim.None, googleErasePending = true),
+          RetainedRecord(a, GuestClaim.None, googleErasePending = TEST_ERASE_PLAN),
           repository(store).current().recordOf(a.subject),
       )
-      assertTrue(repository(store).current().recordOf(a.subject)?.googleErasePending == true)
+      assertTrue(repository(store).current().recordOf(a.subject)?.googleErasePending != null)
     }
   }
 

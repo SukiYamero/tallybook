@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.data.dataset.GuestClaim
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
 import com.kurobello.tallybook.core.data.dataset.RetainedRecord
 import com.kurobello.tallybook.core.data.dataset.RetainedState
+import com.kurobello.tallybook.core.data.dataset.TEST_ERASE_PLAN
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
@@ -68,7 +69,7 @@ class DeviceAccountStoreResetTest {
     withDeviceStore { store ->
       val repository = RetainedDatasetRepositoryImpl(store)
       repository.retain(DATASET, guestPendingErase = false)
-      repository.markGoogleErasePending(DATASET.subject)
+      repository.markGoogleErasePending(DATASET.subject, TEST_ERASE_PLAN)
       store.edit { it[SIGN_OUT] = " " }
       assertIs<DataOutcome.Failure>(repository.signOutPending.first())
 
@@ -77,7 +78,7 @@ class DeviceAccountStoreResetTest {
       assertEquals(DataOutcome.Success(null), repository.signOutPending.first())
       val state = (repository.state.first() as DataOutcome.Success).data
       assertEquals(
-          listOf(RetainedRecord(DATASET, GuestClaim.None, googleErasePending = true)),
+          listOf(RetainedRecord(DATASET, GuestClaim.None, googleErasePending = TEST_ERASE_PLAN)),
           state.records,
       )
     }
@@ -88,7 +89,7 @@ class DeviceAccountStoreResetTest {
     withDeviceStore { store ->
       val repository = RetainedDatasetRepositoryImpl(store)
       repository.retain(DATASET, guestPendingErase = true)
-      repository.markGoogleErasePending(DATASET.subject)
+      repository.markGoogleErasePending(DATASET.subject, TEST_ERASE_PLAN)
       store.edit { it[SIGN_OUT] = "subject-B" }
       val before = store.data.first()
 

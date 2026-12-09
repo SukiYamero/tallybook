@@ -16,6 +16,8 @@ import org.robolectric.annotation.Config
 // The guest erase draws its own progress and failure in its dialog; the reaction to an erase made
 // elsewhere draws no progress and reports a failure through a snackbar.
 private val OWN_PROGRESS = setOf(TransitionKind.EraseGuest, TransitionKind.ErasedElsewhere)
+// The Google erase draws its progress but reports a failure through a snackbar, never a screen.
+private val NO_FAILURE_SCREEN = setOf(TransitionKind.EraseGoogleAccount)
 private val LOADING_ONLY = setOf(TransitionKind.Startup, TransitionKind.AssociationInspect)
 
 @RunWith(RobolectricTestRunner::class)
@@ -34,8 +36,13 @@ class TransitionCopyHostTest {
             assertNull(workingMessage(kind), "$tag $kind")
             return@forEach
           }
-          assertTrue(getString(checkNotNull(failedTitle(kind))).isNotBlank(), "$tag $kind title")
-          assertTrue(getString(checkNotNull(failedBody(kind))).isNotBlank(), "$tag $kind body")
+          if (kind in NO_FAILURE_SCREEN) {
+            assertNull(failedTitle(kind), "$tag $kind")
+            assertNull(failedBody(kind), "$tag $kind")
+          } else {
+            assertTrue(getString(checkNotNull(failedTitle(kind))).isNotBlank(), "$tag $kind title")
+            assertTrue(getString(checkNotNull(failedBody(kind))).isNotBlank(), "$tag $kind body")
+          }
           val working = workingMessage(kind)
           if (kind in LOADING_ONLY) {
             assertNull(working, "$tag $kind")
@@ -65,7 +72,7 @@ class TransitionCopyHostTest {
       assertNotEquals(byLocale.getValue("es-CO"), byLocale.getValue("en-US"))
       assertNotEquals(byLocale.getValue("es-CO"), byLocale.getValue("pt-BR"))
       assertEquals(
-          "Lo que falta sigue pendiente y nada se respalda mientras tanto. Probá de nuevo.",
+          "Estamos borrando tus datos de este teléfono y de tu Drive.",
           byLocale.getValue("es-AR").last(),
       )
     } finally {

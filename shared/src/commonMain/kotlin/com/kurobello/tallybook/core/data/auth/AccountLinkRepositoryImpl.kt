@@ -66,6 +66,10 @@ class AccountLinkRepositoryImpl(
     return edit(DataOperation.ACCOUNT_LINK_CLEAR) { it.clearLink() }
   }
 
+  override suspend fun clearCredentials() {
+    client.signOut()
+  }
+
   private suspend fun edit(
       operation: DataOperation,
       transform: (MutablePreferences) -> Unit,
@@ -79,25 +83,25 @@ class AccountLinkRepositoryImpl(
         DataOutcome.Failure(DataError.Local(error))
       }
 
-  private companion object {
-    val MODE_KEY = stringPreferencesKey("account_link_mode")
-    val SUBJECT_KEY = stringPreferencesKey("account_link_google_subject")
-    val EMAIL_KEY = stringPreferencesKey("account_link_google_email")
-    val DISPLAY_NAME_KEY = stringPreferencesKey("account_link_google_display_name")
-    const val MODE_GUEST = "guest"
-    const val MODE_GOOGLE = "google"
+  internal companion object {
+    private val MODE_KEY = stringPreferencesKey("account_link_mode")
+    private val SUBJECT_KEY = stringPreferencesKey("account_link_google_subject")
+    private val EMAIL_KEY = stringPreferencesKey("account_link_google_email")
+    private val DISPLAY_NAME_KEY = stringPreferencesKey("account_link_google_display_name")
+    private const val MODE_GUEST = "guest"
+    private const val MODE_GOOGLE = "google"
 
     // An unreadable Google record falls back to guest: the local data is guest-owned until a
     // verified link exists, and asking again at every launch would hide that data behind
     // onboarding.
-    fun Preferences.toAccountLink(): AccountLink =
+    private fun Preferences.toAccountLink(): AccountLink =
         when (this[MODE_KEY]) {
           null -> AccountLink.Undecided
           MODE_GOOGLE -> storedAccount()?.let(AccountLink::Google) ?: AccountLink.Guest
           else -> AccountLink.Guest
         }
 
-    fun Preferences.storedAccount(): GoogleAccount? {
+    private fun Preferences.storedAccount(): GoogleAccount? {
       val subject = this[SUBJECT_KEY]?.takeIf(String::isNotBlank)
       val email = this[EMAIL_KEY]?.takeIf(String::isNotBlank)
       return if (subject == null || email == null) null
@@ -106,7 +110,7 @@ class AccountLinkRepositoryImpl(
 
     // A new sign-in supersedes the sign-out an erasure owed, in the same write as the link: a
     // later recovery must not sign the new link out, and a failed link must not drop the flag.
-    fun MutablePreferences.storeGoogle(account: GoogleAccount) {
+    private fun MutablePreferences.storeGoogle(account: GoogleAccount) {
       remove(RetainedDocument.SIGN_OUT_PENDING_KEY)
       this[MODE_KEY] = MODE_GOOGLE
       this[SUBJECT_KEY] = account.subject
@@ -115,17 +119,26 @@ class AccountLinkRepositoryImpl(
       if (displayName == null) remove(DISPLAY_NAME_KEY) else this[DISPLAY_NAME_KEY] = displayName
     }
 
-    fun MutablePreferences.storeGuest() {
+    private fun MutablePreferences.storeGuest() {
       this[MODE_KEY] = MODE_GUEST
       clearAccount()
     }
 
-    fun MutablePreferences.clearLink() {
+    /**
+     * Makes the link a guest link only while it is still [subject]'s, so a person who signed into
+     * another account meanwhile stays signed in to it. Meant to run in the edit that removes the
+     * subject's record, so no state shows the account linked without its data.
+     */
+    fun MutablePreferences.landAsGuestIfLinkedTo(subject: String) {
+      if (this[MODE_KEY] == MODE_GOOGLE && this[SUBJECT_KEY] == subject) storeGuest()
+    }
+
+    private fun MutablePreferences.clearLink() {
       remove(MODE_KEY)
       clearAccount()
     }
 
-    fun MutablePreferences.clearAccount() {
+    private fun MutablePreferences.clearAccount() {
       remove(SUBJECT_KEY)
       remove(EMAIL_KEY)
       remove(DISPLAY_NAME_KEY)

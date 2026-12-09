@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.PendingErasureResumer
 import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
 import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.ThemeMode
@@ -63,7 +64,9 @@ fun App(
   GoogleAccessHost()
   val transitions: DatasetTransitions = koinInject()
   val sessionForeground: SessionForegroundRelay = koinInject()
+  val pendingErasure: PendingErasureResumer = koinInject()
   LaunchedEffect(transitions) { transitions.start() }
+  LaunchedEffect(pendingErasure) { pendingErasure.start() }
   LaunchedEffect(sessionForeground) { sessionForeground.start() }
   val display: AppDisplayViewModel = koinViewModel()
   val settings by display.settings.collectAsStateWithLifecycle()

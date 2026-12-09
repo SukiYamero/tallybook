@@ -66,7 +66,7 @@ class GuestEraserClaimTest {
   }
 
   private fun record(claim: GuestClaim, marked: Boolean = false) =
-      RetainedRecord(google, claim, googleErasePending = marked)
+      RetainedRecord(google, claim, googleErasePending = TEST_ERASE_PLAN.takeIf { marked })
 
   private fun backedUpGoogle(vararg rows: SyncAggregate) =
       write(google, *rows) { database ->

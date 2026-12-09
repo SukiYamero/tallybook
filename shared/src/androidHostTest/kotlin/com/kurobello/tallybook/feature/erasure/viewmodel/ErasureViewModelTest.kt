@@ -61,27 +61,6 @@ class ErasureViewModelTest {
   }
 
   @Test
-  fun `offline disables continue and the monitor re-enables it`() = runTest {
-    gateway.network.value = false
-    val viewModel = viewModel()
-
-    viewModel.start()
-    val offline = assertIs<ErasureStep.Explain>(stepOf(viewModel))
-    assertEquals(ErasureBlock.Offline, offline.block)
-    assertFalse(offline.canContinue)
-    viewModel.continueToFinal()
-    assertEquals(offline, stepOf(viewModel))
-
-    gateway.network.value = true
-    val online = assertIs<ErasureStep.Explain>(stepOf(viewModel))
-    assertNull(online.block)
-    assertTrue(online.canContinue)
-
-    gateway.network.value = false
-    assertEquals(ErasureBlock.Offline, assertIs<ErasureStep.Explain>(stepOf(viewModel)).block)
-  }
-
-  @Test
   fun `a connectivity change with no confirmation open reads nothing`() = runTest {
     val viewModel = viewModel()
     val calls = gateway.preflightCalls
@@ -100,7 +79,6 @@ class ErasureViewModelTest {
         mapOf(
             ErasePreflight.NotSignedInAsOwner to ErasureBlock.NotSignedInAsOwner,
             ErasePreflight.NoRetained to ErasureBlock.NoRetained,
-            ErasePreflight.Offline to ErasureBlock.Offline,
         )
     for ((preflight, block) in reasons) {
       gateway.preflightResult = { preflight }
@@ -302,20 +280,6 @@ class ErasureViewModelTest {
 
         val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
         assertEquals(B_DATASET, explain.owner)
-        assertEquals(0, gateway.eraseCalls)
-      }
-
-  @Test
-  fun `a preflight that turned offline after authenticating returns to the blocked confirmation`() =
-      runTest {
-        val viewModel = viewModel()
-        openConfirmation(viewModel)
-        gateway.network.value = false
-        runCurrent()
-
-        viewModel.confirm()
-
-        assertEquals(ErasureBlock.Offline, assertIs<ErasureStep.Explain>(stepOf(viewModel)).block)
         assertEquals(0, gateway.eraseCalls)
       }
 

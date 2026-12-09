@@ -41,7 +41,8 @@ private val ACCOUNT_B = GoogleAccount("subject-B", "b@example.com", "B")
 private val LINK_B = AccountLink.Google(ACCOUNT_B)
 private val DATASET_A = TEST_GOOGLE_DATASET
 private val DATASET_B = Dataset.Google(DatasetId.parse("dataset-b-0001")!!, ACCOUNT_B.subject)
-private val MARKED_A = RetainedRecord(DATASET_A, GuestClaim.None, googleErasePending = true)
+private val MARKED_A =
+    RetainedRecord(DATASET_A, GuestClaim.None, googleErasePending = TEST_ERASE_PLAN)
 private val RECORD_B = RetainedRecord(DATASET_B, GuestClaim.None)
 
 private class RecordingFailureReporter : DataFailureReporter {

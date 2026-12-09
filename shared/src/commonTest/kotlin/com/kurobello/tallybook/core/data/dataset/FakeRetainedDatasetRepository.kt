@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.dataset
 
+import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
@@ -123,9 +124,10 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
     return edit { it.clearingConvergedFrom(subject) }
   }
 
-  override suspend fun markGoogleErasePending(subject: String): DataOutcome<Unit> = edit {
-    it.markingGoogleErasePending(subject)
-  }
+  override suspend fun markGoogleErasePending(subject: String, plan: ErasePlan): DataOutcome<Unit> =
+      edit {
+        it.markingGoogleErasePending(subject, plan)
+      }
 
   override suspend fun markErasedElsewhere(
       subject: String,
@@ -146,15 +148,29 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
         .map { mark }
   }
 
+  /** The subjects whose erase finished silently; the real store keeps them with the link. */
+  val eraseCompletedNotices = mutableSetOf<String>()
+
+  /** Stands in for the link edit the real store makes in the write that clears a silent erase. */
+  var onSilentClear: (subject: String) -> Unit = {}
+
   override suspend fun clear(subject: String, authority: ClearAuthority): DataOutcome<Unit> {
     val device = current.recordOf(subject)?.erasedElsewhere?.device
     return edit { it.removing(subject, authority) }
         .also {
-          if (it is DataOutcome.Success && authority != ClearAuthority.LocalErase) {
-            signOutOwed = subject
-          }
-          if (it is DataOutcome.Success && authority == ClearAuthority.ErasedElsewhere) {
-            pendingNotice = ErasedElsewhereNotice(device)
+          if (it is DataOutcome.Success) {
+            when (authority) {
+              ClearAuthority.LocalErase -> Unit
+              ClearAuthority.ErasureCompleted -> signOutOwed = subject
+              ClearAuthority.ErasureCompletedSilently -> {
+                onSilentClear(subject)
+                eraseCompletedNotices += subject
+              }
+              ClearAuthority.ErasedElsewhere -> {
+                signOutOwed = subject
+                pendingNotice = ErasedElsewhereNotice(device)
+              }
+            }
           }
         }
   }

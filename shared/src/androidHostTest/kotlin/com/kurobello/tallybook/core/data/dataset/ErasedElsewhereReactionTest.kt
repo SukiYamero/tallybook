@@ -344,7 +344,7 @@ class ErasedElsewhereReactionTest {
 
   @Test
   fun `a record that carries the erase marker ignores a request`() = runTest {
-    val bed = bed(retainedOf(recordA(marked = true)))
+    val bed = bed(retainedOf(recordA(marked = TEST_ERASE_PLAN)))
     bed.files.writeDatabase(A_DATASET)
     bed.start()
     assertEquals(

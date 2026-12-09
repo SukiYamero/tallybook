@@ -4,6 +4,8 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.andThen
@@ -29,12 +31,22 @@ private enum class StoredClaim(val claim: GuestClaim) {
 @Serializable private class StoredIntent(@SerialName("n") val device: String? = null)
 
 @Serializable
+private class StoredPlan(
+    @SerialName("i") val ids: List<String>,
+    @SerialName("m") val markerFileId: String,
+)
+
+@Serializable
+@Suppress("LongParameterList") // One field per stored key of a record.
 private class StoredRecord(
     @SerialName("s") val subject: String,
     @SerialName("d") val dataset: String,
     @SerialName("g") val claim: StoredClaim,
     @SerialName("c") val convergedFrom: String? = null,
     @SerialName("e") val erasePending: Boolean,
+    // Present exactly when [erasePending] is: the datasets the erase decided to delete and the ID
+    // of its Drive marker.
+    @SerialName("p") val erasePlan: StoredPlan? = null,
     // Absent from every document written before the reaction existed.
     @SerialName("x") val erasedElsewhere: StoredIntent? = null,
 )
@@ -67,6 +79,11 @@ internal object RetainedDocument {
   // Written in the same edit that removes the record the reaction erased. Absent is none, empty is
   // a notice without a device name, anything else is that name.
   val ERASED_ELSEWHERE_NOTICE_KEY = stringPreferencesKey("retained_erased_elsewhere_notice")
+
+  // The accounts whose erase finished in the background while the person stayed on the guest. Each
+  // subject is added in the same edit that removes its record; the notice shows the next time that
+  // account signs in.
+  val ERASE_COMPLETED_NOTICES_KEY = stringSetPreferencesKey("retained_erase_completed_notices")
 
   // Unknown keys are a failure on purpose: a newer build's field must not be silently dropped by
   // the next write of this one.
@@ -195,10 +212,29 @@ internal object RetainedDocument {
         dataset = Dataset.Google(id, subject.requireSubject()),
         guestClaim = claim.claim,
         convergedFrom = former,
-        googleErasePending = erasePending,
+        googleErasePending = erasePlan(),
         erasedElsewhere = erasedElsewhere?.let { ErasedElsewhereIntent(it.device) },
     )
   }
+
+  private fun StoredRecord.erasePlan(): ErasePlan? {
+    val stored = erasePlan
+    if (erasePending != (stored != null)) invalid("The erase marker and its plan do not match")
+    return stored?.let { plan ->
+      val ids = plan.ids.map(::validDatasetId).toSet()
+      if (ids.isEmpty() || ids.size != plan.ids.size || plan.markerFileId.isBlank()) {
+        invalid("A retained erase plan is not valid")
+      }
+      try {
+        ErasePlan(ids, plan.markerFileId)
+      } catch (_: IllegalArgumentException) {
+        invalid("A retained erase plan is not valid")
+      }
+    }
+  }
+
+  private fun ErasePlan.toStored() =
+      StoredPlan(ids = frozenIds.map { it.value }.sorted(), markerFileId = markerFileId)
 
   private fun RetainedRecord.toStored() =
       StoredRecord(
@@ -206,7 +242,8 @@ internal object RetainedDocument {
           dataset = dataset.id.value,
           claim = StoredClaim.entries.first { it.claim == guestClaim },
           convergedFrom = convergedFrom?.value,
-          erasePending = googleErasePending,
+          erasePending = googleErasePending != null,
+          erasePlan = googleErasePending?.toStored(),
           erasedElsewhere = erasedElsewhere?.let { StoredIntent(it.device) },
       )
 
@@ -227,7 +264,7 @@ internal fun RetainedState.violation(): String? {
     records.map { it.dataset.subject }.distinct().size != records.size ->
         "The retained store holds two records of one subject"
     ids.distinct().size != ids.size -> "The retained store reuses a dataset ID"
-    records.any { it.googleErasePending && it.erasedElsewhere != null } ->
+    records.any { it.googleErasePending != null && it.erasedElsewhere != null } ->
         "The retained store holds an erase marker and an erased-elsewhere intent on one record"
     records.count { it.guestClaim != GuestClaim.None } > 1 ->
         "The retained store holds more than one guest claim"
