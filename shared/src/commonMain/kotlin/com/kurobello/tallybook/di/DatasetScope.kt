@@ -157,6 +157,8 @@ val datasetScopeModule = module {
               ),
           appInfo = get(),
           accountLinks = get(),
+          access = get(),
+          localAccess = get(),
           computationDispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)),
           backupSource = backupSourceOrNull(),
           storeLink = get(),

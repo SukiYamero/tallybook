@@ -15,6 +15,7 @@ internal data class ProfileUiState(
     val canReportProblem: Boolean = false,
     val account: ProfileAccount = ProfileAccount.Loading,
     val backup: ProfileBackup = ProfileBackup(),
+    val localAccess: LocalAccessSetting = LocalAccessSetting.Loading,
 ) {
   val canEdit: Boolean
     get() = preferences is ProfilePreferences.Ready && pendingWrite == null
@@ -87,4 +88,23 @@ internal sealed interface ProfileAccount {
       val isSigningOut: Boolean = false,
       val signOutFailed: Boolean = false,
   ) : ProfileAccount
+
+  /** A Google dataset open and editable with nobody signed in; the device keeps no email. */
+  data class SignedOut(val canSignIn: Boolean) : ProfileAccount
+}
+
+/**
+ * The device setting that keeps the account's data open after signing out. [Ready.enabled] is only
+ * ever the stored value: a write in flight or failed leaves it as it was.
+ */
+internal sealed interface LocalAccessSetting {
+  data object Loading : LocalAccessSetting
+
+  data class Ready(
+      val enabled: Boolean,
+      val isSaving: Boolean = false,
+      val saveFailed: Boolean = false,
+  ) : LocalAccessSetting
+
+  data object Unavailable : LocalAccessSetting
 }
