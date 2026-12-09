@@ -87,5 +87,7 @@ is green).
   - background → foreground returns to Home with data; no app errors in Logcat.
   - Not run on the device: rotation with a draft open (auto-rotate is off on the phone and turning
     it on changes a system setting; covered on the host by `DatasetSessionShellHostTest`'s
-    `activity.recreate()` case) and a cleared-install onboarding (would wipe the linked account).
+    `activity.recreate()` case; the user accepted this host coverage on 2026-12-08: "Cubierta con el
+    test") and a cleared-install onboarding (would wipe the linked account; covered on the device by
+    stage 2's association run).
 - task13 probe evidence: [task13](task13/task.md#evidence-and-fallbacks).
