@@ -88,8 +88,8 @@ internal constructor(
     private val inspector: AssociationInspector,
     private val storage: AssociationStorage,
     private val changeClock: ChangeClock,
-    private val joiner: DatasetJoin,
-    private val checkpoints: SyncCheckpoints = SyncCheckpoints.None,
+    internal val joiner: DatasetJoin,
+    internal val checkpoints: SyncCheckpoints = SyncCheckpoints.None,
     private val ids: DatasetIdFactory = DatasetIdFactory.Random,
 ) {
   /** Reads Drive and the guest data; changes nothing. */

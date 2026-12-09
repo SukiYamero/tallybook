@@ -70,7 +70,7 @@ internal class DatasetJoin(
     private val changeClock: ChangeClock,
     private val driveFor: (Dataset.Google) -> OwnerDrive,
     private val codec: SyncCodec,
-    private val checkpoints: SyncCheckpoints = SyncCheckpoints.None,
+    internal val checkpoints: SyncCheckpoints = SyncCheckpoints.None,
     private val telemetry: SyncTelemetry = SyncTelemetry.None,
     private val failures: DataFailureReporter = DataFailureReporter.None,
 ) {
