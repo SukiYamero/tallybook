@@ -46,8 +46,12 @@ internal enum class ChecksumMode {
   SizeOnly,
 }
 
-/** What the device's database said at the moment a delete took effect. */
+/**
+ * What the database of the deleting [device] said at the moment a delete took effect: nothing
+ * another device knows counts as proof.
+ */
 internal class DeleteEvidence(
+    val device: Int,
     val stagedId: String?,
     val verifiedBase: String?,
     val manifest: Set<String>,
@@ -83,6 +87,13 @@ private class Stored(
     val bytes: ByteArray,
     val hiddenListings: MutableMap<Int, Int>,
 )
+
+/**
+ * A hook that runs before the [nth] call of [op] of one view, counted from the moment it was armed.
+ */
+private class CallHook(val op: DriveOp, val nth: Int, val action: suspend () -> Unit) {
+  var seen = 0
+}
 
 /** A file Drive deleted that one device's listings keep showing for a few more calls. */
 private class Ghost(val file: SyncFile.Recognized, var remaining: Int)
@@ -167,6 +178,18 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
   /** The next call of [op] by [device] fails with [fault], once. */
   fun failNext(device: Int, op: DriveOp, fault: DriveFault) = view(device).failNext(op, fault)
 
+  /**
+   * Runs [action] before the [nth] call of [op] by [device] proceeds, counting from now, once. It
+   * is for what no checkpoint reaches, such as a file another device creates between a compaction's
+   * listing and its download. [action] may write to Drive directly or run another device, whose
+   * calls go through their own views.
+   */
+  fun onCall(device: Int, op: DriveOp, nth: Int, action: suspend () -> Unit) =
+      view(device).onCall(op, nth, action)
+
+  /** [onCall] for the first device, the one the single-device simulation uses. */
+  fun onCall(op: DriveOp, nth: Int, action: suspend () -> Unit) = single.onCall(op, nth, action)
+
   /** Everything normal again, for every device. */
   fun clearFaults() {
     views.values.forEach(View::clearFaults)
@@ -242,11 +265,27 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
     val calls = mutableListOf<String>()
 
     private val queued = mutableMapOf<DriveOp, ArrayDeque<DriveFault>>()
+    private val hooks = mutableListOf<CallHook>()
     private val ghosts = mutableListOf<Ghost>()
 
     /** The next call of [op] by this view fails with [fault], once. */
     fun failNext(op: DriveOp, fault: DriveFault) {
       queued.getOrPut(op) { ArrayDeque() }.addLast(fault)
+    }
+
+    /** See [FakeDrive.onCall]. */
+    fun onCall(op: DriveOp, nth: Int, action: suspend () -> Unit) {
+      require(nth >= 1) { "nth counts from 1" }
+      hooks += CallHook(op, nth, action)
+    }
+
+    /**
+     * A hook that fires is spent first, so an action that calls Drive again cannot re-trigger it.
+     */
+    private suspend fun hooksBefore(op: DriveOp) {
+      val due = hooks.filter { it.op == op && ++it.seen == it.nth }
+      hooks.removeAll(due)
+      due.forEach { it.action() }
     }
 
     fun clearFaults() {
@@ -278,6 +317,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
     }
 
     override suspend fun list(grant: DriveAccessGrant): GoogleApiResult<Listing> {
+      hooksBefore(DriveOp.List)
       calls += "list"
       (faultFor(DriveOp.List) as? DriveFault.Fail)?.let {
         return GoogleApiResult.Failure(it.error)
@@ -299,6 +339,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
         grant: DriveAccessGrant,
         count: Int,
     ): GoogleApiResult<List<String>> {
+      hooksBefore(DriveOp.GenerateIds)
       calls += "generateIds"
       (faultFor(DriveOp.GenerateIds) as? DriveFault.Fail)?.let {
         return GoogleApiResult.Failure(it.error)
@@ -315,6 +356,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
         properties: SyncFileProperties,
         bytes: ByteArray,
     ): GoogleApiResult<SyncFile.Recognized> {
+      hooksBefore(DriveOp.Create)
       calls += "create:$id:${properties.kind.name.lowercase()}"
       val fault = faultFor(DriveOp.Create)
       if (fault is DriveFault.Fail) return GoogleApiResult.Failure(fault.error)
@@ -336,6 +378,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
         grant: DriveAccessGrant,
         id: String,
     ): GoogleApiResult<SyncFile?> {
+      hooksBefore(DriveOp.Metadata)
       calls += "metadata:$id"
       (faultFor(DriveOp.Metadata) as? DriveFault.Fail)?.let {
         return GoogleApiResult.Failure(it.error)
@@ -348,6 +391,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
         id: String,
         maxBytes: Long,
     ): GoogleApiResult<ByteArray> {
+      hooksBefore(DriveOp.Download)
       calls += "download:$id"
       (faultFor(DriveOp.Download) as? DriveFault.Fail)?.let {
         return GoogleApiResult.Failure(it.error)
@@ -361,6 +405,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
     }
 
     override suspend fun delete(grant: DriveAccessGrant, id: String): GoogleApiResult<Unit> {
+      hooksBefore(DriveOp.Delete)
       calls += "delete:$id"
       val fault = faultFor(DriveOp.Delete)
       if (fault is DriveFault.Fail) return GoogleApiResult.Failure(fault.error)

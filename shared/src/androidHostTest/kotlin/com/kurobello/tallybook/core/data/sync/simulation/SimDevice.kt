@@ -55,8 +55,10 @@ import io.ktor.http.headersOf
 import java.io.File
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -74,6 +76,47 @@ import org.koin.dsl.module
 /** Where in the sync protocol a scenario kills the device: the [nth] time [point] is reached. */
 internal data class KillPlan(val point: SyncCheckpoint, val nth: Int) {
   override fun toString(): String = "$point#$nth"
+}
+
+/**
+ * A device held at a checkpoint: the [nth] time it reaches [point], counted from the moment the
+ * gate was armed, its sync waits here until [release]. Nothing is timed, so the held device stays
+ * put for as long as the other devices run.
+ */
+internal class Gate internal constructor(val device: Int, val point: SyncCheckpoint, val nth: Int) {
+  private val open = CompletableDeferred<Unit>()
+
+  /** How many times the device reached [point] since the gate was armed. */
+  var hits = 0
+    internal set
+
+  /** The device is waiting here right now. */
+  var isHeld = false
+    private set
+
+  var isReleased = false
+    private set
+
+  /** Lets the device go on. A gate whose device died while held ignores it. */
+  fun release() {
+    isReleased = open.complete(Unit) || isReleased
+  }
+
+  internal suspend fun hold() {
+    isHeld = true
+    try {
+      open.await()
+    } finally {
+      isHeld = false
+    }
+  }
+
+  internal fun abandon() {
+    isHeld = false
+    open.completeExceptionally(CancellationException("the device died while held at $this"))
+  }
+
+  override fun toString(): String = "gate d$device $point#$nth"
 }
 
 /** One booted app process: its Koin graph, its drivers and its file-backed stores. */
@@ -142,6 +185,8 @@ internal class SimDevice(
   var boots = 0
     private set
 
+  private val gates = mutableListOf<Gate>()
+
   /** The checkpoints where a planned kill fired. */
   val kills = mutableListOf<SyncCheckpoint>()
 
@@ -175,7 +220,38 @@ internal class SimDevice(
     killPlan = null
   }
 
+  /**
+   * Holds the device the [nth] time it reaches [point] from now on, whatever process runs it: the
+   * count survives a restart. It may be armed together with a kill plan; at the same hit the gate
+   * holds first, so the kill falls once the gate is released.
+   */
+  fun suspendAt(point: SyncCheckpoint, nth: Int): Gate {
+    require(nth >= 1) { "nth counts from 1" }
+    return Gate(index, point, nth).also {
+      gates += it
+      log.add("arm $it")
+    }
+  }
+
+  /** The gates that were reached and have not been released: a scenario forgot to let go. */
+  fun heldGates(): List<Gate> = gates.filter { it.isHeld }
+
+  private suspend fun holdAtGates(point: SyncCheckpoint) {
+    val reached = gates.filter { it.point == point && !it.isReleased }
+    val fired = reached.filter { ++it.hits == it.nth }
+    val bootAtHit = boots
+    for (gate in fired) {
+      log.add("HELD at $gate")
+      gate.hold()
+      if (boots != bootAtHit || process == null) {
+        throw CancellationException("$gate was released after the device died")
+      }
+      log.add("released $gate")
+    }
+  }
+
   private val checkpoints = SyncCheckpoints { point ->
+    holdAtGates(point)
     val plan = killPlan
     if (plan != null && plan.point == point) {
       val seen = (checkpointCounts[point] ?: 0) + 1
@@ -216,6 +292,7 @@ internal class SimDevice(
 
   /** The process dies where it stands; the files and Drive are what is left. */
   fun kill() {
+    gates.filter { it.isHeld }.forEach(Gate::abandon)
     process?.close()
     process = null
   }
@@ -243,6 +320,16 @@ internal class SimDevice(
       scheduler.runCurrent()
       remaining -= slice
       restartIfKilled()
+    }
+  }
+
+  /** Lets time pass, one second at a time, until [gate] holds the device; fails after [limit]. */
+  suspend fun advanceUntilHeld(gate: Gate, limit: Duration = 10.minutes) {
+    var waited = Duration.ZERO
+    while (!gate.isHeld) {
+      check(waited < limit) { "$gate was not reached within $limit" }
+      advance(1.seconds)
+      waited += 1.seconds
     }
   }
 
@@ -345,6 +432,7 @@ internal class SimDevice(
     val state = store.current()
     val verified = state?.verifiedBaseFileId
     return DeleteEvidence(
+        device = index,
         stagedId = state?.staged?.fileId,
         verifiedBase = verified,
         manifest = verified?.let(store::baseManifest).orEmpty(),

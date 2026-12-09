@@ -17,7 +17,14 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.runTest
 
@@ -62,7 +69,36 @@ internal class SimWorld(
         }
   }
 
+  private val failedJobs = mutableListOf<Throwable>()
+  private val background =
+      CoroutineScope(
+          StandardTestDispatcher(scheduler) +
+              SupervisorJob() +
+              CoroutineExceptionHandler { _, error -> failedJobs += error }
+      )
+
   operator fun get(index: Int): SimDevice = devices[index]
+
+  /**
+   * Runs [block] on [device] while the others stand still, then restarts any device a kill plan
+   * fired on meanwhile. The block advances the shared scheduler through the device's own `settle`
+   * and `backUpNow`, which is how a gated device's peers move while it is held.
+   */
+  suspend fun <T> run(device: SimDevice, block: suspend SimDevice.() -> T): T {
+    device.log.add("run")
+    val result = device.block()
+    devices.forEach { it.restartIfKilled() }
+    return result
+  }
+
+  /**
+   * Starts [block] on [device] without waiting for it, for work that a gate may hold: the caller
+   * moves time, runs other devices and releases the gate. A job that fails fails the world at its
+   * end; one that never finishes is cancelled when the world closes.
+   */
+  fun launch(device: SimDevice, block: suspend SimDevice.() -> Unit): Job = background.launch {
+    device.block()
+  }
 
   /** Device 0 takes the account through the onboarding path, which `associate` mirrors. */
   suspend fun associateFirst(association: Association, guestMovimientos: Int = 0) {
@@ -226,8 +262,18 @@ internal class SimWorld(
     }
   }
 
+  /** Fails if a job started by [launch] threw, or a gate was reached and never released. */
+  fun checkFinished() {
+    failedJobs.firstOrNull()?.let { throw AssertionError("A launched job failed: $it", it) }
+    val held = devices.flatMap { it.heldGates() }
+    if (held.isNotEmpty()) fail("Reached and never released: $held")
+  }
+
   /** Drops every process: the Koin definitions are shared between apps until their app closes. */
-  fun close() = devices.forEach { if (it.isBooted) it.kill() }
+  fun close() {
+    background.cancel()
+    devices.forEach { if (it.isBooted) it.kill() }
+  }
 
   private fun openDevices(): List<SimDevice> = devices.filter { it.isBooted && it.isGoogleOpen }
 
@@ -257,7 +303,7 @@ internal fun <T> runWorld(
     runTest(timeout = WORLD_TIMEOUT) {
       val world = SimWorld(seed, testScheduler, directory, deviceCount, datasetIds)
       try {
-        result = Result.success(world.body())
+        result = Result.success(world.body().also { world.checkFinished() })
       } catch (error: Throwable) {
         world.log.add("FAILED: $error")
         System.err.println("world seed=$seed failed; log:\n${world.log.text()}")
