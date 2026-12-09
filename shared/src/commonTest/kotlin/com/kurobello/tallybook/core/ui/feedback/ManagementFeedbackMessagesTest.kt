@@ -23,7 +23,12 @@ import tallybook.shared.generated.resources.recurrencia_confirmed
 class ManagementFeedbackMessagesTest {
   @Test
   fun everySubjectHasItsOwnMessageForEveryKindItProducesAndForRestoring() {
-    val occurrenceKinds = setOf(ManagementFeedbackKind.Confirmed, ManagementFeedbackKind.Skipped)
+    val occurrenceKinds =
+        setOf(
+            ManagementFeedbackKind.Confirmed,
+            ManagementFeedbackKind.Skipped,
+            ManagementFeedbackKind.AlreadyConfirmed,
+        )
     val recordKinds =
         ManagementFeedbackKind.entries.toSet() -
             occurrenceKinds -

@@ -42,6 +42,7 @@
     <string name="recurrencia_confirmed">Movimiento registrado</string>
     <string name="recurrencia_skipped">Fecha saltada</string>
     <string name="recurrencia_undone">Cambio deshecho</string>
+    <string name="recurrente_already_confirmed">Esa fecha ya estaba confirmada en otro dispositivo.</string>
     <string name="recurrencia_undo_error">No pudimos deshacerlo. Tus datos siguen guardados; intenta de nuevo.</string>
     <string name="recurrencia_undo_conflict">No lo deshicimos porque cambió desde entonces. Se conservó lo actual.</string>
     <string name="recurrencia_undoing">Deshaciendo</string>

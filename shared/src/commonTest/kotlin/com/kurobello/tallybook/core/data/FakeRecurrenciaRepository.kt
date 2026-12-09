@@ -33,6 +33,9 @@ internal class FakeRecurrenciaRepository(initial: List<Recurrencia> = emptyList(
   val updates = mutableListOf<RecurrenciaDraft>()
   var failure: DataError? = null
   var confirmFailure: DataError? = null
+
+  /** Makes a confirm answer as if another device had already confirmed that occurrence. */
+  var occurrenceAlreadyConfirmed = false
   private val revisions = mutableMapOf<String, Int>()
   private val tombstoned = mutableSetOf<String>()
   private var nextId = 0
@@ -99,6 +102,11 @@ internal class FakeRecurrenciaRepository(initial: List<Recurrencia> = emptyList(
   ): DataOutcome<OccurrenceResult> {
     confirmFailure?.let {
       return DataOutcome.Failure(it)
+    }
+    if (occurrenceAlreadyConfirmed) {
+      return advance(id, today, { OccurrenceResult.AlreadyConfirmed }) { current, occurrence ->
+        Advance(current, null, occurrence)
+      }
     }
     return advance(id, today) { current, occurrence ->
       val movimiento =
@@ -182,6 +190,7 @@ internal class FakeRecurrenciaRepository(initial: List<Recurrencia> = emptyList(
   private fun advance(
       id: String,
       today: LocalDate,
+      resultOf: (OccurrenceUndo) -> OccurrenceResult = OccurrenceResult::Done,
       apply: (Recurrencia, LocalDate) -> Advance,
   ): DataOutcome<OccurrenceResult> =
       withRecurrencia(id) { current ->
@@ -192,9 +201,7 @@ internal class FakeRecurrenciaRepository(initial: List<Recurrencia> = emptyList(
           val step = apply(current, occurrence)
           val next = RecurrenciaRules.firstAfter(current.fechaAncla, current.frecuencia, occurrence)
           write(step.next.copy(proximaFecha = next))
-          OccurrenceResult.Done(
-              OccurrenceUndo(id, occurrence, step.movimientoId, current.monto, stampOf(id))
-          )
+          resultOf(OccurrenceUndo(id, occurrence, step.movimientoId, current.monto, stampOf(id)))
         }
       }
 

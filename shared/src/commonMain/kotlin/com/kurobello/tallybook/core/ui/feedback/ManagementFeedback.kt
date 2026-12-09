@@ -16,6 +16,7 @@ internal enum class ManagementFeedbackKind {
   Missing,
   Confirmed,
   Skipped,
+  AlreadyConfirmed,
   Restored,
   RestoreFailed,
   RestoreConflict,

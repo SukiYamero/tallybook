@@ -133,21 +133,32 @@ internal class RecurrenciaRepositoryImpl(
       fecha: LocalDate,
   ): DataOutcome<OccurrenceResult> =
       actOnOldestPending(id, today, DataOperation.RECURRENCIA_CONFIRM) { current ->
+        val movimientoId =
+            occurrenceMovimientoId(current.id, current.fechaAncla, current.proximaFecha)
         val movimiento =
             current.movimiento(
-                id = idGenerator.next(),
+                id = movimientoId,
                 monto = monto,
                 fecha = fecha,
                 createdAt = clock.now(),
             )
+        val stored =
+            database.movimientoQueries.selectStoredMovimientoById(movimientoId).executeAsOneOrNull()
+        if (stored != null && stored.deleted_at == null) {
+          // Only the schedule moves: the first writer's amount and fecha stay, and so does the
+          // template's amount.
+          database.advanceRecurrencia(current, current.monto, changeClock.next())
+          return@actOnOldestPending DataOutcome.Success(OccurrenceResult.AlreadyConfirmed)
+        }
         val invalid = validateMovimiento(movimiento) ?: writes.rejection(movimiento.changes())
         if (invalid != null) {
           DataOutcome.Failure(invalid)
         } else {
           val stamp = changeClock.next()
-          writes.insertRow(movimiento, stamp, recurrenciaId = id)
+          if (stored == null) writes.insertRow(movimiento, stamp, recurrenciaId = id)
+          else writes.reviveTombstone(movimiento, stamp, recurrenciaId = id)
           database.advanceRecurrencia(current, monto, stamp)
-          DataOutcome.Success(OccurrenceResult.Done(current.undoOf(movimiento.id, stamp)))
+          DataOutcome.Success(OccurrenceResult.Done(current.undoOf(movimientoId, stamp)))
         }
       }
 

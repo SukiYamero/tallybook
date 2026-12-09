@@ -197,6 +197,13 @@ internal class RecurrentesViewModel(
                         budget,
                     )
                 )
+            OccurrenceResult.AlreadyConfirmed ->
+                close(
+                    ManagementOutcome(
+                        ManagementSubject.Recurrencia,
+                        ManagementFeedbackKind.AlreadyConfirmed,
+                    )
+                )
             OccurrenceResult.NothingPending -> close()
           }
     }
