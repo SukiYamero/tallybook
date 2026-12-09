@@ -149,8 +149,56 @@ internal class SyncDebugControlsTest {
             "after_acknowledge",
             "after_staged_delete",
             "after_cleanup_delete",
+            "after_apply_fetch",
+            "after_apply",
         ),
-        DelayableCheckpoints.map { it.label() },
+        CycleDelayableCheckpoints.map { it.label() },
+    )
+  }
+
+  @Test
+  fun everyAssociationStepFromOneToThirtyCanBeDelayed() {
+    assertEquals(
+        (1..30).map(SyncCheckpoint::AssociationStep),
+        DelayableCheckpoints.filterIsInstance<SyncCheckpoint.AssociationStep>(),
+    )
+    assertEquals(
+        listOf("association_step_1", "association_step_30"),
+        listOf(1, 30).map { SyncCheckpoint.AssociationStep(it).label() },
+    )
+    assertTrue(DelayableCheckpoints.containsAll(CycleDelayableCheckpoints))
+  }
+
+  @Test
+  fun aDelayArmedAtAnAssociationStepHoldsOnlyThatStep() = runTest {
+    val pauses = mutableListOf<Duration>()
+    val checkpoints = DebugSyncCheckpoints(controls, log) { pauses += it }
+    controls.update { it.copy(delayAt = SyncCheckpoint.AssociationStep(5)) }
+
+    checkpoints.reached(SyncCheckpoint.AssociationStep(4))
+    checkpoints.reached(SyncCheckpoint.AssociationStep(5))
+
+    assertEquals(listOf(SyncOverrides.DEFAULT_DELAY), pauses)
+  }
+
+  @Test
+  fun aDelayArmedAfterTheApplyHoldsTheApplyCheckpoints() = runTest {
+    val pauses = mutableListOf<Duration>()
+    val checkpoints = DebugSyncCheckpoints(controls, log) { pauses += it }
+    controls.update { it.copy(delayAt = SyncCheckpoint.AfterApplyFetch) }
+
+    checkpoints.reached(SyncCheckpoint.AfterApply)
+    checkpoints.reached(SyncCheckpoint.AfterApplyFetch)
+
+    assertEquals(listOf(SyncOverrides.DEFAULT_DELAY), pauses)
+    assertEquals(
+        listOf(
+            "sync:checkpoint:after_apply",
+            "sync:checkpoint:after_apply_fetch",
+            "sync:debug:delay.start:after_apply_fetch:20s",
+            "sync:debug:delay.end:after_apply_fetch",
+        ),
+        log.lines,
     )
   }
 }

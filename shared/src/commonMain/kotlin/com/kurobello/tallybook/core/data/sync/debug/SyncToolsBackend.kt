@@ -28,6 +28,12 @@ internal interface SyncToolsBackend {
    * simulate the person deleting the app's hidden data.
    */
   suspend fun deleteDatasetDriveFiles(): DriveWipe
+
+  /** Plants one file of [kind] in the open dataset; every device that lists it reacts. */
+  suspend fun uploadPoison(kind: PoisonKind): PoisonUpload
+
+  /** Removes the files [poisonFiles] names and never a good dataset file. */
+  suspend fun deletePoisonFiles(): DriveWipe
 }
 
 internal class GoogleSyncToolsBackend(
@@ -35,23 +41,31 @@ internal class GoogleSyncToolsBackend(
     private val stateStore: SyncStateStore,
     private val drive: OwnerDrive,
     private val inspector: ListingInspector,
+    private val readout: LocalReadout,
+    private val poison: PoisonFiles,
 ) : SyncToolsBackend {
   override val status: StateFlow<SyncStatus>
     get() = coordinator.status
 
-  override suspend fun localState(): LocalSyncSnapshot? = stateStore.readTransaction {
-    current()?.let { state ->
-      LocalSyncSnapshot(
-          outbox = outboxSize(),
-          verifiedBaseSuffix = state.verifiedBaseFileId?.takeLast(ID_SUFFIX),
-          stagedKind = state.staged?.kind,
-          pause = state.pause,
-          compactionPhase = state.compactionPhase,
-          lastPublishAt = state.lastPublishAt,
-          appliedFiles = appliedFiles().size,
-          quarantinedFiles = quarantined().size,
-          cleanupPending = cleanupIds().size,
-      )
+  override suspend fun localState(): LocalSyncSnapshot? {
+    val hashPrefix = readout.hashPrefix()
+    val rows = readout.rowCounts()
+    return stateStore.readTransaction {
+      current()?.let { state ->
+        LocalSyncSnapshot(
+            hashPrefix = hashPrefix,
+            rows = rows,
+            outbox = outboxSize(),
+            verifiedBaseSuffix = state.verifiedBaseFileId?.takeLast(ID_SUFFIX),
+            stagedKind = state.staged?.kind,
+            pause = state.pause,
+            compactionPhase = state.compactionPhase,
+            lastPublishAt = state.lastPublishAt,
+            appliedFiles = appliedFiles().size,
+            quarantinedByReason = quarantined().values.groupingBy { it.code }.eachCount(),
+            cleanupPending = cleanupIds().size,
+        )
+      }
     }
   }
 
@@ -72,13 +86,18 @@ internal class GoogleSyncToolsBackend(
 
   override suspend fun deleteDatasetDriveFiles(): DriveWipe = drive.deleteDatasetFiles()
 
+  override suspend fun uploadPoison(kind: PoisonKind): PoisonUpload = poison.upload(kind)
+
+  override suspend fun deletePoisonFiles(): DriveWipe =
+      poison.delete(stateStore.readTransaction { quarantined() })
+
   private suspend fun inspect(listing: Listing) =
       inspectListing(
           listing = listing,
-          owner = drive.owner.id,
+          installation = InspectedInstallation(drive.owner.id, readout.node()),
           decision = inspector.decide(listing),
           applied = stateStore.readTransaction { appliedFiles().keys },
-          quarantined = stateStore.readTransaction { quarantined().keys },
+          quarantined = stateStore.readTransaction { quarantined() },
       )
 
   private fun SyncStatus.outcomeCode(): String = toOutcome().code

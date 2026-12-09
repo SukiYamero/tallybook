@@ -12,15 +12,27 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 
-/** The checkpoints a delay can be armed at; the association's are the association's own. */
-internal val DelayableCheckpoints: List<SyncCheckpoint> =
+/** The checkpoints of a sync cycle a delay can be armed at. */
+internal val CycleDelayableCheckpoints: List<SyncCheckpoint> =
     listOf(
         SyncCheckpoint.AfterStage,
         SyncCheckpoint.AfterCreate,
         SyncCheckpoint.AfterAcknowledge,
         SyncCheckpoint.AfterStagedDelete,
         SyncCheckpoint.AfterCleanupDelete,
+        SyncCheckpoint.AfterApplyFetch,
+        SyncCheckpoint.AfterApply,
     )
+
+private const val ASSOCIATION_STEPS = 30
+
+/** The association's steps: the move uses 1-6, the join 11-17 and the convergence 21-27. */
+internal val AssociationDelayableCheckpoints: List<SyncCheckpoint> =
+    (1..ASSOCIATION_STEPS).map(SyncCheckpoint::AssociationStep)
+
+/** Every checkpoint a delay can be armed at. */
+internal val DelayableCheckpoints: List<SyncCheckpoint> =
+    CycleDelayableCheckpoints + AssociationDelayableCheckpoints
 
 /**
  * What a tester has changed in this process; nothing is persisted, so a kill or a restart restores

@@ -15,14 +15,14 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 private const val FILES_PATH = "/drive/v3/files"
-private const val UPLOAD_PATH = "/upload/drive/v3/files"
-private const val APP_DATA_FOLDER = "appDataFolder"
+internal const val UPLOAD_PATH = "/upload/drive/v3/files"
+internal const val APP_DATA_FOLDER = "appDataFolder"
 private const val LIST_PAGE_SIZE = 1000
 private const val MAX_GENERATED_IDS = 1000
 private const val LIST_FIELDS =
     "nextPageToken,files(id,appProperties,size,md5Checksum,sha256Checksum,trashed)"
 private const val LIST_PAGE_MAX_BYTES = 8L * 1024 * 1024
-private const val FILE_MAX_BYTES = 64L * 1024
+internal const val FILE_MAX_BYTES = 64L * 1024
 private const val IDS_MAX_BYTES = 256L * 1024
 private val driveJson = Json {
   ignoreUnknownKeys = true
