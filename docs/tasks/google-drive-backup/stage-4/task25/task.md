@@ -45,6 +45,13 @@ re-authentication or a tap; offline it waits and resumes when the network return
 - **Recovery**: the guest-copy step runs from `DatasetRecovery` with the network down; the window after the clear (kills at `RecordCleared` and `SignedOut`) lands on the welcome screen with `OpenGuest(false)`, no association offer, zero Drive calls from recovery.
 - Preflight: `Ready(owner)` with no facts; offline is not a preflight answer; refusals as before. Telemetry privacy fixture as task11.
 
+
+## Approved addition (offline-wait completion)
+
+When an offline-wait resume completes, the person is moved from the working guest to the welcome screen through the same
+blocking progress, then the welcome screen, with no snackbar. Test that guest edits made during the wait survive: the guest
+is untouched by the resume.
+
 ## Checks
 
 Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. Device: with task26 (exit steps 3 and 4).

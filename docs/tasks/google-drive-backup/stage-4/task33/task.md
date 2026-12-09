@@ -33,6 +33,11 @@ The user's own message explains the block.
 - `connectDrive` for another account while a claim is held → `MigrationPending`, nothing stored; for the same account or with no claim → as before.
 - UI (Compose host tests): the snackbar text in four locales; the key resolves everywhere; no dialog.
 
+
+## Approved addition
+
+Test: while the lock holds, the Profile "Borrar datos" row still works online. The lock never blocks an erase.
+
 ## Checks
 
 detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. Device: exit step 5 (hold the first base with the debug delay, try to sign out online and offline).
