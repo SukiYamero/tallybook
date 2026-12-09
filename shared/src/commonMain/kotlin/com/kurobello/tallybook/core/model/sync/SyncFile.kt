@@ -36,7 +36,13 @@ sealed interface SyncFile {
 
   /**
    * A known kind with missing or invalid properties. [reason] is a stable code (`missing:<key>` or
-   * `invalid:<key>`), safe to report because it never carries a value.
+   * `invalid:<key>`), safe to report because it never carries a value. [kind] is `null` when even
+   * the kind is unknown; an unreadable base must pause the device while an unreadable change is
+   * skipped, so the distinction has to survive the listing.
    */
-  data class Unreadable(override val fileId: String, val reason: String) : SyncFile
+  data class Unreadable(
+      override val fileId: String,
+      val reason: String,
+      val kind: SyncFileKind? = null,
+  ) : SyncFile
 }

@@ -206,6 +206,19 @@ internal class DriveSyncRemoteTest {
         listing.files.map { assertIs<SyncFile.Unreadable>(it).reason },
     )
     assertEquals(cases.keys.indices.map { "f$it" }, listing.files.map { it.fileId })
+    assertEquals(
+        List(cases.size) { SyncFileKind.Base },
+        listing.files.map { assertIs<SyncFile.Unreadable>(it).kind },
+    )
+  }
+
+  @Test
+  fun anUnreadableChangeKeepsItsKind() = runTest {
+    val listing = listed(listOf(driveFile("c", changeProperties() - "sha256")))
+    assertEquals(
+        SyncFile.Unreadable("c", "missing:sha256", SyncFileKind.Change),
+        listing.files.single(),
+    )
   }
 
   @Test
