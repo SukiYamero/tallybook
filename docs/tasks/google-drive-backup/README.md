@@ -391,9 +391,14 @@ One cycle at a time for the open Google dataset; exact steps in
   file instead of one per switch, while the edits exposed to a process death stay at most one minute
   old and are still on the device.
 - Pauses (Update required, Choice required, Backups missing, Too large, Couldn't verify, Check the
-  date, Drive full) are persisted and block automatic triggers; Back up now and foreground re-evaluate
-  them, and Drive full is also re-evaluated when connectivity returns, so backups resume by themselves
-  once space exists. Profile offers "Liberar espacio", opening Google's storage page through Compose's
+  date, Drive full) are persisted and block automatic triggers. Back up now re-evaluates all of them;
+  foreground re-evaluates Update required, Choice required, Backups missing, Check the date and
+  Drive full, and Drive full is also re-evaluated when connectivity returns, so backups resume by
+  themselves once space exists. Too large and Couldn't verify are cleared only by Back up now or
+  "Volver a respaldar". Why: their re-evaluation is the expensive part (Couldn't verify downloads the
+  whole base and changes again, Too large re-encodes about 4 MB) and nothing a foreground can observe
+  changes their cause, so retrying on every foreground would repeat the same cost and the same
+  pause. Profile offers "Liberar espacio", opening Google's storage page through Compose's
   `LocalUriHandler`.
 
 ### Observability

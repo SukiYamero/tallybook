@@ -465,14 +465,64 @@ class SyncCoordinatorTest {
   }
 
   @Test
-  fun `foreground re-evaluates a pause`() = coordinatorTest {
+  fun `foreground re-evaluates a check date pause`() = foregroundReEvaluates(SyncPause.CheckDate)
+
+  @Test
+  fun `foreground re-evaluates a drive full pause`() = foregroundReEvaluates(SyncPause.DriveFull)
+
+  @Test
+  fun `foreground re-evaluates a backups missing pause`() =
+      foregroundReEvaluates(SyncPause.BackupsMissing)
+
+  @Test
+  fun `foreground re-evaluates an update required pause`() =
+      foregroundReEvaluates(SyncPause.UpdateRequired)
+
+  @Test
+  fun `foreground re-evaluates a choice required pause`() =
+      foregroundReEvaluates(SyncPause.ChoiceRequired)
+
+  @Test
+  fun `foreground leaves a could not verify pause alone`() =
+      foregroundLeavesPaused(SyncPause.CouldNotVerify)
+
+  @Test
+  fun `foreground leaves a too large pause alone`() = foregroundLeavesPaused(SyncPause.TooLarge)
+
+  @Test
+  fun `Back up now clears a could not verify pause`() = backUpNowClears(SyncPause.CouldNotVerify)
+
+  @Test fun `Back up now clears a too large pause`() = backUpNowClears(SyncPause.TooLarge)
+
+  private fun foregroundReEvaluates(pause: SyncPause) = coordinatorTest {
     baseline()
-    h.stateStore.pause(SyncPause.CheckDate)
+    h.stateStore.pause(pause)
 
     foreground()
 
     assertNull(h.stateStore.read()?.pause)
     assertEquals(1, lists)
+  }
+
+  private fun foregroundLeavesPaused(pause: SyncPause) = coordinatorTest {
+    baseline()
+    h.stateStore.pause(pause)
+    passes(6.minutes)
+
+    foreground()
+    foreground()
+
+    assertEquals(emptyList(), h.audited.log)
+    assertEquals(pause, h.stateStore.read()?.pause)
+  }
+
+  private fun backUpNowClears(pause: SyncPause) = coordinatorTest {
+    baseline()
+    h.stateStore.pause(pause)
+
+    assertIs<SyncStatus.UpToDate>(coordinator.backUpNow())
+
+    assertNull(h.stateStore.read()?.pause)
   }
 
   @Test
