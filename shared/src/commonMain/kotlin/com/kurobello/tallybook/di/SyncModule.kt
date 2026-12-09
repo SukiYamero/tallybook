@@ -1,11 +1,15 @@
 package com.kurobello.tallybook.di
 
 import com.kurobello.tallybook.core.data.InstallationIdRepository
+import com.kurobello.tallybook.core.data.LocalDataBootstrapper
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetConvergenceTrigger
+import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.SessionLifecycleListener
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.dataset.sessionJobsQualifier
+import com.kurobello.tallybook.core.data.maxStoredChangeStamp
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.sync.CompactionFold
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
@@ -14,12 +18,14 @@ import com.kurobello.tallybook.core.data.sync.ConvergenceCheck
 import com.kurobello.tallybook.core.data.sync.CycleApply
 import com.kurobello.tallybook.core.data.sync.CycleChecks
 import com.kurobello.tallybook.core.data.sync.CycleContext
+import com.kurobello.tallybook.core.data.sync.CycleControl
 import com.kurobello.tallybook.core.data.sync.CycleMaintenance
 import com.kurobello.tallybook.core.data.sync.CyclePublisher
 import com.kurobello.tallybook.core.data.sync.ListingInspector
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
 import com.kurobello.tallybook.core.data.sync.PublicationPreparer
 import com.kurobello.tallybook.core.data.sync.SyncApplier
+import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncCompactor
 import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.data.sync.SyncCycle
@@ -30,9 +36,20 @@ import com.kurobello.tallybook.core.data.sync.SyncSession
 import com.kurobello.tallybook.core.data.sync.SyncSources
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.data.sync.UploadVerifier
+import com.kurobello.tallybook.core.data.sync.choice.CopyProtector
+import com.kurobello.tallybook.core.data.sync.choice.DriveCopyReader
+import com.kurobello.tallybook.core.data.sync.choice.ProtectedCopyStore
+import com.kurobello.tallybook.core.data.sync.choice.SessionChoiceHost
+import com.kurobello.tallybook.core.data.sync.choice.WholeCopyChoice
+import com.kurobello.tallybook.core.database.TallybookDatabase
+import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.first
 import org.koin.core.qualifier.named
+import org.koin.core.scope.Scope
 import org.koin.dsl.module
 
 private val syncLifecycleQualifier = named("SyncLifecycle")
@@ -155,6 +172,8 @@ val syncScopeModule = module {
           guestErase = get(),
       )
     }
+    scoped<CycleControl> { get<SyncCoordinator>() }
+    scoped { wholeCopyChoice(this) }
     scoped<SessionLifecycleListener>(syncLifecycleQualifier) {
       if (get<Dataset>() is Dataset.Google) get<SyncCoordinator>()
       else SessionLifecycleListener.None
@@ -164,3 +183,44 @@ val syncScopeModule = module {
 
 private fun googleOwner(dataset: Dataset): Dataset.Google =
     checkNotNull(dataset as? Dataset.Google) { "Only a Google dataset syncs" }
+
+private fun wholeCopyChoice(scope: Scope): WholeCopyChoice =
+    with(scope) {
+      val io = get<CoroutineDispatcher>(named(DispatcherQualifier.IO))
+      val accountLinks = get<AccountLinkRepository>()
+      WholeCopyChoice(
+          // Display only; a signed-out dataset has no linked account to name.
+          email = {
+            ((accountLinks.link.first() as? DataOutcome.Success)?.data as? AccountLink.Google)
+                ?.account
+                ?.email
+                .orEmpty()
+          },
+          reader =
+              DriveCopyReader(get<OwnerDrive>(), get<SyncFileFetcher>(), get<ListingInspector>()),
+          stateStore = get(),
+          localStore = get(),
+          protector =
+              CopyProtector(
+                  owner = googleOwner(get()),
+                  codec = SyncCodec(),
+                  store = get<ProtectedCopyStore>(),
+                  installation = get<InstallationIdRepository>(),
+                  clock = get(),
+                  dispatcher = io,
+                  failures = get(),
+              ),
+          host =
+              SessionChoiceHost(
+                  transitions = get<DatasetTransitions>(),
+                  datasets = get<ActiveDatasetController>(),
+                  control = get<CycleControl>(),
+                  session = get<SyncSession>(),
+              ),
+          changeClock = get(),
+          storedMax = { get<TallybookDatabase>().maxStoredChangeStamp(io) },
+          reseed = get<LocalDataBootstrapper>()::initialize,
+          clock = get(),
+          failures = get(),
+      )
+    }

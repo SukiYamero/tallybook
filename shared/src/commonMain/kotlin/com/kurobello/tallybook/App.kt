@@ -37,7 +37,10 @@ import com.kurobello.tallybook.feature.onboarding.ui.OnboardingRoute
 import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingEntry
 import com.kurobello.tallybook.feature.sync.ui.BackupsMissingSheetHost
 import com.kurobello.tallybook.feature.sync.ui.LocalBackupsMissingEntry
+import com.kurobello.tallybook.feature.sync.ui.LocalWholeCopyChoiceEntry
+import com.kurobello.tallybook.feature.sync.ui.WholeCopyChoiceSheetHost
 import com.kurobello.tallybook.feature.sync.viewmodel.BackupsMissingViewModel
+import com.kurobello.tallybook.feature.sync.viewmodel.WholeCopyChoiceViewModel
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -71,6 +74,7 @@ fun App(
         val viewModel: AppStartupViewModel = koinViewModel()
         val association: AssociationViewModel = koinViewModel()
         val backupsMissing: BackupsMissingViewModel = koinViewModel()
+        val wholeCopyChoice: WholeCopyChoiceViewModel = koinViewModel()
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         // Not lifecycle-aware: the first frame after a restart must already show the latest state.
         val transitionState by transitions.state.collectAsState()
@@ -82,6 +86,7 @@ fun App(
           CompositionLocalProvider(
               LocalAssociationOfferEntry provides association,
               LocalBackupsMissingEntry provides backupsMissing,
+              LocalWholeCopyChoiceEntry provides wholeCopyChoice,
           ) {
             AppStartupContent(
                 uiState = uiState,
@@ -92,6 +97,7 @@ fun App(
           }
           AssociationSheetHost(association)
           BackupsMissingSheetHost(backupsMissing)
+          WholeCopyChoiceSheetHost(wholeCopyChoice)
         }
         TallybookRotateNotice()
       }

@@ -1167,9 +1167,22 @@ Drive persistence; a second device linked to the same account merges the same da
   its data into it with the same merge, and its own copy in Drive is deleted only after the winner's
   next verified backup holds that data.
 - **Exceptional whole-copy choice.** Only for unreadable files or files of another owner in the
-  account: the user picks the complete copy to keep, the other is protected before replacement, and
-  nothing is merged additively across datasets. A file written by a newer app version stops this
-  device until it is updated; it never publishes over it.
+  account: the sheet "Tus datos no coinciden con los de Drive" shows both complete copies (when each
+  was updated, how many movimientos, cuentas and categorías, its currencies and, for Drive's, the
+  last four characters of the writing phone's installation ID, "····ab12") and the user picks the
+  one to keep; nothing is merged additively across the unreadable boundary. "Conservar este
+  teléfono" is the primary, default action and asks nothing more: this phone's data stays and
+  syncing resumes, and the unreadable files stay in Drive, ignored from then on. "Usar la copia de
+  Drive" is secondary and asks again — "Se reemplazarán los datos de este teléfono por los de Drive.
+  Tu copia actual se queda guardada dentro de la app, pero no podrás abrirla ni recuperarla tú.":
+  that copy is kept in an internal file that nothing in the app opens, exports or restores (there is
+  no export step and the sheet never says the user saved anything), and the data is then replaced by
+  the readable files of Drive. When no Drive copy can be read only "Conservar este teléfono" is
+  offered; if Drive cannot be read or this phone's copy cannot be kept first, nothing changes and the
+  sheet says so. "Ahora no"
+  closes the sheet until the next time the app opens, and Profile offers "Elegir copia" while the
+  dataset is paused. A file written by a newer app version stops this device until it is updated; it
+  never publishes over it.
 - Drive copies use hidden app-specific storage: a compressed base plus small change files. A base
   replaces older files only after it is verified to contain exactly what they held; the previous base
   is kept until the next one is verified.

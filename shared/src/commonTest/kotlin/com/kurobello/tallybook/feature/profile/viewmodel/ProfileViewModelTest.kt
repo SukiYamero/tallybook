@@ -737,7 +737,8 @@ class ProfileViewModelTest {
             SyncStatus.Offline to
                 BackupLine(BackupMessage.OFFLINE, listOf(BackupAction.BACK_UP_NOW)),
             SyncStatus.UpdateRequired to BackupLine(BackupMessage.UPDATE_REQUIRED, emptyList()),
-            SyncStatus.ChoiceRequired to BackupLine(BackupMessage.CHOICE_REQUIRED, emptyList()),
+            SyncStatus.ChoiceRequired to
+                BackupLine(BackupMessage.CHOICE_REQUIRED, listOf(BackupAction.SHOW_CHOICE)),
             SyncStatus.BackupsMissing to
                 BackupLine(
                     BackupMessage.BACKUPS_MISSING,

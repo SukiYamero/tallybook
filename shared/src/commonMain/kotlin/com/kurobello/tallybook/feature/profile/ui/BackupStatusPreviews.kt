@@ -52,7 +52,11 @@ private fun BackupStatusesPreview(dark: Boolean) {
             backup = ProfileBackup(status = status),
             now = PREVIEW_NOW,
             entries =
-                AccountEntries(backupsMissing = {}, association = {}.takeIf { status == null }),
+                AccountEntries(
+                    backupsMissing = {},
+                    association = {}.takeIf { status == null },
+                    choice = {},
+                ),
             backupActions = PreviewProfileActions,
             onLink = {},
             onSignOut = {},

@@ -59,6 +59,7 @@ internal enum class BackupAction {
   RECONNECT,
   FREE_UP_SPACE,
   SHOW_BACKUPS_MISSING,
+  SHOW_CHOICE,
   OPEN_STORE,
 }
 
@@ -73,7 +74,8 @@ private val singletonLines: Map<SyncStatus, BackupLine> =
         SyncStatus.Offline to BackupLine(BackupMessage.OFFLINE, listOf(BackupAction.BACK_UP_NOW)),
         SyncStatus.ConsentRequired to
             BackupLine(BackupMessage.CONSENT_REQUIRED, listOf(BackupAction.RECONNECT)),
-        SyncStatus.ChoiceRequired to BackupLine(BackupMessage.CHOICE_REQUIRED, emptyList()),
+        SyncStatus.ChoiceRequired to
+            BackupLine(BackupMessage.CHOICE_REQUIRED, listOf(BackupAction.SHOW_CHOICE)),
         SyncStatus.BackupsMissing to
             BackupLine(BackupMessage.BACKUPS_MISSING, listOf(BackupAction.SHOW_BACKUPS_MISSING)),
         SyncStatus.TooLarge to
@@ -138,6 +140,7 @@ internal data class ProfileBackup(
         BackupAction.RECONNECT -> !isBusy
         BackupAction.FREE_UP_SPACE,
         BackupAction.SHOW_BACKUPS_MISSING,
+        BackupAction.SHOW_CHOICE,
         BackupAction.OPEN_STORE -> true
       }
 }
