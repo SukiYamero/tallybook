@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.sync.simulation
 
 import com.kurobello.tallybook.core.data.dataset.AssociationInspection
 import com.kurobello.tallybook.core.data.dataset.AssociationSteps
+import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import com.kurobello.tallybook.core.model.sync.CompactionThresholds
@@ -17,6 +18,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.CancellationException
 
 private val QUIET = CompactionThresholds(changeCount = 99, minBytes = 1_000_000)
 private val EAGER = CompactionThresholds(changeCount = 3, minBytes = 1)
@@ -318,6 +320,28 @@ class SimGateTest {
         first.restart()
         settleToIdle("the restart")
         assertEquals(setOf(own), first.liveMovimientos().keys)
+        assertConverged()
+      }
+
+  @Test
+  fun `a kill keeps what the disk held at the kill instant and drops what the dying process writes later`() =
+      runWorld(2) {
+        joinedPair()
+        val first = this[0]
+        val gate = first.suspendAt(SyncCheckpoint.AfterStage, 1)
+        first.arm(KillPlan(SyncCheckpoint.AfterStage, 1))
+        val kept = setOf(first.insertMovimiento(1_000), first.insertMovimiento(2_000))
+        // Not backUpNow(): it restarts the device itself once the kill fires.
+        launch(first) { inSession<SyncCoordinator>().backUpNow() }
+        first.advanceUntilHeld(gate)
+
+        gate.release()
+        first.settleUntil("the kill fires") { first.killed }
+        assertFailsWith<CancellationException> { first.insertMovimiento(3_000) }
+        first.restart()
+        settleToIdle("the restart")
+
+        assertEquals(kept, first.liveMovimientos().keys)
         assertConverged()
       }
 

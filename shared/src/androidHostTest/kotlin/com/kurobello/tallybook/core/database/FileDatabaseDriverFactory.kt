@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import java.io.File
 import java.util.Properties
+import kotlinx.coroutines.CancellationException
 import okio.FileSystem
 import okio.IOException
 import okio.Path.Companion.toOkioPath
@@ -21,6 +22,14 @@ import okio.Path.Companion.toOkioPath
 internal class ClosableSqlDriver(private val delegate: SqlDriver) : SqlDriver by delegate {
   var isClosed = false
     private set
+
+  var isDead = false
+    private set
+
+  /** The process that owns the driver was killed: every later use is cancelled, not served. */
+  fun die() {
+    isDead = true
+  }
 
   override fun execute(
       identifier: Int?,
@@ -53,7 +62,10 @@ internal class ClosableSqlDriver(private val delegate: SqlDriver) : SqlDriver by
     delegate.close()
   }
 
-  private fun checkOpen() = check(!isClosed) { "The driver is closed" }
+  private fun checkOpen() {
+    if (isDead) throw CancellationException("The process was killed")
+    check(!isClosed) { "The driver is closed" }
+  }
 }
 
 /** One real database file per dataset in [directory], with every created driver recorded. */
@@ -63,12 +75,24 @@ internal class FileDatabaseDriverFactory(private val directory: File) : Database
   val drivers: List<ClosableSqlDriver>
     get() = created.map { it.second }
 
+  private var isDead = false
+
+  /**
+   * A killed process answers nothing after the kill instant, so a write still in flight neither
+   * lands nor is acknowledged: the files a snapshot took are the only durable state.
+   */
+  fun die() {
+    isDead = true
+    created.forEach { it.second.die() }
+  }
+
   fun driversOf(dataset: Dataset): List<ClosableSqlDriver> =
       created.filter { it.first == dataset }.map { it.second }
 
   fun fileOf(dataset: Dataset): File = File(directory, "tallybook-${dataset.id}.db")
 
   override fun createDriver(dataset: Dataset): SqlDriver {
+    if (isDead) throw CancellationException("The process was killed")
     val driver =
         ClosableSqlDriver(
             JdbcSqliteDriver(
