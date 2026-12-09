@@ -28,8 +28,9 @@ private class KeptDivergedGuestException :
 /**
  * Deletes the guest database once the retained Google dataset provably backs up its data. The guest
  * file is deleted only on positive evidence: a readable `sync_state` that is `ready`, owned by the
- * record's account, with a verified base and nothing left to upload, and a guest that holds nothing
- * the dataset would still change by merging it. Anything else, including a failed read, keeps it.
+ * record's account, with a base (its own, or one a joined device listed) and nothing left to
+ * upload, and a guest that holds nothing the dataset would still change by merging it. Anything
+ * else, including a failed read, keeps it.
  *
  * A guest that diverged (data added after a sign-out while the first base was still pending) is
  * kept and its flag cleared, so the next selection offers the merge instead of waiting for an erase
@@ -110,7 +111,7 @@ internal class GuestEraser(
     return state != null &&
         state.ownerSubject == google.subject &&
         state.association == AssociationState.Ready &&
-        state.verifiedBaseFileId != null &&
+        state.hasBase &&
         state.staged == null &&
         outbox == 0
   }

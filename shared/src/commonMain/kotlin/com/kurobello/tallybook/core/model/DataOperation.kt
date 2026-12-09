@@ -122,6 +122,7 @@ enum class DataOperation(
   DATASET_RECOVER_ORPHAN("dataset.recoverOrphan", OperationKind.WRITE),
   DATASET_ORPHAN_LEDGER("dataset.orphanLedger", OperationKind.WRITE),
   DATASET_ERASE_GUEST("dataset.eraseGuest", OperationKind.WRITE),
+  DATASET_JOIN("dataset.join", OperationKind.WRITE),
   SYNC_CYCLE("sync.cycle", OperationKind.WRITE),
   SYNC_APPLY("sync.apply", OperationKind.WRITE),
 }

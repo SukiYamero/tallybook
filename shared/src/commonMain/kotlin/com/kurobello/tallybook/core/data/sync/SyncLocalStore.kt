@@ -384,7 +384,7 @@ private fun ChangeStamp?.isAheadOf(limitMillis: Long): Boolean =
 private fun ChangeStamp.isFrom(node: String): Boolean =
     this != ChangeStamp.SEED && value.takeLast(NODE_LENGTH) == node
 
-private fun SyncRoot.isSystemCategoria(): Boolean =
+internal fun SyncRoot.isSystemCategoria(): Boolean =
     this is CategoriaRow && origen == CategoriaOrigen.SISTEMA.storageKey
 
 /**

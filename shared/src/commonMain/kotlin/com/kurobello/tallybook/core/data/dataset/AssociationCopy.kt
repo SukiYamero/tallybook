@@ -4,6 +4,7 @@ import com.kurobello.tallybook.core.data.ChangeClock
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncEncodeResult
+import com.kurobello.tallybook.core.data.sync.isSystemCategoria
 import com.kurobello.tallybook.core.data.sync.restamped
 import com.kurobello.tallybook.core.data.sync.selectAllAggregates
 import com.kurobello.tallybook.core.model.CategoriaOrigen
@@ -43,19 +44,23 @@ internal suspend fun copyGuestInto(
   return countsOf(captured)
 }
 
-private suspend fun verifyCopy(
+/**
+ * [captured] is what the destination must hold before the restamp, and may include the `SEED`
+ * system categorías, which stay `SEED`.
+ */
+internal suspend fun verifyCopy(
     captured: List<SyncAggregate>,
     restamped: Int,
     destination: AssociationDb,
     dispatcher: CoroutineDispatcher,
 ) {
-  val seeded = captured.filter { it.stamp == ChangeStamp.SEED }
+  val seeded = captured.filter { it.isRestampedSeed() }
   check(restamped == seeded.size) { "Association copy restamped an unexpected number of rows" }
   val stored =
       withContext(dispatcher) { destination.database.selectAllAggregates() }.associateBy { it.key }
   val expected = captured.map { aggregate ->
     val after = stored[aggregate.key]
-    if (aggregate.stamp != ChangeStamp.SEED) {
+    if (!aggregate.isRestampedSeed()) {
       aggregate
     } else {
       check(
@@ -73,6 +78,9 @@ private suspend fun verifyCopy(
     "Association copy does not hold the captured content"
   }
 }
+
+private fun SyncAggregate.isRestampedSeed(): Boolean =
+    stamp == ChangeStamp.SEED && !root.isSystemCategoria()
 
 /** Live rows only: what a person sees as moved, not the tombstones that travel with them. */
 internal fun countsOf(aggregates: List<SyncAggregate>): AssociationCounts {
