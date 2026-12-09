@@ -4,6 +4,7 @@ import com.kurobello.tallybook.core.data.sync.AuditedRemote
 import com.kurobello.tallybook.core.data.sync.StoredFile
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.data.sync.listingInput
+import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.AssociationState
@@ -273,6 +274,19 @@ class DatasetConvergenceFailureTest {
         assertStaleWinnerKept {
           it.withDatabase(WINNER) { db ->
             db.syncQueries.updateStagedFile("staged-kept", "change", "sha", "md5", 10L)
+          }
+        }
+      }
+
+  @Test
+  fun `an earlier winner file of another owner is never touched and the convergence fails`() =
+      runTest {
+        assertStaleWinnerKept {
+          val driver = FileDatabaseDriverFactory(it.directory).createDriver(WINNER)
+          try {
+            driver.execute(null, "UPDATE sync_state SET owner_subject = 'another-subject'", 0)
+          } finally {
+            driver.close()
           }
         }
       }
