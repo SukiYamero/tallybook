@@ -66,6 +66,19 @@ that has applied it deletes them only through a verified fold (the paragraph abo
 without; two converging devices from the same `X` (both absorbed overlapping files) both delete and the
 second gets 404.
 
+- **Our verified base removed by another device's cleanup is normal, not a failure** (parent review of
+  task16). Today an abandoned cleanup set ends the cycle `Failed("cleanup_unverified")` with one
+  `COMPACTION_ABORTED` event, which Profile shows as an error. When the abandon happens **because our verified
+  base is gone from Drive** and a listed current base supersedes it (its `supersedes` names it, or its known
+  manifest names it), the cycle instead drops our cleanup set (leaving files on Drive is always safe), records
+  a breadcrumb (enum only, e.g. `CleanupSuperseded`, no IDs), raises no `COMPACTION_ABORTED`, and ends
+  `UpToDate`; Profile shows no error. Every other abandon reason (the base missing with no listed superseder,
+  a manifest digest mismatch, a fresh-listing failure, …) keeps today's `Failed("cleanup_unverified")` and
+  event. Tests (failing-first against the current code): both branches — superseded → `UpToDate`, cleanup set
+  cleared, zero deletes, no event; missing without a superseder → `Failed` and the event as today; and a
+  superseder listed only through its known manifest also counts. This touches `SyncCompactor` /
+  `CompactionCleanup` / `CycleMaintenance` (task16's files, merged); no other task of this wave edits them.
+
 ## Checks
 
 Full host suite, detekt, ktfmtCheck, the simulation (`-Ptallybook.simSeeds=20`),
