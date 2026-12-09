@@ -29,6 +29,7 @@ import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.legacyMonedaPrincipal
+import com.kurobello.tallybook.core.data.sync.ClockGuard
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncLocalStore
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
@@ -96,6 +97,7 @@ private val datasetBoundTypes: List<KClass<*>> =
         SyncStateStore::class,
         SyncLocalStore::class,
         SyncCodec::class,
+        ClockGuard::class,
         MovimientoRepository::class,
         CategoriaRepository::class,
         EtiquetaRepository::class,

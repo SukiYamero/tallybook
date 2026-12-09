@@ -555,6 +555,12 @@ class LocalDataBootstrapperTest {
     }
 
     override fun next(): ChangeStamp = error("Bootstrap never issues a stamp")
+
+    override suspend fun resetTo(now: Instant, floor: ChangeStamp?) =
+        error("Bootstrap never resets the clock")
+
+    override fun observe(stamp: ChangeStamp, bound: Instant): Boolean =
+        error("Bootstrap never observes a stamp")
   }
 
   private object FixedClock : Clock {

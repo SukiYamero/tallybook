@@ -42,6 +42,7 @@ import com.kurobello.tallybook.core.data.legacyMonedaPrincipal
 import com.kurobello.tallybook.core.data.maxStoredChangeStamp
 import com.kurobello.tallybook.core.data.removeLegacyMonedaPrincipal
 import com.kurobello.tallybook.core.data.seedDefaultCuenta
+import com.kurobello.tallybook.core.data.sync.ClockGuard
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncLocalStore
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
@@ -213,5 +214,6 @@ val repositoryModule = module {
           node = get<InstallationIdRepository>()::nodeId,
       )
     }
+    scoped { ClockGuard(get(), get(), get()) }
   }
 }

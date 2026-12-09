@@ -6,6 +6,7 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -143,6 +144,87 @@ class ChangeClockTest {
     assertIs<DataOutcome.Success<Unit>>(failingMax.prepare { DataOutcome.Success(null) })
   }
 
+  @Test
+  fun resetToMovesTheClockBackwardAndStampsContinueFromIt() = runTest {
+    val wall = ControllableClock(1_000)
+    val clock = HybridChangeClock(wall, FakeInstallationIds())
+    clock.prepare { DataOutcome.Success(ChangeStamp.of(900_000, 3, NODE)) }
+    assertEquals(ChangeStamp.of(900_000, 4, NODE), clock.next())
+
+    clock.resetTo(Instant.fromEpochMilliseconds(2_000))
+
+    assertEquals(ChangeStamp.of(2_000, 1, NODE), clock.next())
+    wall.millis = 2_500
+    assertEquals(ChangeStamp.of(2_500, 0, NODE), clock.next())
+  }
+
+  @Test
+  fun resetToNeverIssuesAStampAtOrBelowTheFloor() = runTest {
+    val clock = preparedClock(ControllableClock(1_000))
+    clock.prepare { DataOutcome.Success(ChangeStamp.of(900_000, 0, NODE)) }
+    val floor = ChangeStamp.of(3_000, 4, NODE)
+
+    clock.resetTo(Instant.fromEpochMilliseconds(2_000), floor)
+
+    val next = clock.next()
+    assertEquals(ChangeStamp.of(3_000, 5, NODE), next)
+    assertTrue(next > floor)
+  }
+
+  @Test
+  fun resetToAFloorBelowNowUsesNow() = runTest {
+    val clock = preparedClock(ControllableClock(1_000))
+
+    clock.resetTo(Instant.fromEpochMilliseconds(5_000), ChangeStamp.of(3_000, 4, NODE))
+
+    assertEquals(ChangeStamp.of(5_000, 1, NODE), clock.next())
+  }
+
+  @Test
+  fun resetToOutsideTheStampRangeFails() = runTest {
+    val clock = preparedClock(ControllableClock(1_000))
+
+    assertFailsWith<IllegalArgumentException> { clock.resetTo(Instant.fromEpochMilliseconds(-1)) }
+    assertFailsWith<IllegalArgumentException> {
+      clock.resetTo(Instant.fromEpochMilliseconds(ChangeStamp.MAX_EPOCH_MILLIS + 1))
+    }
+  }
+
+  @Test
+  fun observeAdvancesToAStampWithinTheBound() = runTest {
+    val clock = preparedClock(ControllableClock(1_000))
+    val bound = Instant.fromEpochMilliseconds(10_000)
+
+    assertTrue(clock.observe(ChangeStamp.of(7_000, 5, OTHER_NODE), bound))
+    assertEquals(ChangeStamp.of(7_000, 6, NODE), clock.next())
+
+    assertTrue(clock.observe(ChangeStamp.of(10_000, ChangeStamp.MAX_COUNTER, OTHER_NODE), bound))
+    assertEquals(ChangeStamp.of(10_001, 0, NODE), clock.next())
+  }
+
+  @Test
+  fun observeLeavesTheClockAloneForAStampPastTheBound() = runTest {
+    val clock = preparedClock(ControllableClock(1_000))
+    val bound = Instant.fromEpochMilliseconds(10_000)
+
+    assertFalse(clock.observe(ChangeStamp.of(10_001, 0, OTHER_NODE), bound))
+    assertFalse(clock.observe(ChangeStamp.of(ChangeStamp.MAX_EPOCH_MILLIS, 0, OTHER_NODE), bound))
+
+    assertEquals(ChangeStamp.of(1_000, 0, NODE), clock.next())
+  }
+
+  @Test
+  fun observeNeverMovesTheClockBackward() = runTest {
+    val clock = preparedClock(ControllableClock(1_000))
+    clock.prepare { DataOutcome.Success(ChangeStamp.of(8_000, 0, NODE)) }
+
+    assertTrue(
+        clock.observe(ChangeStamp.of(2_000, 0, OTHER_NODE), Instant.fromEpochMilliseconds(9_000))
+    )
+
+    assertEquals(ChangeStamp.of(8_000, 1, NODE), clock.next())
+  }
+
   private suspend fun preparedClock(wall: Clock): HybridChangeClock =
       HybridChangeClock(wall, FakeInstallationIds()).also {
         it.prepare { DataOutcome.Success(null) }
@@ -172,5 +254,6 @@ class ChangeClockTest {
 
   private companion object {
     const val NODE = "0123456789abcdef"
+    const val OTHER_NODE = "fedcba9876543210"
   }
 }
