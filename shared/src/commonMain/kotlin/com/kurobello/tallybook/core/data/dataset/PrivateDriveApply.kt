@@ -26,7 +26,7 @@ private const val MAX_RELISTS = 3
 // One class per reason: the reporter dedupes by exception type, and the messages are fixed so a
 // report never carries a file ID or content. [isPermanent] is true for a dataset whose files this
 // device cannot apply however often it tries (unreadable, of another owner, too large, newer
-// format); a Drive, network or storage failure is never permanent.
+// format, erased by its owner); a Drive, network or storage failure is never permanent.
 internal sealed class PrivateApplyFailure(message: String, val isPermanent: Boolean = false) :
     IllegalStateException(message) {
   class ListingFailed : PrivateApplyFailure("Drive could not be listed with a server time")
@@ -37,6 +37,9 @@ internal sealed class PrivateApplyFailure(message: String, val isPermanent: Bool
   class ApplyBlocked :
       PrivateApplyFailure("A file of the dataset cannot be applied by this device", true)
 
+  class TargetErased :
+      PrivateApplyFailure("An erase marker names the dataset that was to be applied", true)
+
   class ApplyStopped : PrivateApplyFailure("Applying the dataset's files did not complete")
 
   class Unapplied : PrivateApplyFailure("Files were still unapplied after the apply")
@@ -45,7 +48,7 @@ internal sealed class PrivateApplyFailure(message: String, val isPermanent: Bool
 }
 
 internal suspend fun OwnerDrive.listOrThrow(): Listing =
-    when (val call = call { list(it) }) {
+    when (val call = listing()) {
       is DriveCall.NoToken -> throw PrivateApplyFailure.ListingFailed()
       is DriveCall.Completed ->
           when (val result = call.result) {
@@ -110,9 +113,17 @@ internal class PrivateDriveApply(
     throw PrivateApplyFailure.Relisted()
   }
 
+  /**
+   * A marker that appeared after the analysis hides every file of the winner: building from what is
+   * left would publish an empty dataset.
+   */
+  private fun requireNotErased(listing: Listing) {
+    if (listing.erasure.names(owner.id)) throw PrivateApplyFailure.TargetErased()
+  }
+
   /** The current bases once everything the listing named is applied; `null`: list again. */
   private suspend fun applyListing(): List<String>? {
-    val listing = drive.listOrThrow()
+    val listing = drive.listOrThrow().also(::requireNotErased)
     val serverTime = listing.serverTime ?: throw PrivateApplyFailure.ListingFailed()
     db.state.releaseFutureStamps(StampBound.limit(serverTime).toEpochMilliseconds())
     val kinds =

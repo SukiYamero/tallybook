@@ -9,14 +9,17 @@ import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.CompactionPlan
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
+import com.kurobello.tallybook.core.model.sync.SyncCountKey
 import com.kurobello.tallybook.core.model.sync.SyncEventKey
 import com.kurobello.tallybook.core.model.sync.SyncPause
+import com.kurobello.tallybook.core.model.sync.SyncReasonCode
 import com.kurobello.tallybook.core.model.sync.SyncReport
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.model.sync.SyncStep
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.core.network.google.GoogleApiError
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
+import com.kurobello.tallybook.core.network.google.map
 import com.kurobello.tallybook.core.network.google.withDriveBackoff
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -72,13 +75,15 @@ internal sealed interface Granted<out T> {
 /**
  * Drive calls for one dataset owner: every call carries a grant proven to belong to [owner], a
  * `401` invalidates it and retries once, and rate limits and server errors back off with jitter
- * ([pause] is injectable so tests need no real time).
+ * ([pause] is injectable so tests need no real time). [telemetry] only hears about corrupt erase
+ * markers.
  */
 internal class OwnerDrive(
     val owner: Dataset.Google,
     private val tokens: VerifiedDriveTokens,
     val remote: SyncRemote,
     private val pause: suspend (Duration) -> Unit = { delay(it) },
+    private val telemetry: SyncTelemetry = SyncTelemetry.None,
 ) {
   suspend fun grant(): GoogleAccessResult<DriveAccessGrant> = tokens.forOwner(owner)
 
@@ -86,6 +91,34 @@ internal class OwnerDrive(
       block: suspend SyncRemote.(DriveAccessGrant) -> GoogleApiResult<T>
   ): DriveCall<T> =
       tokens.withGrant(owner) { grant -> withDriveBackoff(pause = pause) { remote.block(grant) } }
+
+  /**
+   * The listing every consumer works on: the erase markers and every file of a dataset a marker
+   * names are in [Listing.erasure], not in [Listing.files]. Only the erasure and the debug tools
+   * read [listingRaw].
+   */
+  suspend fun listing(): DriveCall<Listing> =
+      when (val raw = listingRaw()) {
+        is DriveCall.NoToken -> raw
+        is DriveCall.Completed ->
+            DriveCall.Completed(
+                raw.result.map { it.hidingErased().also(::reportUnreadableMarkers) }
+            )
+      }
+
+  suspend fun listingRaw(): DriveCall<Listing> = call { list(it) }
+
+  private fun reportUnreadableMarkers(listing: Listing) {
+    val unreadable = listing.erasure.unreadableMarkers.size
+    if (unreadable == 0) return
+    telemetry.event(
+        SyncReport(
+            SyncEventKey.ERASE_MARKER_UNREADABLE,
+            reason = SyncReasonCode.MARKER_INVALID,
+            counts = mapOf(SyncCountKey.MARKERS to unreadable),
+        )
+    )
+  }
 
   /** For operations that take a grant but make their own requests, such as the upload verifier. */
   suspend fun <T> withFreshGrant(

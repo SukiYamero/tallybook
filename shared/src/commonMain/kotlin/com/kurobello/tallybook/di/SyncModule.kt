@@ -81,7 +81,9 @@ val syncScopeModule = module {
           clock = get(),
       )
     }
-    scoped { OwnerDrive(owner = googleOwner(get()), tokens = get(), remote = get()) }
+    scoped {
+      OwnerDrive(owner = googleOwner(get()), tokens = get(), remote = get(), telemetry = get())
+    }
     scoped {
       val session = get<SyncSession>()
       CycleContext(

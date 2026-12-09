@@ -12,6 +12,7 @@ import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
 import com.kurobello.tallybook.core.data.sync.debug.SyncOverrides
 import com.kurobello.tallybook.core.data.sync.debug.SyncToolsBackend
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.model.sync.toOutcome
@@ -34,8 +35,8 @@ internal enum class SyncToolsRun {
   PoisonDelete,
 }
 
-/** How the last poison upload ended, with the kind it planted. */
-internal data class PoisonUploadResult(val kind: PoisonKind, val result: PoisonUpload)
+/** How the last poison upload ended; a [kind] of `null` is the valid erase marker. */
+internal data class PoisonUploadResult(val kind: PoisonKind?, val result: PoisonUpload)
 
 internal data class SyncToolsUiState(
     val hasGoogleDataset: Boolean = false,
@@ -49,6 +50,7 @@ internal data class SyncToolsUiState(
     val wipeArmed: Boolean = false,
     val lastWipe: DriveWipe? = null,
     val poisonDeleteArmed: Boolean = false,
+    val markerTarget: String = "",
     val lastPoisonUpload: PoisonUploadResult? = null,
     val lastPoisonDelete: DriveWipe? = null,
     val canResetAccountStore: Boolean = false,
@@ -58,6 +60,10 @@ internal data class SyncToolsUiState(
   /** The poison files the last Drive reading listed, which the delete action would remove. */
   val poisonFileCount: Int
     get() = (drive as? DriveReading.Inspected)?.inspection?.poisonFiles ?: 0
+
+  /** The datasets the last Drive reading found named by a listed file, to aim a marker at. */
+  val listedDatasetIds: List<DatasetId>
+    get() = (drive as? DriveReading.Inspected)?.inspection?.datasetIds.orEmpty()
 
   val canRun: Boolean
     get() = hasGoogleDataset && running == null
@@ -78,6 +84,11 @@ internal interface SyncToolsActions {
   fun onDeleteDriveFiles()
 
   fun onUploadPoison(kind: PoisonKind)
+
+  fun onMarkerTargetChange(text: String)
+
+  /** Plants a valid erase marker naming the typed or picked dataset ID. */
+  fun onPlantEraseMarker()
 
   /**
    * The first call arms the deletion, showing how many poison files are listed, and the next one
@@ -190,18 +201,36 @@ internal class SyncToolsViewModel(
     }
   }
 
-  override fun onUploadPoison(kind: PoisonKind) {
+  override fun onUploadPoison(kind: PoisonKind) = plant(kind, kind.code) { it.uploadPoison(kind) }
+
+  override fun onMarkerTargetChange(text: String) {
+    disarmDeletes()
+    uiState.update { it.copy(markerTarget = text) }
+  }
+
+  override fun onPlantEraseMarker() {
+    val target = uiState.value.markerTarget
+    if (target.isBlank()) return
+    plant(null, ERASE_MARKER_CODE) { it.plantEraseMarker(target) }
+  }
+
+  /** The log names only [code]: the dataset a marker names never reaches the debug log. */
+  private fun plant(
+      kind: PoisonKind?,
+      code: String,
+      upload: suspend (SyncToolsBackend) -> PoisonUpload,
+  ) {
     disarmDeletes()
     val source = backend
     if (source == null || !uiState.value.canRun) return
     uiState.update { it.copy(running = SyncToolsRun.PoisonUpload) }
-    log.line("sync:debug:poison.upload.start:${kind.code}")
+    log.line("sync:debug:poison.upload.start:$code")
     coroutineScope.launch {
       var result: PoisonUpload? = null
       try {
-        result = source.uploadPoison(kind)
+        result = upload(source)
       } finally {
-        log.line("sync:debug:poison.upload.end:${kind.code}:${result.logCode()}")
+        log.line("sync:debug:poison.upload.end:$code:${result.logCode()}")
         uiState.update {
           it.copy(
               running = null,
@@ -331,3 +360,4 @@ private fun DriveWipe?.logCode(): String =
     }
 
 private const val LOCAL_FAILURE = "local_storage"
+private const val ERASE_MARKER_CODE = "erase_marker"

@@ -31,6 +31,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 
 private val OWN = checkNotNull(DatasetId.parse("own-dataset"))
@@ -56,6 +57,36 @@ internal class DriveWipeTest {
 
     assertEquals(DriveWipe.Deleted(2), result)
     assertEquals(listOf("a1", "a2"), remote.deleted)
+  }
+
+  @Test
+  fun deletesEveryEraseMarkerOfTheAccountAfterTheDatasetFiles() = runTest {
+    remote.files +=
+        listOf(
+            SyncFile.EraseMarker("m1", setOf(OTHER), Instant.fromEpochMilliseconds(5), null),
+            recognized("a1", OWN),
+            SyncFile.UnreadableMarker("m2", "invalid:idCount"),
+            SyncFile.Unrecognized("m3", "erase-marker", formatVersion = 9),
+            recognized("b1", OTHER),
+            SyncFile.Unrecognized("x1", "future", 9),
+        )
+
+    val result = drive().deleteDatasetFiles()
+
+    assertEquals(DriveWipe.Deleted(4), result)
+    assertEquals(listOf("a1", "m1", "m2", "m3"), remote.deleted)
+  }
+
+  @Test
+  fun aMarkerNamingThisDatasetDoesNotHideItsFilesFromTheWipe() = runTest {
+    remote.files +=
+        listOf(
+            SyncFile.EraseMarker("m1", setOf(OWN), Instant.fromEpochMilliseconds(5), null),
+            recognized("a1", OWN),
+        )
+
+    assertEquals(DriveWipe.Deleted(2), drive().deleteDatasetFiles())
+    assertEquals(listOf("a1", "m1"), remote.deleted)
   }
 
   @Test

@@ -76,7 +76,7 @@ internal class CompactionCleanup(
    * listing that cannot be read, or a base nothing names, is not that.
    */
   private suspend fun isSuperseded(baseId: String): Boolean {
-    val listing = (context.settle(drive.call { list(it) }) as? Step.Ok)?.value
+    val listing = (context.settle(drive.listing()) as? Step.Ok)?.value
     val ready = listing?.let { inspector.decide(it) } as? ListingDecision.Ready
     if (listing == null || ready == null) return false
     val live = ready.datasetFiles.toSet()

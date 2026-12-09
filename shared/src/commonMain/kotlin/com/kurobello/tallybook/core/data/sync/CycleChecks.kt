@@ -70,7 +70,7 @@ internal class CycleChecks(
 
   private suspend fun list(): Step<Listing> {
     context.step = SyncStep.LIST
-    return context.settle(drive.call { list(it) })
+    return context.settle(drive.listing())
   }
 
   /**

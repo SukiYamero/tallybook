@@ -88,7 +88,7 @@ internal class DriveCopyReader(
       }
 
   private suspend fun listed(): DriveRead<Listed> =
-      when (val call = drive.call { list(it) }) {
+      when (val call = drive.listing()) {
         is DriveCall.NoToken -> DriveRead.Failed(call.error.toStatus().retryable())
         is DriveCall.Completed ->
             when (val result = call.result) {

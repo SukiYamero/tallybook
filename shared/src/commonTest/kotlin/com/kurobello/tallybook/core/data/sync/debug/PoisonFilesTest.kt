@@ -14,6 +14,7 @@ import com.kurobello.tallybook.core.data.sync.SyncExpectation
 import com.kurobello.tallybook.core.data.sync.SyncFileFetcher
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.data.sync.SyncRemote
+import com.kurobello.tallybook.core.data.sync.hidingErased
 import com.kurobello.tallybook.core.data.sync.unsupportedMarkerCreate
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
@@ -415,10 +416,63 @@ internal class PoisonFilesTest {
 
     val result = fixture.poison.delete()
 
-    assertEquals(DriveWipe.Deleted(3), result)
+    assertEquals(DriveWipe.Deleted(PoisonKind.entries.size), result)
     assertEquals(fixture.remote.planted.map { it.id }.toSet(), fixture.remote.deleted.toSet())
     assertFalse("good-chg" in fixture.remote.deleted)
     assertFalse("newer-app-file" in fixture.remote.deleted)
+  }
+
+  @Test
+  fun aPlantedEraseMarkerIsReadBackAsAValidMarkerNamingTheTypedDataset() = runTest {
+    val named = "11111111-2222-3333-4444-555555555555"
+
+    assertEquals(PoisonUpload.Uploaded, fixture.poison.plantEraseMarker("  $named "))
+
+    val planted = fixture.remote.planted.single()
+    assertEquals("{}", planted.bytes.decodeToString())
+    assertEquals("1", planted.properties["tallybookDebugPoison"])
+    val marker = assertIs<SyncFile.EraseMarker>(fixture.remote.files.single())
+    assertEquals(setOf(checkNotNull(DatasetId.parse(named))), marker.datasetIds)
+    assertEquals(SERVER_TIME, marker.erasedAt)
+    assertTrue(marker.debugPoison)
+    assertEquals(null, marker.device)
+  }
+
+  @Test
+  fun aTextThatIsNotADatasetIdPlantsNothing() = runTest {
+    listOf("", "   ", "Not An Id", "guest", "x".repeat(65)).forEach {
+      assertEquals(PoisonUpload.Failed("invalid_dataset_id"), fixture.poison.plantEraseMarker(it))
+    }
+
+    assertTrue(fixture.remote.planted.isEmpty())
+  }
+
+  @Test
+  fun theCorruptMarkerIsReadBackAsUnreadableAndNamesNothing() = runTest {
+    assertEquals(PoisonUpload.Uploaded, fixture.poison.upload(PoisonKind.CorruptMarker))
+
+    val planted = fixture.remote.planted.single()
+    assertEquals("99", planted.properties["idCount"])
+    assertEquals("erase-marker", planted.properties["tallybookKind"])
+    val listed = assertIs<SyncFile.UnreadableMarker>(fixture.remote.files.single())
+    assertEquals("invalid:idCount", listed.reason)
+    assertTrue(listed.debugPoison)
+    val hidden = Listing(fixture.remote.files, SERVER_TIME).hidingErased()
+    assertTrue(hidden.erasure.erasedIds.isEmpty())
+    assertEquals(1, hidden.erasure.unreadableMarkers.size)
+  }
+
+  @Test
+  fun aPlantedMarkerHidesTheDatasetItNamesUntilItIsRemoved() = runTest {
+    fixture.remote.files += recognized("own-chg")
+    fixture.poison.plantEraseMarker(OWN.value)
+
+    val hidden = Listing(fixture.remote.files, SERVER_TIME).hidingErased()
+    assertTrue(hidden.files.isEmpty())
+    assertEquals(listOf("own-chg"), hidden.erasure.strays.map { it.fileId })
+
+    assertEquals(DriveWipe.Deleted(1), fixture.poison.delete())
+    assertEquals(listOf(fixture.remote.planted.single().id), fixture.remote.deleted)
   }
 
   @Test

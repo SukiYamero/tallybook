@@ -262,7 +262,7 @@ internal fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun ChoiceGroup(label: String, choices: @Composable () -> Unit) {
+internal fun ChoiceGroup(label: String, choices: @Composable () -> Unit) {
   TallybookText(text = label, style = TallybookTheme.typography.bodyEmphasis)
   FlowRow(
       modifier = Modifier.fillMaxWidth().selectableGroup(),

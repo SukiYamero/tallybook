@@ -135,7 +135,7 @@ internal class SyncCompactor(
     return Step.Stop(SyncStatus.CouldNotVerify)
   }
 
-  private suspend fun list(): Step<Listing> = context.settle(drive.call { list(it) })
+  private suspend fun list(): Step<Listing> = context.settle(drive.listing())
 
   private fun upToDate(): SyncStatus.UpToDate = SyncStatus.UpToDate(context.clock.now())
 

@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.data.sync.debug.RowCounts
 import com.kurobello.tallybook.core.data.sync.debug.StoreReset
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncToolsBackend
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.CompactionPhase
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncStatus
@@ -46,6 +47,7 @@ private class FakeBackend : SyncToolsBackend {
   var uploadResult: PoisonUpload = PoisonUpload.Uploaded
   var poisonDeleteResult: DriveWipe = DriveWipe.Deleted(0)
   val uploaded = mutableListOf<PoisonKind>()
+  val plantedMarkers = mutableListOf<String>()
   var runs = 0
   var wipes = 0
   var poisonDeletes = 0
@@ -73,6 +75,12 @@ private class FakeBackend : SyncToolsBackend {
 
   override suspend fun uploadPoison(kind: PoisonKind): PoisonUpload {
     uploaded += kind
+    gate?.await()
+    return uploadResult
+  }
+
+  override suspend fun plantEraseMarker(datasetId: String): PoisonUpload {
+    plantedMarkers += datasetId
     gate?.await()
     return uploadResult
   }
@@ -235,6 +243,9 @@ internal class SyncToolsViewModelTest {
           override suspend fun deleteDatasetDriveFiles(): DriveWipe = DriveWipe.Deleted(0)
 
           override suspend fun uploadPoison(kind: PoisonKind): PoisonUpload = PoisonUpload.Uploaded
+
+          override suspend fun plantEraseMarker(datasetId: String): PoisonUpload =
+              PoisonUpload.Uploaded
 
           override suspend fun deletePoisonFiles(): DriveWipe = DriveWipe.Deleted(0)
         }
@@ -458,6 +469,53 @@ internal class SyncToolsViewModelTest {
         ),
         log.lines,
     )
+  }
+
+  @Test
+  fun aTypedDatasetIdIsPlantedAsAnEraseMarkerAndNeverLogged() = runTest {
+    val backend = FakeBackend()
+    val viewModel = viewModel(backend)
+    runCurrent()
+
+    viewModel.onPlantEraseMarker()
+    runCurrent()
+    assertTrue(backend.plantedMarkers.isEmpty())
+
+    viewModel.onMarkerTargetChange("11111111-2222-3333-4444-555555555555")
+    viewModel.onPlantEraseMarker()
+    runCurrent()
+
+    assertEquals(listOf("11111111-2222-3333-4444-555555555555"), backend.plantedMarkers)
+    assertEquals(PoisonUpload.Uploaded, viewModel.uiState.value.lastPoisonUpload?.result)
+    assertNull(viewModel.uiState.value.lastPoisonUpload?.kind)
+    assertEquals(
+        listOf(
+            "sync:debug:poison.upload.start:erase_marker",
+            "sync:debug:poison.upload.end:erase_marker:ok",
+        ),
+        log.lines,
+    )
+  }
+
+  @Test
+  fun theListedDatasetsOfTheLastReadingCanAimAMarker() = runTest {
+    val listed = listOf(checkNotNull(DatasetId.parse("aaaa-1111")))
+    val backend =
+        FakeBackend().apply {
+          drive =
+              DriveReading.Inspected(
+                  DriveInspection(emptyList(), "ready", 0, 0, datasetIds = listed)
+              )
+        }
+    val viewModel = viewModel(backend)
+    runCurrent()
+
+    assertEquals(listed, viewModel.uiState.value.listedDatasetIds)
+    viewModel.onMarkerTargetChange(listed.single().value)
+    viewModel.onPlantEraseMarker()
+    runCurrent()
+
+    assertEquals(listOf("aaaa-1111"), backend.plantedMarkers)
   }
 
   @Test
