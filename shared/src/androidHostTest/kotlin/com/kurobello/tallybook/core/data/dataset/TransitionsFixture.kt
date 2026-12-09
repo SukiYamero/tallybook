@@ -39,7 +39,16 @@ internal class TransitionsFixture(
   val factory = FileDatabaseDriverFactory(directory)
   val bootstrapped = mutableListOf<Dataset>()
   val links = FakeAccountLinkRepository(googleAvailable = googleAvailable)
-  val retained = FakeRetainedDatasetRepository()
+  val retained =
+      FakeRetainedDatasetRepository().also { store ->
+        // The real store lands the link in the write that clears a silent erase.
+        store.onSilentClear = { subject ->
+          val link = (links.state.value as? DataOutcome.Success)?.data
+          if (link is AccountLink.Google && link.account.subject == subject) {
+            links.state.value = DataOutcome.Success(AccountLink.Guest)
+          }
+        }
+      }
   val foreground = AppForeground().apply { set(true) }
   var guestHasUserData: suspend () -> DataOutcome<Boolean> = { DataOutcome.Success(false) }
 

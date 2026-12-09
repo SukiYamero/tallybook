@@ -32,6 +32,7 @@ import com.kurobello.tallybook.core.data.dataset.RetainedRecord
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
 import com.kurobello.tallybook.core.data.export.LocalArtifacts
+import com.kurobello.tallybook.core.data.platform.DeviceModel
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
@@ -197,6 +198,9 @@ internal class SimDevice(
   var accessCheck = AccessCheck.Skipped
   private var accessChecks = 0
   val network = SimNetwork()
+
+  /** The name the device's erase marker carries; none until a test sets one. */
+  val deviceModel = SimDeviceModel()
   val failures = SimFailures()
   val telemetry = RecordingSyncTelemetry()
 
@@ -642,6 +646,7 @@ internal class SimDevice(
     }
     single<SyncRemote> { view }
     single<NetworkMonitor> { network }
+    single<DeviceModel> { deviceModel }
     single<kotlin.time.Clock> { clock }
     single<TimeZoneProvider> { TimeZoneProvider { TimeZone.UTC } }
     single<IdGenerator> { ids }
@@ -707,4 +712,9 @@ internal class SimDevice(
     fun backoffBase(wait: Duration): Duration =
         listOf(1.seconds, 2.seconds, 4.seconds).last { it <= wait.coerceAtLeast(1.seconds) }
   }
+}
+
+/** A device name a test sets; `null` is a device with no usable name. */
+internal class SimDeviceModel(var name: String? = null) : DeviceModel {
+  override fun name(): String? = name
 }

@@ -54,6 +54,13 @@ internal class FakeAccountLinkRepository(
   var signOutCalls = 0
     private set
 
+  var clearCredentialsCalls = 0
+    private set
+
+  override suspend fun clearCredentials() {
+    clearCredentialsCalls++
+  }
+
   override suspend fun signOut(): DataOutcome<Unit> {
     signOutCalls++
     val result = signOutResult()

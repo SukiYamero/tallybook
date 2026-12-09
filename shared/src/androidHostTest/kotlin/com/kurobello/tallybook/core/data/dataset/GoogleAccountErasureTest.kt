@@ -13,9 +13,12 @@ import com.kurobello.tallybook.core.data.dataset.ErasureCast.B_ROW
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.GUEST_ROW
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.UNPROVABLE_ORPHAN
 import com.kurobello.tallybook.core.data.sync.DriveErasureReason
+import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.data.sync.ProductionDrive
+import com.kurobello.tallybook.core.data.sync.createdMarkerIds
 import com.kurobello.tallybook.core.data.sync.dataFileIds
 import com.kurobello.tallybook.core.data.sync.isMarker
+import com.kurobello.tallybook.core.data.sync.readableMarkers
 import com.kurobello.tallybook.core.data.sync.simulation.DriveEvent
 import com.kurobello.tallybook.core.data.sync.simulation.DriveFault
 import com.kurobello.tallybook.core.data.sync.simulation.DriveOp
@@ -26,6 +29,7 @@ import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncEventKey
@@ -41,6 +45,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -51,19 +56,10 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 private val SUBJECT = ACCOUNT_A.subject
-/** The steps the flow reaches today: the guest-copy step arrives with the rework of the flow. */
-private val ALL_STEPS: List<SyncCheckpoint> =
-    listOf(
-            ErasureSteps.Persisted,
-            ErasureSteps.SessionClosed,
-            ErasureSteps.DriveMarker,
-            ErasureSteps.FirstDelete,
-            ErasureSteps.DriveClean,
-            ErasureSteps.LocalFiles,
-            ErasureSteps.RecordCleared,
-            ErasureSteps.SignedOut,
-        )
-        .map(ErasureSteps::checkpoint)
+
+private fun idOf(raw: String) = checkNotNull(DatasetId.parse(raw))
+
+private val ALL_STEPS: List<SyncCheckpoint> = ErasureSteps.All.map(ErasureSteps::checkpoint)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GoogleAccountErasureTest {
@@ -142,9 +138,17 @@ class GoogleAccountErasureTest {
         assertEquals(A_DATASET, bed.fixture.openDataset())
         var openAtFirstDelete: Dataset? = null
         var markedAtFirstDelete: Boolean? = null
+        var planAtPersisted: ErasePlan? = null
+        var driveEventsAtPersisted = -1
+        bed.atCheckpoint = {
+          if (it == ErasureSteps.checkpoint(ErasureSteps.Persisted)) {
+            planAtPersisted = bed.recordOf(ACCOUNT_A)?.googleErasePending
+            driveEventsAtPersisted = drive.audit.size
+          }
+        }
         drive.onCall(DriveOp.Delete, 1) {
           openAtFirstDelete = bed.fixture.openDataset()
-          markedAtFirstDelete = bed.recordOf(ACCOUNT_A)?.googleErasePending
+          markedAtFirstDelete = bed.recordOf(ACCOUNT_A)?.googleErasePending != null
         }
 
         assertEquals(ErasureOutcome.Erased, bed.erase())
@@ -159,6 +163,17 @@ class GoogleAccountErasureTest {
             drive.audit.count { it is DriveEvent.Created && !it.isMarker },
             "the erasure created a file other than its marker",
         )
+        val plan = checkNotNull(planAtPersisted) { "no plan was on the record at Persisted" }
+        val ids = setOf(A_DATASET.id, A_FORMER.id) + listOf("dataset-a", "dataset-b").map(::idOf)
+        assertEquals(ids, plan.frozenIds)
+        assertEquals(4, driveEventsAtPersisted, "the precondition changed Drive")
+        assertEquals(listOf(plan.markerFileId), drive.createdMarkerIds)
+        val marker = drive.readableMarkers().single()
+        assertEquals("Test phone", marker.device)
+        assertEquals(plan.frozenIds, marker.datasetIds)
+        val markerCreate = drive.audit.indexOfFirst { it is DriveEvent.Created && it.isMarker }
+        val firstDelete = drive.audit.indexOfFirst { it is DriveEvent.Deleted }
+        assertTrue(markerCreate in 0 until firstDelete, "the marker came after a delete")
         assertFalse(bed.files.exists(A_DATASET))
         assertFalse(bed.files.exists(A_FORMER))
         assertFalse(bed.files.exists(A_ORPHAN))
@@ -242,11 +257,6 @@ class GoogleAccountErasureTest {
   fun `a refused precondition changes nothing, holds no gate and writes no marker`() = runTest {
     val cases =
         mapOf<String, (ErasureBed, FakeDrive) -> ErasureRefusal>(
-            "offline" to
-                { bed, _ ->
-                  bed.network.available.value = false
-                  ErasureRefusal.Offline
-                },
             "guest link" to
                 { bed, _ ->
                   bed.fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
@@ -286,7 +296,7 @@ class GoogleAccountErasureTest {
                   ErasureRefusal.Offline
                 },
         )
-    val driveCases = setOf("offline", "unauthorized twice", "permission denied", "network error")
+    val driveCases = setOf("unauthorized twice", "permission denied", "network error")
     cases.forEach { (name, arrange) ->
       val drive = newFakeDrive().also { it.seedAccountFiles() }
       val bed = bed(retainedOf(recordA(), recordB()), drive)
@@ -311,6 +321,29 @@ class GoogleAccountErasureTest {
       assertNull(bed.fixture.retained.signOutOwed, name)
       if (name in driveCases) assertEquals(A_DATASET, bed.fixture.openDataset(), name)
     }
+  }
+
+  @Test
+  fun `more datasets than one marker names refuse before anything changes`() = runTest {
+    val drive = newFakeDrive()
+    (1..61).forEach {
+      drive.seedFile("file-$it", SyncFileKind.Base, dataset = "set-%04d".format(it))
+    }
+    val bed = bed(retainedOf(recordA(), recordB()), drive)
+    val filesBefore = bed.guestlessIds()
+    val recordsBefore = bed.records
+
+    assertEquals(ErasureOutcome.Refused(ErasureRefusal.TooManyDatasets), bed.erase())
+
+    assertEquals(0, bed.retained.markCalls)
+    assertFalse(bed.gate.isHeld(SUBJECT))
+    assertTrue(bed.reached.isEmpty())
+    assertEquals(recordsBefore, bed.records)
+    assertEquals(filesBefore, bed.guestlessIds())
+    assertEquals(61, drive.files.size)
+    assertTrue(drive.audit.none { it is DriveEvent.Deleted })
+    assertEquals(A_DATASET, bed.fixture.openDataset())
+    assertIs<TransitionState.Idle>(bed.transitions.state.value)
   }
 
   // ---- the preflight -----------------------------------------------------------------------
@@ -338,9 +371,6 @@ class GoogleAccountErasureTest {
 
     assertEquals(ErasePreflight.Ready(A_DATASET), bed.erasure.preflight())
 
-    bed.network.available.value = false
-    assertEquals(ErasePreflight.Offline, bed.erasure.preflight())
-    bed.network.available.value = true
     bed.fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
     assertEquals(ErasePreflight.NotSignedInAsOwner, bed.erasure.preflight())
     bed.fixture.links.state.value = linkOf(ACCOUNT_B)
@@ -366,7 +396,7 @@ class GoogleAccountErasureTest {
         val first = bed.erase()
 
         assertEquals(ErasureOutcome.Incomplete(DriveErasureReason.PermissionDenied), first)
-        assertEquals(true, bed.recordOf(ACCOUNT_A)?.googleErasePending)
+        assertEquals(true, bed.recordOf(ACCOUNT_A)?.googleErasePending != null)
         assertFalse(bed.gate.isHeld(SUBJECT), "an incomplete erasure never holds the gate")
         assertEquals(1, bed.telemetry.events.count { it.key == SyncEventKey.ERASE_INCOMPLETE })
         assertEquals(Dataset.Guest, bed.fixture.openDataset())
@@ -405,7 +435,7 @@ class GoogleAccountErasureTest {
         assertFalse(bed.gate.isHeld(SUBJECT))
         assertIs<TransitionState.Idle>(bed.transitions.state.value)
         assertEquals(A_DATASET, bed.fixture.openDataset())
-        assertEquals(false, bed.recordOf(ACCOUNT_A)?.googleErasePending)
+        assertEquals(false, bed.recordOf(ACCOUNT_A)?.googleErasePending != null)
         assertEquals(
             DataOutcome.Success(AccountLink.Google(ACCOUNT_A)),
             bed.fixture.links.state.value,
@@ -422,34 +452,37 @@ class GoogleAccountErasureTest {
       }
 
   @Test
-  fun `a failure after the marker is the retry state, and its retry resumes`() = runTest {
-    val drive = newFakeDrive().also { it.seedAccountFiles() }
-    val bed = bed(retainedOf(recordA()), drive)
-    bed.seed(A_DATASET, A_ROW)
-    var thrown = false
-    bed.atCheckpoint = {
-      if (it == ErasureSteps.checkpoint(ErasureSteps.Persisted) && !thrown) {
-        thrown = true
-        throw IOException("after the marker")
+  fun `a failure after the plan is persisted shows no failure screen and running it again resumes`() =
+      runTest {
+        val drive = newFakeDrive().also { it.seedAccountFiles() }
+        val bed = bed(retainedOf(recordA()), drive)
+        bed.seed(A_DATASET, A_ROW)
+        var thrown = false
+        bed.atCheckpoint = {
+          if (it == ErasureSteps.checkpoint(ErasureSteps.Persisted) && !thrown) {
+            thrown = true
+            throw IOException("after the plan")
+          }
+        }
+
+        assertNull(bed.erase())
+
+        assertIs<TransitionState.Idle>(
+            bed.transitions.state.value,
+            "the erase has no failure screen",
+        )
+        assertNotNull(bed.recordOf(ACCOUNT_A)?.googleErasePending)
+        // The plan is persisted but the session is still open: only the gate stops its coordinator.
+        assertTrue(bed.gate.isHeld(SUBJECT))
+        assertEquals(4, drive.files.size)
+
+        assertEquals(ErasureOutcome.Erased, bed.erase())
+
+        assertTrue(drive.dataFileIds.isEmpty())
+        assertEquals(1, drive.createdMarkerIds.size)
+        assertNull(bed.recordOf(ACCOUNT_A))
+        assertFalse(bed.gate.isHeld(SUBJECT))
       }
-    }
-
-    assertNull(bed.erase())
-
-    val failed = assertIs<TransitionState.Failed>(bed.transitions.state.value)
-    assertEquals(TransitionKind.EraseGoogleAccount, failed.kind)
-    assertEquals(true, bed.recordOf(ACCOUNT_A)?.googleErasePending)
-    // The marker is persisted but the session is still open: only the gate stops its coordinator.
-    assertTrue(bed.gate.isHeld(SUBJECT))
-    assertEquals(4, drive.files.size)
-
-    failed.retry()
-    bed.settleUntil("the retry ended") { bed.transitions.state.value is TransitionState.Idle }
-
-    assertTrue(drive.dataFileIds.isEmpty())
-    assertNull(bed.recordOf(ACCOUNT_A))
-    assertFalse(bed.gate.isHeld(SUBJECT))
-  }
 
   @Test
   fun `a cancellation before the marker releases the gate and marks nothing`() = runTest {
@@ -463,7 +496,7 @@ class GoogleAccountErasureTest {
     runCurrent()
 
     assertFalse(bed.gate.isHeld(SUBJECT))
-    assertEquals(false, bed.recordOf(ACCOUNT_A)?.googleErasePending)
+    assertEquals(false, bed.recordOf(ACCOUNT_A)?.googleErasePending != null)
     assertEquals(A_DATASET, bed.fixture.openDataset())
     assertIs<TransitionState.Idle>(bed.transitions.state.value)
   }
@@ -474,7 +507,12 @@ class GoogleAccountErasureTest {
   fun `a resume whose dataset file is already gone completes`() = runTest {
     val drive = newFakeDrive().also { it.seedAccountFiles() }
     val bed =
-        bed(retainedOf(recordA(marked = true), recordB()), drive, start = false, files = false)
+        bed(
+            retainedOf(recordA(marked = ERASURE_PLAN_A), recordB()),
+            drive,
+            start = false,
+            files = false,
+        )
     seedAccountB(bed)
     bed.start()
     assertEquals(StartupSelection.ErasePending(A_DATASET), bed.selection)
@@ -527,24 +565,67 @@ class GoogleAccountErasureTest {
   // ---- the flagged guest copy --------------------------------------------------------------
 
   @Test
-  fun `a flagged guest copy is erased into a new epoch`() = runTest {
-    listOf(GuestClaim.Moved).forEach { claim ->
-      val bed = bed(retainedOf(recordA(claim = claim)), newFakeDrive(), start = false)
-      bed.seed(A_DATASET, A_ROW)
-      bed.seed(Dataset.Guest, GUEST_ROW)
-      bed.start()
-      val epochBefore = bed.epoch
+  fun `a moved guest copy goes at its own step before Drive is written, readable or not`() =
+      runTest {
+        listOf(false, true).forEach { corrupt ->
+          val tag = if (corrupt) "unreadable" else "readable"
+          val drive = newFakeDrive()
+          val bed = bed(retainedOf(recordA(claim = GuestClaim.Moved)), drive, start = false)
+          bed.seed(A_DATASET, A_ROW)
+          bed.seed(Dataset.Guest, GUEST_ROW)
+          if (corrupt) bed.files.databaseFile(Dataset.Guest).writeBytes(ByteArray(4096) { 7 })
+          bed.start()
+          var epochBefore: Long? = null
+          var epochAtStep: Long? = null
+          var claimAtStep: GuestClaim? = null
+          var guestRowsAtStep: List<Any>? = null
+          var driveEventsAtStep = -1
+          bed.atCheckpoint = {
+            if (it == ErasureSteps.checkpoint(ErasureSteps.SessionClosed)) epochBefore = bed.epoch
+            if (it == ErasureSteps.checkpoint(ErasureSteps.GuestCopyErased)) {
+              epochAtStep = bed.epoch
+              claimAtStep = bed.recordOf(ACCOUNT_A)?.guestClaim
+              guestRowsAtStep = bed.rowsOf(Dataset.Guest)
+              driveEventsAtStep = drive.audit.size
+            }
+          }
 
-      assertEquals(ErasureOutcome.Erased, bed.erase(), "$claim")
+          assertEquals(ErasureOutcome.Erased, bed.erase(), tag)
 
-      assertEquals(Dataset.Guest, bed.fixture.openDataset(), "$claim")
-      assertNotEquals(epochBefore, bed.epoch, "$claim")
-      assertEquals(emptyList(), bed.rowsOf(Dataset.Guest), "$claim")
-      assertNull(bed.recordOf(ACCOUNT_A), "$claim")
-      bed.close()
-      beds -= bed
-      directory.listFiles()?.forEach { it.deleteRecursively() }
+          assertNotEquals(epochBefore, epochAtStep, "$tag: the guest was not a new epoch")
+          assertEquals(GuestClaim.None, claimAtStep, "$tag: the claim outlived the copy")
+          assertEquals(emptyList(), guestRowsAtStep, "$tag: the copy was still there at its step")
+          assertEquals(0, driveEventsAtStep, "$tag: Drive was written before the copy went")
+          assertEquals(Dataset.Guest, bed.fixture.openDataset(), tag)
+          assertEquals(epochAtStep, bed.epoch, tag)
+          assertEquals(emptyList(), bed.rowsOf(Dataset.Guest), tag)
+          assertNull(bed.recordOf(ACCOUNT_A), tag)
+          bed.close()
+          beds -= bed
+          directory.listFiles()?.forEach { it.deleteRecursively() }
+        }
+      }
+
+  @Test
+  fun `without a claim the guest file and session are untouched`() = runTest {
+    val bed = bed(retainedOf(recordA(claim = GuestClaim.None)), newFakeDrive(), start = false)
+    bed.seed(A_DATASET, A_ROW)
+    bed.seed(Dataset.Guest, GUEST_ROW)
+    bed.start()
+    var epochAtClose: Long? = null
+    var bytesAtClose: List<Byte>? = null
+    bed.atCheckpoint = {
+      if (it == ErasureSteps.checkpoint(ErasureSteps.SessionClosed)) {
+        epochAtClose = bed.epoch
+        bytesAtClose = bed.files.databaseFile(Dataset.Guest).readBytes().toList()
+      }
     }
+
+    assertEquals(ErasureOutcome.Erased, bed.erase())
+
+    assertEquals(epochAtClose, bed.epoch, "the guest session was reopened")
+    assertEquals(bytesAtClose, bed.files.databaseFile(Dataset.Guest).readBytes().toList())
+    assertEquals(listOf(GUEST_ROW), bed.rowsOf(Dataset.Guest))
   }
 
   @Test

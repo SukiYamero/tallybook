@@ -93,6 +93,7 @@ internal fun ErasureOutcome.message(): ErasureMessage? =
 internal fun ErasureRefusal.message(): ErasureMessage =
     when (this) {
       ErasureRefusal.NoRetained,
+      ErasureRefusal.TooManyDatasets,
       ErasureRefusal.LocalStorage -> ErasureMessage.CouldNotStart
       ErasureRefusal.NotSignedInAsOwner -> ErasureMessage.NotSignedInAsOwner
       ErasureRefusal.Offline -> ErasureMessage.Offline
@@ -112,7 +113,6 @@ internal fun GoogleAccessError.toProblem(): ErasureProblem? =
 internal fun ErasePreflight.toStep(): ErasureStep =
     when (this) {
       is ErasePreflight.Ready -> ErasureStep.Explain(owner, block = null)
-      ErasePreflight.Offline -> blocked(ErasureBlock.Offline)
       ErasePreflight.NotSignedInAsOwner -> blocked(ErasureBlock.NotSignedInAsOwner)
       ErasePreflight.NoRetained -> blocked(ErasureBlock.NoRetained)
       ErasePreflight.LocalStorage -> ErasureStep.Done(ErasureMessage.CouldNotStart)

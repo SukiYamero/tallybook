@@ -1,8 +1,6 @@
 <resources>
     <string name="erasure_guest_failed">We couldn’t erase the guest data. Try again.</string>
-    <string name="erasure_google_working">Erasing your Google data. This can take a moment.</string>
-    <string name="erasure_google_failed_title">We couldn’t finish erasing your data</string>
-    <string name="erasure_google_failed_body">What’s left is still pending, and nothing is backed up in the meantime. Try again.</string>
+    <string name="erasure_google_working">We’re erasing your data from this phone and your Drive.</string>
     <string name="erasure_profile_action">Erase my Google data</string>
     <string name="erasure_profile_pending">Erasing your Google data didn’t finish.</string>
     <string name="erasure_explain_title">Erase your Google data?</string>

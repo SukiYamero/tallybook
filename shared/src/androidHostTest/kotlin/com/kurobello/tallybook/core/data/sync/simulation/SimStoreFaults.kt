@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.sync.simulation
 
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
+import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import java.io.IOException
@@ -26,12 +27,12 @@ internal class FaultyRetainedStore(
     private val delegate: RetainedDatasetRepository,
     private val faults: SimStoreFaults,
 ) : RetainedDatasetRepository by delegate {
-  override suspend fun markGoogleErasePending(subject: String): DataOutcome<Unit> {
+  override suspend fun markGoogleErasePending(subject: String, plan: ErasePlan): DataOutcome<Unit> {
     faults.beforeMarkWrite()
     return if (faults.failMarkWrites) {
       DataOutcome.Failure(DataError.Local(IOException("the marker write failed")))
     } else {
-      delegate.markGoogleErasePending(subject)
+      delegate.markGoogleErasePending(subject, plan)
     }
   }
 }

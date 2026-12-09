@@ -48,6 +48,14 @@ enum class TransitionKind {
 internal val TransitionKind.ownsItsProgress: Boolean
   get() = this == TransitionKind.EraseGuest || this == TransitionKind.ErasedElsewhere
 
+/**
+ * Whether a failure of the kind leaves the blocking [TransitionState.Failed] screen with a Retry.
+ * The Google erasure reports its failure through a snackbar instead, and its retry is a person's
+ * tap on it, so its host draws progress while it runs and nothing after it fails.
+ */
+internal val TransitionKind.showsFailureScreen: Boolean
+  get() = !ownsItsProgress && this != TransitionKind.EraseGoogleAccount
+
 sealed interface TransitionState {
   /** Nothing is switching; [selection] is the last startup selection, `null` before the first. */
   data class Idle(val selection: StartupSelection?) : TransitionState

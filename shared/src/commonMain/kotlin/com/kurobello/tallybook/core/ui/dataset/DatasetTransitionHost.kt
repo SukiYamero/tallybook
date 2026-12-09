@@ -57,8 +57,6 @@ import tallybook.shared.generated.resources.dataset_working_join
 import tallybook.shared.generated.resources.dataset_working_sign_out
 import tallybook.shared.generated.resources.dataset_working_switch
 import tallybook.shared.generated.resources.dataset_working_whole_copy
-import tallybook.shared.generated.resources.erasure_google_failed_body
-import tallybook.shared.generated.resources.erasure_google_failed_title
 import tallybook.shared.generated.resources.erasure_google_working
 import tallybook.shared.generated.resources.loading
 import tallybook.shared.generated.resources.retry
@@ -152,8 +150,8 @@ internal fun failedTitle(kind: TransitionKind): StringResource? =
       TransitionKind.Converge -> Res.string.dataset_failed_converge_title
       TransitionKind.WholeCopyReplace -> Res.string.dataset_failed_whole_copy_title
       TransitionKind.EraseGuest,
-      TransitionKind.ErasedElsewhere -> null
-      TransitionKind.EraseGoogleAccount -> Res.string.erasure_google_failed_title
+      TransitionKind.ErasedElsewhere,
+      TransitionKind.EraseGoogleAccount -> null
     }
 
 internal fun failedBody(kind: TransitionKind): StringResource? =
@@ -170,8 +168,8 @@ internal fun failedBody(kind: TransitionKind): StringResource? =
       TransitionKind.AssociationMerge -> Res.string.association_failed_body
       TransitionKind.EraseGoogleData -> Res.string.sync_erase_failed_body
       TransitionKind.EraseGuest,
-      TransitionKind.ErasedElsewhere -> null
-      TransitionKind.EraseGoogleAccount -> Res.string.erasure_google_failed_body
+      TransitionKind.ErasedElsewhere,
+      TransitionKind.EraseGoogleAccount -> null
     }
 
 @Composable

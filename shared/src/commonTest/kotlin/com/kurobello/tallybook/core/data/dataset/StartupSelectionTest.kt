@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.dataset
 
+import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
@@ -155,7 +156,8 @@ class StartupSelectionTest {
 
   // ---- erase marker and owed sign-out ------------------------------------------------------
 
-  private fun marked(dataset: Dataset.Google) = RetainedRecord(dataset, GuestClaim.None, null, true)
+  private fun marked(dataset: Dataset.Google) =
+      RetainedRecord(dataset, GuestClaim.None, null, ErasePlan(setOf(dataset.id), "marker"))
 
   @Test
   fun `a marked record of the linked account selects erase pending whatever else is stored`() {

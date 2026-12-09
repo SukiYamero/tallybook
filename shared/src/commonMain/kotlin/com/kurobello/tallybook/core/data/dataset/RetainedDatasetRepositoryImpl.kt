@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.asLocalDataOutcome
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepositoryImpl.Companion.landAsGuestIfLinkedTo
+import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -131,9 +133,9 @@ class RetainedDatasetRepositoryImpl(
         it.clearingConvergedFrom(subject)
       }
 
-  override suspend fun markGoogleErasePending(subject: String): DataOutcome<Unit> =
+  override suspend fun markGoogleErasePending(subject: String, plan: ErasePlan): DataOutcome<Unit> =
       write(DataOperation.RETAINED_DATASET_MARK_GOOGLE_ERASE_PENDING) {
-        it.markingGoogleErasePending(subject)
+        it.markingGoogleErasePending(subject, plan)
       }
 
   override suspend fun markErasedElsewhere(
@@ -159,14 +161,35 @@ class RetainedDatasetRepositoryImpl(
               state.removing(subject, authority)
             }
             .also { outcome ->
-              if (outcome is DataOutcome.Success && authority != ClearAuthority.LocalErase) {
-                preferences[RetainedDocument.SIGN_OUT_PENDING_KEY] = subject
-              }
-              if (outcome is DataOutcome.Success && authority == ClearAuthority.ErasedElsewhere) {
-                preferences[RetainedDocument.ERASED_ELSEWHERE_NOTICE_KEY] = notice.orEmpty()
+              if (outcome is DataOutcome.Success) {
+                recordLanding(preferences, subject, authority, notice.orEmpty())
               }
             }
       }
+
+  // Written in the edit that removed the record, so no state shows the record gone and nothing
+  // owed.
+  private fun recordLanding(
+      preferences: MutablePreferences,
+      subject: String,
+      authority: ClearAuthority,
+      erasedElsewhereDevice: String,
+  ) {
+    when (authority) {
+      ClearAuthority.LocalErase -> Unit
+      ClearAuthority.ErasureCompleted ->
+          preferences[RetainedDocument.SIGN_OUT_PENDING_KEY] = subject
+      ClearAuthority.ErasureCompletedSilently -> {
+        preferences.landAsGuestIfLinkedTo(subject)
+        val notices = preferences[RetainedDocument.ERASE_COMPLETED_NOTICES_KEY].orEmpty()
+        preferences[RetainedDocument.ERASE_COMPLETED_NOTICES_KEY] = notices + subject
+      }
+      ClearAuthority.ErasedElsewhere -> {
+        preferences[RetainedDocument.SIGN_OUT_PENDING_KEY] = subject
+        preferences[RetainedDocument.ERASED_ELSEWHERE_NOTICE_KEY] = erasedElsewhereDevice
+      }
+    }
+  }
 
   override suspend fun acknowledgeErasedElsewhere(): DataOutcome<Unit> =
       writePreferences(DataOperation.RETAINED_DATASET_ACKNOWLEDGE_ERASED_ELSEWHERE) { preferences ->

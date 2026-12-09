@@ -1,8 +1,6 @@
 <resources>
     <string name="erasure_guest_failed">No pudimos borrar los datos de invitado. Intentá de nuevo.</string>
-    <string name="erasure_google_working">Borrando tus datos de Google. Puede tardar un momento.</string>
-    <string name="erasure_google_failed_title">No pudimos terminar de borrar tus datos</string>
-    <string name="erasure_google_failed_body">Lo que falta sigue pendiente y nada se respalda mientras tanto. Probá de nuevo.</string>
+    <string name="erasure_google_working">Estamos borrando tus datos de este teléfono y de tu Drive.</string>
     <string name="erasure_profile_action">Borrar mis datos de Google</string>
     <string name="erasure_profile_pending">El borrado de tus datos de Google no terminó.</string>
     <string name="erasure_explain_title">¿Borrar tus datos de Google?</string>

@@ -47,7 +47,7 @@ internal class FakeErasureGateway : ErasureGateway {
     preflightResult?.let {
       return it()
     }
-    return if (network.value) ErasePreflight.Ready(A_DATASET) else ErasePreflight.Offline
+    return ErasePreflight.Ready(A_DATASET)
   }
 
   override suspend fun reauthenticate(owner: Dataset.Google): GoogleAccessResult<GoogleAccount> {

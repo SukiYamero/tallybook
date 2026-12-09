@@ -2,6 +2,7 @@
 
 package com.kurobello.tallybook.core.data.dataset
 
+import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
@@ -83,13 +84,17 @@ internal fun RetainedState.convergingTo(
 internal fun RetainedState.clearingConvergedFrom(subject: String): DataOutcome<RetainedState> =
     DataOutcome.Success(replacing(subject) { it.copy(convergedFrom = null) })
 
-internal fun RetainedState.markingGoogleErasePending(subject: String): DataOutcome<RetainedState> {
+internal fun RetainedState.markingGoogleErasePending(
+    subject: String,
+    plan: ErasePlan,
+): DataOutcome<RetainedState> {
   val record = recordOf(subject) ?: return invalid("No retained dataset to mark")
-  // The reaction owns the finish of an intent; the two locks are exclusive.
-  return if (record.erasedElsewhere != null) {
-    erasePending()
-  } else {
-    DataOutcome.Success(replacing(subject) { it.copy(googleErasePending = true) })
+  return when {
+    // The reaction owns the finish of an intent; the two locks are exclusive.
+    record.erasedElsewhere != null -> erasePending()
+    // The first plan is the frozen set: a second run must not widen or replace it.
+    record.googleErasePending != null -> DataOutcome.Success(this)
+    else -> DataOutcome.Success(replacing(subject) { it.copy(googleErasePending = plan) })
   }
 }
 
@@ -105,7 +110,7 @@ internal fun RetainedState.markingErasedElsewhere(
 ): RetainedState? {
   val record = recordOf(subject)
   return when {
-    record == null || record.googleErasePending -> null
+    record == null || record.googleErasePending != null -> null
     record.dataset.id !in namedIds && record.convergedFrom !in namedIds -> null
     record.erasedElsewhere != null -> this
     else -> replacing(subject) { it.copy(erasedElsewhere = ErasedElsewhereIntent(device)) }
@@ -119,7 +124,8 @@ internal fun RetainedState.removing(
   val record = recordOf(subject)
   val allowed =
       when (authority) {
-        ClearAuthority.ErasureCompleted -> record?.erasedElsewhere == null
+        ClearAuthority.ErasureCompleted,
+        ClearAuthority.ErasureCompletedSilently -> record?.erasedElsewhere == null
         ClearAuthority.ErasedElsewhere -> record?.erasedElsewhere != null
         ClearAuthority.LocalErase -> record?.eraseLocked != true
       }

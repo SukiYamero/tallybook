@@ -535,7 +535,7 @@ class RetainedDatasetEraserTest {
       runTest {
         val world = twoAccounts()
         saveCopies()
-        val marked = recordA.copy(googleErasePending = true)
+        val marked = recordA.copy(googleErasePending = TEST_ERASE_PLAN)
         world.fixture.retained.set(RetainedState(listOf(marked, recordB)))
         val before = bed.snapshot(SUBJECT_A, listOf(A_DATASET, A_FORMER))
 
@@ -559,7 +559,7 @@ class RetainedDatasetEraserTest {
         val world = twoAccounts()
         saveCopies()
         world.fixture.retained.set(
-            RetainedState(listOf(recordA.copy(googleErasePending = true), recordB))
+            RetainedState(listOf(recordA.copy(googleErasePending = TEST_ERASE_PLAN), recordB))
         )
         world.gate.hold(SUBJECT_A)
         world.gate.hold(SUBJECT_B)

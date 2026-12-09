@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.dataset
 
+import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
@@ -25,6 +26,13 @@ enum class ClearAuthority {
   ErasureCompleted,
 
   /**
+   * [ErasureCompleted] for an erase that finished while the person stayed on the guest, after
+   * waiting offline: the same record rule, but the link lands as a guest link in the same write
+   * instead of owing a sign-out to the welcome screen.
+   */
+  ErasureCompletedSilently,
+
+  /**
    * The local finish of an erase another device made: only a record that carries the
    * [ErasedElsewhereIntent] may be cleared with it.
    */
@@ -34,20 +42,21 @@ enum class ClearAuthority {
 /**
  * [convergedFrom] is the former dataset of a convergence whose local file still has to be deleted;
  * it never equals [dataset]'s own ID. [googleErasePending] is the unfinished-erase marker of this
- * account; [erasedElsewhere] is the persisted reaction to an erase another device made. The two are
+ * account together with its frozen [ErasePlan], so a resume deletes exactly what the first run
+ * decided; [erasedElsewhere] is the persisted reaction to an erase another device made. The two are
  * exclusive.
  */
 data class RetainedRecord(
     val dataset: Dataset.Google,
     val guestClaim: GuestClaim,
     val convergedFrom: DatasetId? = null,
-    val googleErasePending: Boolean = false,
+    val googleErasePending: ErasePlan? = null,
     val erasedElsewhere: ErasedElsewhereIntent? = null,
 )
 
 /** Whether an unfinished erase, the account's own or another device's, locks the record. */
 internal val RetainedRecord.eraseLocked: Boolean
-  get() = googleErasePending || erasedElsewhere != null
+  get() = googleErasePending != null || erasedElsewhere != null
 
 data class RetainedState(val records: List<RetainedRecord>) {
   fun recordOf(subject: String): RetainedRecord? = records.firstOrNull {
@@ -152,12 +161,14 @@ interface RetainedDatasetRepository {
   suspend fun clearConvergedFrom(subject: String): DataOutcome<Unit>
 
   /**
-   * Marks [subject]'s Google erasure as unfinished, in the record itself so no state "record gone,
-   * marker alive" exists. Idempotent; without a record it fails with
-   * [com.kurobello.tallybook.core.model.DataError.InvalidInput]. The marker leaves only with the
-   * record, through [clear] with [ClearAuthority.ErasureCompleted].
+   * Marks [subject]'s Google erasure as unfinished and stores its [plan], in one edit of the record
+   * itself so no state "record gone, marker alive" or "marker without its plan" exists. A record
+   * that is already marked keeps the plan it has: the frozen set never changes. Without a record it
+   * fails with [com.kurobello.tallybook.core.model.DataError.InvalidInput]. The marker leaves only
+   * with the record, through [clear] with [ClearAuthority.ErasureCompleted] or
+   * [ClearAuthority.ErasureCompletedSilently].
    */
-  suspend fun markGoogleErasePending(subject: String): DataOutcome<Unit>
+  suspend fun markGoogleErasePending(subject: String, plan: ErasePlan): DataOutcome<Unit>
 
   /**
    * Records that another device erased the datasets [namedIds] of [subject]'s account, in one edit
@@ -174,12 +185,15 @@ interface RetainedDatasetRepository {
 
   /**
    * Removes the record of [subject] only. A record that carries the erase marker is removed only
-   * with [ClearAuthority.ErasureCompleted], and one that carries the [ErasedElsewhereIntent] only
-   * with [ClearAuthority.ErasedElsewhere], which also needs that intent; any other combination
-   * fails with [com.kurobello.tallybook.core.model.DataError.ErasePendingException] and changes
-   * nothing. Both erasure authorities also record, in the same write, that [subject]'s sign-out is
-   * owed ([signOutPending]); [ClearAuthority.ErasedElsewhere] also records the notice
-   * ([erasedElsewhereNotice]).
+   * with [ClearAuthority.ErasureCompleted] or [ClearAuthority.ErasureCompletedSilently], and one
+   * that carries the [ErasedElsewhereIntent] only with [ClearAuthority.ErasedElsewhere], which also
+   * needs that intent; any other combination fails with
+   * [com.kurobello.tallybook.core.model.DataError.ErasePendingException] and changes nothing.
+   * [ClearAuthority.ErasureCompleted] and [ClearAuthority.ErasedElsewhere] also record, in the same
+   * write, that [subject]'s sign-out is owed ([signOutPending]); [ClearAuthority.ErasedElsewhere]
+   * also records the notice ([erasedElsewhereNotice]). [ClearAuthority.ErasureCompletedSilently]
+   * instead makes the link a guest link, when it is still [subject]'s, and records a notice keyed
+   * by [subject] that the person sees when they next sign in with that account.
    */
   suspend fun clear(subject: String, authority: ClearAuthority): DataOutcome<Unit>
 

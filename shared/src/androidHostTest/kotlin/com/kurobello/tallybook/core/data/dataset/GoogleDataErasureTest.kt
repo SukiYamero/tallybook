@@ -409,7 +409,8 @@ class GoogleDataErasureTest {
     seed(Dataset.Guest, GUEST_ROW)
     seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
     val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None))
-    val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None, googleErasePending = true)
+    val record =
+        RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None, googleErasePending = TEST_ERASE_PLAN)
     phone.fixture.retained.set(record)
 
     assertNull(phone.erasure.erase().also { runCurrent() }.await())

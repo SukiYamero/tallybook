@@ -27,4 +27,10 @@ interface AccountLinkRepository {
    * no dataset is touched.
    */
   suspend fun signOut(): DataOutcome<Unit>
+
+  /**
+   * Clears only the platform credential state and the tokens it issued; the stored link is left as
+   * it is. A failed clear is not an error: the stored link is what the app honors.
+   */
+  suspend fun clearCredentials()
 }

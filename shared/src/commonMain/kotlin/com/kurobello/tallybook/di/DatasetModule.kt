@@ -2,6 +2,7 @@ package com.kurobello.tallybook.di
 
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.PreferencesFile
+import com.kurobello.tallybook.core.data.auth.OwnerReauthentication
 import com.kurobello.tallybook.core.data.auth.VerifiedDriveTokens
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.AppForeground
@@ -33,6 +34,7 @@ import com.kurobello.tallybook.core.data.dataset.GuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.OrphanReportLedger
 import com.kurobello.tallybook.core.data.dataset.OwedGuestErase
 import com.kurobello.tallybook.core.data.dataset.OwedSignOut
+import com.kurobello.tallybook.core.data.dataset.PendingErasureResumer
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetEraser
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
@@ -129,6 +131,7 @@ val datasetModule = module {
                 failures = get(),
                 owedSignOut = get(),
                 erasedElsewhere = get(),
+                guestCopyEraser = { get() },
             ),
     )
   }
@@ -255,13 +258,27 @@ val datasetModule = module {
         datasets = get(),
         retained = get(),
         accountLinks = get(),
-        network = get(),
         eraser = get(),
         storage = get(),
         gate = get(),
         checkpoints = get(),
+        owedSignOut = get(),
+        deviceModel = get(),
+        ownerProof = { owner -> get<OwnerReauthentication>().confirm(owner) },
         driveFor = ownerDrives(),
         erasureFor = { drive -> DriveErasure(drive, telemetry = get(), checkpoints = get()) },
+    )
+  }
+  single {
+    PendingErasureResumer(
+        erasure = get(),
+        transitions = get(),
+        retained = get(),
+        accountLinks = get(),
+        network = get(),
+        foreground = get(),
+        scope = get(named(ScopeQualifier.APPLICATION)),
+        reporter = get(),
     )
   }
   single { GuestErasure(transitions = get(), datasets = get(), retained = get(), wipe = get()) }

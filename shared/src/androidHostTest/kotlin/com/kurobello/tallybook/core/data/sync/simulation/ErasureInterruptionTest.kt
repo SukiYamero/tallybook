@@ -139,7 +139,7 @@ class ErasureInterruptionTest {
         d.erase(afterReauthentication = { d.view.onCall(DriveOp.Delete, 2) { case.fail(d) } })
 
     assertEquals(ErasureOutcome.Incomplete(case.reason), first, case.name)
-    assertEquals(true, records().recordOf(a.subject)?.googleErasePending, case.name)
+    assertNotNull(records().recordOf(a.subject)?.googleErasePending, case.name)
     d.assertGateReleased(a.subject)
     assertFalse(d.isGoogleOpen, case.name)
     assertEquals(AccountLink.Google(a), d.linkNow(), case.name)
@@ -181,7 +181,7 @@ class ErasureInterruptionTest {
 
         d.assertGateReleased(a.subject)
         assertTrue(d.isGoogleOpen, "the refusal closed the linked session")
-        assertEquals(false, records().recordOf(a.subject)?.googleErasePending)
+        assertEquals(false, records().recordOf(a.subject)?.googleErasePending != null)
         assertEquals(AccountLink.Google(a), d.linkNow())
         assertEquals(filesBefore, driveA.files.keys)
         val auditBefore = driveA.audit.size
@@ -219,7 +219,7 @@ class ErasureInterruptionTest {
 
         assertNull(d.erase())
 
-        assertEquals(true, records().recordOf(a.subject)?.googleErasePending)
+        assertEquals(true, records().recordOf(a.subject)?.googleErasePending != null)
         d.advance(10.minutes)
         d.assertErasePending(record)
         d.foreground()
@@ -254,7 +254,7 @@ class ErasureInterruptionTest {
         d.advance(1.seconds)
 
         d.assertGateReleased(a.subject)
-        assertEquals(false, records().recordOf(a.subject)?.googleErasePending)
+        assertEquals(false, records().recordOf(a.subject)?.googleErasePending != null)
         assertTrue(d.isGoogleOpen)
         val auditBefore = driveA.audit.size
         d.insertMovimiento(5_500L, 6)
@@ -290,7 +290,7 @@ class ErasureInterruptionTest {
         assertTrue(d.isGoogleOpen)
         assertEquals(b.subject, (d.session.dataset as Dataset.Google).subject)
         assertTrue(driveB.files.isNotEmpty(), "the new account's dataset never reached its Drive")
-        assertEquals(true, records().recordOf(a.subject)?.googleErasePending)
+        assertEquals(true, records().recordOf(a.subject)?.googleErasePending != null)
         assertEquals(callsA, driveA.calls.size, "the pending account's Drive was called")
         assertEquals(folderA, driveA.dataFileIds)
         assertTrue(files.exists(record.dataset), "the pending account's dataset was touched")
@@ -330,7 +330,7 @@ class ErasureInterruptionTest {
         assertTrue(driveB.syncFilesCreatedSince(auditB).isNotEmpty(), "B did not publish")
         assertEquals(auditA, driveA.audit.size)
         assertEquals(callsA, driveA.calls.size, "the pending account's Drive was called")
-        assertEquals(true, records().recordOf(a.subject)?.googleErasePending)
+        assertEquals(true, records().recordOf(a.subject)?.googleErasePending != null)
         checkNoFailures()
       }
 

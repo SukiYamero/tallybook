@@ -73,7 +73,7 @@ internal class SessionErasureGateway(
                 ?.data
                 ?.records
                 .orEmpty()
-                .filter { it.googleErasePending }
+                .filter { it.googleErasePending != null }
                 .map { it.dataset }
           }
           .distinctUntilChanged()

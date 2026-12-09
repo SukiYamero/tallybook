@@ -100,7 +100,7 @@ private fun linked(
   val record = state.recordOf(link.account.subject)
   return when {
     record == null -> StartupSelection.OpenGuest(offerAssociation = true)
-    record.googleErasePending -> StartupSelection.ErasePending(record.dataset)
+    record.googleErasePending != null -> StartupSelection.ErasePending(record.dataset)
     record.erasedElsewhere != null -> StartupSelection.FinishErasedElsewhere(record)
     !googleFileExists(record.dataset) -> missing(record)
     else ->

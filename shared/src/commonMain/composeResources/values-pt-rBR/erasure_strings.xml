@@ -1,8 +1,6 @@
 <resources>
     <string name="erasure_guest_failed">Não foi possível apagar os dados de convidado. Tente novamente.</string>
-    <string name="erasure_google_working">Apagando seus dados do Google. Pode levar um momento.</string>
-    <string name="erasure_google_failed_title">Não foi possível terminar de apagar seus dados</string>
-    <string name="erasure_google_failed_body">O que falta continua pendente e nada é salvo em backup enquanto isso. Tente novamente.</string>
+    <string name="erasure_google_working">Estamos apagando seus dados deste telefone e do seu Drive.</string>
     <string name="erasure_profile_action">Apagar meus dados do Google</string>
     <string name="erasure_profile_pending">A exclusão dos seus dados do Google não terminou.</string>
     <string name="erasure_explain_title">Apagar seus dados do Google?</string>

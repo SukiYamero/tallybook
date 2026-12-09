@@ -3,6 +3,7 @@ package com.kurobello.tallybook.feature.erasure.viewmodel
 import com.kurobello.tallybook.core.data.auth.DriveAccessVerifier
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.auth.OwnerReauthentication
+import com.kurobello.tallybook.core.data.dataset.ERASURE_PLAN_A
 import com.kurobello.tallybook.core.data.dataset.ErasureBed
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.ACCOUNT_A
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.ACCOUNT_B
@@ -191,7 +192,7 @@ class ErasureGraphHostTest {
         assertEquals(A_DATASET, sheet.entry.owner)
         assertTrue(sheet.entry.ownerSignedIn)
         assertEquals(ErasureStep.Idle, graph.viewModel.uiState.value.step)
-        assertEquals(true, bed.recordOf(ACCOUNT_A)?.googleErasePending)
+        assertEquals(true, bed.recordOf(ACCOUNT_A)?.googleErasePending != null)
         assertTrue(drive.files.isNotEmpty())
         val signIns = picker.signIns
 
@@ -212,7 +213,7 @@ class ErasureGraphHostTest {
         val drive = newFakeDrive().also { it.seedAccountFiles() }
         val graph =
             graph(
-                retainedOf(recordA(marked = true), recordB(former = B_FORMER)),
+                retainedOf(recordA(marked = ERASURE_PLAN_A), recordB(former = B_FORMER)),
                 drive,
                 linkedAs = ACCOUNT_B,
             )
@@ -239,7 +240,7 @@ class ErasureGraphHostTest {
         }
 
         assertEquals(aFilesBefore, bed.files.exists(A_DATASET))
-        assertEquals(true, bed.recordOf(ACCOUNT_A)?.googleErasePending)
+        assertEquals(true, bed.recordOf(ACCOUNT_A)?.googleErasePending != null)
         assertEquals(listOf(B_ROW), bed.rowsOf(B_DATASET))
         assertEquals(bed.recordOf(ACCOUNT_B), recordB(former = B_FORMER))
         assertTrue(drive.audit.none { it is DriveEvent.Deleted })
@@ -262,7 +263,7 @@ class ErasureGraphHostTest {
     assertEquals(ErasureProblem.WrongAccount, explain.problem)
     assertTrue(drive.files.isNotEmpty())
     assertTrue(drive.audit.none { it is DriveEvent.Deleted })
-    assertFalse(bed.recordOf(ACCOUNT_A)?.googleErasePending == true, "nothing was marked")
+    assertFalse(bed.recordOf(ACCOUNT_A)?.googleErasePending != null, "nothing was marked")
     assertEquals(A_DATASET, bed.fixture.openDataset())
   }
 }

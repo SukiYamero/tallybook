@@ -382,7 +382,7 @@ class DatasetRecoveryTest {
 
   @Test
   fun `a non-linked record whose erase is pending keeps its claim across startup`() = runTest {
-    val pending = RetainedRecord(other, GuestClaim.Moved, googleErasePending = true)
+    val pending = RetainedRecord(other, GuestClaim.Moved, googleErasePending = TEST_ERASE_PLAN)
     val world = world(pending)
     writeGuest()
     val before = guestBytes()

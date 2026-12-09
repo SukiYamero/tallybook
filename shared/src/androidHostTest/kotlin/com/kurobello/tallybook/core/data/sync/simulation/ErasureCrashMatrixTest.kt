@@ -37,8 +37,8 @@ class ErasureCrashMatrixTest {
 
   /**
    * A phone linked to A with a base on Drive, two files of an older dataset beside it, an
-   * unpublished row, a protected copy and the guest copy of the moved rows still on the phone (its
-   * claim is `Moved`: the first cycle was held before it could verify), killed at [kill].
+   * unpublished row, a protected copy and the guest copy of the moved rows on the phone (its claim
+   * is `Moved`: the first cycle was held before it could verify), killed at [kill].
    */
   private suspend fun SimPhone.killAndResume(kill: ErasureKill) {
     openAccountWithClaimedGuest(a)
@@ -61,9 +61,10 @@ class ErasureCrashMatrixTest {
     assertNull(killed, "$kill: the erasure was not interrupted")
     assertEquals(2, d.boots, "$kill: the process did not restart exactly once")
     d.assertErasePending(record)
-    val guestCopyGone = kill is ErasureKill.AtStep && kill.step >= ErasureSteps.LocalFiles
+    // The moved copy is account data: the erase deletes it before Drive, and a restart that
+    // follows an earlier kill deletes it in recovery, so no restart ever opens it as a guest.
     assertEquals(
-        if (guestCopyGone) emptySet() else guestRows,
+        emptySet(),
         d.openGuestMovimientos(),
         "$kill: the guest copy of the moved rows",
     )
@@ -186,7 +187,7 @@ class ErasureCrashMatrixTest {
         assertFalse(files.exists(record.dataset), "the file was not gone at the kill")
         assertTrue(driveA.dataFileIds.isEmpty())
         d.assertErasePending(record)
-        assertTrue(records().recordOf(a.subject)?.googleErasePending == true)
+        assertTrue(records().recordOf(a.subject)?.googleErasePending != null)
         assertTrue(files.idsOnDisk().none { it == record.dataset.id }, "an empty dataset appeared")
 
         assertEquals(ErasureOutcome.Erased, d.erase())

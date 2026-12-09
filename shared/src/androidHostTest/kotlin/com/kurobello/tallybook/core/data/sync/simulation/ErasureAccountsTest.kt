@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.dataset.GuestEraser
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedRecord
 import com.kurobello.tallybook.core.data.sync.DriveErasureReason
+import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.data.sync.dataFileIds
 import com.kurobello.tallybook.core.data.sync.isMarker
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -56,7 +57,7 @@ class ErasureAccountsTest {
         assertEquals(ErasureOutcome.Incomplete(DriveErasureReason.PermissionDenied), d.erase())
         d.restart()
         d.assertErasePending(aRecord)
-        assertEquals(true, records().recordOf(a.subject)?.googleErasePending)
+        assertEquals(true, records().recordOf(a.subject)?.googleErasePending != null)
         val callsBefore = d.view.calls.size
         val auditA = driveA.audit.size
         val auditB = driveB.audit.size
@@ -98,7 +99,7 @@ class ErasureAccountsTest {
             "B did not publish while A's erasure was pending",
         )
         assertEquals(auditA, driveA.audit.size, "B's session reached A's Drive")
-        assertEquals(true, records().recordOf(a.subject)?.googleErasePending)
+        assertEquals(true, records().recordOf(a.subject)?.googleErasePending != null)
         assertEquals(bRecord.dataset, records().recordOf(b.subject)?.dataset)
         checkNoFailures()
       }
@@ -346,7 +347,9 @@ class ErasureAccountsTest {
       files.snapshot(b.subject, cast.bDatasets + cast.bOrphan + cast.unprovable)
 
   private suspend fun SimDevice.markPending(account: GoogleAccount) {
-    val marked = koin.get<RetainedDatasetRepository>().markGoogleErasePending(account.subject)
+    val record = checkNotNull(retainedRecord(account))
+    val plan = ErasePlan(setOfNotNull(record.dataset.id, record.convergedFrom), "marker-pending")
+    val marked = koin.get<RetainedDatasetRepository>().markGoogleErasePending(account.subject, plan)
     assertIs<DataOutcome.Success<*>>(marked)
   }
 
