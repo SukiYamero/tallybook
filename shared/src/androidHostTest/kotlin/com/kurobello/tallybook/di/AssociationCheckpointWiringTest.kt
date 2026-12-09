@@ -7,6 +7,9 @@ import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
 import com.kurobello.tallybook.core.data.dataset.DatasetConvergence
+import com.kurobello.tallybook.core.data.sync.Listing
+import com.kurobello.tallybook.core.data.sync.SyncFileProperties
+import com.kurobello.tallybook.core.data.sync.SyncRemote
 import com.kurobello.tallybook.core.data.sync.debug.DebugSyncCheckpoints
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
@@ -16,8 +19,21 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.AssociationStep
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
+import com.kurobello.tallybook.core.model.sync.SyncFile
+import com.kurobello.tallybook.core.model.sync.SyncFileKind
+import com.kurobello.tallybook.core.network.google.GoogleApiError
+import com.kurobello.tallybook.core.network.google.GoogleApiResult
+import com.kurobello.tallybook.core.network.google.GoogleApiTransport
+import com.kurobello.tallybook.core.network.google.createGoogleHttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -84,10 +100,39 @@ class AssociationCheckpointWiringTest {
             lines.joinToString("\n"),
         )
       }
+
+  @Test
+  fun `a debug join reports its first step to the bound checkpoints once Drive names its target`() =
+      withApplication(developmentToolsEnabled = true) { application ->
+        val lines = application.recordDebugLog(ReachableClient)
+        application.useDrive(NamingRemote(JOIN_TARGET))
+        application.koin.get<SyncDebugControls>().update {
+          it.copy(delayAt = AssociationStep(JOIN_FIRST_STEP), delay = 1.milliseconds)
+        }
+        runBlocking {
+          application.koin.get<AccountLinkRepository>().connectDrive(ACCOUNT)
+          // Later steps need a full Drive, so the join may end in a failure after the hook.
+          runCatching { application.koin.get<DatasetAssociation>().join(JOIN_TARGET).await() }
+        }
+
+        assertTrue(
+            "sync:checkpoint:association_step_$JOIN_FIRST_STEP" in lines,
+            lines.joinToString("\n"),
+        )
+        assertTrue(
+            lines.any {
+              it.startsWith("sync:debug:delay.start:association_step_$JOIN_FIRST_STEP:")
+            },
+            lines.joinToString("\n"),
+        )
+      }
 }
 
 private const val MOVE_STEPS = 6
 private const val HELD_STEP = 3
+private const val JOIN_FIRST_STEP = 11
+
+private val JOIN_TARGET = DatasetId.parse("0a1b2c3d-4e5f")!!
 
 private val ACCOUNT = GoogleAccount("subject-1", "person@example.com", "Person")
 
@@ -109,11 +154,79 @@ private object LinkOnlyClient : GoogleAccessClient {
   override suspend fun signOut() = GoogleAccessResult.Success(Unit)
 }
 
-private fun KoinApplication.recordDebugLog(): List<String> {
+// Drive answers a token too, so a join gets past its first listing.
+private object ReachableClient : GoogleAccessClient by LinkOnlyClient {
+  override suspend fun driveToken(account: GoogleAccount) = GoogleAccessResult.Success(GRANT)
+}
+
+// The listing is the only thing the join needs before its first step; any other call fails.
+private class NamingRemote(private val dataset: DatasetId) : SyncRemote {
+  override suspend fun list(grant: DriveAccessGrant) =
+      GoogleApiResult.Success(Listing(listOf(base()), serverTime = null), serverTime = null)
+
+  override suspend fun generateIds(grant: DriveAccessGrant, count: Int) =
+      unreachable<List<String>>()
+
+  override suspend fun create(
+      grant: DriveAccessGrant,
+      id: String,
+      properties: SyncFileProperties,
+      bytes: ByteArray,
+  ) = unreachable<SyncFile.Recognized>()
+
+  override suspend fun metadata(grant: DriveAccessGrant, id: String) = unreachable<SyncFile?>()
+
+  override suspend fun download(grant: DriveAccessGrant, id: String, maxBytes: Long) =
+      unreachable<ByteArray>()
+
+  override suspend fun delete(grant: DriveAccessGrant, id: String) = unreachable<Unit>()
+
+  private fun base() =
+      SyncFile.Recognized(
+          fileId = "base-drive",
+          kind = SyncFileKind.Base,
+          datasetId = dataset,
+          node = "node-drive",
+          formatVersion = SYNC_FILE_FORMAT_VERSION,
+          sha256 = "sha",
+          contentHash = null,
+          manifestSha256 = null,
+          supersedes = emptyList(),
+          size = 1,
+          md5Checksum = null,
+          sha256Checksum = null,
+      )
+
+  private fun <T> unreachable(): GoogleApiResult<T> =
+      GoogleApiResult.Failure(GoogleApiError.InvalidResponse)
+}
+
+private fun KoinApplication.useDrive(remote: SyncRemote) {
+  val userInfo =
+      createGoogleHttpClient(
+          MockEngine {
+            respond(
+                """{"sub":"${ACCOUNT.subject}"}""",
+                HttpStatusCode.OK,
+                headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+          }
+      )
+  modules(
+      module {
+        single<SyncRemote> { remote }
+        single { GoogleApiTransport(userInfo) }
+      }
+  )
+}
+
+private fun KoinApplication.recordDebugLog(
+    client: GoogleAccessClient = LinkOnlyClient
+): List<String> {
   val lines = CopyOnWriteArrayList<String>()
   modules(
       module {
-        single<GoogleAccessClient> { LinkOnlyClient }
+        single<GoogleAccessClient> { client }
         single<DriveAccessVerifier> {
           DriveAccessVerifier { _, _ -> GoogleAccessResult.Success(Unit) }
         }
