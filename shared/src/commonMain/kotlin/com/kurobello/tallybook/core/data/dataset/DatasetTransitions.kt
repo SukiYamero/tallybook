@@ -7,7 +7,6 @@ import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.fold
-import com.kurobello.tallybook.core.model.map
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -60,9 +59,9 @@ class DatasetTransitions(
 
   /**
    * Re-runs startup selection, for the user's retry of an unreadable account. When the error is a
-   * retained dataset whose file is gone, the retry first forgets that record: selection can never
-   * recover from it otherwise, the guest data is untouched and the account link stays, so the
-   * association offer follows.
+   * retained dataset whose file is gone, the retry first forgets exactly that record: selection can
+   * never recover from it otherwise, the guest data and every other account's record are untouched
+   * and the account link stays, so the association offer follows.
    */
   fun retrySelection() {
     retryRequested.value = true
@@ -91,7 +90,8 @@ class DatasetTransitions(
         combine(
             accountLinks.link.distinctUntilChanged(),
             sources.retained.state.distinctUntilChanged(),
-        ) { _, _ ->
+            sources.localAccess.enabled.distinctUntilChanged(),
+        ) { _, _, _ ->
         }
     merge(changes, reselections.receiveAsFlow()).conflate().collect { applyInForeground() }
   }
@@ -128,17 +128,18 @@ class DatasetTransitions(
       return
     }
     if (retryRequested.compareAndSet(expect = true, update = false))
-        sources.forgetRetainedWithoutFile(state.value, accountLinks.link.first().linkedSubject())
+        sources.forgetRetainedWithoutFile(state.value)
     val chosen = select()
     val target = chosen.dataset()
     val session = (datasets.active.value as? ActiveDataset.Open)?.session
-    val open = session?.dataset
-    if (open == target && session.access == DatasetAccess.Linked) {
+    if (session != null && session.dataset == target && session.access == chosen.access()) {
       runner.settle(chosen)
     } else {
-      val kind =
-          if (target == Dataset.Guest && open is Dataset.Google) TransitionKind.SignOut
-          else TransitionKind.Switch
+      val signsOut =
+          session?.dataset is Dataset.Google &&
+              session.access == DatasetAccess.Linked &&
+              (target == Dataset.Guest || target == session.dataset)
+      val kind = if (signsOut) TransitionKind.SignOut else TransitionKind.Switch
       runner.run(kind, { applySelection(known = null) }, { applySelection(known = chosen) })
     }
   }
@@ -147,45 +148,78 @@ class DatasetTransitions(
     val chosen = known ?: select()
     val target = chosen.dataset()
     datasets
-        .ensureOpen(target, DatasetAccess.Linked)
+        .ensureOpen(target, chosen.access())
         .fold(onSuccess = {}, onFailure = { throw OpenFailure(target, it) })
     runner.settle(chosen)
   }
 
   private suspend fun select(): StartupSelection {
     val link = accountLinks.link.first()
-    val record = sources.retained.state.first().map { it.recordFor(link.linkedSubject()) }
-    val withoutGuestData = selectStartup(link, record, guestHasUserData = false)
-    return when {
-      withoutGuestData !is StartupSelection.OpenGoogle -> withoutGuestData
-      !sources.googleFileExists(withoutGuestData.dataset) ->
-          StartupSelection.GuestWithError(DataError.RetainedDatasetFileMissing())
-      // A failed read is already reported by the source and only decides the merge offer, so it
-      // never blocks opening the Google dataset.
-      else ->
-          selectStartup(link, record, sources.guestUserData.hasUserData().fold({ it }, { false }))
-    }
+    val store = sources.retained.state.first()
+    sources.mirrorLastActive(link, store)
+    // The setting is read only while signed out, so a broken one never blocks a linked device.
+    val localAccess =
+        if (link.accountLink() == AccountLink.Guest) sources.localAccess.enabled.first()
+        else DataOutcome.Success(false)
+    val withoutGuestData = selectStartup(link, store, false, localAccess, sources.googleFileExists)
+    val linkedOpen =
+        withoutGuestData is StartupSelection.OpenGoogle &&
+            withoutGuestData.access == DatasetAccess.Linked
+    if (!linkedOpen) return withoutGuestData
+    // A failed read is already reported by the source and only decides the merge offer, so it
+    // never blocks opening the Google dataset.
+    val guestHasUserData = sources.guestUserData.hasUserData().fold({ it }, { false })
+    return selectStartup(link, store, guestHasUserData, localAccess, sources.googleFileExists)
   }
 }
 
-private suspend fun StartupSources.forgetRetainedWithoutFile(
-    state: TransitionState,
-    subject: String?,
+/**
+ * `last` mirrors the linked account: it is that account while it has a record and empty otherwise,
+ * so the setting later reopens exactly the account that was active, and an account linked without a
+ * dataset never makes a sign-out open another account's data. A failed write is reported by the
+ * repository and never delays the open.
+ */
+private suspend fun StartupSources.mirrorLastActive(
+    link: DataOutcome<AccountLink>,
+    store: DataOutcome<RetainedState>,
 ) {
-  val current = (state as? TransitionState.Idle)?.selection as? StartupSelection.GuestWithError
-  if (current?.reason !is DataError.RetainedDatasetFileMissing) return
-  val record = (retained.state.first() as? DataOutcome.Success)?.data?.recordFor(subject) ?: return
-  // A failed clear leaves the record, and the selection that follows reports the same error.
-  if (!googleFileExists(record.dataset)) retained.clear(record.dataset.subject)
+  val subject = (link.accountLink() as? AccountLink.Google)?.account?.subject
+  val state = (store as? DataOutcome.Success)?.data
+  if (subject != null && state != null) {
+    val mirrored = subject.takeIf { state.recordOf(it) != null }
+    if (state.lastActive != mirrored) retained.setLastActive(mirrored)
+  }
 }
 
-private fun DataOutcome<AccountLink>.linkedSubject(): String? =
-    ((this as? DataOutcome.Success)?.data as? AccountLink.Google)?.account?.subject
+private suspend fun StartupSources.forgetRetainedWithoutFile(state: TransitionState) {
+  val current = (state as? TransitionState.Idle)?.selection as? StartupSelection.GuestWithError
+  val missing = current?.reason as? DataError.RetainedDatasetFileMissing ?: return
+  // Both are read again: the file may have reappeared and the record may have changed or been
+  // marked since the selection that reported it.
+  val record =
+      (retained.state.first() as? DataOutcome.Success)
+          ?.data
+          ?.recordOf(missing.dataset.subject)
+          ?.takeIf { it.dataset == missing.dataset && !it.googleErasePending }
+  // A failed clear leaves the record, and the selection that follows reports the same error.
+  if (record != null && !googleFileExists(record.dataset)) {
+    retained.clear(record.dataset.subject)
+  }
+}
+
+private fun DataOutcome<AccountLink>.accountLink(): AccountLink? =
+    (this as? DataOutcome.Success)?.data
 
 private fun StartupSelection.dataset(): Dataset =
     when (this) {
       is StartupSelection.OpenGoogle -> dataset
       is StartupSelection.OpenGuest,
-      is StartupSelection.Blocked,
       is StartupSelection.GuestWithError -> Dataset.Guest
+    }
+
+private fun StartupSelection.access(): DatasetAccess =
+    when (this) {
+      is StartupSelection.OpenGoogle -> access
+      is StartupSelection.OpenGuest,
+      is StartupSelection.GuestWithError -> DatasetAccess.Linked
     }

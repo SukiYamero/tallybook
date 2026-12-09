@@ -153,7 +153,6 @@ private fun SheetPreview(step: WholeCopyStep) = LightAndDark {
 private fun TransitionPreview(state: TransitionState) = LightAndDark {
   DatasetTransitionHost(
       state = state,
-      onSignOut = {},
       onRetrySelection = {},
       content = { Box(Modifier.fillMaxWidth().height(PREVIEW_HEIGHT)) },
   )

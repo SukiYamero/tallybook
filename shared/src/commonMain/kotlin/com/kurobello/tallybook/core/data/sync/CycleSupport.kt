@@ -178,8 +178,7 @@ internal fun GoogleAccessError.toStatus(): SyncStatus =
       GoogleAccessError.ConsentRequired,
       GoogleAccessError.Unauthorized -> SyncStatus.ConsentRequired
       GoogleAccessError.Network -> SyncStatus.Offline
-      GoogleAccessError.IdentityMismatch,
-      GoogleAccessError.AnotherAccountRetained ->
+      GoogleAccessError.IdentityMismatch ->
           SyncStatus.Failed("identity_mismatch", retryable = false)
       GoogleAccessError.ConfigurationMissing ->
           SyncStatus.Failed("configuration", retryable = false)

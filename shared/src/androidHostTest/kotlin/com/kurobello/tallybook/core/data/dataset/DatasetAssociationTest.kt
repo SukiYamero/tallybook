@@ -279,18 +279,37 @@ class DatasetAssociationTest {
   }
 
   @Test
-  fun `a second account cannot move while another dataset is retained`() = runTest {
+  fun `a second account moves into its own dataset and leaves the first account's record`() =
+      runTest {
+        val harness = harness()
+        harness.seedGuest(ALL_GUEST_ROWS)
+        val other = Dataset.Google(TEST_GOOGLE_DATASET.id, "someone-else")
+        harness.fixture.retained.retain(other, guestPendingErase = false)
+
+        assertNotNull(harness.association.move().await())
+
+        val state = harness.fixture.retained.current
+        assertEquals(RetainedRecord(other, GuestClaim.None), state.recordOf(other.subject))
+        val own = assertNotNull(state.recordOf(TEST_GOOGLE_DATASET.subject))
+        assertEquals(GuestClaim.Moved, own.guestClaim)
+        assertEquals(own.dataset, harness.fixture.openDataset())
+        assertEquals(own.dataset.subject, state.lastActive)
+      }
+
+  @Test
+  fun `a second account cannot move while another account holds the guest claim`() = runTest {
     val harness = harness()
     harness.seedGuest(ALL_GUEST_ROWS)
-    harness.fixture.retained.retain(
-        Dataset.Google(TEST_GOOGLE_DATASET.id, "someone-else"),
-        guestPendingErase = false,
-    )
+    val before = harness.guestRows()
+    val other = Dataset.Google(TEST_GOOGLE_DATASET.id, "someone-else")
+    harness.fixture.retained.retain(other, guestPendingErase = true)
 
     assertNull(harness.association.move().await())
 
     assertTrue(harness.newDatabaseFiles().isEmpty())
+    assertEquals(before, harness.guestRows())
     assertEquals(Dataset.Guest, harness.fixture.openDataset())
+    assertEquals(GuestClaim.Moved, harness.fixture.retained.current.claimed?.guestClaim)
   }
 
   @Test

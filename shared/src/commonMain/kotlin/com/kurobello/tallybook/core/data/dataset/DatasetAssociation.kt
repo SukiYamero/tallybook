@@ -29,8 +29,9 @@ sealed interface AssociationInspection {
 
   /**
    * The account already has a dataset to join. [guestCounts] is `null` when this device holds only
-   * predefined data, so there is nothing to ask about; [tooLarge]: a backup of the guest data would
-   * not fit, so the guest data is not offered the join.
+   * predefined data, or the guest data is claimed by another account, so there is nothing to ask
+   * about; [tooLarge]: a backup of the guest data would not fit, so the guest data is not offered
+   * the join.
    */
   data class Join(
       val datasetId: DatasetId,
@@ -48,7 +49,10 @@ sealed interface AssociationInspection {
   /** The account's files cannot be read; nothing can be joined now and nothing changes. */
   data object Unreadable : AssociationInspection
 
-  /** The guest holds only predefined data, so the Google dataset needs no move. */
+  /**
+   * The guest holds only predefined data, or data that another account claimed, so the Google
+   * dataset needs no move.
+   */
   data object SeedsOnly : AssociationInspection
 
   /** [tooLarge]: a backup of this data would not fit, so the move is not offered. */
@@ -145,7 +149,11 @@ internal constructor(
   fun move(): Deferred<Unit?> =
       transitions.runTransition(TransitionKind.AssociationMove) {
         val account = linkedAccount()
-        if (!openRetained(account)) moveInto(newDataset(account))
+        if (!openRetained(account)) {
+          // The guest data waits for its claimant, so no other account moves it.
+          if (retained.claimedBesides(account.subject)) throw DataError.RetainedDatasetConflict()
+          moveInto(newDataset(account))
+        }
       }
 
   /**
@@ -160,7 +168,11 @@ internal constructor(
         val account = linkedAccount()
         if (!openRetained(account)) {
           try {
-            joiner.run(this, Dataset.Google(datasetId, account.subject))
+            joiner.run(
+                this,
+                Dataset.Google(datasetId, account.subject),
+                withGuest = !retained.claimedBesides(account.subject),
+            )
           } catch (_: JoinFailure.TargetChanged) {
             staleTargets.trySend(Unit)
           }
@@ -168,12 +180,17 @@ internal constructor(
       }
 
   /**
-   * Merges the guest data into the open Google [dataset] and arms the guest erase. The session
-   * stays open, and its change triggers enqueue the moved rows, which can bring a duplicate
-   * presupuesto or a cuenta the dataset deleted: the repairs run before the transition ends.
+   * Merges the guest data into the open Google [dataset] of the linked account and arms the guest
+   * erase; it is refused while another account holds the claim on the guest data. The session stays
+   * open, and its change triggers enqueue the moved rows, which can bring a duplicate presupuesto
+   * or a cuenta the dataset deleted: the repairs run before the transition ends.
    */
   fun mergeGuestInto(dataset: Dataset.Google): Deferred<Unit?> =
       transitions.runTransition(TransitionKind.AssociationMerge) {
+        val account = linkedAccount()
+        if (dataset.subject != account.subject || retained.claimedBesides(account.subject)) {
+          throw DataError.RetainedDatasetConflict()
+        }
         val session =
             (datasets.active.value as? ActiveDataset.Open)?.session?.takeIf {
               it.dataset == dataset
@@ -220,16 +237,16 @@ internal constructor(
           ?: throw DataError.InvalidInput("No Google account is linked")
 
   /**
-   * Resumes a run whose record was written but whose open failed: the dataset exists, so a second
-   * one must not be built. Another account's record without one for this account is a conflict.
+   * Resumes a run whose record was written but whose open failed, and opens the account's own
+   * dataset when the phone already holds one: a second one must not be built. Records of other
+   * accounts are no obstacle.
    */
   private suspend fun openRetained(account: GoogleAccount): Boolean {
-    val state = retained.state.first().orThrow()
-    val record = state.recordOf(account.subject)
-    if (record == null && state.records.isNotEmpty()) throw DataError.RetainedDatasetConflict()
+    val record = retained.state.first().orThrow().recordOf(account.subject)
     if (record != null) {
       // Opening a file that is gone would create a new, empty dataset under the retained ID.
-      if (!storage.exists(record.dataset)) throw DataError.RetainedDatasetFileMissing()
+      if (!storage.exists(record.dataset))
+          throw DataError.RetainedDatasetFileMissing(record.dataset)
       datasets.openOrThrow(record.dataset, DatasetAccess.Linked)
     }
     return record != null
@@ -241,6 +258,10 @@ internal constructor(
     val GUEST_OR_NONE: Set<Dataset?> = setOf(Dataset.Guest, null)
   }
 }
+
+/** Whether an account other than [subject] holds the claim on the guest data. */
+private suspend fun RetainedDatasetRepository.claimedBesides(subject: String): Boolean =
+    state.first().orThrow().claimed?.let { it.dataset.subject != subject } == true
 
 internal suspend fun ActiveDatasetController.openOrThrow(
     dataset: Dataset.Google,

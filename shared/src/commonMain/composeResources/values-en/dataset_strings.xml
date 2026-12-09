@@ -4,10 +4,9 @@
     <string name="dataset_failed_title">We couldn’t open your data</string>
     <string name="dataset_failed_sign_out_title">We couldn’t sign you out</string>
     <string name="dataset_failed_body">What you recorded is still saved on this phone. Try again.</string>
-    <string name="dataset_blocked_title">This phone keeps another account’s data</string>
-    <string name="dataset_blocked_body">To keep each account’s data separate, this phone can only use the Google account that first saved it here. Sign out to continue as a guest.</string>
     <string name="dataset_guest_error_title">We couldn’t read your account</string>
     <string name="dataset_guest_error_body">What you recorded is still saved on this phone. Until we can read your account, the app works without Drive backups. Try again.</string>
+    <string name="dataset_store_error_body">We couldn’t read the accounts saved on this phone. What you recorded is still there, but we can’t open it. If this keeps happening, clear the app’s data in Android settings (Settings → Apps → Tallybook → Storage → Clear data); that also deletes the data of every account and of guest mode on this phone.</string>
     <string name="dataset_working_join">Connecting your phone to your account. What you recorded is still saved on this phone.</string>
     <string name="dataset_failed_join_title">We couldn’t join your data</string>
     <string name="dataset_working_converge">Combining your Drive data. What you recorded is still saved on this phone.</string>

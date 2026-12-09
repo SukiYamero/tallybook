@@ -513,7 +513,9 @@ class AssociationRecoveryTest {
     assertTrue(device.deletedFiles.isEmpty())
     assertEquals(RetainedRecord(google, GuestClaim.None), device.record)
     assertEquals(
-        TransitionState.Idle(StartupSelection.OpenGoogle(google, offerMergeGuest = true)),
+        TransitionState.Idle(
+            StartupSelection.OpenGoogle(google, DatasetAccess.Linked, offerMergeGuest = true)
+        ),
         device.transitions.state.value,
     )
   }

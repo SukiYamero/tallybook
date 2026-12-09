@@ -82,18 +82,22 @@ internal class DatasetJoin(
     private val telemetry: SyncTelemetry = SyncTelemetry.None,
     private val failures: DataFailureReporter = DataFailureReporter.None,
 ) {
+  /**
+   * [withGuest] is false while another account holds the claim on the guest data: the join then
+   * builds the dataset from Drive alone and retains it without a claim.
+   */
   @Suppress("TooGenericExceptionCaught")
-  suspend fun run(scope: TransitionScope, owner: Dataset.Google) {
+  suspend fun run(scope: TransitionScope, owner: Dataset.Google, withGuest: Boolean) {
     telemetry.breadcrumb(SyncBreadcrumb.Join)
     try {
-      join(scope, owner)
+      join(scope, owner, withGuest)
     } catch (error: Exception) {
       if (!error.isExpected()) failures.onFailure(DataOperation.DATASET_JOIN, error)
       throw error
     }
   }
 
-  private suspend fun join(scope: TransitionScope, owner: Dataset.Google) {
+  private suspend fun join(scope: TransitionScope, owner: Dataset.Google, withGuest: Boolean) {
     check((datasets.active.value as? ActiveDataset.Open)?.session?.dataset in GUEST_OR_NONE) {
       "Only the guest dataset joins"
     }
@@ -105,10 +109,12 @@ internal class DatasetJoin(
     var retainedOwner = false
     val guestHeldData =
         if (earlier == EarlierAttempt.CompletedBuild) {
-          guestHoldsUserData()
+          withGuest && guestHoldsUserData()
         } else {
           scope.onFailure { if (!retainedOwner) storage.delete(owner) }
-          storage.withDatabase(owner) { build(owner, it) }.also { reached(JoinStep.Ready) }
+          storage
+              .withDatabase(owner) { build(owner, it, withGuest) }
+              .also { reached(JoinStep.Ready) }
         }
     retained.retain(owner, guestPendingErase = guestHeldData).orThrow()
     retainedOwner = true
@@ -149,7 +155,7 @@ internal class DatasetJoin(
       }
 
   /** Returns whether the guest held data that moved, which is what arms the guest erase. */
-  private suspend fun build(owner: Dataset.Google, db: AssociationDb): Boolean {
+  private suspend fun build(owner: Dataset.Google, db: AssociationDb, withGuest: Boolean): Boolean {
     db.state.create(owner.subject, AssociationState.Building)
     reached(JoinStep.Building)
     storage.prepare(changeClock, db).orThrow()
@@ -166,7 +172,7 @@ internal class DatasetJoin(
             )
             .run()
     reached(JoinStep.Applied)
-    val moved = mergeGuest(db)
+    val moved = if (withGuest) mergeGuest(db) else null
     reached(JoinStep.GuestMerged)
     db.state.recordListing(currentBases)
     db.state.markAssociationReady(moved ?: AssociationCounts(0, 0, 0))

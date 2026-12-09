@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.asLocalDataOutcome
-import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -17,7 +16,6 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import okio.IOException
 
@@ -25,7 +23,6 @@ class AccountLinkRepositoryImpl(
     private val deviceDataStore: DataStore<Preferences>,
     private val client: GoogleAccessClient,
     private val verifier: DriveAccessVerifier,
-    private val retainedDatasets: RetainedDatasetRepository,
     private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : AccountLinkRepository {
 
@@ -42,8 +39,7 @@ class AccountLinkRepositoryImpl(
   override suspend fun signIn(): GoogleAccessResult<GoogleAccount> = client.signIn()
 
   override suspend fun connectDrive(account: GoogleAccount): GoogleAccessResult<GoogleAccount> {
-    val rejection =
-        retainedConflict(account)?.let { GoogleAccessResult.Failure(it) } ?: verifyDrive(account)
+    val rejection = verifyDrive(account)
     if (rejection != null) return rejection
     return when (edit(DataOperation.ACCOUNT_LINK_SET_GOOGLE) { it.storeGoogle(account) }) {
       is DataOutcome.Success -> GoogleAccessResult.Success(account)
@@ -59,17 +55,6 @@ class AccountLinkRepositoryImpl(
         }
     return verification as? GoogleAccessResult.Failure
   }
-
-  // Read before asking Google for anything: an unreadable record must not look like an empty slot,
-  // and linking another account would open its dataset over the one this device retains.
-  private suspend fun retainedConflict(account: GoogleAccount): GoogleAccessError? =
-      when (val retained = retainedDatasets.state.first()) {
-        is DataOutcome.Failure -> GoogleAccessError.LocalStorage
-        is DataOutcome.Success ->
-            GoogleAccessError.AnotherAccountRetained.takeIf {
-              retained.data.records.isNotEmpty() && retained.data.recordOf(account.subject) == null
-            }
-      }
 
   override suspend fun continueAsGuest(): DataOutcome<Unit> =
       edit(DataOperation.ACCOUNT_LINK_SET_GUEST) { it.storeGuest() }

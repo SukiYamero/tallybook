@@ -4,6 +4,7 @@ import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -100,7 +101,13 @@ class DatasetTransitionsTest {
 
           assertEquals(TEST_GOOGLE_DATASET, fixture.openDataset())
           assertEquals(
-              TransitionState.Idle(StartupSelection.OpenGoogle(TEST_GOOGLE_DATASET, guestHasData)),
+              TransitionState.Idle(
+                  StartupSelection.OpenGoogle(
+                      TEST_GOOGLE_DATASET,
+                      DatasetAccess.Linked,
+                      guestHasData,
+                  )
+              ),
               transitions.state.value,
           )
         }
@@ -118,7 +125,9 @@ class DatasetTransitionsTest {
 
     assertEquals(TEST_GOOGLE_DATASET, fixture.openDataset())
     assertEquals(
-        TransitionState.Idle(StartupSelection.OpenGoogle(TEST_GOOGLE_DATASET, false)),
+        TransitionState.Idle(
+            StartupSelection.OpenGoogle(TEST_GOOGLE_DATASET, DatasetAccess.Linked, false)
+        ),
         transitions.state.value,
     )
   }
@@ -138,7 +147,7 @@ class DatasetTransitionsTest {
   }
 
   @Test
-  fun `a record of another account blocks and leaves the guest dataset open`() = runTest {
+  fun `a record of another account never blocks and the association is offered`() = runTest {
     val fixture = fixture()
     val other = Dataset.Google(TEST_GOOGLE_DATASET.id, "another-subject")
     fixture.retained.set(RetainedRecord(other, guestClaim = GuestClaim.None))
@@ -149,7 +158,10 @@ class DatasetTransitionsTest {
     runCurrent()
 
     assertEquals(Dataset.Guest, fixture.openDataset())
-    assertEquals(TransitionState.Idle(StartupSelection.Blocked(other)), transitions.state.value)
+    assertEquals(
+        TransitionState.Idle(StartupSelection.OpenGuest(offerAssociation = true)),
+        transitions.state.value,
+    )
   }
 
   @Test

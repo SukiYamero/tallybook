@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import com.kurobello.tallybook.core.data.dataset.StartupSelection
 import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
+import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.ui.component.TallybookButton
 import com.kurobello.tallybook.core.ui.component.TallybookConfirmationDialog
 import com.kurobello.tallybook.core.ui.component.TallybookConfirmationDialogCopy
@@ -41,8 +42,6 @@ import tallybook.shared.generated.resources.association_working_create
 import tallybook.shared.generated.resources.association_working_merge
 import tallybook.shared.generated.resources.association_working_move
 import tallybook.shared.generated.resources.close
-import tallybook.shared.generated.resources.dataset_blocked_body
-import tallybook.shared.generated.resources.dataset_blocked_title
 import tallybook.shared.generated.resources.dataset_failed_body
 import tallybook.shared.generated.resources.dataset_failed_converge_title
 import tallybook.shared.generated.resources.dataset_failed_join_title
@@ -51,13 +50,13 @@ import tallybook.shared.generated.resources.dataset_failed_title
 import tallybook.shared.generated.resources.dataset_failed_whole_copy_title
 import tallybook.shared.generated.resources.dataset_guest_error_body
 import tallybook.shared.generated.resources.dataset_guest_error_title
+import tallybook.shared.generated.resources.dataset_store_error_body
 import tallybook.shared.generated.resources.dataset_working_converge
 import tallybook.shared.generated.resources.dataset_working_join
 import tallybook.shared.generated.resources.dataset_working_sign_out
 import tallybook.shared.generated.resources.dataset_working_switch
 import tallybook.shared.generated.resources.dataset_working_whole_copy
 import tallybook.shared.generated.resources.loading
-import tallybook.shared.generated.resources.profile_account_sign_out
 import tallybook.shared.generated.resources.retry
 import tallybook.shared.generated.resources.startup_error_body
 import tallybook.shared.generated.resources.startup_error_title
@@ -74,7 +73,6 @@ import tallybook.shared.generated.resources.sync_erase_working
 @Composable
 internal fun DatasetTransitionHost(
     state: TransitionState,
-    onSignOut: () -> Unit,
     onRetrySelection: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -98,7 +96,6 @@ internal fun DatasetTransitionHost(
           }
       is TransitionState.Idle ->
           when (val selection = state.selection) {
-            is StartupSelection.Blocked -> BlockingScreen { BlockedMessage(onSignOut) }
             is StartupSelection.GuestWithError -> GuestErrorDialog(selection, onRetrySelection)
             is StartupSelection.OpenGoogle,
             is StartupSelection.OpenGuest,
@@ -181,18 +178,6 @@ private fun FailureMessage(title: String, body: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun BlockedMessage(onSignOut: () -> Unit) {
-  MessageFrame(
-      title = stringResource(Res.string.dataset_blocked_title),
-      body = stringResource(Res.string.dataset_blocked_body),
-  ) {
-    TallybookButton(onClick = onSignOut) {
-      TallybookText(text = stringResource(Res.string.profile_account_sign_out))
-    }
-  }
-}
-
-@Composable
 private fun MessageFrame(title: String, body: String, action: @Composable () -> Unit) {
   TallybookScreenFrame {
     Column(
@@ -217,6 +202,11 @@ private fun MessageFrame(title: String, body: String, action: @Composable () -> 
   }
 }
 
+// A store that cannot be read locks every account's dataset, so it names the reset.
+internal fun guestErrorBody(reason: DataError): StringResource =
+    if (reason is DataError.RetainedStoreUnreadable) Res.string.dataset_store_error_body
+    else Res.string.dataset_guest_error_body
+
 @Composable
 private fun GuestErrorDialog(selection: StartupSelection.GuestWithError, onRetry: () -> Unit) {
   var dismissed by rememberSaveable(selection) { mutableStateOf(false) }
@@ -225,7 +215,7 @@ private fun GuestErrorDialog(selection: StartupSelection.GuestWithError, onRetry
       copy =
           TallybookConfirmationDialogCopy(
               title = stringResource(Res.string.dataset_guest_error_title),
-              message = stringResource(Res.string.dataset_guest_error_body),
+              message = stringResource(guestErrorBody(selection.reason)),
               confirmLabel = stringResource(Res.string.retry),
               dismissLabel = stringResource(Res.string.close),
           ),
