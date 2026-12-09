@@ -23,7 +23,6 @@ internal const val DRIVE_CHECK_CONTENT =
 private const val MAX_RESPONSE_BYTES = 16_384L
 private const val REQUEST_TIMEOUT_MILLIS = 15_000L
 private const val CONNECTION_TIMEOUT_MILLIS = 10_000L
-private val driveIdPattern = Regex("[A-Za-z0-9_-]{1,256}")
 private val driveJson = Json {
   ignoreUnknownKeys = true
   encodeDefaults = true
@@ -152,7 +151,7 @@ class GoogleDriveAccessVerifier internal constructor(client: HttpClient) :
         )
     val generated = driveJson.decodeFromString<GeneratedIds>(response.orThrow())
     val id = generated.ids.singleOrNull()
-    if (generated.space != "appDataFolder" || id == null || !driveIdPattern.matches(id)) {
+    if (generated.space != "appDataFolder" || id == null || !driveFileIdPattern.matches(id)) {
       throw DriveCheckException(GoogleAccessError.InvalidResponse)
     }
     return id

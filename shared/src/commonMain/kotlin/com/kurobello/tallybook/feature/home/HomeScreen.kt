@@ -23,7 +23,6 @@ import com.kurobello.tallybook.core.ui.component.TallybookText
 import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.layout.TallybookScreenFrame
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
-import com.kurobello.tallybook.feature.driveprobe.ui.DRIVE_PROBE_TITLE
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import tallybook.shared.generated.resources.Res
@@ -44,7 +43,6 @@ internal fun HomeRoute(
     onOpenStatistics: (() -> Unit)? = null,
     onOpenRecurrentes: (() -> Unit)? = null,
     onOpenBudgets: (() -> Unit)? = null,
-    onOpenDriveProbe: (() -> Unit)? = null,
 ) {
   val state = rememberHomeRouteState(viewModel)
   HomeScreen(
@@ -60,7 +58,6 @@ internal fun HomeRoute(
       onOpenStatistics = onOpenStatistics,
       onOpenRecurrentes = onOpenRecurrentes,
       onOpenBudgets = onOpenBudgets,
-      onOpenDriveProbe = onOpenDriveProbe,
   )
 }
 
@@ -79,7 +76,6 @@ internal fun HomeScreen(
     onOpenStatistics: (() -> Unit)? = null,
     onOpenRecurrentes: (() -> Unit)? = null,
     onOpenBudgets: (() -> Unit)? = null,
-    onOpenDriveProbe: (() -> Unit)? = null,
 ) {
   val presentation by rememberHomePresentation(uiState)
   val renderedState = presentation.state
@@ -124,7 +120,7 @@ internal fun HomeScreen(
           homePopulated(renderedState, onOpenMovimiento, onSearch)
         }
       }
-      homeDevelopmentTools(onOpenCatalog, onOpenDriveProbe)
+      homeDevelopmentTools(onOpenCatalog)
     }
   }
 }
@@ -236,21 +232,11 @@ internal fun HomePopulatedPreview() {
   }
 }
 
-private fun LazyListScope.homeDevelopmentTools(
-    onOpenCatalog: (() -> Unit)?,
-    onOpenDriveProbe: (() -> Unit)?,
-) {
+private fun LazyListScope.homeDevelopmentTools(onOpenCatalog: (() -> Unit)?) {
   onOpenCatalog?.let { open ->
     item {
       TallybookButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
         TallybookText(text = stringResource(Res.string.ui_catalog_title))
-      }
-    }
-  }
-  onOpenDriveProbe?.let { open ->
-    item {
-      TallybookButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
-        TallybookText(text = DRIVE_PROBE_TITLE)
       }
     }
   }

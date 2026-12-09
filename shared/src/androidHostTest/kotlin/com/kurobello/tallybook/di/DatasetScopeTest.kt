@@ -28,7 +28,6 @@ import com.kurobello.tallybook.feature.accounts.viewmodel.QuickCuentaViewModel
 import com.kurobello.tallybook.feature.budgets.viewmodel.BudgetsViewModel
 import com.kurobello.tallybook.feature.categories.viewmodel.CategoriesViewModel
 import com.kurobello.tallybook.feature.categories.viewmodel.QuickCategoryViewModel
-import com.kurobello.tallybook.feature.driveprobe.viewmodel.DriveProbeViewModel
 import com.kurobello.tallybook.feature.history.viewmodel.HistoryViewModel
 import com.kurobello.tallybook.feature.home.HomeViewModel
 import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoViewModel
@@ -156,7 +155,6 @@ private inline fun <reified T : ViewModel> shellCase(
 
 private fun shellViewModels(queue: ManagementFeedbackQueue) =
     listOf(
-        shellCase<DriveProbeViewModel>(),
         shellCase<HomeViewModel>(),
         shellCase<HistoryViewModel> { parametersOf("Unknown") },
         shellCase<AddMovimientoViewModel>(),

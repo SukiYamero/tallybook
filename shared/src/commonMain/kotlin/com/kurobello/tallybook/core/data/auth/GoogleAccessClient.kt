@@ -18,12 +18,6 @@ interface GoogleAccessClient {
 
   suspend fun signOut(): GoogleAccessResult<Unit>
 
-  /**
-   * Drops the platform's cached copy of [grant]'s token so the next [authorizeDrive] has to issue
-   * one again. Needs no foreground UI.
-   */
-  suspend fun clearToken(grant: DriveAccessGrant): GoogleAccessResult<Unit>
-
   object Unsupported : GoogleAccessClient {
     override val isAvailable: Boolean = false
 
@@ -34,8 +28,6 @@ interface GoogleAccessClient {
     ): GoogleAccessResult<DriveAccessGrant> = unavailable
 
     override suspend fun signOut(): GoogleAccessResult<Unit> = GoogleAccessResult.Success(Unit)
-
-    override suspend fun clearToken(grant: DriveAccessGrant): GoogleAccessResult<Unit> = unavailable
 
     private val unavailable = GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
   }

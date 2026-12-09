@@ -28,7 +28,6 @@ import com.kurobello.tallybook.core.ui.feedback.ManagementSubject
 import com.kurobello.tallybook.core.ui.layout.TallybookAppShell
 import com.kurobello.tallybook.core.ui.movimiento.AddMovimientoSheetSession
 import com.kurobello.tallybook.core.ui.movimiento.AddMovimientoSheetSessionLifecycle
-import com.kurobello.tallybook.feature.driveprobe.ui.DriveProbeRoute
 import com.kurobello.tallybook.feature.history.ui.HistoryRoute
 import com.kurobello.tallybook.feature.home.HomeRoute
 import com.kurobello.tallybook.feature.movimientos.ui.AddMovimientoSheetRoute
@@ -164,7 +163,6 @@ private fun PrimaryRoute(
             onAddMovimiento = navigator::openCreation,
             bottomBarClearance = clearance,
             onOpenCatalog = navigator.openCatalog,
-            onOpenDriveProbe = navigator.openDriveProbe,
             onSearch = navigator::openSearch,
             onOpenMovimiento = openers.movimiento,
             onOpenAccounts = { navigator.openSecondary(Accounts) },
@@ -202,7 +200,6 @@ private fun PrimaryRoute(
             feedback = feedback,
         )
     UiCatalog -> UiCatalogRoute()
-    DriveProbe -> DriveProbeRoute()
     Categories,
     Tags,
     GoogleLink -> ProfileSecondaryDestination(destination, navigator)
@@ -266,7 +263,6 @@ internal fun primaryContentKey(destination: Destination): String =
       Statistics -> "primary-statistics"
       Profile -> "primary-profile"
       UiCatalog -> "ui-catalog"
-      DriveProbe -> "drive-probe"
       Categories -> "secondary-categories"
       Tags -> "secondary-tags"
       GoogleLink -> "secondary-google-link"
@@ -284,7 +280,6 @@ internal fun destinationName(destination: Destination): String =
       Statistics -> "statistics"
       Profile -> "profile"
       UiCatalog -> "ui-catalog"
-      DriveProbe -> "drive-probe"
       Categories -> "categories"
       Tags -> "tags"
       GoogleLink -> "google-link"
