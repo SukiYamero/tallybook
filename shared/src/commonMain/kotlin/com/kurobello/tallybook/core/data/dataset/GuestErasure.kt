@@ -48,6 +48,8 @@ internal constructor(
             .ensureOpen(Dataset.Guest)
             .fold(onSuccess = {}, onFailure = { throw OpenFailure(Dataset.Guest, it) })
       }
+      // An open Google session never closes here, and no store change tells it the guest is empty.
+      transitions.refreshMergeOffer()
     }
   }
 }

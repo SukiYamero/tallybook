@@ -30,7 +30,8 @@ internal class TransitionRunner(
 
   val operations = Mutex()
 
-  private var selection: StartupSelection? = null
+  var selection: StartupSelection? = null
+    private set
 
   fun settle(chosen: StartupSelection) {
     selection = chosen

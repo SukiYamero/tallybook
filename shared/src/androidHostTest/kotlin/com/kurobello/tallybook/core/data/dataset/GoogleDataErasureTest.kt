@@ -320,7 +320,7 @@ class GoogleDataErasureTest {
     val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Diverged)
     val phone = start(record)
 
-    assertRefusedUnchanged(phone, record)
+    assertRefusedUnchanged(phone, record, LocalEraseRefusal.GuestCopyDiverged)
   }
 
   @Test
@@ -331,7 +331,7 @@ class GoogleDataErasureTest {
         val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Moved)
         val phone = start(record)
 
-        assertRefusedUnchanged(phone, record)
+        assertRefusedUnchanged(phone, record, LocalEraseRefusal.GuestCopyDiverged)
       }
 
   @Test
@@ -341,7 +341,12 @@ class GoogleDataErasureTest {
     val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Moved)
     val phone = start(record)
 
-    assertRefusedUnchanged(phone, record, readableGuest = false)
+    assertRefusedUnchanged(
+        phone,
+        record,
+        LocalEraseRefusal.GuestCopyUnchecked,
+        readableGuest = false,
+    )
   }
 
   @Test
@@ -418,6 +423,7 @@ class GoogleDataErasureTest {
   private suspend fun TestScope.assertRefusedUnchanged(
       phone: Phone,
       record: RetainedRecord,
+      reason: LocalEraseRefusal,
       readableGuest: Boolean = true,
   ) {
     val guestBefore = if (readableGuest) rowsOf(Dataset.Guest) else emptyList()
@@ -425,7 +431,7 @@ class GoogleDataErasureTest {
 
     val result = phone.erasure.erase().also { runCurrent() }.await()
 
-    assertEquals(LocalEraseResult.Refused(LocalEraseRefusal.GuestCopyDiverged), result)
+    assertEquals(LocalEraseResult.Refused(reason), result)
     assertTrue(phone.fixture.factory.deleted.isEmpty())
     assertEquals(record, phone.record)
     if (readableGuest) assertEquals(guestBefore, rowsOf(Dataset.Guest))
