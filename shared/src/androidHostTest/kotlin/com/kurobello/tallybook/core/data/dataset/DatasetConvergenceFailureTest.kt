@@ -6,6 +6,7 @@ import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.data.sync.listingInput
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.AssociationStep
@@ -259,29 +260,95 @@ class DatasetConvergenceFailureTest {
   }
 
   @Test
-  fun `an earlier winner file that holds progress is never touched and the convergence fails`() =
+  fun `an earlier winner file with a verified base is never touched and the convergence fails`() =
       runTest {
-        val bed = bed().apply { loserOnDrive() }
-        bed.killAt(25)
-        assertNull(bed.convergence.converge(LOWER_ID).await())
-        val killed = checkNotNull(bed.killed)
-        bed.fixture.controller.close()
-        val restarted = bed.restart(killed.files, killed.record).also(beds::add)
-        restarted.start()
-        restarted.withDatabase(WINNER) { it.syncQueries.updateVerifiedBase("base-kept") }
-        val kept = restarted.rowsOf(WINNER)
-
-        assertNull(restarted.convergence.converge(LOWER_ID).await())
-
-        assertEquals(kept, restarted.rowsOf(WINNER))
-        assertEquals(LOSER, restarted.fixture.openDataset())
-        assertEquals(
-            listOf<Class<*>>(ConvergenceFailure.EarlierAttemptKept::class.java),
-            restarted.failures.failures.map { it.second::class.java },
-        )
+        assertStaleWinnerKept {
+          it.withDatabase(WINNER) { db -> db.syncQueries.updateVerifiedBase("base-kept") }
+        }
       }
 
+  @Test
+  fun `an earlier winner file with a staged file is never touched and the convergence fails`() =
+      runTest {
+        assertStaleWinnerKept {
+          it.withDatabase(WINNER) { db ->
+            db.syncQueries.updateStagedFile("staged-kept", "change", "sha", "md5", 10L)
+          }
+        }
+      }
+
+  @Test
+  fun `an earlier winner file that cannot be read is never touched and the convergence fails`() =
+      runTest {
+        assertStaleWinnerKept {
+          File(it.directory, "tallybook-${LOWER_ID}.db").writeText("not sqlite")
+        }
+      }
+
+  @Test
+  fun `startup recovery keeps a stale ready winner file and reports it once`() = runTest {
+    val ledger = InMemoryOrphanLedger()
+    val bed = bed().apply { loserOnDrive() }
+    bed.killAt(25)
+    assertNull(bed.convergence.converge(LOWER_ID).await())
+    val killed = checkNotNull(bed.killed)
+    bed.fixture.controller.close()
+
+    val first = bed.restart(killed.files, killed.record, ledger).also(beds::add)
+    first.start()
+
+    assertEquals(LOSER, first.fixture.openDataset())
+    assertEquals(listOf(LOWER_ID.value, HIGHER_ID.value), first.googleFiles())
+    assertEquals(AssociationState.Ready, first.syncState(WINNER)?.association)
+    assertEquals(
+        listOf(OrphanKeepReason.NotBuilding),
+        first.orphanReports.reports.map { it.first },
+    )
+    val kept = first.rowsOf(WINNER)
+
+    // The first start also erased the backed-up guest, which changes the reason of the same orphan.
+    val second = first.restart(ledger = ledger).also(beds::add)
+    second.start()
+
+    assertEquals(LOSER, second.fixture.openDataset())
+    assertEquals(listOf(LOWER_ID.value, HIGHER_ID.value), second.googleFiles())
+    assertEquals(kept, second.rowsOf(WINNER))
+    assertEquals(listOf(OrphanKeepReason.NoGuest), second.orphanReports.reports.map { it.first })
+
+    val third = second.restart(ledger = ledger).also(beds::add)
+    third.start()
+
+    assertEquals(listOf(LOWER_ID.value, HIGHER_ID.value), third.googleFiles())
+    assertEquals(emptyList(), third.orphanReports.reports)
+  }
+
   // Helpers.
+
+  /** A convergence killed once the winner was ready, then [spoil]ed, that must leave it alone. */
+  private suspend fun TestScope.assertStaleWinnerKept(spoil: (JoinTestBed) -> Unit) {
+    val bed = bed().apply { loserOnDrive() }
+    bed.killAt(25)
+    assertNull(bed.convergence.converge(LOWER_ID).await())
+    val killed = checkNotNull(bed.killed)
+    bed.fixture.controller.close()
+    val restarted = bed.restart(killed.files, killed.record).also(beds::add)
+    restarted.start()
+    spoil(restarted)
+    val loserRows = restarted.rowsOf(LOSER)
+    val files = File(restarted.directory, "tallybook-${LOWER_ID}.db")
+    val before = files.readBytes()
+
+    assertNull(restarted.convergence.converge(LOWER_ID).await())
+
+    assertTrue(before.contentEquals(files.readBytes()), "The earlier winner file was modified")
+    assertEquals(listOf(LOWER_ID.value, HIGHER_ID.value), restarted.googleFiles())
+    assertEquals(LOSER, restarted.fixture.openDataset())
+    assertEquals(loserRows, restarted.rowsOf(LOSER))
+    assertEquals(
+        listOf<Class<*>>(ConvergenceFailure.EarlierAttemptKept::class.java),
+        restarted.failures.failures.map { it.second::class.java },
+    )
+  }
 
   private suspend fun TestScope.assertFailsBeforeSwitch(step: Int) {
     val bed = bed().apply { loserOnDrive() }

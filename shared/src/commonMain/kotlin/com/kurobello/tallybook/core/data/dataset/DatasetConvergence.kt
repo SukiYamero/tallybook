@@ -238,11 +238,19 @@ private class FailureStreak(private val telemetry: SyncTelemetry) {
 }
 
 /**
- * An unrecorded file of the winner's ID is an earlier attempt of this convergence: the retained
- * dataset is still the loser, which holds every row the attempt merged, and Drive holds the rest,
- * so the file is rebuilt rather than adopted (the loser may have changed since, and its file is
- * deleted at the end). A file that holds a verified base, a staged upload or another account's data
- * is never touched.
+ * The single exception to "a `ready` file is never deleted automatically" (see [DatasetRecovery]):
+ * an unrecorded file of the winner's ID is an earlier attempt of this convergence, killed after it
+ * was marked `ready` and before the record switched. It is deleted and rebuilt, because it was
+ * never opened as a session ([ActiveDatasetController] refuses it while `building`, and only the
+ * record switch that follows `ready` lets it open), so it holds only rows that are still on Drive
+ * or still in the retained, untouched loser; the loser may have changed since, and its file is
+ * deleted at the end, so adopting the old file would lose those edits.
+ *
+ * Reachable only through a [Convergence], which [revalidate] builds in the same run after checking
+ * that the open session is the loser, that the retained record names it and that a fresh listing
+ * gives `ConvergeTo(winner)` with a winner lower than the loser. Even then the file is deleted only
+ * if it is readable, owned by the same subject, has no verified base and nothing staged; otherwise
+ * nothing is touched and the run fails.
  */
 private suspend fun AssociationStorage.discardEarlierAttempt(winner: Dataset.Google) {
   if (!exists(winner)) return

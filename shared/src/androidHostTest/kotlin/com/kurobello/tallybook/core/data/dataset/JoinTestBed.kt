@@ -108,6 +108,7 @@ internal class JoinTestBed(
     val remote: AuditedRemote = AuditedRemote(),
     codec: SyncCodec = SyncCodec(),
     private val ids: DatasetIdFactory = DatasetIdFactory.Random,
+    private val ledger: OrphanReportLedger = NoOrphanLedger,
 ) {
   val clock = HybridChangeClock(WallClock(), JoinNode)
   val fixture = TransitionsFixture(test, directory, requireGoogleFile = true)
@@ -117,8 +118,7 @@ internal class JoinTestBed(
   private val storage =
       AssociationStorage(fixture.controller, fixture.factory, JoinNode, dispatcher)
   val eraser = GuestEraser(fixture.retained, fixture.controller, storage, failures)
-  private val recovery =
-      DatasetRecovery(fixture.retained, storage, eraser, NoOrphanLedger, orphanReports)
+  private val recovery = DatasetRecovery(fixture.retained, storage, eraser, ledger, orphanReports)
   val transitions = fixture.transitions(test.backgroundScope, recovery)
   val harness =
       AssociationHarness(
@@ -183,9 +183,13 @@ internal class JoinTestBed(
   }
 
   /** The app after a restart: every store, driver and controller built anew over the same files. */
-  fun restart(files: File = directory, from: RetainedDatasetRecord? = record): JoinTestBed {
+  fun restart(
+      files: File = directory,
+      from: RetainedDatasetRecord? = record,
+      ledger: OrphanReportLedger = this.ledger,
+  ): JoinTestBed {
     fixture.close()
-    return JoinTestBed(test, files, from, remote, ids = ids)
+    return JoinTestBed(test, files, from, remote, ids = ids, ledger = ledger)
   }
 
   /** Runs startup selection and recovery. */

@@ -130,3 +130,21 @@ internal fun List<SyncAggregate>.movable(): List<SyncAggregate> = filterNot {
 /** The listing the fake Drive shows now, as the analysis reads it. */
 internal fun AuditedRemote.listedFiles(): List<SyncFile> =
     stored.filterKeys { it !in unlisted }.map { (id, file) -> describe(id, file) }
+
+/** A ledger that survives [JoinTestBed.restart], as the device's does. */
+internal class InMemoryOrphanLedger : OrphanReportLedger {
+  private val reported = mutableSetOf<Pair<DatasetId, OrphanKeepReason>>()
+
+  override suspend fun shouldReport(id: DatasetId, reason: OrphanKeepReason) =
+      (id to reason) !in reported
+
+  override suspend fun markReported(id: DatasetId, reason: OrphanKeepReason) {
+    reported += id to reason
+  }
+
+  override suspend fun forget(entries: Set<Pair<DatasetId, OrphanKeepReason>>) {
+    reported -= entries
+  }
+
+  override suspend fun entries(): Set<Pair<DatasetId, OrphanKeepReason>> = reported.toSet()
+}

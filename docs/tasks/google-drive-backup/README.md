@@ -398,8 +398,12 @@ One cycle at a time for the open Google dataset; exact steps in
   deleted by the same verified cleanup, so only after a verified winner base holds their rows; no second
   deletion authority exists. The device's local former database is deleted at the end of the convergence,
   and the retained record carries `convergedFrom` so a crash between the record switch and that delete is
-  finished by startup recovery. A pending convergence shows its own status ("Uniendo tus datos"); one that
-  keeps failing shows the transition's failure with Retry and a repeated-failure event, never a loop. The
+  finished by startup recovery. Startup recovery never deletes a `ready` dataset file (it keeps and reports
+  it once); the single exception is a convergence rebuilding a stale `ready` file of its own winner, killed
+  before the record switched, inside a run that has just revalidated the loser, the record and a fresh
+  listing, and only if that file has no verified base, nothing staged and the same owner. It was never
+  opened as a session, so it holds only rows still on Drive or in the retained, untouched loser. A
+  pending convergence shows its own status ("Uniendo tus datos"); one that keeps failing shows the transition's failure with Retry and a repeated-failure event, never a loop. The
   whole-copy choice then remains only for unreadable bases and files of a different owner.
 
 ### Sync coordinator
