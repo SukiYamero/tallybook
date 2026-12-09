@@ -61,7 +61,7 @@ task8 · E = task9 · F = task10, task11 (disjoint: route files vs `AppDisplayVi
    `developmentToolsEnabled` (debug), it logs no identifiers, and stage-2/task10 removes it.
 7. Direct `sqlite-framework` dependency unnecessary → fixed (`AndroidSqliteDriver(…,
    useNoBackupDirectory = true)`) — 6093cc61.
-8. camelCase names in an `androidHostTest` class → fixed — ce8be21d's sibling commit 1a2729d5.
+8. camelCase names in an `androidHostTest` class → fixed — 1a2729d5.
 9. `Dataset.Google.toString()` exposed the subject → fixed — ce8be21d.
 10. Unneeded deferred reporter for `InstallationIdRepository` → fixed, KDoc names the real cycle —
     3ee7ee7f.

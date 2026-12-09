@@ -109,8 +109,8 @@ The user decided D1–D4, P1 and P2 on 2026-12-08; the product rules are in
   experimental in 4.2.2).
 - `ActiveDatasetController` (app-level) is the only owner that opens and closes sessions:
   `None` → `Open(session)` → `Closing(session)` → … Closing is two-phase: the shell leaves composition
-  first (it attaches during composition through a `RememberObserver` and releases when forgotten), then jobs are cancelled and joined, then the scope and
-  driver close, then the next session opens and bootstraps. No composable can touch a closed scope.
+  first (it attaches during composition through a `RememberObserver` and releases when forgotten),
+  then jobs are cancelled and joined, then the scope and driver close, then the next session opens and bootstraps. No composable can touch a closed scope.
 - The shell composes under `key(sessionKey)` (dataset ID + epoch) inside a
   `rememberViewModelStoreOwner` (as `ManageMovimientoOwner` already does), so every ViewModel,
   draft and Undo of the session is cleared with it. The primary navigation's per-entry stores already
