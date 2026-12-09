@@ -4,6 +4,7 @@ import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.IdGenerator
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
+import com.kurobello.tallybook.core.data.dataset.DatasetIdFactory
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.model.DataOperation
@@ -12,6 +13,7 @@ import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.CompactionThresholds
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -24,8 +26,27 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 /** The account every simulated device is linked to; its subject owns the dataset. */
 internal val SIM_ACCOUNT = GoogleAccount("sim-subject", "sim@example.com", "Sim")
 
-/** The node every simulated installation stamps with, fixed so a seed replays the same stamps. */
+/** The node of the first simulated installation, fixed so a seed replays the same stamps. */
 internal const val SIM_NODE = "5151515151515151"
+
+/**
+ * Who a simulated device is: its [index] (also its view of the drive), the `node` its installation
+ * stamps with and the [idPrefix] that keeps the row IDs it generates apart from every other
+ * device's. Device 0 keeps the single-device values.
+ */
+internal data class SimIdentity(val index: Int, val node: String, val idPrefix: String) {
+  companion object {
+    private val NODES = listOf(SIM_NODE, "6262626262626262", "7373737373737373")
+    private val PREFIXES = listOf("id", "b", "c")
+
+    const val MAX_DEVICES = 3
+
+    fun of(index: Int): SimIdentity {
+      require(index in 0 until MAX_DEVICES) { "A world has at most $MAX_DEVICES devices" }
+      return SimIdentity(index, NODES[index], PREFIXES[index])
+    }
+  }
+}
 
 /** Seconds after [SIM_START] are virtual: the test scheduler's time, never the wall clock's. */
 internal val SIM_START: Instant = Instant.fromEpochMilliseconds(1_767_261_600_000)
@@ -55,14 +76,57 @@ internal class SimNetwork : NetworkMonitor {
 }
 
 /** Ids that depend only on how many were asked for, so a replay creates the same rows. */
-internal class SimIds : IdGenerator {
+internal class SimIds(private val prefix: String = "id") : IdGenerator {
   private var next = 0
 
-  override fun next(): String = "id-${(++next).toString().padStart(4, '0')}"
+  override fun next(): String = "$prefix-${(++next).toString().padStart(4, '0')}"
 }
 
-internal object SimInstallation : InstallationIdRepository {
-  override suspend fun nodeId(): DataOutcome<String> = DataOutcome.Success(SIM_NODE)
+internal class SimInstallation(private val node: String = SIM_NODE) : InstallationIdRepository {
+  override suspend fun nodeId(): DataOutcome<String> = DataOutcome.Success(node)
+}
+
+/**
+ * The dataset IDs a device creates, in the order given: the device that holds the lower one wins a
+ * race. Once they run out, or when none were given, the IDs are a fixed sequence of the device, so
+ * a replay creates the same datasets. The placeholder owner the inspection asks for does not
+ * consume one: it names nothing that exists.
+ */
+internal class SimDatasetIds(vararg ordered: String) : DatasetIdFactory {
+  private val queue = ArrayDeque(ordered.map { checkNotNull(DatasetId.parse(it)) })
+  private var generated = 0
+  private var inspecting = false
+
+  /** What is handed out once the prepared IDs run out. */
+  var fallbackTag = "a"
+
+  /** Every real ID handed out so far, in order. */
+  val issued = mutableListOf<DatasetId>()
+
+  override fun next(): DatasetId {
+    if (inspecting) return PLACEHOLDER
+    val id =
+        queue.removeFirstOrNull()
+            ?: checkNotNull(
+                DatasetId.parse("$fallbackTag-dataset-${(++generated).toString().padStart(4, '0')}")
+            )
+    issued += id
+    return id
+  }
+
+  /** Runs [block] with the factory answering the inspection's placeholder owner. */
+  suspend fun <T> forInspection(block: suspend () -> T): T {
+    inspecting = true
+    try {
+      return block()
+    } finally {
+      inspecting = false
+    }
+  }
+
+  private companion object {
+    val PLACEHOLDER = checkNotNull(DatasetId.parse("inspection-placeholder"))
+  }
 }
 
 /** Records every failure the data layer reports: in a simulation there must be none. */
@@ -98,13 +162,23 @@ internal class SimGoogleClient : GoogleAccessClient {
   private fun grant() = DriveAccessGrant("sim-token-${++issued}", GoogleScopes.driveAccess)
 }
 
-/** Timestamped lines of what a scenario did; printed when a seed fails. */
-internal class SimLog(private val now: () -> Instant) {
-  private val lines = mutableListOf<String>()
+/**
+ * Timestamped lines of what a scenario did; printed when a seed fails. A [tagged] log writes to the
+ * same lines, marking each with its device.
+ */
+internal class SimLog
+private constructor(
+    private val now: () -> Instant,
+    private val lines: MutableList<String>,
+    private val tag: String,
+) {
+  constructor(now: () -> Instant) : this(now, mutableListOf(), "")
 
   fun add(text: String) {
-    lines += "[${now() - SIM_START}] $text"
+    lines += "[${now() - SIM_START}] $tag$text"
   }
+
+  fun tagged(device: Int): SimLog = SimLog(now, lines, "d$device ")
 
   fun text(): String = lines.joinToString("\n")
 }

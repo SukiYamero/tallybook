@@ -56,6 +56,9 @@ internal class DeleteEvidence(
 internal sealed interface DriveEvent {
   val seq: Int
 
+  /** The index of the device whose call took effect. */
+  val device: Int
+
   class Created(
       override val seq: Int,
       val id: String,
@@ -63,24 +66,36 @@ internal sealed interface DriveEvent {
       val storedBytes: ByteArray,
       val corrupted: Boolean,
       val serverTime: Instant,
+      override val device: Int = 0,
   ) : DriveEvent
 
-  class Deleted(override val seq: Int, val id: String, val evidence: DeleteEvidence?) : DriveEvent
+  class Deleted(
+      override val seq: Int,
+      val id: String,
+      val evidence: DeleteEvidence?,
+      override val device: Int = 0,
+  ) : DriveEvent
 }
 
+/** [hiddenListings] counts, per device, the listings that still omit this file. */
 private class Stored(
     val properties: SyncFileProperties,
     val bytes: ByteArray,
-    var hiddenListings: Int,
+    val hiddenListings: MutableMap<Int, Int>,
 )
 
-/** A file Drive deleted that listings keep showing for a few more calls. */
+/** A file Drive deleted that one device's listings keep showing for a few more calls. */
 private class Ghost(val file: SyncFile.Recognized, var remaining: Int)
 
 /**
  * An in-memory Drive `appDataFolder` for the simulation. Files are immutable and keep real bytes;
- * [audit] records every create and delete in order. Listings lag behind creates and deletes by a
- * number of listings, a deleted file answers 404 by ID at once, and calls fail as [faults] plans.
+ * [audit] records every create and delete in order, with the device that made it. Each device talks
+ * to its own [View]: listings lag behind creates and deletes by a number of listings per view, so
+ * one device can see a stale listing while another sees the new one; a deleted file answers 404 by
+ * ID at once; and calls fail as the view's faults plan.
+ *
+ * The drive itself is the single-device [SyncRemote]: it forwards to view 0 and exposes that view's
+ * knobs, which is how the single-device simulation uses it.
  *
  * Everything random draws from [random], so a seed replays the same Drive.
  */
@@ -88,37 +103,43 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
     SyncRemote {
   var checksums = ChecksumMode.Md5AndSize
 
-  /** A file created now appears in the listing after this many listings without it. */
-  var createLag = 0
-
-  /** A file deleted now keeps appearing in this many more listings. */
-  var deleteLag = 0
-
-  /** No call reaches Drive: the network is down. */
-  var down = false
-
-  /** Every create fails with `StorageFull` until cleared. */
+  /** Every create fails with `StorageFull` until cleared: the account's quota is shared. */
   var full = false
 
   /** Whether responses carry a `Date` header. */
   var sendsDate = true
 
-  /** The chance that any call fails by itself, while a run is in its chaotic phase. */
-  var chaosRate = 0.0
-
-  /** Reads the device's database when a delete takes effect. */
-  var deleteProbe: () -> DeleteEvidence? = { null }
-
   val audit = mutableListOf<DriveEvent>()
 
   /** How many times each fault was applied, as `op:fault`. */
   val injected = sortedMapOf<String, Int>()
-  val calls = mutableListOf<String>()
 
   private val stored = linkedMapOf<String, Stored>()
-  private val ghosts = mutableListOf<Ghost>()
-  private val queued = mutableMapOf<DriveOp, ArrayDeque<DriveFault>>()
+  private val views = sortedMapOf<Int, View>()
   private var generated = 0
+
+  /** The connection of the device with this [device] index; created on first use. */
+  fun view(device: Int): View = views.getOrPut(device) { View(device) }
+
+  private val single = view(0)
+
+  /** A file created now appears in the listing after this many listings without it. */
+  var createLag: Int by single::createLag
+
+  /** A file deleted now keeps appearing in this many more listings. */
+  var deleteLag: Int by single::deleteLag
+
+  /** No call reaches Drive: the network is down. */
+  var down: Boolean by single::down
+
+  /** The chance that any call fails by itself, while a run is in its chaotic phase. */
+  var chaosRate: Double by single::chaosRate
+
+  /** Reads the device's database when a delete takes effect. */
+  var deleteProbe: () -> DeleteEvidence? by single::deleteProbe
+
+  val calls: List<String>
+    get() = single.calls
 
   val files: Map<String, ByteArray>
     get() = stored.mapValues { it.value.bytes }
@@ -128,23 +149,27 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
 
   fun hasFile(id: String): Boolean = id in stored
 
-  /** Whether some listing still hides a created file or shows a deleted one. */
-  fun listingLags(): Boolean = stored.values.any { it.hiddenListings > 0 } || ghosts.isNotEmpty()
+  /**
+   * Whether some listing of one of the [devices] still hides a created file or shows a deleted one.
+   */
+  fun listingLags(devices: Iterable<Int> = views.keys): Boolean = devices.any {
+    view(it).listingLags()
+  }
 
   /** Makes every file vanish without an audit entry, the damage a test checks is noticed. */
   fun loseCurrentFiles() {
     stored.clear()
   }
 
-  /** The next call of [op] fails with [fault], once. */
-  fun failNext(op: DriveOp, fault: DriveFault) {
-    queued.getOrPut(op) { ArrayDeque() }.addLast(fault)
-  }
+  /** The next call of [op] of the first device fails with [fault], once. */
+  fun failNext(op: DriveOp, fault: DriveFault) = single.failNext(op, fault)
 
+  /** The next call of [op] by [device] fails with [fault], once. */
+  fun failNext(device: Int, op: DriveOp, fault: DriveFault) = view(device).failNext(op, fault)
+
+  /** Everything normal again, for every device. */
   fun clearFaults() {
-    queued.clear()
-    chaosRate = 0.0
-    down = false
+    views.values.forEach(View::clearFaults)
     full = false
   }
 
@@ -152,25 +177,6 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
   fun serverTime(): Instant = Instant.fromEpochSeconds(serverNow().epochSeconds)
 
   private fun date(): Instant? = if (sendsDate) serverTime() else null
-
-  private fun faultFor(op: DriveOp): DriveFault? {
-    val fault = nextFault(op)
-    if (fault != null) injected.merge("$op:$fault", 1, Int::plus)
-    return fault
-  }
-
-  private fun nextFault(op: DriveOp): DriveFault? {
-    if (down) return DriveFault.Fail(GoogleApiError.Network)
-    queued[op]?.removeFirstOrNull()?.let {
-      return it
-    }
-    if (op == DriveOp.Create && full) return DriveFault.Fail(GoogleApiError.StorageFull)
-    return if (chaosRate > 0.0 && random.nextDouble() < chaosRate) {
-      chaosFaults.getValue(op).let { it[random.nextInt(it.size)] }
-    } else {
-      null
-    }
-  }
 
   private fun describe(id: String, file: Stored): SyncFile.Recognized {
     val digests = cycleDigestsOf(file.bytes)
@@ -191,99 +197,188 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
     )
   }
 
-  override suspend fun list(grant: DriveAccessGrant): GoogleApiResult<Listing> {
-    calls += "list"
-    (faultFor(DriveOp.List) as? DriveFault.Fail)?.let {
-      return GoogleApiResult.Failure(it.error)
-    }
-    val visible =
-        stored.filterValues { it.hiddenListings == 0 }.map { (id, file) -> describe(id, file) } +
-            ghosts.filter { it.remaining > 0 }.map { it.file }
-    stored.values.forEach { if (it.hiddenListings > 0) it.hiddenListings-- }
-    ghosts.forEach { it.remaining-- }
-    ghosts.removeAll { it.remaining <= 0 }
-    return GoogleApiResult.Success(Listing(visible, date()), date())
-  }
+  override suspend fun list(grant: DriveAccessGrant) = single.list(grant)
 
-  override suspend fun generateIds(
-      grant: DriveAccessGrant,
-      count: Int,
-  ): GoogleApiResult<List<String>> {
-    calls += "generateIds"
-    (faultFor(DriveOp.GenerateIds) as? DriveFault.Fail)?.let {
-      return GoogleApiResult.Failure(it.error)
-    }
-    return GoogleApiResult.Success(
-        List(count) { "f-${(++generated).toString().padStart(4, '0')}" },
-        date(),
-    )
-  }
+  override suspend fun generateIds(grant: DriveAccessGrant, count: Int) =
+      single.generateIds(grant, count)
 
   override suspend fun create(
       grant: DriveAccessGrant,
       id: String,
       properties: SyncFileProperties,
       bytes: ByteArray,
-  ): GoogleApiResult<SyncFile.Recognized> {
-    calls += "create:$id:${properties.kind.name.lowercase()}"
-    val fault = faultFor(DriveOp.Create)
-    if (fault is DriveFault.Fail) return GoogleApiResult.Failure(fault.error)
-    if (id in stored) return GoogleApiResult.Failure(GoogleApiError.Conflict)
-    val corrupt = fault == DriveFault.CorruptUpload
-    val file = Stored(properties, if (corrupt) bytes + 1 else bytes, createLag)
-    stored[id] = file
-    audit += DriveEvent.Created(audit.size, id, properties, file.bytes, corrupt, serverNow())
-    return if (fault == DriveFault.TimeoutAfterEffect) {
-      GoogleApiResult.Failure(GoogleApiError.Network)
-    } else {
-      GoogleApiResult.Success(describe(id, file), date())
-    }
-  }
+  ) = single.create(grant, id, properties, bytes)
 
-  override suspend fun metadata(grant: DriveAccessGrant, id: String): GoogleApiResult<SyncFile?> {
-    calls += "metadata:$id"
-    (faultFor(DriveOp.Metadata) as? DriveFault.Fail)?.let {
-      return GoogleApiResult.Failure(it.error)
-    }
-    return GoogleApiResult.Success(stored[id]?.let { describe(id, it) }, date())
-  }
+  override suspend fun metadata(grant: DriveAccessGrant, id: String) = single.metadata(grant, id)
 
-  override suspend fun download(
-      grant: DriveAccessGrant,
-      id: String,
-      maxBytes: Long,
-  ): GoogleApiResult<ByteArray> {
-    calls += "download:$id"
-    (faultFor(DriveOp.Download) as? DriveFault.Fail)?.let {
-      return GoogleApiResult.Failure(it.error)
-    }
-    val file = stored[id] ?: return GoogleApiResult.Failure(GoogleApiError.NotFound)
-    return if (file.bytes.size > maxBytes) {
-      GoogleApiResult.Failure(GoogleApiError.InvalidResponse)
-    } else {
-      GoogleApiResult.Success(file.bytes, date())
-    }
-  }
+  override suspend fun download(grant: DriveAccessGrant, id: String, maxBytes: Long) =
+      single.download(grant, id, maxBytes)
 
-  override suspend fun delete(grant: DriveAccessGrant, id: String): GoogleApiResult<Unit> {
-    calls += "delete:$id"
-    val fault = faultFor(DriveOp.Delete)
-    if (fault is DriveFault.Fail) return GoogleApiResult.Failure(fault.error)
-    val file = stored[id]
-    if (file != null) {
-      audit += DriveEvent.Deleted(audit.size, id, deleteProbe())
-      if (deleteLag > 0) ghosts += Ghost(describe(id, file), deleteLag)
-      stored.remove(id)
-    }
-    return if (fault == DriveFault.TimeoutAfterEffect) {
-      GoogleApiResult.Failure(GoogleApiError.Network)
-    } else {
-      GoogleApiResult.Success(Unit, date())
-    }
-  }
+  override suspend fun delete(grant: DriveAccessGrant, id: String) = single.delete(grant, id)
 
   /** The kinds of the files Drive holds right now, in creation order. */
   fun kinds(): List<SyncFileKind> = stored.values.map { it.properties.kind }
+
+  /**
+   * One device's connection: the [SyncRemote] its production graph gets. The calls, the lag
+   * counters, the faults and the network state are its own; the files are the drive's.
+   */
+  inner class View internal constructor(val device: Int) : SyncRemote {
+    /** A file created now appears in this view's listings after this many listings without it. */
+    var createLag = 0
+
+    /** A file deleted now keeps appearing in this many more of this view's listings. */
+    var deleteLag = 0
+
+    /** No call of this view reaches Drive: its network is down. */
+    var down = false
+
+    /** The chance that any call of this view fails by itself. */
+    var chaosRate = 0.0
+
+    /** Reads this device's database when a delete of this view takes effect. */
+    var deleteProbe: () -> DeleteEvidence? = { null }
+
+    val calls = mutableListOf<String>()
+
+    private val queued = mutableMapOf<DriveOp, ArrayDeque<DriveFault>>()
+    private val ghosts = mutableListOf<Ghost>()
+
+    /** The next call of [op] by this view fails with [fault], once. */
+    fun failNext(op: DriveOp, fault: DriveFault) {
+      queued.getOrPut(op) { ArrayDeque() }.addLast(fault)
+    }
+
+    fun clearFaults() {
+      queued.clear()
+      chaosRate = 0.0
+      down = false
+    }
+
+    fun listingLags(): Boolean =
+        stored.values.any { (it.hiddenListings[device] ?: 0) > 0 } || ghosts.isNotEmpty()
+
+    private fun faultFor(op: DriveOp): DriveFault? {
+      val fault = nextFault(op)
+      if (fault != null) injected.merge("$op:$fault", 1, Int::plus)
+      return fault
+    }
+
+    private fun nextFault(op: DriveOp): DriveFault? {
+      if (down) return DriveFault.Fail(GoogleApiError.Network)
+      queued[op]?.removeFirstOrNull()?.let {
+        return it
+      }
+      if (op == DriveOp.Create && full) return DriveFault.Fail(GoogleApiError.StorageFull)
+      return if (chaosRate > 0.0 && random.nextDouble() < chaosRate) {
+        chaosFaults.getValue(op).let { it[random.nextInt(it.size)] }
+      } else {
+        null
+      }
+    }
+
+    override suspend fun list(grant: DriveAccessGrant): GoogleApiResult<Listing> {
+      calls += "list"
+      (faultFor(DriveOp.List) as? DriveFault.Fail)?.let {
+        return GoogleApiResult.Failure(it.error)
+      }
+      val visible =
+          stored
+              .filterValues { (it.hiddenListings[device] ?: 0) == 0 }
+              .map { (id, file) -> describe(id, file) } +
+              ghosts.filter { it.remaining > 0 }.map { it.file }
+      stored.values.forEach { file ->
+        file.hiddenListings.computeIfPresent(device) { _, left -> maxOf(left - 1, 0) }
+      }
+      ghosts.forEach { it.remaining-- }
+      ghosts.removeAll { it.remaining <= 0 }
+      return GoogleApiResult.Success(Listing(visible, date()), date())
+    }
+
+    override suspend fun generateIds(
+        grant: DriveAccessGrant,
+        count: Int,
+    ): GoogleApiResult<List<String>> {
+      calls += "generateIds"
+      (faultFor(DriveOp.GenerateIds) as? DriveFault.Fail)?.let {
+        return GoogleApiResult.Failure(it.error)
+      }
+      return GoogleApiResult.Success(
+          List(count) { "f-${(++generated).toString().padStart(4, '0')}" },
+          date(),
+      )
+    }
+
+    override suspend fun create(
+        grant: DriveAccessGrant,
+        id: String,
+        properties: SyncFileProperties,
+        bytes: ByteArray,
+    ): GoogleApiResult<SyncFile.Recognized> {
+      calls += "create:$id:${properties.kind.name.lowercase()}"
+      val fault = faultFor(DriveOp.Create)
+      if (fault is DriveFault.Fail) return GoogleApiResult.Failure(fault.error)
+      if (id in stored) return GoogleApiResult.Failure(GoogleApiError.Conflict)
+      val corrupt = fault == DriveFault.CorruptUpload
+      val lags = views.mapValuesTo(mutableMapOf()) { it.value.createLag }
+      val file = Stored(properties, if (corrupt) bytes + 1 else bytes, lags)
+      stored[id] = file
+      audit +=
+          DriveEvent.Created(audit.size, id, properties, file.bytes, corrupt, serverNow(), device)
+      return if (fault == DriveFault.TimeoutAfterEffect) {
+        GoogleApiResult.Failure(GoogleApiError.Network)
+      } else {
+        GoogleApiResult.Success(describe(id, file), date())
+      }
+    }
+
+    override suspend fun metadata(
+        grant: DriveAccessGrant,
+        id: String,
+    ): GoogleApiResult<SyncFile?> {
+      calls += "metadata:$id"
+      (faultFor(DriveOp.Metadata) as? DriveFault.Fail)?.let {
+        return GoogleApiResult.Failure(it.error)
+      }
+      return GoogleApiResult.Success(stored[id]?.let { describe(id, it) }, date())
+    }
+
+    override suspend fun download(
+        grant: DriveAccessGrant,
+        id: String,
+        maxBytes: Long,
+    ): GoogleApiResult<ByteArray> {
+      calls += "download:$id"
+      (faultFor(DriveOp.Download) as? DriveFault.Fail)?.let {
+        return GoogleApiResult.Failure(it.error)
+      }
+      val file = stored[id] ?: return GoogleApiResult.Failure(GoogleApiError.NotFound)
+      return if (file.bytes.size > maxBytes) {
+        GoogleApiResult.Failure(GoogleApiError.InvalidResponse)
+      } else {
+        GoogleApiResult.Success(file.bytes, date())
+      }
+    }
+
+    override suspend fun delete(grant: DriveAccessGrant, id: String): GoogleApiResult<Unit> {
+      calls += "delete:$id"
+      val fault = faultFor(DriveOp.Delete)
+      if (fault is DriveFault.Fail) return GoogleApiResult.Failure(fault.error)
+      val file = stored[id]
+      if (file != null) {
+        audit += DriveEvent.Deleted(audit.size, id, deleteProbe(), device)
+        views.values.forEach { view ->
+          if (view.deleteLag > 0) view.ghosts += Ghost(describe(id, file), view.deleteLag)
+        }
+        stored.remove(id)
+      }
+      return if (fault == DriveFault.TimeoutAfterEffect) {
+        GoogleApiResult.Failure(GoogleApiError.Network)
+      } else {
+        GoogleApiResult.Success(Unit, date())
+      }
+    }
+  }
 
   private companion object {
     val transient = DriveFault.Fail(GoogleApiError.Transient)

@@ -16,9 +16,12 @@ import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.dataset.ActiveDataset
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.AppForeground
+import com.kurobello.tallybook.core.data.dataset.AssociationInspection
 import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
+import com.kurobello.tallybook.core.data.dataset.DatasetIdFactory
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
@@ -31,6 +34,7 @@ import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
 import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
+import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
@@ -58,6 +62,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.datetime.TimeZone
@@ -94,7 +99,8 @@ private class Process(val app: KoinApplication, val drivers: FileDatabaseDriverF
  * dispatchers, clock, ids, checkpoints, compaction thresholds).
  *
  * The files and [drive] outlive the process: [kill] discards the Koin graph, every store and every
- * driver without a goodbye, and [boot] reopens all of it from the files.
+ * driver without a goodbye, and [boot] reopens all of it from the files. The device reaches the
+ * drive through its own view, so its calls, lag and faults are its own.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class SimDevice(
@@ -103,14 +109,26 @@ internal class SimDevice(
     val drive: FakeDrive,
     val log: SimLog,
     val clock: SimClock,
+    val identity: SimIdentity = SimIdentity.of(0),
+    val datasetIds: SimDatasetIds = SimDatasetIds(),
 ) {
   val tuning = SimTuning()
   val network = SimNetwork()
   val failures = SimFailures()
   val telemetry = RecordingSyncTelemetry()
 
+  val index: Int
+    get() = identity.index
+
+  /** This device's connection to the drive. */
+  val view: FakeDrive.View = drive.view(identity.index)
+
+  init {
+    datasetIds.fallbackTag = ('a' + identity.index).toString()
+  }
+
   private val dispatcher: CoroutineDispatcher = StandardTestDispatcher(scheduler)
-  private val ids = SimIds()
+  val ids = SimIds(identity.idPrefix)
   private val checkpointCounts = mutableMapOf<SyncCheckpoint, Int>()
   private var process: Process? = null
 
@@ -126,6 +144,9 @@ internal class SimDevice(
 
   /** The checkpoints where a planned kill fired. */
   val kills = mutableListOf<SyncCheckpoint>()
+
+  val isBooted: Boolean
+    get() = process != null
 
   val koin
     get() = checkNotNull(process) { "The device is not booted" }.koin
@@ -181,10 +202,10 @@ internal class SimDevice(
     val drivers = FileDatabaseDriverFactory(directory)
     val app = koinApplication {
       allowOverride(true)
-      modules(appModulesFor(false) + simModule(drivers))
+      modules(appModulesFor(false).map { it.isolatedCopy() } + simModule(drivers))
     }
     process = Process(app, drivers)
-    drive.deleteProbe = ::deleteEvidence
+    view.deleteProbe = ::deleteEvidence
     koin.get<AppForeground>().set(true)
     koin.get<DatasetTransitions>().start()
     settleUntil("a dataset opens") {
@@ -256,7 +277,7 @@ internal class SimDevice(
 
   fun setNetwork(available: Boolean) {
     network.available.value = available
-    drive.down = !available
+    view.down = !available
   }
 
   suspend fun linkAccount() {
@@ -267,15 +288,40 @@ internal class SimDevice(
 
   fun association(): DatasetAssociation = koin.get()
 
+  /** The dataset the device's retained record names, `null` while it has none. */
+  suspend fun retainedDataset(): Dataset.Google? =
+      (koin.get<RetainedDatasetRepository>().record.first() as? DataOutcome.Success)?.data?.dataset
+
+  /** What linking offers, asked as the app does; the placeholder owner uses up no dataset ID. */
+  suspend fun inspect(): AssociationInspection = datasetIds.forInspection {
+    association().inspect()
+  }
+
   /**
-   * Nothing is paused, staged, owed to a cleanup or waiting in the outbox, and a base is verified.
+   * Links the account and moves the guest data into a new Google dataset (or creates one from the
+   * seeds), then opens it and comes to the foreground, as onboarding does.
    */
-  fun isIdle(): Boolean {
+  suspend fun associate(moves: Boolean) {
+    linkAccount()
+    val association = association()
+    val result = if (moves) association.move().await() else association.createFromSeeds().await()
+    check(result != null) { "The association failed" }
+    settleUntil("the Google dataset opens") { isGoogleOpen }
+    foreground()
+    log.add("associated by ${if (moves) "move" else "seeds"}")
+    settle()
+  }
+
+  /**
+   * Nothing is paused, staged, owed to a cleanup or waiting in the outbox, and a base is verified
+   * (unless [requireBase] is off, for a device that joined and has not compacted).
+   */
+  fun isIdle(requireBase: Boolean = true): Boolean {
     val store = inSession<SyncStateStore>()
     val state = store.current() ?: return false
     return state.pause == null &&
         state.staged == null &&
-        state.verifiedBaseFileId != null &&
+        (!requireBase || state.verifiedBaseFileId != null) &&
         store.cleanupIds().isEmpty() &&
         store.outboxSize() == 0 &&
         inSession<SyncCoordinator>().status.value is SyncStatus.UpToDate
@@ -325,12 +371,13 @@ internal class SimDevice(
     single<GoogleAccessClient> { SimGoogleClient() }
     single<DriveAccessVerifier> { DriveAccessVerifier { _, _ -> GoogleAccessResult.Success(Unit) } }
     single { GoogleApiTransport(createGoogleHttpClient(subjectEngine())) }
-    single<SyncRemote> { drive }
+    single<SyncRemote> { view }
     single<NetworkMonitor> { network }
     single<kotlin.time.Clock> { clock }
     single<TimeZoneProvider> { TimeZoneProvider { TimeZone.UTC } }
     single<IdGenerator> { ids }
-    single<InstallationIdRepository> { SimInstallation }
+    single<DatasetIdFactory> { datasetIds }
+    single<InstallationIdRepository> { SimInstallation(identity.node) }
     single<CoroutineDispatcher>(named(DispatcherQualifier.IO)) { dispatcher }
     single<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)) { dispatcher }
     single<CoroutineDispatcher>(named(DispatcherQualifier.MAIN)) { dispatcher }

@@ -185,14 +185,7 @@ internal class ScenarioRunner(
     val moves =
         setup.association == Association.Move && setup.guestMovimientos + setup.guestEtiquetas > 0
     if (moves) seedGuest()
-    device.linkAccount()
-    val association = device.association()
-    val result = if (moves) association.move().await() else association.createFromSeeds().await()
-    check(result != null) { "The association failed" }
-    device.settleUntil("the Google dataset opens") { device.isGoogleOpen }
-    device.foreground()
-    log.add("associated by ${if (moves) "move" else "seeds"}")
-    device.settle()
+    device.associate(moves)
   }
 
   private fun tagsFor(pick: Int): List<String> {
