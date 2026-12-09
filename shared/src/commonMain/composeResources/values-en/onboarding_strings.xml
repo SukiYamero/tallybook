@@ -59,6 +59,10 @@
     <string name="profile_backup_backups_missing">Your backups are no longer in Drive. Your data is still stored on this phone.</string>
     <string name="profile_backup_too_large">Your data is too large to back up for now. It’s still stored on this phone.</string>
     <string name="profile_backup_could_not_verify">Couldn’t verify your latest backup. Your data is still stored on this phone.</string>
+    <plurals name="profile_backup_some_files_unreadable">
+        <item quantity="one">Couldn’t read %1$d file from another phone. Your data is still backed up.</item>
+        <item quantity="other">Couldn’t read %1$d files from another phone. Your data is still backed up.</item>
+    </plurals>
     <string name="profile_backup_check_date">To back up, check this phone’s date and time. Your data is still stored on it.</string>
     <string name="profile_backup_drive_full">Your Google Drive is out of space. Your data is still stored on this phone.</string>
     <string name="profile_backup_action_back_up_now">Back up now</string>

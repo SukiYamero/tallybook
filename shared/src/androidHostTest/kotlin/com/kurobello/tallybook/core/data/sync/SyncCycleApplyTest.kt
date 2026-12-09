@@ -191,7 +191,7 @@ class SyncCycleApplyTest {
 
         val status = h.run()
 
-        assertIs<SyncStatus.UpToDate>(status, status.toString())
+        assertEquals(SyncStatus.SomeFilesUnreadable(1), status)
         assertEquals(
             mapOf("chg-bad" to QuarantineReason.DigestMismatch),
             h.stateStore.quarantined(),
@@ -204,7 +204,7 @@ class SyncCycleApplyTest {
         )
 
         val downloads = h.audited.count("download")
-        h.run()
+        assertEquals(SyncStatus.SomeFilesUnreadable(1), h.run())
         assertEquals(downloads, h.audited.count("download"))
 
         h.stateStore.clearQuarantine(listOf("chg-bad"))
@@ -212,6 +212,28 @@ class SyncCycleApplyTest {
         assertIs<SyncStatus.UpToDate>(h.run())
         assertTrue("movimiento:mov-bad" in h.fixture.stamps())
         assertEquals(listOf("compact"), spy.calls)
+      }
+
+  @Test
+  fun `a quarantined change an applied base covers no longer counts as unreadable`() =
+      withCycle { h ->
+        h.fixture.write(movimientoAggregate("mov-0", ownStamp(1)))
+        assertIs<SyncStatus.UpToDate>(h.run())
+        val writer = ForeignWriter(h.audited)
+        writer.change("chg-bad", movimientoAggregate("mov-bad", foreignStamp(3)))
+        val good = h.audited.stored.getValue("chg-bad")
+        h.audited.stored["chg-bad"] = StoredFile(good.properties, byteArrayOf(1, 2, 3))
+        assertEquals(SyncStatus.SomeFilesUnreadable(1), h.run())
+
+        writer.base(
+            "base-peer",
+            listOf(movimientoAggregate("mov-bad", foreignStamp(3))),
+            manifest = listOf("chg-bad"),
+        )
+
+        assertIs<SyncStatus.UpToDate>(h.run())
+        assertEquals(setOf("chg-bad"), h.stateStore.quarantined().keys)
+        assertTrue("movimiento:mov-bad" in h.fixture.stamps())
       }
 
   @Test
@@ -271,7 +293,7 @@ class SyncCycleApplyTest {
         val stamp = aheadStamp(16.minutes)
         ForeignWriter(h.audited).change("chg-far", movimientoAggregate("mov-far", stamp))
 
-        assertIs<SyncStatus.UpToDate>(h.run())
+        assertEquals(SyncStatus.SomeFilesUnreadable(1), h.run())
 
         assertEquals(mapOf("chg-far" to QuarantineReason.FutureStamp), h.stateStore.quarantined())
         assertEquals(
@@ -281,7 +303,7 @@ class SyncCycleApplyTest {
         assertEquals(listOf("chg-far"), h.audited.downloaded)
 
         moveTime(h, 30.seconds)
-        assertIs<SyncStatus.UpToDate>(h.run())
+        assertEquals(SyncStatus.SomeFilesUnreadable(1), h.run())
         assertEquals(mapOf("chg-far" to QuarantineReason.FutureStamp), h.stateStore.quarantined())
         assertEquals(listOf("chg-far"), h.audited.downloaded)
         assertTrue("movimiento:mov-far" !in h.fixture.stamps())
@@ -305,7 +327,7 @@ class SyncCycleApplyTest {
 
         val status = h.run()
 
-        assertIs<SyncStatus.UpToDate>(status, status.toString())
+        assertEquals(SyncStatus.SomeFilesUnreadable(1), status)
         assertNull(h.stateStore.read()?.pause)
         assertEquals(mapOf("base-far" to QuarantineReason.FutureStamp), h.stateStore.quarantined())
         assertTrue("movimiento:mov-ok" in h.fixture.stamps())

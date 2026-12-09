@@ -54,6 +54,8 @@ import kotlinx.coroutines.runBlocking
 
 private const val SECRET = "secret-descripcion"
 private const val BATCH_LIMIT = 15L
+private const val DECODED_PADDING = 100_000
+private const val DECODED_LIMIT = 150_000L
 private const val FILE_SIZE = 10L
 private const val OVER_CAP = 6_000_000L
 private val BASE = SyncFileKind.Base
@@ -629,6 +631,52 @@ internal class SyncApplierTest {
     )
   }
 
+  @Test
+  fun `a batch of highly compressible changes is split by decoded size, repairing once at the end`() =
+      applying {
+        val padding = "a".repeat(DECODED_PADDING)
+        val files =
+            (1..4).map {
+              writer.change(
+                  "chg-$it",
+                  movimientoAggregate("mov-$it", foreignStamp(it), descripcion = padding),
+              )
+            }
+        assertTrue(files.all { checkNotNull(it.size) < DECODED_PADDING / 10 })
+
+        val result = applier(batchDecodedBytes = DECODED_LIMIT).apply(files, CYCLE_NOW)
+
+        assertEquals(ApplyResult.Applied(4, 0, 0), result)
+        assertEquals(
+            listOf("dl:chg-1", "dl:chg-2", "commit", "dl:chg-3", "dl:chg-4", "commit"),
+            trace,
+        )
+        assertEquals(1, repairCalls)
+        assertEquals(listOf(1), repairsAfterCommits)
+        assertEquals(
+            files.map { it.fileId }.toSet(),
+            fixture.stateStore.appliedFiles().keys,
+        )
+      }
+
+  @Test
+  fun `a file over the decoded cap still commits, alone`() = applying {
+    val padding = "a".repeat(DECODED_PADDING)
+    val files =
+        (1..2).map {
+          writer.change(
+              "chg-$it",
+              movimientoAggregate("mov-$it", foreignStamp(it), descripcion = padding),
+          )
+        }
+
+    val result = applier(batchDecodedBytes = 1).apply(files, CYCLE_NOW)
+
+    assertEquals(ApplyResult.Applied(2, 0, 0), result)
+    assertEquals(listOf("dl:chg-1", "commit", "dl:chg-2", "commit"), trace)
+    assertEquals(listOf(1), repairsAfterCommits)
+  }
+
   private fun applying(block: suspend ApplierScope.() -> Unit) = withLocalStore { fixture ->
     fixture.stateStore.create(CYCLE_OWNER.subject, AssociationState.Ready)
     val scope = ApplierScope(fixture)
@@ -728,6 +776,7 @@ private class ApplierScope(val fixture: SyncLocalStoreFixture) {
 
   fun applier(
       batchBytes: Long = 12L * 1024 * 1024,
+      batchDecodedBytes: Long = 16L * 1024 * 1024,
       clock: ChangeClock = this.clock,
   ): SyncApplier {
     val drive = OwnerDrive(CYCLE_OWNER, tokens, remote, pause = {})
@@ -752,6 +801,7 @@ private class ApplierScope(val fixture: SyncLocalStoreFixture) {
           repairsOverride?.invoke(database, repairClock) ?: SyncRepairs.run(database, repairClock)
         },
         batchBytes = batchBytes,
+        batchDecodedBytes = batchDecodedBytes,
     )
   }
 

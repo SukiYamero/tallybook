@@ -816,6 +816,50 @@ class SyncCoordinatorTest {
       }
 
   @Test
+  fun `the first applying cycle of a session fetches quarantined files again, later ones do not`() =
+      coordinatorTest {
+        edit("baseline")
+        val writer = ForeignWriter(h.audited)
+        writer.change("chg-old", movimientoAggregate("mov-old", foreignStamp(5)))
+        h.stateStore.quarantine("chg-old", QuarantineReason.DecodeFailed)
+        h.stateStore.quarantine("chg-declined", QuarantineReason.Declined)
+        open()
+
+        foreground()
+
+        assertTrue("movimiento:mov-old" in h.fixture.stamps())
+        assertEquals(
+            mapOf("chg-declined" to QuarantineReason.Declined),
+            h.stateStore.quarantined(),
+        )
+
+        writer.change("chg-new", movimientoAggregate("mov-new", foreignStamp(6)))
+        h.stateStore.quarantine("chg-new", QuarantineReason.DecodeFailed)
+        passes(10.seconds)
+        foreground()
+
+        assertEquals(QuarantineReason.DecodeFailed, h.stateStore.quarantined()["chg-new"])
+        assertTrue("movimiento:mov-new" !in h.fixture.stamps())
+      }
+
+  @Test
+  fun `a cycle that backed up everything but left a file of another device unread says so`() =
+      coordinatorTest {
+        baseline()
+        ForeignWriter(h.audited).change("chg-bad", movimientoAggregate("mov-bad", foreignStamp(5)))
+        h.audited.stored["chg-bad"] =
+            StoredFile(h.audited.stored.getValue("chg-bad").properties, byteArrayOf(7))
+        passes(10.seconds)
+        val erasesAsked = guestErase.calls
+
+        val status = coordinator.backUpNow()
+
+        assertEquals(SyncStatus.SomeFilesUnreadable(1), status)
+        assertEquals(status, coordinator.status.value)
+        assertEquals(erasesAsked + 1, guestErase.calls)
+      }
+
+  @Test
   fun `a joined device holds the ON_STOP flush after its own change like one with a base`() =
       coordinatorTest {
         ForeignWriter(h.audited)

@@ -21,6 +21,9 @@ import okio.BufferedSource
 import okio.IOException
 import okio.buffer
 
+/** An envelope and the decompressed size of the file it was read from. */
+internal class DecodedFile(val envelope: SyncEnvelope, val inflatedBytes: Long)
+
 /**
  * Reads a sync file as a stream of lines, checking each stage before the next one costs anything.
  * Every failure leaves as a [SyncDecodeFailure].
@@ -32,13 +35,15 @@ internal class SyncFileDecoder(
 ) {
   private val json = Json
 
-  fun decode(bytes: ByteArray, expected: SyncExpectation): SyncEnvelope {
+  fun decode(bytes: ByteArray, expected: SyncExpectation): DecodedFile {
     if (bytes.size > maxBytes) fail(SyncDecodeError.FileTooLarge)
     if (expected.sha256 != null && sha256Digest().updateAll(bytes).hex() != expected.sha256) {
       fail(SyncDecodeError.DigestMismatch)
     }
+    val inflated = inflating(Buffer().write(bytes), maxInflated)
     return try {
-      gunzip(Buffer().write(bytes), maxInflated).buffer().closing { readEnvelope(it, expected) }
+      val envelope = inflated.buffer().closing { readEnvelope(it, expected) }
+      DecodedFile(envelope, inflated.total)
     } catch (_: InflatedSizeExceededException) {
       fail(SyncDecodeError.InflatedTooLarge)
     } catch (_: IOException) {

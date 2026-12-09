@@ -75,14 +75,6 @@ internal fun ListingInput.toApply(): List<SyncFile.Recognized> = toApply(baseStr
 internal fun ListingInput.ready(): ListingDecision.Ready {
   val structure = baseStructure()
   val covered = structure.current.flatMapTo(HashSet()) { knownManifests[it.fileId].orEmpty() }
-  val unreadableChanges = files.mapNotNull { file ->
-    when {
-      file is SyncFile.Unreadable && !file.isBase() -> file.fileId
-      file is SyncFile.Recognized && file.datasetId == datasetId && file.fileId in quarantined ->
-          file.fileId
-      else -> null
-    }
-  }
 
   return ListingDecision.Ready(
       toApply = toApply(structure),
@@ -91,7 +83,7 @@ internal fun ListingInput.ready(): ListingDecision.Ready {
       protectionBases = ownBases().map { it.fileId }.filter { it in structure.protectionIds },
       uncoveredChanges =
           liveOwnFiles().filter { it.kind == SyncFileKind.Change && it.fileId !in covered },
-      unreadableChanges = unreadableChanges,
+      unreadableChanges = unreadableChanges(),
       datasetFiles = liveOwnFiles().map { it.fileId },
   )
 }

@@ -748,6 +748,12 @@ class ProfileViewModelTest {
                 BackupLine(BackupMessage.TOO_LARGE, listOf(BackupAction.BACK_UP_NOW)),
             SyncStatus.CouldNotVerify to
                 BackupLine(BackupMessage.COULD_NOT_VERIFY, listOf(BackupAction.RETRY)),
+            SyncStatus.SomeFilesUnreadable(2) to
+                BackupLine(
+                    BackupMessage.SOME_FILES_UNREADABLE,
+                    listOf(BackupAction.BACK_UP_NOW),
+                    count = 2,
+                ),
             SyncStatus.CheckDate to
                 BackupLine(BackupMessage.CHECK_DATE, listOf(BackupAction.BACK_UP_NOW)),
             SyncStatus.DriveFull to
@@ -972,7 +978,8 @@ class ProfileViewModelTest {
   @Test
   fun everyMessageAndActionHasItsText() {
     assertEquals(
-        BackupMessage.entries.toSet() - BackupMessage.UP_TO_DATE,
+        BackupMessage.entries.toSet() -
+            setOf(BackupMessage.UP_TO_DATE, BackupMessage.SOME_FILES_UNREADABLE),
         backupMessageStrings.keys,
     )
     assertEquals(BackupAction.entries.toSet(), backupActionLabels.keys)

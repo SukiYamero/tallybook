@@ -141,7 +141,7 @@ private fun GoogleAccount(
 @Composable
 private fun BackupStatusLine(line: BackupLine, backup: ProfileBackup, now: Instant) {
   TallybookText(
-      backupMessageText(line.message, backup.lastBackupAt, now),
+      backupMessageText(line, backup.lastBackupAt, now),
       modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
       color =
           if (line.message.needsAttention) TallybookTheme.colors.foreground.primary

@@ -23,13 +23,17 @@ fun gzip(sink: Sink): Sink = sink.gzip()
  * decompressed bytes throws [InflatedSizeExceededException], which bounds memory and disk use
  * against hostile or corrupt input; malformed gzip surfaces as an [IOException].
  */
-fun gunzip(source: Source, maxInflated: Long): Source {
+fun gunzip(source: Source, maxInflated: Long): Source = inflating(source, maxInflated)
+
+/** [gunzip] that also tells how many decompressed bytes were read so far. */
+internal fun inflating(source: Source, maxInflated: Long): CappedSource {
   require(maxInflated >= 0) { "maxInflated must be >= 0" }
   return CappedSource(GzipSource(source), maxInflated)
 }
 
-private class CappedSource(private val delegate: Source, private val maxInflated: Long) : Source {
-  private var total = 0L
+internal class CappedSource(private val delegate: Source, private val maxInflated: Long) : Source {
+  var total = 0L
+    private set
 
   override fun read(sink: Buffer, byteCount: Long): Long {
     require(byteCount >= 0) { "byteCount < 0: $byteCount" }

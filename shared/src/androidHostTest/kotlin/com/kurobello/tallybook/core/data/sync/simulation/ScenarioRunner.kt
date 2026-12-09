@@ -408,7 +408,9 @@ internal class ScenarioRunner(
     invariants.checkAfterFinalCompaction()
     val status =
         device.inSession<com.kurobello.tallybook.core.data.sync.SyncCoordinator>().status.value
-    if (status !is SyncStatus.UpToDate) fail("The device ended $status")
+    if (status !is SyncStatus.UpToDate && status !is SyncStatus.SomeFilesUnreadable) {
+      fail("The device ended $status")
+    }
     log.add("all invariants hold")
   }
 

@@ -347,7 +347,9 @@ internal class WorldRunner(private val scenario: WorldScenario, private val worl
     }
     world.devices.forEach { device ->
       val status = device.inSession<SyncCoordinator>().status.value
-      if (status !is SyncStatus.UpToDate) fail("Device ${device.index} ended $status")
+      if (status !is SyncStatus.UpToDate && status !is SyncStatus.SomeFilesUnreadable) {
+        fail("Device ${device.index} ended $status")
+      }
     }
   }
 }

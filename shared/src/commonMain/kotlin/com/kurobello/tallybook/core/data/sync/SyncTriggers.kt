@@ -13,7 +13,7 @@ internal class Plan {
   var clearPause = false
   var forgetBase = false
 
-  /** Only an explicit request fetches an unreadable file once more; foreground never does. */
+  /** An explicit request fetches an unreadable file once more; foreground does not. */
   var retryUnreadable = false
   val waiters = mutableListOf<CompletableDeferred<SyncStatus>>()
 

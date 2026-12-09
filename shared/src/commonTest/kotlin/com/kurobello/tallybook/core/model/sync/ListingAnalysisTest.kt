@@ -257,6 +257,54 @@ class ListingAnalysisTest {
   }
 
   @Test
+  fun aQuarantinedFileThisDatabaseAlreadyAppliedIsNotUnreadable() {
+    val files = listOf(base("b1"), change("c1"))
+
+    val decision = ready(input(files, applied = setOf("b1", "c1"), quarantined = setOf("c1")))
+
+    assertEquals(emptyList(), decision.unreadableChanges)
+    assertEquals(emptyList(), ids(decision.uncoveredChanges))
+  }
+
+  @Test
+  fun aQuarantinedFileAnAppliedBaseCoversIsNotUnreadableAndDoesNotBlockCompaction() {
+    val files = listOf(base("b1"), change("c1"), change("c2"))
+    val known = mapOf("b1" to setOf("c1"))
+
+    val decision =
+        ready(
+            input(
+                files,
+                applied = setOf("b1", "c2"),
+                quarantined = setOf("c1"),
+                knownManifests = known,
+            )
+        )
+
+    assertEquals(emptyList(), decision.unreadableChanges)
+    assertEquals(listOf("b1", "c2"), decision.datasetFiles)
+    assertEquals(listOf("b1", "c2"), plans(decision).manifest)
+  }
+
+  @Test
+  fun aQuarantinedFileCoveredOnlyByASupersededAppliedBaseIsNotUnreadableEither() {
+    val files = listOf(base("b1"), base("b2", "b1"), change("c1"))
+    val known = mapOf("b1" to setOf("c1"), "b2" to setOf("b1"))
+
+    val decision =
+        ready(
+            input(
+                files,
+                applied = setOf("b1", "b2"),
+                quarantined = setOf("c1"),
+                knownManifests = known,
+            )
+        )
+
+    assertEquals(emptyList(), decision.unreadableChanges)
+  }
+
+  @Test
   fun anAppliedFileDoesNotBlockMerging() {
     val files = listOf(base("b1"), change("c1"))
 

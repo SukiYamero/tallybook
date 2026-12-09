@@ -59,6 +59,10 @@
     <string name="profile_backup_backups_missing">Tus respaldos ya no están en Drive. Tus datos siguen guardados en este teléfono.</string>
     <string name="profile_backup_too_large">Tus datos son demasiado grandes para respaldarlos por ahora. Siguen guardados en este teléfono.</string>
     <string name="profile_backup_could_not_verify">No pudimos comprobar tu último respaldo. Tus datos siguen guardados en este teléfono.</string>
+    <plurals name="profile_backup_some_files_unreadable">
+        <item quantity="one">No pudimos leer %1$d archivo de otro teléfono. Tus datos siguen respaldados.</item>
+        <item quantity="other">No pudimos leer %1$d archivos de otro teléfono. Tus datos siguen respaldados.</item>
+    </plurals>
     <string name="profile_backup_check_date">Para respaldar, revisá la fecha y la hora de este teléfono. Tus datos siguen guardados en él.</string>
     <string name="profile_backup_drive_full">Tu Google Drive no tiene espacio. Tus datos siguen guardados en este teléfono.</string>
     <string name="profile_backup_action_back_up_now">Respaldar ahora</string>

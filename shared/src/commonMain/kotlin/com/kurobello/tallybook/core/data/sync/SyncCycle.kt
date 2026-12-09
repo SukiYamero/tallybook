@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.sync
 
+import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.model.sync.SyncStep
@@ -60,10 +61,10 @@ internal class SyncCycle(
             .andThen { inspector.inspect(it) }
             .andThen { if (mode == CycleMode.PublishOnly) Step.Ok(it) else apply.apply(it) }
             .andThen { inspector.remember(it) }
-            .andThen { finish(mode, it) }
+            .andThen { analysis -> finish(mode, analysis).map { analysis.decision } }
     return when (outcome) {
       is Step.Stop -> outcome.status
-      is Step.Ok -> finalStatus()
+      is Step.Ok -> finalStatus(outcome.value)
     }
   }
 
@@ -77,14 +78,19 @@ internal class SyncCycle(
         }
       }
 
-  /** An edit made during the cycle, or no base of the dataset yet, is not backed up. */
-  private suspend fun finalStatus(): SyncStatus {
+  /**
+   * An edit made during the cycle, or no base of the dataset yet, is not backed up. A backed-up
+   * dataset is up to date only while no file of another device is left unread: the analysis ran
+   * after the apply, so it sees what the apply set aside.
+   */
+  private suspend fun finalStatus(decision: ListingDecision): SyncStatus {
     val (state, outbox) =
         context.stateStore.readTransaction { checkNotNull(current()) to outboxSize() }
-    return if (!state.hasBase || outbox > 0) {
-      SyncStatus.Pending
-    } else {
-      SyncStatus.UpToDate(state.lastPublishAt ?: context.clock.now())
+    val unreadable = (decision as? ListingDecision.Ready)?.unreadableChanges?.size ?: 0
+    return when {
+      !state.hasBase || outbox > 0 -> SyncStatus.Pending
+      unreadable > 0 -> SyncStatus.SomeFilesUnreadable(unreadable)
+      else -> SyncStatus.UpToDate(state.lastPublishAt ?: context.clock.now())
     }
   }
 }

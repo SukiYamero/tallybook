@@ -228,6 +228,7 @@ class SyncReportTest {
             SyncStatus.BackupsMissing,
             SyncStatus.TooLarge,
             SyncStatus.CouldNotVerify,
+            SyncStatus.SomeFilesUnreadable(3),
             SyncStatus.CheckDate,
             SyncStatus.DriveFull,
         )

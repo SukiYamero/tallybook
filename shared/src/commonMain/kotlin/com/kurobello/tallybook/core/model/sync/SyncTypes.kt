@@ -69,6 +69,13 @@ sealed interface SyncStatus {
 
   data object CouldNotVerify : SyncStatus
 
+  /**
+   * Everything this device holds is backed up, but [count] files of other devices could not be read
+   * (and are not covered by a base this device applied): they are set aside, never deleted, and a
+   * session open or Back up now fetches them again.
+   */
+  data class SomeFilesUnreadable(val count: Int) : SyncStatus
+
   data object CheckDate : SyncStatus
 
   data object DriveFull : SyncStatus
