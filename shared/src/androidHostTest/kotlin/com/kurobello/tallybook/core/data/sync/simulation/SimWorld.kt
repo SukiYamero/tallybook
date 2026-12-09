@@ -177,14 +177,19 @@ internal class SimWorld(
 
   suspend fun settle() = advance(1.milliseconds)
 
+  /** A device a kill plan fired on while another device ran is started again. */
+  suspend fun restartKilled() = devices.forEach { it.restartIfKilled() }
+
   /** Every booted device with a Google dataset open comes to the foreground. */
   fun foregroundAll() = openDevices().forEach { it.foreground() }
 
   /**
    * The world turns normal (online, no faults, no lag, right clocks) and every device backs up
-   * until a round changes nothing in Drive or in anyone's bookkeeping, twice in a row.
+   * until a round changes nothing in Drive or in anyone's bookkeeping, twice in a row. [afterStep]
+   * runs after each device's backup and after each round's wait, for a caller that must see rows
+   * between a restamp and the merge that overwrites it.
    */
-  suspend fun settleToIdle(what: String) {
+  suspend fun settleToIdle(what: String, afterStep: () -> Unit = {}) {
     drive.clearFaults()
     drive.createLag = 0
     drive.deleteLag = 0
@@ -197,8 +202,13 @@ internal class SimWorld(
     var calm = 0
     repeat(WORLD_QUIESCE_ROUNDS) { round ->
       val before = drive.audit.size
-      openDevices().forEach { it.backUpNow() }
+      openDevices().forEach { device ->
+        restartKilled()
+        device.backUpNow()
+        afterStep()
+      }
       advance(10.seconds)
+      afterStep()
       val idle = isIdle() && drive.audit.size == before && !drive.listingLags(indices())
       log.add("world quiesce round $round idle=$idle")
       calm = if (idle) calm + 1 else 0
