@@ -7,7 +7,7 @@
     <string name="sync_backups_missing_erase_confirm_title">¿Borrar tus datos de este teléfono?</string>
     <string name="sync_backups_missing_erase_confirm_body">Esto borra tus datos de este teléfono y no se puede deshacer.</string>
     <string name="sync_backups_missing_erase_confirm_action">Borrar</string>
-    <string name="sync_backups_missing_erase_refused">Hay datos del modo invitado que todavía no pasaron a tu cuenta. Vuelve a respaldar para terminar de pasarlos.</string>
+    <string name="sync_backups_missing_erase_refused">No borramos nada: hay datos del modo invitado que todavía no pasaron a tu cuenta. Vuelve a respaldar y después pásalos a tu cuenta desde Perfil.</string>
     <string name="sync_erase_working">Borrando tus datos de este teléfono.</string>
     <string name="sync_erase_failed_title">No pudimos borrar tus datos de este teléfono</string>
     <string name="sync_erase_failed_body">Inténtalo de nuevo.</string>

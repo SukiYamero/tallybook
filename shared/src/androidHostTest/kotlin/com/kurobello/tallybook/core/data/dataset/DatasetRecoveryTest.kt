@@ -15,6 +15,7 @@ import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationState
@@ -211,8 +212,7 @@ class DatasetRecoveryTest {
                 listOf(
                     RetainedRecord(winner, GuestClaim.None),
                     RetainedRecord(other, GuestClaim.None, otherFormer.id),
-                ),
-                lastActive = winner.subject,
+                )
             )
         )
         writeGuest()
@@ -234,7 +234,7 @@ class DatasetRecoveryTest {
       }
 
   @Test
-  fun `the active account's convergence is finished and another account's is left alone`() =
+  fun `the linked account's convergence is finished and another account's is left alone`() =
       runTest {
         val other = Dataset.Google(DatasetId.parse("0d0d0d0d-0d0d")!!, "subject-B")
         val otherFormer = Dataset.Google(DatasetId.parse("0e0e0e0e-0e0e")!!, other.subject)
@@ -244,8 +244,7 @@ class DatasetRecoveryTest {
                 listOf(
                     RetainedRecord(winner, GuestClaim.None, loser.id),
                     RetainedRecord(other, GuestClaim.None, otherFormer.id),
-                ),
-                lastActive = winner.subject,
+                )
             )
         )
         writeGuest()
@@ -263,6 +262,22 @@ class DatasetRecoveryTest {
             otherFormer.id,
             world.fixture.retained.current.recordOf(other.subject)?.convergedFrom,
         )
+      }
+
+  @Test
+  fun `a signed-out phone finishes no convergence and leaves every former file for its account`() =
+      runTest {
+        val world = world(RetainedRecord(winner, GuestClaim.None, loser.id))
+        world.fixture.links.state.value = DataOutcome.Success(AccountLink.Undecided)
+        writeGuest()
+        writeGoogle(winner, AssociationState.Ready)
+        writeGoogle(loser, AssociationState.Ready)
+
+        world.recover()
+
+        assertTrue(fileOf(loser).exists())
+        assertTrue(world.fixture.factory.deleted.isEmpty())
+        assertEquals(loser.id, world.record?.convergedFrom)
       }
 
   @Test
@@ -339,6 +354,7 @@ class DatasetRecoveryTest {
     val fixture = TransitionsFixture(this, directory, requireGoogleFile = true)
     fixtures += fixture
     fixture.retained.set(record)
+    fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
     val storage =
         AssociationStorage(
             fixture.controller,

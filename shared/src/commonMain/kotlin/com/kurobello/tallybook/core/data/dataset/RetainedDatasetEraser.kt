@@ -4,7 +4,6 @@ import com.kurobello.tallybook.core.data.export.LocalArtifacts
 import com.kurobello.tallybook.core.data.sync.choice.ProtectedCopyStore
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.fold
 import kotlinx.coroutines.flow.first
 
@@ -84,7 +83,7 @@ internal class RetainedDatasetEraser(
     if (authority == ClearAuthority.ErasureCompleted) gate.release(subject)
     if (guestOpen) {
       datasets
-          .ensureOpen(Dataset.Guest, DatasetAccess.Linked)
+          .ensureOpen(Dataset.Guest)
           .fold(onSuccess = {}, onFailure = { throw OpenFailure(Dataset.Guest, it) })
     }
   }

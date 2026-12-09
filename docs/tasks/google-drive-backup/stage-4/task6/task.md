@@ -1,5 +1,10 @@
 # Stage 4 / Task 6 — Local-access setting, multi-account startup selection, explicit signed-out state
 
+> **Superseded (user decision 2026-12-09):** the local-access setting (`LocalAccessRepository`, its key, operations and
+> tests), the `last` mirror and the `SignedOut` selection were removed. `AccountLinkRepositoryImpl.signOut()` clears the
+> link to `Undecided`; selection opens a Google dataset only for the linked account. The multi-account selection,
+> per-record file-missing and claim-suppression rules below stay.
+
 Blocks: task3, task7, task8, task13. Blocked by: task1, task2.
 
 ## Goal

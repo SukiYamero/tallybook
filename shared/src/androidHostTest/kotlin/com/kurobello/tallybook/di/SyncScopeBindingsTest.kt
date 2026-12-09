@@ -18,7 +18,6 @@ import com.kurobello.tallybook.core.data.sync.SyncCycle
 import com.kurobello.tallybook.core.data.sync.UploadVerifier
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import kotlin.io.path.createTempDirectory
@@ -91,11 +90,7 @@ private val syncTypes: List<KClass<*>> =
     )
 
 private fun KoinApplication.open(dataset: Dataset): DatasetSession =
-    when (
-        val outcome = runBlocking {
-          koin.get<ActiveDatasetController>().open(dataset, DatasetAccess.Linked)
-        }
-    ) {
+    when (val outcome = runBlocking { koin.get<ActiveDatasetController>().open(dataset) }) {
       is DataOutcome.Success -> outcome.data
       is DataOutcome.Failure -> throw AssertionError("Opening $dataset failed", outcome.error)
     }

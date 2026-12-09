@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
-import com.kurobello.tallybook.feature.profile.viewmodel.LocalAccessSetting
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileAccount
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileBackup
 import kotlin.time.Duration.Companion.minutes
@@ -52,7 +51,6 @@ private fun BackupStatusesPreview(dark: Boolean) {
         AccountCard(
             account = ProfileAccount.Google("person@example.com"),
             backup = ProfileBackup(status = status),
-            localAccess = LocalAccessSetting.Ready(enabled = false),
             now = PREVIEW_NOW,
             entries =
                 AccountEntries(
@@ -63,8 +61,6 @@ private fun BackupStatusesPreview(dark: Boolean) {
             backupActions = PreviewProfileActions,
             onLink = {},
             onSignOut = {},
-            onLocalAccessChanged = {},
-            onRetryLocalAccess = {},
         )
       }
     }

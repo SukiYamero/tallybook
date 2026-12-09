@@ -19,7 +19,6 @@ import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.AssociationState
@@ -157,7 +156,7 @@ class DatasetAssociationTest {
   fun `move gives the Google dataset every guest row, stamped, and keeps the guest file`() =
       runTest {
         val harness = harness()
-        harness.fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+        harness.fixture.controller.open(Dataset.Guest)
         harness.seedGuest(ALL_GUEST_ROWS)
         val before = harness.guestRows()
 
@@ -238,7 +237,7 @@ class DatasetAssociationTest {
   @Test
   fun `a failure while copying leaves the guest open and no building file`() = runTest {
     val harness = harness(clock = FailingClock)
-    harness.fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    harness.fixture.controller.open(Dataset.Guest)
     harness.seedGuest(ALL_GUEST_ROWS)
     val before = harness.guestRows()
 
@@ -254,7 +253,7 @@ class DatasetAssociationTest {
   @Test
   fun `a failure after the record was written keeps the dataset and a retry opens it`() = runTest {
     val harness = harness()
-    harness.fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    harness.fixture.controller.open(Dataset.Guest)
     harness.seedGuest(ALL_GUEST_ROWS)
     var fail = true
     harness.atCheckpoint = {
@@ -293,7 +292,6 @@ class DatasetAssociationTest {
         val own = assertNotNull(state.recordOf(TEST_GOOGLE_DATASET.subject))
         assertEquals(GuestClaim.Moved, own.guestClaim)
         assertEquals(own.dataset, harness.fixture.openDataset())
-        assertEquals(own.dataset.subject, state.lastActive)
       }
 
   @Test
@@ -315,7 +313,7 @@ class DatasetAssociationTest {
   @Test
   fun `seeds only opens a ready Google dataset without moving the guest`() = runTest {
     val harness = harness()
-    harness.fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    harness.fixture.controller.open(Dataset.Guest)
     harness.seedGuest(GUEST_SEED_ROWS)
     val before = harness.guestRows()
 
@@ -332,8 +330,7 @@ class DatasetAssociationTest {
     val harness = harness()
     val owner = TEST_GOOGLE_DATASET
     harness.fixture.retained.retain(owner, guestPendingErase = false)
-    val session =
-        (harness.fixture.controller.open(owner, DatasetAccess.Linked) as DataOutcome.Success).data
+    val session = (harness.fixture.controller.open(owner) as DataOutcome.Success).data
     val google = session.scope.get<TallybookDatabase>()
     listOf(
             movimientoAggregate("mov-1", ownStamp(20), descripcion = "google"),
@@ -384,9 +381,7 @@ class DatasetAssociationTest {
         val harness = harness()
         val owner = TEST_GOOGLE_DATASET
         harness.fixture.retained.retain(owner, guestPendingErase = false)
-        val session =
-            (harness.fixture.controller.open(owner, DatasetAccess.Linked) as DataOutcome.Success)
-                .data
+        val session = (harness.fixture.controller.open(owner) as DataOutcome.Success).data
         val google = session.scope.get<TallybookDatabase>()
         google.syncQueries.deleteAllOutbox()
         val oldRows =
@@ -421,7 +416,7 @@ class DatasetAssociationTest {
 
   private suspend fun TestScope.assertFailureLeavesTheGuest(step: Int) {
     val harness = harness()
-    harness.fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    harness.fixture.controller.open(Dataset.Guest)
     harness.seedGuest(ALL_GUEST_ROWS)
     val before = harness.guestRows()
     harness.atCheckpoint = {

@@ -109,7 +109,20 @@ class AccountLinkRepositoryTest {
       repository.signOut()
 
       assertEquals(1, client.signOuts)
-      assertEquals(DataOutcome.Success(AccountLink.Guest), repository.link.first())
+      assertEquals(DataOutcome.Success(AccountLink.Undecided), repository.link.first())
+      assertTrue(store.data.first().asMap().keys.none { it.name.startsWith("account_link") })
+    }
+  }
+
+  @Test
+  fun `signing out of a guest link asks again how to continue`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      repository.continueAsGuest()
+
+      repository.signOut()
+
+      assertEquals(DataOutcome.Success(AccountLink.Undecided), repository.link.first())
     }
   }
 

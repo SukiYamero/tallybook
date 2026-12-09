@@ -12,7 +12,6 @@ import com.kurobello.tallybook.core.data.dataset.StartupSelection
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,7 +43,7 @@ class ErasePendingSimTest {
         a.background()
         assertEquals(Unit, (repository.markGoogleErasePending(subject) as DataOutcome.Success).data)
         controller.close()
-        controller.ensureOpen(Dataset.Guest, DatasetAccess.Linked)
+        controller.ensureOpen(Dataset.Guest)
         gate.release(subject)
         advance(10.minutes)
         assertTrue(syncFilesSince(fromSeq).isEmpty(), "the ON_STOP flush created a file")

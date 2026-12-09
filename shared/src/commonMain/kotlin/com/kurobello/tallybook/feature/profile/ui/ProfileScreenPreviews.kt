@@ -20,7 +20,7 @@ import kotlin.time.Instant
 
 internal val PREVIEW_NOW = Instant.parse("2027-01-15T08:00:00Z")
 
-internal val previewPreferences =
+private val previewPreferences =
     ProfilePreferences.Ready(
         ProfileSettings(Moneda.COP, AppPreferences(ThemeMode.SYSTEM, AppLocale.ES))
     )
@@ -78,7 +78,7 @@ internal fun LanguageOptionsPreview() {
 }
 
 @Composable
-internal fun ProfilePreview(uiState: ProfileUiState, dark: Boolean) {
+private fun ProfilePreview(uiState: ProfileUiState, dark: Boolean) {
   TallybookTheme(darkTheme = dark) {
     ProfileScreen(
         uiState,
@@ -106,8 +106,6 @@ internal object PreviewProfileActions : ProfileActions {
   override fun onSelectTheme(themeMode: ThemeMode) = Unit
 
   override fun onErrorReportsChanged(enabled: Boolean) = Unit
-
-  override fun onLocalAccessChanged(enabled: Boolean) = Unit
 
   override fun onProblemReportMessageChanged(message: String) = Unit
 

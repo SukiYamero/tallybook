@@ -1,5 +1,10 @@
 # Stage 4 / Task 1 — `DatasetAccess` in sessions
 
+> **Superseded (user decision 2026-12-09):** sign-out goes to the welcome screen and the signed-out account's data stays
+> hidden, so no session is ever opened `SignedOut`. `DatasetAccess`, the session's `access`, the `SignedOut` gating and
+> its tests were removed; `ActiveDatasetController.open`/`ensureOpen` take only the dataset. The text below is the
+> original plan.
+
 Blocks: task2, task3, task6, task13. Blocked by: stage 3.
 
 ## Goal

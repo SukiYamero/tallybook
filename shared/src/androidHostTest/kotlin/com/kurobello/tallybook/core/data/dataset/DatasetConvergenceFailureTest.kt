@@ -372,7 +372,7 @@ class DatasetConvergenceFailureTest {
     if (named != null) {
       // The ready winner is unrecorded for the loser's account, which the other record cannot be.
       val own = checkNotNull(restarted.record)
-      restarted.fixture.retained.set(RetainedState(listOf(own, named), own.dataset.subject))
+      restarted.fixture.retained.set(RetainedState(listOf(own, named)))
     }
     restarted.start()
     spoil(restarted)

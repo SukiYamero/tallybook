@@ -79,8 +79,7 @@ class DatasetJoinStaleBuildTest {
                 listOf(
                     RetainedRecord(ACCOUNT_A, GuestClaim.Moved),
                     RetainedRecord(DRIVE_DATASET, GuestClaim.None),
-                ),
-                lastActive = DRIVE_DATASET.subject,
+                )
             ),
             bed.fixture.retained.current,
         )
@@ -229,10 +228,7 @@ class DatasetJoinStaleBuildTest {
   private fun JoinTestBed.accountATakesGuest(convergedFrom: DatasetId? = null) {
     withDatabase(ACCOUNT_A) { database -> GUEST_ROWS.forEach { database.upsertAggregateRaw(it) } }
     fixture.retained.set(
-        RetainedState(
-            listOf(RetainedRecord(ACCOUNT_A, GuestClaim.Moved, convergedFrom)),
-            lastActive = null,
-        )
+        RetainedState(listOf(RetainedRecord(ACCOUNT_A, GuestClaim.Moved, convergedFrom)))
     )
   }
 }

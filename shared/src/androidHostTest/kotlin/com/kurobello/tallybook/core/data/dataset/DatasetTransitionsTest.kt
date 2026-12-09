@@ -4,7 +4,6 @@ import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -104,7 +103,6 @@ class DatasetTransitionsTest {
               TransitionState.Idle(
                   StartupSelection.OpenGoogle(
                       TEST_GOOGLE_DATASET,
-                      DatasetAccess.Linked,
                       guestHasData,
                   )
               ),
@@ -125,9 +123,7 @@ class DatasetTransitionsTest {
 
     assertEquals(TEST_GOOGLE_DATASET, fixture.openDataset())
     assertEquals(
-        TransitionState.Idle(
-            StartupSelection.OpenGoogle(TEST_GOOGLE_DATASET, DatasetAccess.Linked, false)
-        ),
+        TransitionState.Idle(StartupSelection.OpenGoogle(TEST_GOOGLE_DATASET, false)),
         transitions.state.value,
     )
   }

@@ -56,7 +56,7 @@ internal class SessionWholeCopyChoiceGateway(
       (datasets.active.value as? ActiveDataset.Open)?.session?.googleScopeOf<WholeCopyChoice>()
 }
 
-// Only a linked Google session has these; a guest or signed-out scope would build or fail them, not
+// Only a Google session has these; a guest scope would build or fail them, not
 // return null.
 private inline fun <reified T : Any> DatasetSession.googleScopeOf(): T? =
     if (syncsToDrive) scope.getOrNull<T>() else null

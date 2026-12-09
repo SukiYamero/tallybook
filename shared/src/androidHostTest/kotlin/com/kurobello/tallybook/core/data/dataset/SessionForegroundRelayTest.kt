@@ -4,7 +4,6 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import java.util.Properties
 import kotlin.test.AfterTest
@@ -161,7 +160,7 @@ private class Rig(private val test: TestScope) {
   val relay = SessionForegroundRelay(controller, foreground, test.backgroundScope)
 
   suspend fun open(dataset: Dataset) {
-    assertIs<DataOutcome.Success<*>>(controller.open(dataset, DatasetAccess.Linked))
+    assertIs<DataOutcome.Success<*>>(controller.open(dataset))
   }
 
   fun settle() = test.runCurrent()

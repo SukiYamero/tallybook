@@ -46,7 +46,7 @@ harness becomes account-aware here.
      guest data was untouched (except the flagged guest copy at step 4), and the final state is exactly: zero Drive
      files with any `tallybookKind`, no Google database or protected copy or `convergedFrom` leftover of the owner,
      record and marker gone, link signed out, `signOutPending` cleared.
-  1b. **The last window** (kills at `ErasureStep(6)` and `(7)`): the restart must end with link `guest`, the flag
+  1b. **The last window** (kills at `ErasureStep(6)` and `(7)`): the restart must end with link `Undecided` (the welcome screen), the flag
      cleared, an empty guest open, the selection `OpenGuest(offerAssociation = false)` (no association sheet, no
      `inspect`, no `createFromSeeds`), zero sync-file creates and zero Drive calls of any kind (recovery's sign-out
      needs none); a second restart changes nothing. Also with `signOut` failing once: the flag stays, the next start
@@ -68,7 +68,7 @@ harness becomes account-aware here.
   6. **Another account is never touched**: a phone holding A and B (datasets, `convergedFrom` leftovers, protected
      copies, a proven-B orphan and an unprovable orphan): after A's erasure, every B file is byte-identical and B's
      **parsed record** is equal (the DataStore document itself is rewritten by A's erase, so it is never compared
-     whole), only A's files are gone, and `last` handling is as task2 specifies.
+     whole), and only A's files are gone.
   7. **What is deleted for A**: the retained database, A's `convergedFrom` database, a proven-A orphan, two of A's
      protected copies, a CSV export and A's flagged guest copy → none remains; a `Diverged` guest copy is deleted as
      well, as the confirmation said; an unflagged guest is untouched.

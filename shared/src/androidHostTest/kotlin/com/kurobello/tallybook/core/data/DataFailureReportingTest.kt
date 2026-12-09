@@ -20,7 +20,6 @@ import com.kurobello.tallybook.core.model.Movimiento
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.Transferencia
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.di.DispatcherQualifier
 import com.kurobello.tallybook.di.appModules
 import kotlin.io.path.createTempDirectory
@@ -153,9 +152,7 @@ class DataFailureReportingTest {
       val scope =
           assertIs<DataOutcome.Success<DatasetSession>>(
                   runBlocking {
-                    application.koin
-                        .get<ActiveDatasetController>()
-                        .open(Dataset.Guest, DatasetAccess.Linked)
+                    application.koin.get<ActiveDatasetController>().open(Dataset.Guest)
                   }
               )
               .data

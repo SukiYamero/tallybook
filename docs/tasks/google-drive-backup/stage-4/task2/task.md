@@ -1,5 +1,9 @@
 # Stage 4 / Task 2 — Per-subject retained store and migration
 
+> **Superseded (user decision 2026-12-09):** the retained store no longer has a last-active pointer. `setLastActive`,
+> the `last` invariant and its writes were removed; a stored `last` still parses and is ignored. Startup recovery
+> finishes a former file only for the linked account. The text below is the original plan.
+
 Blocks: task3, task6, task7, task8. Blocked by: task1 (it edits the same call sites in wave A).
 
 ## Goal

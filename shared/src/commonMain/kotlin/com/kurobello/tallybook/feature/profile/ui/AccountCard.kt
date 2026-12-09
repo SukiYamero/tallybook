@@ -28,7 +28,6 @@ import com.kurobello.tallybook.feature.onboarding.ui.googleAccessErrorText
 import com.kurobello.tallybook.feature.profile.viewmodel.BackupAction
 import com.kurobello.tallybook.feature.profile.viewmodel.BackupActions
 import com.kurobello.tallybook.feature.profile.viewmodel.BackupLine
-import com.kurobello.tallybook.feature.profile.viewmodel.LocalAccessSetting
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileAccount
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileBackup
 import kotlin.time.Instant
@@ -40,10 +39,8 @@ import tallybook.shared.generated.resources.profile_account_google_local_body
 import tallybook.shared.generated.resources.profile_account_google_title
 import tallybook.shared.generated.resources.profile_account_guest_body
 import tallybook.shared.generated.resources.profile_account_link
-import tallybook.shared.generated.resources.profile_account_sign_in
 import tallybook.shared.generated.resources.profile_account_sign_out
 import tallybook.shared.generated.resources.profile_account_sign_out_error
-import tallybook.shared.generated.resources.profile_account_signed_out_body
 import tallybook.shared.generated.resources.profile_account_signing_out
 import tallybook.shared.generated.resources.profile_backup_action_reconnecting
 import tallybook.shared.generated.resources.profile_local_body
@@ -53,19 +50,13 @@ import tallybook.shared.generated.resources.profile_local_body
 internal fun AccountCard(
     account: ProfileAccount,
     backup: ProfileBackup,
-    localAccess: LocalAccessSetting,
     now: Instant,
     entries: AccountEntries,
     backupActions: BackupActions,
     onLink: () -> Unit,
     onSignOut: () -> Unit,
-    onLocalAccessChanged: (Boolean) -> Unit,
-    onRetryLocalAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-  val localAccessRow: @Composable () -> Unit = {
-    LocalAccessRow(localAccess, onLocalAccessChanged, onRetryLocalAccess)
-  }
   TallybookSurface(modifier = modifier.fillMaxWidth()) {
     Column(
         modifier = Modifier.padding(TallybookTheme.spacing.space16),
@@ -75,16 +66,7 @@ internal fun AccountCard(
         ProfileAccount.Loading -> AccountSummary(guest = true, title = null, body = localBody())
         is ProfileAccount.Guest -> GuestAccount(account, onLink)
         is ProfileAccount.Google ->
-            GoogleAccount(
-                account,
-                backup,
-                now,
-                entries,
-                backupActions,
-                onSignOut,
-                localAccessRow,
-            )
-        is ProfileAccount.SignedOut -> SignedOutAccount(account, onLink, localAccessRow)
+            GoogleAccount(account, backup, now, entries, backupActions, onSignOut)
       }
     }
   }
@@ -117,7 +99,6 @@ private fun GoogleAccount(
     entries: AccountEntries,
     backupActions: BackupActions,
     onSignOut: () -> Unit,
-    localAccessRow: @Composable () -> Unit,
 ) {
   val line = backup.line
   AccountSummary(
@@ -139,7 +120,6 @@ private fun GoogleAccount(
         TallybookFieldMessage.Error(stringResource(Res.string.profile_account_sign_out_error))
     )
   }
-  localAccessRow()
   FlowRow(horizontalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space8)) {
     line?.actions?.forEach { BackupActionButton(it, backup, entries, backupActions) }
     entries.association?.let { open ->
@@ -154,26 +134,6 @@ private fun GoogleAccount(
               else Res.string.profile_account_sign_out
           )
       )
-    }
-  }
-}
-
-@Composable
-private fun SignedOutAccount(
-    account: ProfileAccount.SignedOut,
-    onSignIn: () -> Unit,
-    localAccessRow: @Composable () -> Unit,
-) {
-  AccountSummary(
-      guest = false,
-      title = stringResource(Res.string.profile_account_google_title),
-      body = stringResource(Res.string.profile_account_signed_out_body),
-      announceChanges = true,
-  )
-  localAccessRow()
-  if (account.canSignIn) {
-    TallybookTextButton(onClick = onSignIn) {
-      TallybookText(stringResource(Res.string.profile_account_sign_in))
     }
   }
 }
@@ -219,17 +179,9 @@ private fun BackupActionButton(
 }
 
 @Composable
-internal fun AccountSummary(
-    guest: Boolean,
-    title: String?,
-    body: String,
-    announceChanges: Boolean = false,
-) {
+internal fun AccountSummary(guest: Boolean, title: String?, body: String) {
   Row(
-      modifier =
-          Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-            if (announceChanges) liveRegion = LiveRegionMode.Polite
-          },
+      modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
       horizontalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space12),
       verticalAlignment = Alignment.CenterVertically,
   ) {

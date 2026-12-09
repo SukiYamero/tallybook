@@ -7,7 +7,6 @@ import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.JoinTarget
@@ -123,7 +122,7 @@ internal class DatasetJoin(
     retained.retain(owner, guestPendingErase = guestHeldData).orThrow()
     retainedOwner = true
     reached(JoinStep.Retained)
-    datasets.openOrThrow(owner, DatasetAccess.Linked)
+    datasets.openOrThrow(owner)
     reached(JoinStep.Opened)
   }
 

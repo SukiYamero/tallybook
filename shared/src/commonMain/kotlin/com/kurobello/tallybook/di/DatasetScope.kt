@@ -157,8 +157,6 @@ val datasetScopeModule = module {
               ),
           appInfo = get(),
           accountLinks = get(),
-          access = get(),
-          localAccess = get(),
           computationDispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)),
           backupSource = backupSourceOrNull(),
           storeLink = get(),
@@ -223,7 +221,7 @@ val datasetScopeModule = module {
   }
 }
 
-// The coordinator is declared in every dataset scope, so a guest or signed-out scope would build an
+// The coordinator is declared in every dataset scope, so a guest scope would build an
 // idle one.
 internal fun Scope.backupSourceOrNull(): ProfileBackupSource? =
     if (syncsToDrive())

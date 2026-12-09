@@ -1,5 +1,9 @@
 # Stage 4 / Task 13 — Profile: access setting and signed-out card
 
+> **Superseded (user decision 2026-12-09):** the Profile toggle, the signed-out card (`ProfileAccount.SignedOut`) and
+> their strings, previews and tests were removed; sign-out goes to the welcome screen with no notice. Nothing below is
+> built.
+
 Blocks: task14, task16. Blocked by: task1, task6.
 
 ## Goal

@@ -39,12 +39,6 @@
     <string name="profile_account_sign_out_error">Não foi possível sair. Tente novamente.</string>
     <string name="profile_account_google_local_body">%1$s · Suas movimentações ficam salvas neste dispositivo.</string>
     <string name="profile_account_entry_association">Passar meus dados para a conta</string>
-    <string name="profile_account_sign_in">Entrar</string>
-    <string name="profile_account_signed_out_body">Os dados da sua conta continuam neste telefone. Eles terão backup quando você entrar com a mesma conta.</string>
-    <string name="profile_local_access_label">Continuar usando meus dados ao sair</string>
-    <string name="profile_local_access_on">Os dados da sua conta continuam neste telefone e você pode editá-los sem entrar. Eles não têm backup até você entrar de novo com a mesma conta.</string>
-    <string name="profile_local_access_off">Ao sair, os dados da sua conta ficam ocultos neste telefone até você entrar de novo com a mesma conta.</string>
-    <string name="profile_local_access_unavailable">Não conseguimos ler este ajuste. Seus dados estão seguros. Tente carregar de novo.</string>
     <string name="profile_backup_up_to_date_now">Backup feito · agora há pouco</string>
     <string name="profile_backup_up_to_date_minutes">Backup feito · há %1$d min</string>
     <string name="profile_backup_up_to_date_hours">Backup feito · há %1$d h</string>

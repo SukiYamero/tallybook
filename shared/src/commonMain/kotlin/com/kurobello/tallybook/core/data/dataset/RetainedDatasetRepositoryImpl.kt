@@ -96,9 +96,6 @@ class RetainedDatasetRepositoryImpl(
         it.clearingConvergedFrom(subject)
       }
 
-  override suspend fun setLastActive(subject: String?): DataOutcome<Unit> =
-      write(DataOperation.RETAINED_DATASET_SET_LAST_ACTIVE) { it.activating(subject) }
-
   override suspend fun markGoogleErasePending(subject: String): DataOutcome<Unit> =
       write(DataOperation.RETAINED_DATASET_MARK_GOOGLE_ERASE_PENDING) {
         it.markingGoogleErasePending(subject)

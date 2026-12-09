@@ -14,7 +14,6 @@ import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import java.io.File
 import java.io.IOException
@@ -115,9 +114,9 @@ class RetainedDatasetEraserTest {
         worlds += it
       }
 
-  private fun TestScope.twoAccounts(last: String? = SUBJECT_A): EraserWorld {
+  private fun TestScope.twoAccounts(): EraserWorld {
     listOf(A_DATASET, A_FORMER, B_DATASET, B_FORMER).forEach { bed.writeDatabase(it) }
-    return world(RetainedState(listOf(recordA, recordB), last))
+    return world(RetainedState(listOf(recordA, recordB)))
   }
 
   private suspend fun saveCopies() {
@@ -157,24 +156,6 @@ class RetainedDatasetEraserTest {
       }
 
   @Test
-  fun `erasing the last active account leaves none active`() = runTest {
-    val world = twoAccounts(last = SUBJECT_A)
-
-    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, ClearAuthority.LocalErase)
-
-    assertNull(world.state.lastActive)
-  }
-
-  @Test
-  fun `erasing another account keeps the last active one`() = runTest {
-    val world = twoAccounts(last = SUBJECT_B)
-
-    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, ClearAuthority.LocalErase)
-
-    assertEquals(SUBJECT_B, world.state.lastActive)
-  }
-
-  @Test
   fun `copies taken on a dataset a convergence replaced are still deleted by their owner tag`() =
       runTest {
         // The record names W now: its `convergedFrom` was cleared after the file went.
@@ -187,8 +168,7 @@ class RetainedDatasetEraserTest {
                     listOf(
                         RetainedRecord(winner, GuestClaim.None),
                         RetainedRecord(B_DATASET, GuestClaim.None),
-                    ),
-                    SUBJECT_A,
+                    )
                 )
             )
         bed.saveCopy(A_DATASET)
@@ -247,8 +227,7 @@ class RetainedDatasetEraserTest {
         // B's leftover file claims A as its owner: the record that names it wins.
         listOf(A_DATASET, B_DATASET).forEach { bed.writeDatabase(it) }
         bed.writeDatabase(B_FORMER, owner = SUBJECT_A)
-        val world =
-            world(RetainedState(listOf(recordA.copy(convergedFrom = null), recordB), SUBJECT_A))
+        val world = world(RetainedState(listOf(recordA.copy(convergedFrom = null), recordB)))
 
         world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
 
@@ -312,7 +291,7 @@ class RetainedDatasetEraserTest {
         seedGuest(world)
         val before =
             assertIs<DataOutcome.Success<DatasetSession>>(
-                    world.fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+                    world.fixture.controller.open(Dataset.Guest)
                 )
                 .data
         assertEquals(1, rowsOf(before).size)
@@ -342,7 +321,7 @@ class RetainedDatasetEraserTest {
       runTest {
         val world = twoAccounts()
         seedGuest(world)
-        world.fixture.controller.open(A_DATASET, DatasetAccess.Linked)
+        world.fixture.controller.open(A_DATASET)
 
         world.eraser.eraseLocal(
             SUBJECT_A,
@@ -359,10 +338,7 @@ class RetainedDatasetEraserTest {
   fun `the open dataset of the account is closed before its file is deleted`() = runTest {
     val world = twoAccounts()
     val session =
-        assertIs<DataOutcome.Success<DatasetSession>>(
-                world.fixture.controller.open(A_DATASET, DatasetAccess.Linked)
-            )
-            .data
+        assertIs<DataOutcome.Success<DatasetSession>>(world.fixture.controller.open(A_DATASET)).data
 
     world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, ClearAuthority.LocalErase)
 
@@ -374,7 +350,7 @@ class RetainedDatasetEraserTest {
   @Test
   fun `another account's open session is left open`() = runTest {
     val world = twoAccounts()
-    world.fixture.controller.open(B_DATASET, DatasetAccess.Linked)
+    world.fixture.controller.open(B_DATASET)
 
     world.eraser.eraseLocal(
         SUBJECT_A,
@@ -470,7 +446,7 @@ class RetainedDatasetEraserTest {
   @Test
   fun `an erase with no record deletes no database and still clears the copies of the account`() =
       runTest {
-        val world = world(RetainedState(listOf(recordB), SUBJECT_B))
+        val world = world(RetainedState(listOf(recordB)))
         bed.writeDatabase(B_DATASET)
         bed.saveCopy(A_DATASET)
         bed.saveCopy(B_DATASET)
@@ -528,7 +504,7 @@ class RetainedDatasetEraserTest {
         val world = twoAccounts()
         saveCopies()
         val marked = recordA.copy(googleErasePending = true)
-        world.fixture.retained.set(RetainedState(listOf(marked, recordB), SUBJECT_A))
+        world.fixture.retained.set(RetainedState(listOf(marked, recordB)))
         val before = bed.snapshot(SUBJECT_A, listOf(A_DATASET, A_FORMER))
 
         assertFailsWith<DataError.ErasePendingException> {
@@ -551,7 +527,7 @@ class RetainedDatasetEraserTest {
         val world = twoAccounts()
         saveCopies()
         world.fixture.retained.set(
-            RetainedState(listOf(recordA.copy(googleErasePending = true), recordB), SUBJECT_A)
+            RetainedState(listOf(recordA.copy(googleErasePending = true), recordB))
         )
         world.gate.hold(SUBJECT_A)
         world.gate.hold(SUBJECT_B)

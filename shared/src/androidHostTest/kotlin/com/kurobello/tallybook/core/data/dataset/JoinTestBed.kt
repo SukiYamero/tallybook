@@ -18,7 +18,6 @@ import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.CuentaRow
 import com.kurobello.tallybook.core.model.sync.DatasetPreferenceRow
@@ -165,7 +164,7 @@ internal class JoinTestBed(
 
   /** Opens the guest, as the app does before offering the join, and seeds it with [rows]. */
   suspend fun guest(rows: List<SyncAggregate>): List<SyncAggregate> {
-    fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    fixture.controller.open(Dataset.Guest)
     harness.seedGuest(rows)
     return harness.guestRows()
   }

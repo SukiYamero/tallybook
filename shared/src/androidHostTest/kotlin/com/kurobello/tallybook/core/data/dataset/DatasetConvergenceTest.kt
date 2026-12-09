@@ -20,7 +20,6 @@ import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.AssociationState
@@ -360,23 +359,6 @@ class DatasetConvergenceTest {
     assertNotNull(bed.convergence.converge(DatasetId.parse("ffffffff-0003")!!).await())
 
     assertEquals(loser, bed.fixture.openDataset())
-    assertEquals(emptyList(), bed.reachedSteps.filter { it in CONVERGE_STEPS })
-  }
-
-  @Test
-  fun `a request while the loser is open signed out does nothing`() = runTest {
-    val bed = bed()
-    bed.winnerOnDrive()
-    val loser = bed.associate(loserRows())
-    bed.publishBase(LOSER_BASE)
-    bed.fixture.controller.ensureOpen(loser, DatasetAccess.SignedOut)
-
-    assertNotNull(bed.convergence.converge(LOWER_ID).await())
-
-    val session = (bed.fixture.controller.active.value as ActiveDataset.Open).session
-    assertEquals(loser, session.dataset)
-    assertEquals(DatasetAccess.SignedOut, session.access)
-    assertEquals(loser, checkNotNull(bed.record).dataset)
     assertEquals(emptyList(), bed.reachedSteps.filter { it in CONVERGE_STEPS })
   }
 

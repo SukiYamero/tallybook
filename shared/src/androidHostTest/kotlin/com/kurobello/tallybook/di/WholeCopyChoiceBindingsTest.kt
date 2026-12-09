@@ -13,7 +13,6 @@ import com.kurobello.tallybook.core.data.sync.choice.ProtectedCopyStore
 import com.kurobello.tallybook.core.data.sync.choice.WholeCopyChoice
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.feature.sync.viewmodel.SessionWholeCopyChoiceGateway
 import kotlin.io.path.createTempDirectory
@@ -86,11 +85,7 @@ class WholeCopyChoiceBindingsTest {
 }
 
 private fun KoinApplication.open(dataset: Dataset): DatasetSession =
-    when (
-        val outcome = runBlocking {
-          koin.get<ActiveDatasetController>().open(dataset, DatasetAccess.Linked)
-        }
-    ) {
+    when (val outcome = runBlocking { koin.get<ActiveDatasetController>().open(dataset) }) {
       is DataOutcome.Success -> outcome.data
       is DataOutcome.Failure -> throw AssertionError("Opening $dataset failed", outcome.error)
     }

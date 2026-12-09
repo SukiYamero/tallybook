@@ -44,7 +44,6 @@ import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
@@ -137,11 +136,7 @@ private val datasetBoundTypes: List<KClass<*>> =
     )
 
 private fun KoinApplication.open(dataset: Dataset): DatasetSession =
-    when (
-        val outcome = runBlocking {
-          koin.get<ActiveDatasetController>().open(dataset, DatasetAccess.Linked)
-        }
-    ) {
+    when (val outcome = runBlocking { koin.get<ActiveDatasetController>().open(dataset) }) {
       is DataOutcome.Success -> outcome.data
       is DataOutcome.Failure -> throw AssertionError("Opening $dataset failed", outcome.error)
     }

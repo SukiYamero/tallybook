@@ -9,7 +9,6 @@ import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -57,9 +56,7 @@ internal class DatasetTransitionsShellHostTest {
           assertEquals(TEST_GOOGLE_DATASET, fixture.openDataset())
           assertEquals(TEST_GOOGLE_DATASET, host.shownDataset)
           assertEquals(
-              TransitionState.Idle(
-                  StartupSelection.OpenGoogle(TEST_GOOGLE_DATASET, DatasetAccess.Linked, false)
-              ),
+              TransitionState.Idle(StartupSelection.OpenGoogle(TEST_GOOGLE_DATASET, false)),
               transitions.state.value,
           )
           assertFalse(states.any { it is TransitionState.Failed })
@@ -80,7 +77,7 @@ internal class DatasetTransitionsShellHostTest {
             fixture.controller.close()
             afterClose = true
             progress.await()
-            fixture.controller.open(TEST_GOOGLE_DATASET, DatasetAccess.Linked)
+            fixture.controller.open(TEST_GOOGLE_DATASET)
           }
       settle()
 

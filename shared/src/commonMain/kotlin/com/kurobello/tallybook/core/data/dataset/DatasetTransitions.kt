@@ -5,7 +5,6 @@ import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.fold
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -94,8 +93,7 @@ class DatasetTransitions(
         combine(
             accountLinks.link.distinctUntilChanged(),
             sources.retained.state.distinctUntilChanged(),
-            sources.localAccess.enabled.distinctUntilChanged(),
-        ) { _, _, _ ->
+        ) { _, _ ->
         }
     merge(changes, reselections.receiveAsFlow()).conflate().collect { applyInForeground() }
   }
@@ -136,13 +134,10 @@ class DatasetTransitions(
     val chosen = select()
     val target = chosen.dataset()
     val session = (datasets.active.value as? ActiveDataset.Open)?.session
-    if (session != null && session.dataset == target && session.access == chosen.access()) {
+    if (session != null && session.dataset == target) {
       runner.settle(chosen)
     } else {
-      val signsOut =
-          session?.dataset is Dataset.Google &&
-              session.access == DatasetAccess.Linked &&
-              (target == Dataset.Guest || target == session.dataset)
+      val signsOut = session?.dataset is Dataset.Google && target == Dataset.Guest
       val kind = if (signsOut) TransitionKind.SignOut else TransitionKind.Switch
       runner.run(kind, { applySelection(known = null) }, { applySelection(known = chosen) })
     }
@@ -151,9 +146,7 @@ class DatasetTransitions(
   private suspend fun applySelection(known: StartupSelection?) {
     val chosen = known ?: select()
     val target = chosen.dataset()
-    datasets
-        .ensureOpen(target, chosen.access())
-        .fold(onSuccess = {}, onFailure = { throw OpenFailure(target, it) })
+    datasets.ensureOpen(target).fold(onSuccess = {}, onFailure = { throw OpenFailure(target, it) })
     runner.settle(chosen)
   }
 
@@ -161,47 +154,14 @@ class DatasetTransitions(
     val link = accountLinks.link.first()
     val store = sources.retained.state.first()
     val signOutPending = sources.retained.signOutPending.first()
-    sources.mirrorLastActive(link, store)
     sources.forgetStaleSignOut(link, signOutPending)
-    // The setting is read only while signed out, so a broken one never blocks a linked device.
-    val localAccess =
-        if (link.accountLink() == AccountLink.Guest) sources.localAccess.enabled.first()
-        else DataOutcome.Success(false)
     val withoutGuestData =
-        selectStartup(link, store, false, localAccess, signOutPending, sources.googleFileExists)
-    val linkedOpen =
-        withoutGuestData is StartupSelection.OpenGoogle &&
-            withoutGuestData.access == DatasetAccess.Linked
-    if (!linkedOpen) return withoutGuestData
+        selectStartup(link, store, false, signOutPending, sources.googleFileExists)
+    if (withoutGuestData !is StartupSelection.OpenGoogle) return withoutGuestData
     // A failed read is already reported by the source and only decides the merge offer, so it
     // never blocks opening the Google dataset.
     val guestHasUserData = sources.guestUserData.hasUserData().fold({ it }, { false })
-    return selectStartup(
-        link,
-        store,
-        guestHasUserData,
-        localAccess,
-        signOutPending,
-        sources.googleFileExists,
-    )
-  }
-}
-
-/**
- * `last` mirrors the linked account: it is that account while it has a record and empty otherwise,
- * so the setting later reopens exactly the account that was active, and an account linked without a
- * dataset never makes a sign-out open another account's data. A failed write is reported by the
- * repository and never delays the open.
- */
-private suspend fun StartupSources.mirrorLastActive(
-    link: DataOutcome<AccountLink>,
-    store: DataOutcome<RetainedState>,
-) {
-  val subject = (link.accountLink() as? AccountLink.Google)?.account?.subject
-  val state = (store as? DataOutcome.Success)?.data
-  if (subject != null && state != null) {
-    val mirrored = subject.takeIf { state.recordOf(it) != null }
-    if (state.lastActive != mirrored) retained.setLastActive(mirrored)
+    return selectStartup(link, store, guestHasUserData, signOutPending, sources.googleFileExists)
   }
 }
 
@@ -244,12 +204,4 @@ private fun StartupSelection.dataset(): Dataset =
       is StartupSelection.OpenGuest,
       is StartupSelection.ErasePending,
       is StartupSelection.GuestWithError -> Dataset.Guest
-    }
-
-private fun StartupSelection.access(): DatasetAccess =
-    when (this) {
-      is StartupSelection.OpenGoogle -> access
-      is StartupSelection.OpenGuest,
-      is StartupSelection.ErasePending,
-      is StartupSelection.GuestWithError -> DatasetAccess.Linked
     }
