@@ -111,5 +111,7 @@ internal fun SyncCheckpoint.label(): String =
       SyncCheckpoint.AfterAcknowledge -> "after_acknowledge"
       SyncCheckpoint.AfterStagedDelete -> "after_staged_delete"
       SyncCheckpoint.AfterCleanupDelete -> "after_cleanup_delete"
+      SyncCheckpoint.AfterApplyFetch -> "after_apply_fetch"
+      SyncCheckpoint.AfterApply -> "after_apply"
       is SyncCheckpoint.AssociationStep -> "association_step_$step"
     }

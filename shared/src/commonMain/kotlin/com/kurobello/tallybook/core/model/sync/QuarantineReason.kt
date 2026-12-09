@@ -5,4 +5,16 @@ enum class QuarantineReason(val code: String) {
   DigestMismatch("digest_mismatch"),
   DecodeFailed("decode_failed"),
   UnreadableProperties("unreadable_properties"),
+
+  /** A stamp beyond [StampBound.RECEIVE_TOLERANCE]; the listing step releases it once it is due. */
+  FutureStamp("future_stamp"),
+
+  /** A file stamped for another owner's account. */
+  WrongOwner("wrong_owner"),
+
+  /**
+   * A file the person chose to leave out: unlike every other reason it never blocks a compaction or
+   * raises a choice.
+   */
+  Declined("declined"),
 }

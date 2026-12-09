@@ -163,7 +163,9 @@ class SyncLocalStore(
    * Runs in two steps: a read of those rows, then [resetClock] with the highest stamp of every row
    * that stays (suspending, so it cannot run inside a transaction), then one write transaction that
    * rereads the rows and restamps them. Nothing is reset when no row is ahead, and a failure in
-   * between leaves the rows as they were for the next run.
+   * between leaves the rows as they were for the next run. When that highest stamp (a received row
+   * ahead of the limit) is itself above [limitMillis], it returns 0 and changes nothing: the
+   * publisher holds the rows back until Google's time passes it, and a later run restamps them.
    *
    * Rows whose stamp is staged for upload, and, once the dataset has a verified base, rows that are
    * not in the outbox, may already have left the device: finding one fails with a
@@ -187,6 +189,9 @@ class SyncLocalStore(
             scan.published.isNotEmpty() ->
                 DataOutcome.Failure(DataError.Local(FutureStampViolation(scan.published.keys)))
             scan.unpublished.isEmpty() -> DataOutcome.Success(0)
+            // A restamp lands above the floor, so it would be above the limit again and the next
+            // run would rewrite the same rows; the publisher holds them back until the time passes.
+            scan.floor.isAheadOf(limitMillis) -> DataOutcome.Success(0)
             else -> {
               resetClock(scan.floor)
               inTransaction { database.restampAhead(stateStore, clock, owner, limitMillis) }
@@ -300,6 +305,9 @@ private fun TallybookDatabase.restampAhead(
       .onEach { upsertRaw(it.restamped(clock.next())) }
       .size
 }
+
+private fun ChangeStamp?.isAheadOf(limitMillis: Long): Boolean =
+    this != null && epochMillis > limitMillis
 
 private fun ChangeStamp.isFrom(node: String): Boolean =
     this != ChangeStamp.SEED && value.takeLast(NODE_LENGTH) == node

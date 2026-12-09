@@ -3,6 +3,8 @@ package com.kurobello.tallybook.core.reporting
 import android.database.sqlite.SQLiteConstraintException
 import com.kurobello.tallybook.core.model.sync.SyncCountKey
 import com.kurobello.tallybook.core.model.sync.SyncEventKey
+import com.kurobello.tallybook.core.model.sync.SyncReasonCode
+import com.kurobello.tallybook.core.model.sync.SyncStep
 import io.sentry.Breadcrumb
 import io.sentry.JsonSerializer
 import io.sentry.SentryEvent
@@ -111,6 +113,26 @@ class ReportScrubTest {
     allowed.forEach(event::setTag)
 
     assertEquals(allowed, ReportScrub.scrub(event).tags)
+  }
+
+  @Test
+  fun `the stage 3 reason codes, step and counts survive on a sync event`() {
+    val event = syncEvent(SyncEventKey.FILE_UNREADABLE.key)
+    val allowed =
+        mapOf(
+            "reason" to SyncReasonCode.FUTURE_STAMP.code,
+            "step" to SyncStep.APPLY.code,
+            "count.applied" to "5",
+            "count.quarantined" to "2",
+            "count.repaired" to "1",
+        )
+    allowed.forEach(event::setTag)
+
+    assertEquals(allowed, ReportScrub.scrub(event).tags)
+
+    val owner = syncEvent(SyncEventKey.FILE_UNREADABLE.key)
+    owner.setTag("reason", SyncReasonCode.WRONG_OWNER.code)
+    assertEquals(mapOf("reason" to "wrong_owner"), ReportScrub.scrub(owner).tags)
   }
 
   @Test

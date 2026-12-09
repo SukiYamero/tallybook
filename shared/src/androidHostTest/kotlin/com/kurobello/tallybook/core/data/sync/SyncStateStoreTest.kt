@@ -396,6 +396,82 @@ class SyncStateStoreTest {
   }
 
   @Test
+  fun `a future-stamp quarantine round trips its recorded maximum as a number`() =
+      withSyncDatabase { db ->
+        val store = db.store
+        runBlocking {
+          store.create(owner, AssociationState.Ready)
+
+          store.quarantine("late", QuarantineReason.FutureStamp, maxStampMillis = 1_900_000_000_123)
+          store.quarantine("bad", QuarantineReason.DigestMismatch)
+
+          assertEquals(
+              mapOf(
+                  "late" to QuarantineReason.FutureStamp,
+                  "bad" to QuarantineReason.DigestMismatch,
+              ),
+              store.readTransaction { quarantined() },
+          )
+          assertEquals(
+              mapOf("late" to 1_900_000_000_123),
+              store.readTransaction { quarantinedStamps() },
+          )
+          assertEquals(
+              "future_stamp@1900000000123",
+              db.database.syncQueries
+                  .selectQuarantine()
+                  .executeAsList()
+                  .first { it.file_id == "late" }
+                  .reason,
+          )
+        }
+      }
+
+  @Test
+  fun `only a future-stamp quarantine takes a maximum and it must have one`() =
+      withSyncDatabase { db ->
+        val store = db.store
+        runBlocking {
+          store.create(owner, AssociationState.Ready)
+
+          assertFailsWith<IllegalArgumentException> {
+            store.quarantine("late", QuarantineReason.FutureStamp)
+          }
+          assertFailsWith<IllegalArgumentException> {
+            store.quarantine("bad", QuarantineReason.DecodeFailed, maxStampMillis = 5)
+          }
+          assertEquals(emptyMap(), store.readTransaction { quarantined() })
+        }
+      }
+
+  @Test
+  fun `releasing future stamps frees only the entries at or below the limit`() =
+      withSyncDatabase { db ->
+        val store = db.store
+        runBlocking {
+          store.create(owner, AssociationState.Ready)
+          store.quarantine("below", QuarantineReason.FutureStamp, maxStampMillis = 1_000)
+          store.quarantine("at", QuarantineReason.FutureStamp, maxStampMillis = 2_000)
+          store.quarantine("above", QuarantineReason.FutureStamp, maxStampMillis = 2_001)
+          QuarantineReason.entries
+              .filter { it != QuarantineReason.FutureStamp }
+              .forEach { store.quarantine("other-${it.code}", it) }
+
+          assertEquals(2, store.releaseFutureStamps(limitMillis = 2_000))
+
+          assertEquals(
+              setOf("above") +
+                  QuarantineReason.entries
+                      .filter { it != QuarantineReason.FutureStamp }
+                      .map { "other-${it.code}" },
+              store.readTransaction { quarantined() }.keys,
+          )
+          assertEquals(0, store.releaseFutureStamps(limitMillis = 2_000))
+          assertEquals(1, store.releaseFutureStamps(limitMillis = Long.MAX_VALUE))
+        }
+      }
+
+  @Test
   fun `a base size alert only rises and reports the crossing`() = withSyncDatabase { db ->
     val store = db.store
     runBlocking {

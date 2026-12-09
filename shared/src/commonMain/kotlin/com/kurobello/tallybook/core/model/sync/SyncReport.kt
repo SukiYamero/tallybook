@@ -32,6 +32,8 @@ enum class SyncReasonCode(val code: String) {
   DOWNLOAD_DIGEST("download_digest"),
   DIGEST_MISMATCH("digest_mismatch"),
   DOWNLOAD_MISSING("download_missing"),
+  FUTURE_STAMP("future_stamp"),
+  WRONG_OWNER("wrong_owner"),
   DECODE_FAILED("decode_failed"),
   OUTBOX_CHANGED("outbox_changed"),
   VERIFY_FAILED("verify_failed"),
@@ -53,6 +55,7 @@ enum class SyncStep(val code: String) {
   VERIFY("verify"),
   COMPACT("compact"),
   CLEANUP("cleanup"),
+  APPLY("apply"),
 }
 
 /** What a count measures; its tag key is `count.<code>`. */
@@ -62,6 +65,9 @@ enum class SyncCountKey(val code: String) {
   DELETED("deleted"),
   PENDING("pending"),
   FAILURE_STREAK("failure_streak"),
+  APPLIED("applied"),
+  QUARANTINED("quarantined"),
+  REPAIRED("repaired"),
 }
 
 private const val KIB_256 = 256L * 1024
@@ -219,6 +225,23 @@ sealed interface SyncBreadcrumb {
   data class Cleanup(val deleted: Int, val pending: Int) : SyncBreadcrumb {
     override fun message() =
         "sync:cleanup:deleted=${deleted.boundedCount()}:pending=${pending.boundedCount()}"
+  }
+
+  data class Apply(val files: Int) : SyncBreadcrumb {
+    override fun message() = "sync:apply:files=${files.boundedCount()}"
+  }
+
+  data class ApplyDone(val applied: Int, val repaired: Int) : SyncBreadcrumb {
+    override fun message() =
+        "sync:apply.done:applied=${applied.boundedCount()}:repaired=${repaired.boundedCount()}"
+  }
+
+  data object Join : SyncBreadcrumb {
+    override fun message() = "sync:join"
+  }
+
+  data object Converge : SyncBreadcrumb {
+    override fun message() = "sync:converge"
   }
 
   data class Pause(val reason: SyncPause) : SyncBreadcrumb {

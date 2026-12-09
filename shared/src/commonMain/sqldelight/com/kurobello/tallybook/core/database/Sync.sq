@@ -395,3 +395,7 @@ selectQuarantine:
 SELECT file_id, reason
 FROM sync_quarantine
 ORDER BY file_id;
+
+deleteQuarantine:
+DELETE FROM sync_quarantine
+WHERE file_id = ?;
