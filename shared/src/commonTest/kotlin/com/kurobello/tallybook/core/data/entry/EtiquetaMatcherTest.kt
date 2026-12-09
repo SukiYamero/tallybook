@@ -46,10 +46,10 @@ class EtiquetaMatcherTest {
   }
 
   @Test
-  fun tagsSharingAnExactNameAreBothReturned() {
+  fun tagsSharingAnExactNameReturnOnlyTheLowestId() {
     val twins = listOf(etiqueta("b", "Viaje"), etiqueta("a", "Viaje"))
 
-    assertEquals(listOf("b", "a"), matcher.match("hotel viaje 200 mil", twins))
+    assertEquals(listOf("a"), matcher.match("hotel viaje 200 mil", twins))
   }
 
   private fun etiqueta(id: String, nombre: String) =

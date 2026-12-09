@@ -68,8 +68,8 @@ No device-visible change in a single-device dataset.
   fixed. Other collection reads over names (`associateBy(Cuenta::id)`, `Categoria::id`, `Etiqueta::id`,
   `categoriasById`) are keyed by id. `CuentaMatcher` returns every same-named account for one span;
   `resolveSentenceCuenta` leaves a same-name same-currency pair undecided and offers both ids
-  (nothing throws, the person picks). `EtiquetaMatcher` returns both ids of two same-named tags;
-  left unchanged.
+  (nothing throws, the person picks). `EtiquetaMatcher` returns only the lowest id of
+  same-named tags, so the person does not see duplicate chips.
 - Tests: `DuplicateToleranceTest` (file-backed, rows inserted through the raw writers; five of its
   six tests fail without the fix) and duplicate cases in `CuentaMatcherTest`, `EtiquetaMatcherTest` and
   `SentenceSelectionTest`.

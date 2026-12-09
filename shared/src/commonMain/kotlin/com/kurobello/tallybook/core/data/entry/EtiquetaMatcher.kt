@@ -13,7 +13,11 @@ internal class EtiquetaMatcher {
   fun match(text: String, etiquetas: List<Etiqueta>): List<String> {
     val words = searchWords(text)
     if (words.isEmpty()) return emptyList()
+    // A merge can leave two tags with one name: they are one tag to the person, so only the lowest
+    // id (the one every device picks) is attached.
     return etiquetas
+        .sortedBy(Etiqueta::id)
+        .distinctBy { nameWords(it.nombre) }
         .mapNotNull { etiqueta ->
           words.startsOf(nameWords(etiqueta.nombre)).firstOrNull()?.let { it to etiqueta.id }
         }
