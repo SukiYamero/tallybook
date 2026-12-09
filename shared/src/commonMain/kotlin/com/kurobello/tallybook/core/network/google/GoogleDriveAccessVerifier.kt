@@ -8,22 +8,11 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
-import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.request.bearerAuth
-import io.ktor.client.request.prepareRequest
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
-import io.ktor.http.isSuccess
-import io.ktor.utils.io.readBuffer
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlinx.io.IOException
-import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
@@ -31,7 +20,6 @@ import kotlinx.serialization.json.Json
 
 internal const val DRIVE_CHECK_CONTENT =
     "{\"tallybookAccessCheck\":1,\"containsFinancialData\":false}"
-private const val GOOGLE_API_ORIGIN = "https://www.googleapis.com"
 private const val MAX_RESPONSE_BYTES = 16_384L
 private const val REQUEST_TIMEOUT_MILLIS = 15_000L
 private const val CONNECTION_TIMEOUT_MILLIS = 10_000L
@@ -58,8 +46,9 @@ internal fun createGoogleHttpClient(engine: HttpClientEngine): HttpClient =
  * remembered per account and retried before that account's next check, so a stray file is deleted
  * without blocking other accounts.
  */
-class GoogleDriveAccessVerifier internal constructor(private val client: HttpClient) :
+class GoogleDriveAccessVerifier internal constructor(client: HttpClient) :
     DriveAccessVerifier, AutoCloseable {
+  private val transport = GoogleApiTransport(client)
   private val pending = mutableMapOf<String, PendingCheck>()
 
   override suspend fun verify(
@@ -74,37 +63,31 @@ class GoogleDriveAccessVerifier internal constructor(private val client: HttpCli
           else -> null
         }
     if (grantError != null) return GoogleAccessResult.Failure(grantError)
-    val token = grant.accessToken
     return try {
-      verifySubject(account, token)
-      reconcilePending(account, token) ?: performCheck(account, token)
+      verifySubject(account, grant)
+      reconcilePending(account, grant) ?: performCheck(account, grant)
     } catch (failure: DriveCheckException) {
       GoogleAccessResult.Failure(failure.error)
     } catch (_: SerializationException) {
       GoogleAccessResult.Failure(GoogleAccessError.InvalidResponse)
-    } catch (_: HttpRequestTimeoutException) {
-      GoogleAccessResult.Failure(GoogleAccessError.Network)
-    } catch (_: IOException) {
-      GoogleAccessResult.Failure(GoogleAccessError.Network)
     }
   }
 
   private suspend fun reconcilePending(
       account: GoogleAccount,
-      token: String,
+      grant: DriveAccessGrant,
   ): GoogleAccessResult.Failure? {
     val unfinished = pending[account.subject] ?: return null
     // A 404 for an unconfirmed upload means it never landed, so there is nothing left to delete.
-    val exists = unfinished.confirmedCreated || confirmCreated(token, unfinished.fileId)
-    val cleaned = !exists || deleteFile(token, unfinished.fileId)
+    val exists = unfinished.confirmedCreated || confirmCreated(grant, unfinished.fileId)
+    val cleaned = !exists || deleteFile(grant, unfinished.fileId)
     if (cleaned) pending.remove(account.subject)
     return if (cleaned) null else GoogleAccessResult.Failure(GoogleAccessError.CleanupPending)
   }
 
-  private suspend fun verifySubject(account: GoogleAccount, token: String) {
-    val response = request(HttpMethod.Get, "/oauth2/v3/userinfo", token)
-    response.requireSuccess()
-    val identity = driveJson.decodeFromString<GoogleUserInfo>(response.body)
+  private suspend fun verifySubject(account: GoogleAccount, grant: DriveAccessGrant) {
+    val response = request(HttpMethod.Get, "/oauth2/v3/userinfo", grant).orThrow()
+    val identity = driveJson.decodeFromString<GoogleUserInfo>(response)
     if (identity.sub.isBlank()) throw DriveCheckException(GoogleAccessError.InvalidResponse)
     if (identity.sub != account.subject) {
       throw DriveCheckException(GoogleAccessError.IdentityMismatch)
@@ -113,10 +96,10 @@ class GoogleDriveAccessVerifier internal constructor(private val client: HttpCli
 
   private suspend fun performCheck(
       account: GoogleAccount,
-      token: String,
+      grant: DriveAccessGrant,
   ): GoogleAccessResult<Unit> {
     val subject = account.subject
-    val fileId = generateId(token)
+    val fileId = generateId(grant)
     pending[subject] = PendingCheck(fileId)
     var created = false
     var cleanupAttempted = false
@@ -124,30 +107,29 @@ class GoogleDriveAccessVerifier internal constructor(private val client: HttpCli
       val upload =
           request(
               HttpMethod.Post,
-              "/upload/drive/v3/files?uploadType=multipart&fields=id",
-              token,
+              "/upload/drive/v3/files",
+              grant,
+              mapOf("uploadType" to "multipart", "fields" to "id"),
               multipart(fileId),
           )
-      if (
-          upload.status == HttpStatusCode.Unauthorized || upload.status == HttpStatusCode.Forbidden
-      ) {
+      if (upload is GoogleApiResult.Failure && upload.error in definitiveRejections) {
         pending.remove(subject)
       }
-      // 409 means the generated ID already exists; the download below checks it holds our bytes.
-      if (upload.status != HttpStatusCode.Conflict) {
-        upload.requireSuccess()
-        val result = driveJson.decodeFromString<CreatedFile>(upload.body)
+      // Conflict means the generated ID already exists; the download below checks it holds our
+      // bytes.
+      if (upload !is GoogleApiResult.Failure || upload.error != GoogleApiError.Conflict) {
+        val result = driveJson.decodeFromString<CreatedFile>(upload.orThrow())
         if (result.id != fileId) throw DriveCheckException(GoogleAccessError.InvalidResponse)
       }
       created = true
       pending[subject] = PendingCheck(fileId, confirmedCreated = true)
-      val downloaded = request(HttpMethod.Get, "/drive/v3/files/$fileId?alt=media", token)
-      downloaded.requireSuccess()
-      if (downloaded.body != DRIVE_CHECK_CONTENT) {
+      val downloaded =
+          request(HttpMethod.Get, "/drive/v3/files/$fileId", grant, mapOf("alt" to "media"))
+      if (downloaded.orThrow() != DRIVE_CHECK_CONTENT) {
         throw DriveCheckException(GoogleAccessError.InvalidResponse)
       }
       cleanupAttempted = true
-      if (!deleteFile(token, fileId)) {
+      if (!deleteFile(grant, fileId)) {
         GoogleAccessResult.Failure(GoogleAccessError.CleanupPending)
       } else {
         pending.remove(subject)
@@ -155,20 +137,20 @@ class GoogleDriveAccessVerifier internal constructor(private val client: HttpCli
       }
     } finally {
       if (created && !cleanupAttempted && subject in pending) {
-        withContext(NonCancellable) { if (deleteFile(token, fileId)) pending.remove(subject) }
+        withContext(NonCancellable) { if (deleteFile(grant, fileId)) pending.remove(subject) }
       }
     }
   }
 
-  private suspend fun generateId(token: String): String {
+  private suspend fun generateId(grant: DriveAccessGrant): String {
     val response =
         request(
             HttpMethod.Get,
-            "/drive/v3/files/generateIds?space=appDataFolder&count=1&type=files",
-            token,
+            "/drive/v3/files/generateIds",
+            grant,
+            mapOf("space" to "appDataFolder", "count" to "1", "type" to "files"),
         )
-    response.requireSuccess()
-    val generated = driveJson.decodeFromString<GeneratedIds>(response.body)
+    val generated = driveJson.decodeFromString<GeneratedIds>(response.orThrow())
     val id = generated.ids.singleOrNull()
     if (generated.space != "appDataFolder" || id == null || !driveIdPattern.matches(id)) {
       throw DriveCheckException(GoogleAccessError.InvalidResponse)
@@ -176,73 +158,67 @@ class GoogleDriveAccessVerifier internal constructor(private val client: HttpCli
     return id
   }
 
-  private suspend fun confirmCreated(token: String, fileId: String): Boolean {
-    val response = request(HttpMethod.Get, "/drive/v3/files/$fileId?fields=id", token)
-    if (response.status == HttpStatusCode.NotFound) return false
-    response.requireSuccess()
-    return driveJson.decodeFromString<CreatedFile>(response.body).id == fileId
+  private suspend fun confirmCreated(grant: DriveAccessGrant, fileId: String): Boolean {
+    val response =
+        request(HttpMethod.Get, "/drive/v3/files/$fileId", grant, mapOf("fields" to "id"))
+    if (response is GoogleApiResult.Failure && response.error == GoogleApiError.NotFound) {
+      return false
+    }
+    return driveJson.decodeFromString<CreatedFile>(response.orThrow()).id == fileId
   }
 
-  private suspend fun deleteFile(token: String, fileId: String): Boolean =
-      try {
-        val response = request(HttpMethod.Delete, "/drive/v3/files/$fileId", token)
-        response.status == HttpStatusCode.NoContent || response.status == HttpStatusCode.NotFound
-      } catch (_: HttpRequestTimeoutException) {
-        false
-      } catch (_: IOException) {
-        false
+  private suspend fun deleteFile(grant: DriveAccessGrant, fileId: String): Boolean =
+      when (val response = request(HttpMethod.Delete, "/drive/v3/files/$fileId", grant)) {
+        is GoogleApiResult.Success -> true
+        is GoogleApiResult.Failure -> response.error == GoogleApiError.NotFound
       }
 
   private suspend fun request(
       method: HttpMethod,
       path: String,
-      token: String,
-      body: String? = null,
-  ): DriveResponse =
-      client
-          .prepareRequest("$GOOGLE_API_ORIGIN$path") {
-            this.method = method
-            bearerAuth(token)
-            if (body != null) {
-              contentType(ContentType.parse("multipart/related; boundary=tallybook_access_check"))
-              setBody(body)
-            }
-          }
-          .execute { response ->
-            val bytes = response.bodyAsChannel().readBuffer(MAX_RESPONSE_BYTES + 1).readByteArray()
-            if (bytes.size > MAX_RESPONSE_BYTES)
-                throw DriveCheckException(GoogleAccessError.InvalidResponse)
-            DriveResponse(response.status, bytes.decodeToString())
-          }
+      grant: DriveAccessGrant,
+      query: Map<String, String> = emptyMap(),
+      body: GoogleApiBody? = null,
+  ): GoogleApiResult<ByteArray> =
+      transport.call(grant, GoogleApiRequest(method, path, MAX_RESPONSE_BYTES, query, body))
 
   override fun close() {
-    client.close()
+    transport.close()
   }
 }
 
-private fun multipart(fileId: String): String {
+private fun multipart(fileId: String): GoogleApiBody {
   val metadata =
       driveJson.encodeToString(CheckFileMetadata(fileId, "tallybook-access-check-$fileId.json"))
-  return "--tallybook_access_check\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n" +
-      "--tallybook_access_check\r\nContent-Type: application/json\r\n\r\n$DRIVE_CHECK_CONTENT\r\n" +
-      "--tallybook_access_check--\r\n"
+  return GoogleApiBody.Text(
+      ContentType.parse("multipart/related; boundary=tallybook_access_check"),
+      "--tallybook_access_check\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$metadata\r\n" +
+          "--tallybook_access_check\r\nContent-Type: application/json\r\n\r\n$DRIVE_CHECK_CONTENT\r\n" +
+          "--tallybook_access_check--\r\n",
+  )
 }
 
 private data class PendingCheck(val fileId: String, val confirmedCreated: Boolean = false)
 
-private data class DriveResponse(val status: HttpStatusCode, val body: String) {
-  fun requireSuccess() {
-    if (status.isSuccess()) return
-    val error =
-        when (status) {
-          HttpStatusCode.Unauthorized -> GoogleAccessError.Unauthorized
-          HttpStatusCode.Forbidden -> GoogleAccessError.PermissionDenied
-          HttpStatusCode.TooManyRequests -> GoogleAccessError.RateLimited
-          else -> GoogleAccessError.RemoteFailure
-        }
-    throw DriveCheckException(error)
-  }
-}
+private val definitiveRejections =
+    setOf(GoogleApiError.Unauthorized, GoogleApiError.PermissionDenied, GoogleApiError.StorageFull)
+
+private val accessErrors =
+    mapOf(
+        GoogleApiError.Unauthorized to GoogleAccessError.Unauthorized,
+        GoogleApiError.PermissionDenied to GoogleAccessError.PermissionDenied,
+        GoogleApiError.StorageFull to GoogleAccessError.PermissionDenied,
+        GoogleApiError.RateLimited to GoogleAccessError.RateLimited,
+        GoogleApiError.InvalidResponse to GoogleAccessError.InvalidResponse,
+        GoogleApiError.Network to GoogleAccessError.Network,
+    )
+
+private fun GoogleApiResult<ByteArray>.orThrow(): String =
+    when (this) {
+      is GoogleApiResult.Success -> value.decodeToString()
+      is GoogleApiResult.Failure ->
+          throw DriveCheckException(accessErrors[error] ?: GoogleAccessError.RemoteFailure)
+    }
 
 private class DriveCheckException(val error: GoogleAccessError) : Exception()
 
