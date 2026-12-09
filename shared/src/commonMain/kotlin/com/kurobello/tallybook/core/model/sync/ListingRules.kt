@@ -2,7 +2,7 @@ package com.kurobello.tallybook.core.model.sync
 
 private fun SyncFile.requiresNewerApp(maxFormatVersion: Int): Boolean =
     when (this) {
-      is SyncFile.Unrecognized -> true
+      is SyncFile.Unrecognized -> kindValue != ACCESS_CHECK_KIND
       is SyncFile.Recognized -> formatVersion > maxFormatVersion
       is SyncFile.Unreadable -> false
     }

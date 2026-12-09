@@ -8,6 +8,12 @@ import com.kurobello.tallybook.core.model.dataset.DatasetId
 /** Bumped by any change to the file layout or to the synced data an older app would drop. */
 const val SYNC_FILE_FORMAT_VERSION = 1
 
+/**
+ * The `tallybookKind` of the short-lived file the Drive access check writes. It is Tallybook's own,
+ * so listing it is not a sign of a newer app.
+ */
+const val ACCESS_CHECK_KIND = "access-check"
+
 /** What the listing of `appDataFolder` knows about one Tallybook file, from its `appProperties`. */
 sealed interface SyncFile {
   val fileId: String

@@ -6,6 +6,7 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
+import com.kurobello.tallybook.core.model.sync.ACCESS_CHECK_KIND
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
@@ -220,5 +221,5 @@ private data class CheckFileMetadata(
     val id: String,
     val name: String,
     val parents: List<String> = listOf("appDataFolder"),
-    val appProperties: Map<String, String> = mapOf("tallybookKind" to "access-check"),
+    val appProperties: Map<String, String> = mapOf("tallybookKind" to ACCESS_CHECK_KIND),
 )

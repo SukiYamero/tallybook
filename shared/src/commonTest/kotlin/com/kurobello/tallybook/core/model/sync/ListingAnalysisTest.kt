@@ -82,6 +82,54 @@ class ListingAnalysisTest {
   }
 
   @Test
+  fun anAccessCheckFileNeverRequiresAnUpdate() {
+    val own = listOf(base("b1"), change("c1"))
+    val withCheck = own + SyncFile.Unrecognized("check", ACCESS_CHECK_KIND, null)
+    val applied = setOf("b1", "c1")
+
+    assertEquals(
+        analyze(input(own, applied = applied)),
+        analyze(input(withCheck, applied = applied)),
+    )
+    assertIs<ListingDecision.Ready>(analyze(input(withCheck, applied = applied)))
+  }
+
+  @Test
+  fun anAccessCheckFileNeverEntersACompactionPlan() {
+    val files =
+        listOf(base("b1"), change("c1"), SyncFile.Unrecognized("check", ACCESS_CHECK_KIND, null))
+    val ready = ready(input(files, applied = setOf("b1", "c1")))
+
+    val plan = checkNotNull(plan(ready))
+
+    assertEquals(listOf("b1", "c1"), plan.manifest)
+    assertEquals(listOf("c1"), plan.cleanup)
+    assertFalse("check" in plan.manifest + plan.download + plan.supersedes + plan.cleanup)
+  }
+
+  @Test
+  fun anUnknownKindStillRequiresAnUpdateNextToAnAccessCheckFile() {
+    val files =
+        listOf(
+            SyncFile.Unrecognized("check", ACCESS_CHECK_KIND, null),
+            SyncFile.Unrecognized("u1", "future-kind", null),
+        )
+
+    assertEquals(ListingDecision.UpdateRequired(listOf("u1")), analyze(input(files)))
+  }
+
+  @Test
+  fun aNewerFormatOfAKnownKindStillRequiresAnUpdateNextToAnAccessCheckFile() {
+    val files =
+        listOf(
+            SyncFile.Unrecognized("check", ACCESS_CHECK_KIND, null),
+            SyncFile.Unrecognized("n1", SyncFileKind.Base.wireName, 2),
+        )
+
+    assertEquals(ListingDecision.UpdateRequired(listOf("n1")), analyze(input(files)))
+  }
+
+  @Test
   fun aNewerFormatOfAnyDatasetRequiresAnUpdate() {
     val newer = recognized("n1", SyncFileKind.Change, other, formatVersion = 2)
     val ownNewer = recognized("n2", SyncFileKind.Base, formatVersion = 3)

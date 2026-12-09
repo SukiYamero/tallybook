@@ -6,6 +6,7 @@ import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.sync.ACCESS_CHECK_KIND
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.CompactionPlan
 import com.kurobello.tallybook.core.model.sync.Digests
@@ -248,6 +249,20 @@ class SyncCycleTest {
 
     assertEquals(SyncStatus.UpdateRequired, h.run())
     assertNoWrites(h)
+  }
+
+  @Test
+  fun `a listed access check file does not pause the cycle`() = withCycle { h ->
+    h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+    h.audited.listedOnly += SyncFile.Unrecognized("check-file", ACCESS_CHECK_KIND, null)
+
+    val status = h.run()
+
+    assertIs<SyncStatus.UpToDate>(status, status.toString())
+    assertNull(h.stateStore.read()?.pause)
+    assertEquals(listOf(SyncFileKind.Base), h.audited.createdKinds())
+    assertEquals(0, h.audited.count("delete"), "delete")
+    assertTrue(h.telemetry.events.none { it.key == SyncEventKey.NEWER_FORMAT })
   }
 
   @Test
