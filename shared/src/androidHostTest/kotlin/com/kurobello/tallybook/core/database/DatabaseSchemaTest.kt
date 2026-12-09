@@ -387,6 +387,61 @@ class DatabaseSchemaTest {
       }
 
   @Test
+  fun `migration from schema 14 adds the sync tables and outbox triggers without enqueuing existing rows`() =
+      withSnapshot(version = 14) { driver ->
+        val stamp = "1788251400500-0000-0000000000000001"
+        driver.execute(
+            null,
+            "INSERT INTO presupuesto(id, categoria_id, moneda, monto_minor, created_at, " +
+                "updated_at) VALUES ('p1', 'cat_comida', 'COP', 5000, '2026-01-01T00:00:00Z', " +
+                "'$stamp')",
+            0,
+        )
+        driver.execute(
+            null,
+            "INSERT INTO dataset_preference(id, moneda_principal, updated_at) " +
+                "VALUES (1, 'COP', '$stamp')",
+            0,
+        )
+
+        TallybookDatabase.Schema.migrate(
+            driver,
+            oldVersion = 14,
+            newVersion = TallybookDatabase.Schema.version,
+        )
+
+        assertEquals(listOf("p1"), driver.queryStrings("SELECT id FROM presupuesto"))
+        assertEquals(
+            listOf("1 COP $stamp"),
+            driver.queryStrings(
+                "SELECT id || ' ' || moneda_principal || ' ' || updated_at FROM dataset_preference"
+            ),
+        )
+        assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM sync_outbox"))
+        assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM sync_state"))
+        assertEquals(freshSchema(), driver.schemaObjects())
+
+        driver.execute(null, "UPDATE presupuesto SET updated_at = '$stamp' WHERE id = 'p1'", 0)
+        assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM sync_outbox"))
+        driver.execute(
+            null,
+            "UPDATE presupuesto SET updated_at = '1788251400500-0001-0000000000000001' " +
+                "WHERE id = 'p1'",
+            0,
+        )
+        driver.execute(
+            null,
+            "UPDATE dataset_preference SET moneda_principal = 'USD', " +
+                "updated_at = '1788251400500-0001-0000000000000001'",
+            0,
+        )
+        assertEquals(
+            listOf("dataset_preference 1", "presupuesto p1"),
+            driver.queryStrings("SELECT table_name || ' ' || row_id FROM sync_outbox ORDER BY 1"),
+        )
+      }
+
+  @Test
   fun `fresh schema rejects invalid cuenta and transferencia rows`() {
     JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
       TallybookDatabase.Schema.create(driver)
@@ -942,6 +997,14 @@ class DatabaseSchemaTest {
                 "presupuesto",
                 "recurrencia",
                 "recurrencia_etiqueta",
+                "sync_applied_file",
+                "sync_base_manifest",
+                "sync_cleanup",
+                "sync_outbox",
+                "sync_quarantine",
+                "sync_staged",
+                "sync_staged_plan",
+                "sync_state",
                 "transferencia",
             ),
             driver.queryStrings(

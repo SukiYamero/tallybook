@@ -1,0 +1,46 @@
+package com.kurobello.tallybook.core.model.sync
+
+import kotlin.time.Instant
+import kotlinx.serialization.Serializable
+
+/** Whether the dataset's data has been fully moved in; only `Ready` datasets may publish. */
+enum class AssociationState(val code: String) {
+  Building("building"),
+  Ready("ready"),
+}
+
+enum class CompactionPhase(val code: String) {
+  None("none"),
+  Uploading("uploading"),
+  Cleaning("cleaning"),
+}
+
+/** What the association moved, kept so the UI can show it after a restart. */
+@Serializable
+data class AssociationCounts(val movimientos: Int, val cuentas: Int, val categorias: Int)
+
+/** The file this device created or is about to create on Drive, with the digests it staged. */
+data class StagedFile(val fileId: String, val kind: SyncFileKind, val digests: Digests)
+
+/** [streak] counts consecutive failures with the same [reason]. */
+data class SyncFailure(val reason: String, val streak: Int)
+
+/** The single `sync_state` row of a dataset; an absent row means the dataset has no association. */
+data class SyncState(
+    val ownerSubject: String,
+    val association: AssociationState,
+    val associationCounts: AssociationCounts?,
+    val verifiedBaseFileId: String?,
+    val lastKnownBases: List<String>,
+    val missingStreak: Int,
+    val staged: StagedFile?,
+    val pause: SyncPause?,
+    val pauseDetail: String?,
+    val lastPublishAt: Instant?,
+    val compactionPhase: CompactionPhase,
+    val baseSizeAlert: Int,
+    val failure: SyncFailure?,
+) {
+  // The subject identifies a person and must not reach logs through the data-class default.
+  override fun toString(): String = "SyncState(association=$association, pause=$pause)"
+}
