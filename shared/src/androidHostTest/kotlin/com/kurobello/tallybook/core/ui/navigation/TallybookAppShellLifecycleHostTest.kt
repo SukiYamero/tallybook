@@ -461,7 +461,6 @@ private class ShellHarness(
               Statistics,
               Profile,
               UiCatalog,
-              DriveProbe,
               Categories,
               Tags,
               GoogleLink,

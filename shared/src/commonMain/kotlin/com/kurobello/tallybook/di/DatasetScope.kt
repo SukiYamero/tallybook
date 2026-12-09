@@ -13,7 +13,6 @@ import com.kurobello.tallybook.feature.accounts.viewmodel.QuickCuentaViewModel
 import com.kurobello.tallybook.feature.budgets.viewmodel.BudgetsViewModel
 import com.kurobello.tallybook.feature.categories.viewmodel.CategoriesViewModel
 import com.kurobello.tallybook.feature.categories.viewmodel.QuickCategoryViewModel
-import com.kurobello.tallybook.feature.driveprobe.viewmodel.DriveProbeViewModel
 import com.kurobello.tallybook.feature.history.viewmodel.HistoryDateProvider
 import com.kurobello.tallybook.feature.history.viewmodel.HistoryRepositories
 import com.kurobello.tallybook.feature.history.viewmodel.HistoryViewModel
@@ -56,7 +55,6 @@ val datasetScopeModule = module {
         }
     scoped { TallybookDatabase(get<SqlDriver>()) }
 
-    viewModel { DriveProbeViewModel(accountLinks = get(), runner = get()) }
     viewModel {
       HomeViewModel(
           repositories = HomeRepositories(get(), get(), get(), get(), get(), get(), get()),

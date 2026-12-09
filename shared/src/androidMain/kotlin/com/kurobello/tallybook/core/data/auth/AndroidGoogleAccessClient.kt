@@ -132,18 +132,6 @@ internal class AndroidGoogleAccessClient(
         }
       }
 
-  override suspend fun clearToken(grant: DriveAccessGrant): GoogleAccessResult<Unit> =
-      withContext(mainDispatcher) {
-        try {
-          val request = ClearTokenRequest.builder().setToken(grant.accessToken).build()
-          authorization.clearToken(request).await()
-          if (issuedToken == grant.accessToken) issuedToken = null
-          GoogleAccessResult.Success(Unit)
-        } catch (error: ApiException) {
-          GoogleAccessResult.Failure(googleApiError(error.statusCode))
-        }
-      }
-
   private suspend fun resolve(result: AuthorizationResult): AuthorizationResult {
     if (!result.hasResolution()) return result
     val intent = result.pendingIntent ?: throw NativeInvalidResponse()

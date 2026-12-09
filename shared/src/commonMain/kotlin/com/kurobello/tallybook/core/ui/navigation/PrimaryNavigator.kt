@@ -37,9 +37,6 @@ internal class PrimaryNavigator(
   val openCatalog: (() -> Unit)? =
       if (catalogEnabled) ({ navigate { openSecondary(UiCatalog) } }) else null
 
-  val openDriveProbe: (() -> Unit)? =
-      if (catalogEnabled) ({ navigate { openSecondary(DriveProbe) } }) else null
-
   fun openCreation() {
     modals.tryOpenCreation()
   }

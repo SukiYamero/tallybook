@@ -236,9 +236,6 @@ class AccountLinkRepositoryTest {
       signOuts++
       return GoogleAccessResult.Success(Unit)
     }
-
-    override suspend fun clearToken(grant: DriveAccessGrant): GoogleAccessResult<Unit> =
-        GoogleAccessResult.Success(Unit)
   }
 
   private class FailingRetainedDatasets(outcome: DataOutcome<RetainedDatasetRecord?>) :
