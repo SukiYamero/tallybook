@@ -98,6 +98,7 @@ val repositoryModule = module {
           clock = get(),
           changeClock = get(),
           failures = get(),
+          locksCurrencyAndType = get<Dataset>() is Dataset.Google,
       )
     }
     scoped<TransferenciaRepository> {

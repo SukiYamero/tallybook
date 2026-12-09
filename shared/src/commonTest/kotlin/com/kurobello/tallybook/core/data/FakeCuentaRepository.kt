@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.map
 internal class FakeCuentaRepository(
     initial: List<Cuenta> = emptyList(),
     private val createdAt: Instant = Instant.parse("2026-01-01T00:00:00Z"),
+    override val locksCurrencyAndType: Boolean = false,
 ) : CuentaRepository {
 
   val cuentas = MutableStateFlow(initial)
@@ -66,9 +67,11 @@ internal class FakeCuentaRepository(
       val duplicate = duplicateOf(clean, excludingId = id)
       when {
         duplicate != null -> CuentaWrite.Duplicate(duplicate)
-        updated.moneda != current.moneda && (current.isDefaultCash || referencesOf(id) > 0L) ->
+        updated.moneda != current.moneda &&
+            (locksCurrencyAndType || current.isDefaultCash || referencesOf(id) > 0L) ->
             CuentaWrite.CurrencyLocked
-        updated.tipo != current.tipo && referencesOf(id) > 0L -> CuentaWrite.TypeLocked
+        updated.tipo != current.tipo && (locksCurrencyAndType || referencesOf(id) > 0L) ->
+            CuentaWrite.TypeLocked
         else -> {
           replace(updated)
           CuentaWrite.Saved(updated)

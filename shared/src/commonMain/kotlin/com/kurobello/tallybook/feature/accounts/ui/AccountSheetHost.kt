@@ -136,7 +136,12 @@ private fun AccountSheetBody(
         onDraftChanged = actions::onDraftChanged,
         enabled = enabled,
         errors = sheet.fieldErrors,
-        locks = AccountFieldLocks(type = sheet.typeLocked, currency = sheet.currencyLocked),
+        locks =
+            AccountFieldLocks(
+                type = sheet.typeLocked,
+                currency = sheet.currencyLocked,
+                synced = sheet.syncLocked,
+            ),
         revealFocusedInput = { revealWhenFocused() },
     )
     sheet.error?.generalMessage?.let { AccountSheetErrorText(stringResource(it)) }

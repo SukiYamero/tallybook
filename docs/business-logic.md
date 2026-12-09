@@ -423,7 +423,10 @@ stored (see [Balances and credit-card estimate](#balances-and-credit-card-estima
   validated against it (`CuentaWrite.TypeLocked`). The account sheet shows locked type and currency as
   read-only before Save. In a Google account's data both are locked from creation, referenced or not:
   another device may already have recorded movimientos against them, and a merged change would
-  reinterpret their amounts. A different currency or type means a new account.
+  reinterpret their amounts. The repository refuses the change (`CurrencyLocked`, `TypeLocked`) and the
+  sheet shows both read-only before Save with a reason that does not mention movimientos, since it holds
+  for an unused account too. A different currency or type means a new account. Everything else
+  (name, opening balance, statement day, color, archiving, deletion) edits as before.
 - Archiving removes the account from pickers and sentence detection; its balance still counts in
   totals and it stays under Archived in Accounts. Unarchiving is allowed. The last non-archived
   account cannot be archived or deleted.

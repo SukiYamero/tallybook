@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+@Suppress("LongParameterList")
 internal class CuentaRepositoryImpl(
     private val database: TallybookDatabase,
     private val dispatcher: CoroutineDispatcher,
@@ -26,6 +27,7 @@ internal class CuentaRepositoryImpl(
     private val clock: Clock,
     private val changeClock: ChangeClock,
     private val failures: DataFailureReporter = DataFailureReporter.None,
+    override val locksCurrencyAndType: Boolean = false,
 ) : CuentaRepository {
 
   private val queries
@@ -106,11 +108,13 @@ internal class CuentaRepositoryImpl(
             DataOutcome.Success(
                 when {
                   duplicate != null -> CuentaWrite.Duplicate(duplicate)
-                  updated.moneda != current.moneda && (current.isDefaultCash || referenced) ->
+                  updated.moneda != current.moneda &&
+                      (locksCurrencyAndType || current.isDefaultCash || referenced) ->
                       CuentaWrite.CurrencyLocked
                   // Stored medios were checked against the current tipo, so it cannot move under
                   // them.
-                  updated.tipo != current.tipo && referenced -> CuentaWrite.TypeLocked
+                  updated.tipo != current.tipo && (locksCurrencyAndType || referenced) ->
+                      CuentaWrite.TypeLocked
                   updated == current -> CuentaWrite.Saved(current)
                   else -> {
                     check(

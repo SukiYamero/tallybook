@@ -331,14 +331,18 @@ internal class ScenarioRunner(
     val ids = model.cuentas.keys.toList()
     if (ids.isEmpty()) return
     val id = ids[Math.floorMod(step.pick, ids.size)]
-    val nombre = model.cuentas.getValue(id).first
+    val (nombre, current) = model.cuentas.getValue(id)
     val moneda = MONEDAS[Math.floorMod(step.monedaPick, MONEDAS.size)]
     val write =
         expectSuccess(
             "change cuenta",
             device.inSession<CuentaRepository>().update(id, draft(nombre, moneda)),
         )
-    if (write is CuentaWrite.Saved) model.cuentas[id] = nombre to moneda.name
+    // The Google dataset locks a cuenta's currency from creation, so the model never changes.
+    val locked = write == CuentaWrite.CurrencyLocked
+    if (locked != (moneda.name != current) || (!locked && write !is CuentaWrite.Saved)) {
+      fail("change cuenta returned $write")
+    }
   }
 
   private fun draft(nombre: String, moneda: Moneda) =

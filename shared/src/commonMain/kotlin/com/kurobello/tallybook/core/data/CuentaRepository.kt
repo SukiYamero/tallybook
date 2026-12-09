@@ -10,6 +10,13 @@ import kotlinx.coroutines.flow.Flow
 
 interface CuentaRepository {
 
+  /**
+   * True in a dataset other devices write to: [update] then refuses any moneda or tipo change,
+   * referenced or not, because this device cannot know what the others reference and a merged
+   * change would reinterpret their amounts.
+   */
+  val locksCurrencyAndType: Boolean
+
   /** Live cuentas, archived included, oldest first. */
   fun observeAll(): Flow<DataOutcome<List<Cuenta>>>
 
@@ -31,7 +38,8 @@ interface CuentaRepository {
   /**
    * Same rules as [create], ignoring the cuenta itself. Changing the moneda of a referenced or
    * [Cuenta.isDefaultCash] cuenta returns [CuentaWrite.CurrencyLocked]; changing the tipo of a
-   * referenced one returns [CuentaWrite.TypeLocked].
+   * referenced one returns [CuentaWrite.TypeLocked]; with [locksCurrencyAndType] any change of
+   * either does, whatever the cuenta references.
    */
   suspend fun update(id: String, draft: CuentaDraft): DataOutcome<CuentaWrite>
 
