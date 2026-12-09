@@ -52,3 +52,24 @@ highest-stamped one; the selection pickers and the sentence matchers (`CuentaMat
 
 Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.
 No device-visible change in a single-device dataset.
+
+## As built
+
+- `findDuplicate` of categoría, etiqueta and cuenta filter every live match and return the lowest `id`
+  (`minByOrNull`), not the first row scanned. `update` skips the lookup when the name's key is
+  unchanged (for cuenta, `nombreKey(nombre, moneda)` of the stored row against the draft's), so a
+  cuenta whose currency changes still hits the duplicate check before the currency lock, as before.
+- `selectLiveByCategoriaMoneda` is `ORDER BY updated_at DESC, id` (stamps compare as text) and
+  `PresupuestoRepositoryImpl.create` takes `executeAsList().firstOrNull()`.
+- Audit of `executeAsOne`/`executeAsOneOrNull` in `core/data` and `feature/*/viewmodel` (`feature`
+  has none): by id (`selectXById`, `selectStoredXById`, `selectLiveById`) — safe, primary key; counts
+  and aggregates (`count*`, `sum*`, `selectMaxChangeStamp`, `hasUserData`, `selectSyncState`,
+  `selectDatasetPreference`) — always one row; `selectLiveByCategoriaMoneda` — the only key lookup,
+  fixed. Other collection reads over names (`associateBy(Cuenta::id)`, `Categoria::id`, `Etiqueta::id`,
+  `categoriasById`) are keyed by id. `CuentaMatcher` returns every same-named account for one span;
+  `resolveSentenceCuenta` leaves a same-name same-currency pair undecided and offers both ids
+  (nothing throws, the person picks). `EtiquetaMatcher` returns only the lowest id of
+  same-named tags, so the person does not see duplicate chips.
+- Tests: `DuplicateToleranceTest` (file-backed, rows inserted through the raw writers; five of its
+  six tests fail without the fix) and duplicate cases in `CuentaMatcherTest`, `EtiquetaMatcherTest` and
+  `SentenceSelectionTest`.

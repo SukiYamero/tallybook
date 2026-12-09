@@ -76,7 +76,8 @@ internal class PresupuestoRepositoryImpl(
             val duplicate =
                 queries
                     .selectLiveByCategoriaMoneda(categoriaId, monto.moneda.name)
-                    .executeAsOneOrNull()
+                    .executeAsList()
+                    .firstOrNull()
             when {
               !knownCategoria -> DataOutcome.Success(PresupuestoWrite.UnknownCategoria)
               duplicate != null ->

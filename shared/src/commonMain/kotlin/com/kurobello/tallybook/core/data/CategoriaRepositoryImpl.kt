@@ -124,7 +124,12 @@ internal class CategoriaRepositoryImpl(
     return runLocalDataOperation(dispatcher, failures, DataOperation.CATEGORIA_UPDATE) {
           database.transactionWithResult {
             val current = queries.selectCategoriaById(id).executeAsOneOrNull()?.toDomain()
-            val duplicate = current?.let { queries.findDuplicate(clean.nombre, excludingId = id) }
+            val renamed =
+                current != null &&
+                    CategoriaRules.nombreKey(current.nombre) !=
+                        CategoriaRules.nombreKey(clean.nombre)
+            val duplicate =
+                if (renamed) queries.findDuplicate(clean.nombre, excludingId = id) else null
             when {
               current == null -> DataOutcome.Failure(unknownCategoria(id))
               current.origen != CategoriaOrigen.USUARIO ->
@@ -251,7 +256,8 @@ private fun CategoriaQueries.findDuplicate(nombre: String, excludingId: String?)
   val key = CategoriaRules.nombreKey(nombre)
   return selectAllCategorias()
       .executeAsList()
-      .firstOrNull { it.id != excludingId && CategoriaRules.nombreKey(it.nombre) == key }
+      .filter { it.id != excludingId && CategoriaRules.nombreKey(it.nombre) == key }
+      .minByOrNull { it.id }
       ?.toDomain()
 }
 

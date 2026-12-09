@@ -46,6 +46,16 @@ class SentenceSelectionTest {
   }
 
   @Test
+  fun twoAccountsWithTheSameNameAndCurrencyStayUndecidedAndBothAreOffered() {
+    val twin = cuenta("nequi-2", "Nequi", TipoCuenta.BANCO, Moneda.COP)
+
+    val result = cuentaFor("de nequi", listOf(nequi, twin))
+
+    assertNull(result.cuenta)
+    assertEquals(listOf("nequi", "nequi-2"), result.alternativeIds)
+  }
+
+  @Test
   fun aNameInSeveralCurrenciesPrefersThePrimaryCurrency() {
     val result = cuentaFor("en efectivo", listOf(efectivoUsd, efectivoCop))
 

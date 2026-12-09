@@ -635,7 +635,8 @@ is calm (no "alerta", exclamation marks or warning icons; see [wording](wording.
   [Change stamps and tombstones](#change-stamps-and-tombstones)) with `categoria_id`, `moneda` and
   `monto_minor` (> 0, capped by `Money.MAX_MINOR_UNITS`). At most one live budget per
   `(categoria, moneda)`, checked by the repository; creating one that exists offers the existing
-  budget instead of a duplicate. A budget exists on any category except Otros: predefined roots and
+  budget instead of a duplicate. A merge can leave two until its repair keeps the later one; reads
+  and the creation check use the later-stamped one meanwhile. A budget exists on any category except Otros: predefined roots and
   children and custom categories. The currency is chosen at creation (the primary one by default; the
   selector appears only while live accounts exist in more than one currency) and is locked
   afterwards. A hidden category keeps its budget and keeps counting; deleting a custom category

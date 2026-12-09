@@ -98,7 +98,12 @@ internal class EtiquetaRepositoryImpl(
     return runLocalDataOperation(dispatcher, failures, DataOperation.ETIQUETA_UPDATE) {
           database.transactionWithResult {
             val current = queries.selectEtiquetaById(id).executeAsOneOrNull()?.toDomain()
-            val duplicate = current?.let { queries.findDuplicate(clean.nombre, excludingId = id) }
+            val renamed =
+                current != null &&
+                    CategoriaRules.nombreKey(current.nombre) !=
+                        CategoriaRules.nombreKey(clean.nombre)
+            val duplicate =
+                if (renamed) queries.findDuplicate(clean.nombre, excludingId = id) else null
             when {
               current == null -> DataOutcome.Failure(unknownEtiqueta(id))
               duplicate != null -> DataOutcome.Success(EtiquetaWrite.Duplicate(duplicate))
@@ -167,7 +172,8 @@ private fun EtiquetaQueries.findDuplicate(nombre: String, excludingId: String?):
   val key = CategoriaRules.nombreKey(nombre)
   return selectAllEtiquetas()
       .executeAsList()
-      .firstOrNull { it.id != excludingId && CategoriaRules.nombreKey(it.nombre) == key }
+      .filter { it.id != excludingId && CategoriaRules.nombreKey(it.nombre) == key }
+      .minByOrNull { it.id }
       ?.toDomain()
 }
 

@@ -45,6 +45,16 @@ class EtiquetaMatcherTest {
     assertEquals(emptyList(), matcher.match("   ", catalog))
   }
 
+  @Test
+  fun tagsSharingAnExactNameReturnOnlyTheLowestId() {
+    val twins = listOf(etiqueta("b", "Viaje"), etiqueta("a", "Viaje"))
+
+    assertEquals(listOf("a"), matcher.match("hotel viaje 200 mil", twins))
+  }
+
+  private fun etiqueta(id: String, nombre: String) =
+      Etiqueta(id, nombre, Instant.parse("2026-01-01T00:00:00Z"))
+
   private fun etiquetas(vararg nombres: String) = nombres.map {
     Etiqueta(it, it, Instant.parse("2026-01-01T00:00:00Z"))
   }
