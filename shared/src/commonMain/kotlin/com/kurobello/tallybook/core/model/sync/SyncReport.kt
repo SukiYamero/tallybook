@@ -19,7 +19,9 @@ enum class SyncEventKey(val key: String) {
   BASE_SIZE_4MIB("sync.base.size4MiB"),
   REPEATED_FAILURE("sync.failure.repeated"),
   DRIVE_FULL("sync.drive.full"),
-  ERASE_INCOMPLETE("sync.erase.incomplete");
+  ERASE_INCOMPLETE("sync.erase.incomplete"),
+  ERASE_MARKER_UNREADABLE("sync.erase.markerUnreadable"),
+  ERASE_STRAY_REMOVED("sync.erase.strayRemoved");
 
   companion object {
     fun fromKey(key: String?): SyncEventKey? = entries.firstOrNull { it.key == key }
@@ -43,6 +45,10 @@ enum class SyncReasonCode(val code: String) {
   CONFIGURATION("configuration"),
   NOT_RESTORABLE("not_restorable"),
   STILL_LISTED("still_listed"),
+  MARKER_MISSING("marker_missing"),
+  MARKER_INVALID("marker_invalid"),
+  DRIVE_FULL("drive_full"),
+  TARGET_ERASED("target_erased"),
   UNKNOWN("unknown"),
 }
 
@@ -75,6 +81,7 @@ enum class SyncCountKey(val code: String) {
   APPLIED("applied"),
   QUARANTINED("quarantined"),
   REPAIRED("repaired"),
+  MARKERS("markers"),
 }
 
 private const val KIB_256 = 256L * 1024
@@ -269,6 +276,10 @@ sealed interface SyncBreadcrumb {
 
   data class Erase(val step: SyncStep) : SyncBreadcrumb {
     override fun message() = "sync:erase:${step.code}"
+  }
+
+  data object ErasedElsewhere : SyncBreadcrumb {
+    override fun message() = "sync:erased.elsewhere"
   }
 
   data class Pause(val reason: SyncPause) : SyncBreadcrumb {

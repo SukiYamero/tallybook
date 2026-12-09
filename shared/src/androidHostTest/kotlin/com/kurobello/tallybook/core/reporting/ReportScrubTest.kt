@@ -169,6 +169,25 @@ class ReportScrubTest {
   }
 
   @Test
+  fun `the erase marker events keep their keys, reasons and counts`() {
+    listOf(SyncEventKey.ERASE_MARKER_UNREADABLE, SyncEventKey.ERASE_STRAY_REMOVED).forEach { key ->
+      val event = syncEvent(key.key)
+      val allowed =
+          mapOf(
+              "reason" to SyncReasonCode.MARKER_INVALID.code,
+              "count.markers" to "2",
+              "count.deleted" to "3",
+          )
+      allowed.forEach(event::setTag)
+
+      val scrubbed = ReportScrub.scrub(event)
+
+      assertEquals(allowed, scrubbed.tags)
+      assertEquals(key.key, scrubbed.message?.formatted)
+    }
+  }
+
+  @Test
   fun `a non allow-listed tag key is dropped from a sync event`() {
     val event = syncEvent(SyncEventKey.DRIVE_FULL.key)
     event.setTag("reason", "unknown")

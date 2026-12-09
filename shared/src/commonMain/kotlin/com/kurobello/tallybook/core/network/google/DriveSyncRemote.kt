@@ -4,6 +4,8 @@ import com.kurobello.tallybook.core.data.sync.Listing
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.data.sync.SyncRemote
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
+import com.kurobello.tallybook.core.model.sync.ERASE_MARKER_KIND
+import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import io.ktor.client.HttpClient
 import io.ktor.http.ContentType
@@ -24,6 +26,8 @@ private const val LIST_FIELDS =
 private const val LIST_PAGE_MAX_BYTES = 8L * 1024 * 1024
 internal const val FILE_MAX_BYTES = 64L * 1024
 private const val IDS_MAX_BYTES = 256L * 1024
+// An empty body risks Drive answering without an `md5Checksum`.
+private val ERASE_MARKER_BODY = "{}".encodeToByteArray()
 private val driveJson = Json {
   ignoreUnknownKeys = true
   encodeDefaults = true
@@ -94,36 +98,33 @@ internal class DriveSyncRemote(client: HttpClient, private val supportedFormatVe
       id: String,
       properties: SyncFileProperties,
       bytes: ByteArray,
-  ): GoogleApiResult<SyncFile.Recognized> {
-    require(driveFileIdPattern.matches(id)) { "Not a Drive file ID" }
-    val metadata =
-        driveJson.encodeToString(
-            CreateMetadataDto(
-                id = id,
-                name = "tallybook-${properties.kind.wireName}-$id",
-                appProperties = properties.toDriveProperties(),
-            )
-        )
-    val request =
-        GoogleApiRequest(
-            method = HttpMethod.Post,
-            path = UPLOAD_PATH,
-            maxResponseBytes = FILE_MAX_BYTES,
-            query = mapOf("uploadType" to "multipart", "fields" to DRIVE_FILE_FIELDS),
-            body =
-                GoogleApiBody.MultipartRelated(
-                    metadata,
-                    ContentType.Application.OctetStream,
-                    bytes,
-                ),
-        )
-    return transport.call(grant, request).decode<DriveFileDto>().flatMap { created ->
-      // The recognized descriptor comes from what was sent, so it does not depend on Drive echoing
-      // the properties back.
-      if (created.id != id) invalidResponse()
-      else GoogleApiResult.Success(created.describe(id, properties), null)
-    }
-  }
+  ): GoogleApiResult<SyncFile.Recognized> =
+      transport
+          .createFile(grant, id, properties.kind.wireName, properties.toDriveProperties(), bytes)
+          .flatMap { created ->
+            // The recognized descriptor comes from what was sent, so it does not depend on Drive
+            // echoing the properties back.
+            if (created.id != id) invalidResponse()
+            else GoogleApiResult.Success(created.describe(id, properties), null)
+          }
+
+  override suspend fun createEraseMarker(
+      grant: DriveAccessGrant,
+      id: String,
+      data: EraseMarkerData,
+  ): GoogleApiResult<SyncFile.EraseMarker> =
+      transport
+          .createFile(grant, id, ERASE_MARKER_KIND, data.toDriveProperties(), ERASE_MARKER_BODY)
+          .flatMap { created ->
+            // A marker that Drive answers with properties that do not parse is not proof of an
+            // erase, so it is a failure rather than a descriptor built from what was sent.
+            val marker = created.toSyncFile(supportedFormatVersion)
+            if (created.id == id && marker is SyncFile.EraseMarker) {
+              GoogleApiResult.Success(marker, null)
+            } else {
+              invalidResponse()
+            }
+          }
 
   override suspend fun metadata(grant: DriveAccessGrant, id: String): GoogleApiResult<SyncFile?> {
     require(driveFileIdPattern.matches(id)) { "Not a Drive file ID" }
@@ -216,8 +217,41 @@ internal class DriveSyncRemote(client: HttpClient, private val supportedFormatVe
     }
     return true
   }
+}
 
-  private fun invalidResponse() = GoogleApiResult.Failure(GoogleApiError.InvalidResponse)
+private fun invalidResponse() = GoogleApiResult.Failure(GoogleApiError.InvalidResponse)
+
+/** The multipart upload shared by every kind of file this remote creates. */
+private suspend fun GoogleApiTransport.createFile(
+    grant: DriveAccessGrant,
+    id: String,
+    kindName: String,
+    appProperties: Map<String, String>,
+    bytes: ByteArray,
+): GoogleApiResult<DriveFileDto> {
+  require(driveFileIdPattern.matches(id)) { "Not a Drive file ID" }
+  val metadata =
+      driveJson.encodeToString(
+          CreateMetadataDto(
+              id = id,
+              name = "tallybook-$kindName-$id",
+              appProperties = appProperties,
+          )
+      )
+  val request =
+      GoogleApiRequest(
+          method = HttpMethod.Post,
+          path = UPLOAD_PATH,
+          maxResponseBytes = FILE_MAX_BYTES,
+          query = mapOf("uploadType" to "multipart", "fields" to DRIVE_FILE_FIELDS),
+          body =
+              GoogleApiBody.MultipartRelated(
+                  metadata,
+                  ContentType.Application.OctetStream,
+                  bytes,
+              ),
+      )
+  return call(grant, request).decode<DriveFileDto>()
 }
 
 private fun DriveFileDto.describe(id: String, properties: SyncFileProperties) =

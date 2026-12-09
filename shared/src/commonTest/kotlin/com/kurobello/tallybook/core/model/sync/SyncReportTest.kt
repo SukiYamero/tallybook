@@ -155,6 +155,7 @@ class SyncReportTest {
             SyncBreadcrumb.Join,
             SyncBreadcrumb.Converge,
             SyncBreadcrumb.CleanupSuperseded,
+            SyncBreadcrumb.ErasedElsewhere,
         ) +
             SyncStep.entries.flatMap { step ->
               SyncOutcome.entries.map { SyncBreadcrumb.CycleEnd(step, it) }
@@ -175,6 +176,7 @@ class SyncReportTest {
     assertEquals("sync:apply.done:applied=4:repaired=0", SyncBreadcrumb.ApplyDone(4, -2).message())
     assertEquals("sync:join", SyncBreadcrumb.Join.message())
     assertEquals("sync:converge", SyncBreadcrumb.Converge.message())
+    assertEquals("sync:erased.elsewhere", SyncBreadcrumb.ErasedElsewhere.message())
     assertEquals("sync:cleanup.superseded", SyncBreadcrumb.CleanupSuperseded.message())
     assertEquals("sync:cleanup:deleted=7:pending=0", SyncBreadcrumb.Cleanup(7, -3).message())
     assertEquals(
@@ -209,6 +211,26 @@ class SyncReportTest {
         ),
         tags,
     )
+  }
+
+  @Test
+  fun theEraseMarkerVocabularyKeepsItsWireCodes() {
+    assertEquals("sync.erase.markerUnreadable", SyncEventKey.ERASE_MARKER_UNREADABLE.key)
+    assertEquals("sync.erase.strayRemoved", SyncEventKey.ERASE_STRAY_REMOVED.key)
+    assertEquals("marker_missing", SyncReasonCode.MARKER_MISSING.code)
+    assertEquals("marker_invalid", SyncReasonCode.MARKER_INVALID.code)
+    assertEquals("drive_full", SyncReasonCode.DRIVE_FULL.code)
+    assertEquals("target_erased", SyncReasonCode.TARGET_ERASED.code)
+    assertEquals("markers", SyncCountKey.MARKERS.code)
+
+    val tags =
+        SyncReport(
+                SyncEventKey.ERASE_MARKER_UNREADABLE,
+                reason = SyncReasonCode.MARKER_INVALID,
+                counts = mapOf(SyncCountKey.MARKERS to 2),
+            )
+            .tags()
+    assertEquals(mapOf("reason" to "marker_invalid", "count.markers" to "2"), tags)
   }
 
   @Test
