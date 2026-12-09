@@ -24,22 +24,23 @@ is ahead. Nothing here applies a file.
 - `core/model/sync/StampBound.kt` (pure):
   ```kotlin
   object StampBound {
-    val RECEIVE_TOLERANCE: Duration = 1.hours
+    val RECEIVE_TOLERANCE: Duration = 15.minutes
     fun limit(serverTime: Instant): Instant          // serverTime + RECEIVE_TOLERANCE, capped at the stamp format maximum
     fun maxStamp(aggregates: Collection<SyncAggregate>): ChangeStamp?  // roots only, ignores SEED; null when none
     fun exceeds(aggregates: Collection<SyncAggregate>, serverTime: Instant): Boolean
   }
   ```
   A child row carries no stamp, so only roots count; `SEED` never exceeds.
-- **The bound is one hour, not the README's 24 h (decision for the product owner / README change, see
-  [tasks.md](../tasks.md#decisions-recorded-here)).** An honest writer never publishes a stamp more than
-  10 minutes ahead of Google's time (task14 of stage 2 holds it back), so one hour already leaves a wide
-  margin for the `Date` header's granularity and a slow cycle. Why shorter: a received stamp inside the
-  bound is applied and observed, after which this device cannot publish new edits until Google's time
-  passes it (the publisher holds back stamps above the 10-minute limit); with 24 h one bad file could
-  freeze publishing on every device for a day, with one hour for at most an hour. The README's "24 hours"
-  in Clock limits and in the boundary-matrix row "Received stamp far in the future" must change to the
-  constant.
+- **The bound is 15 minutes, not the README's 24 h (decided by the product owner; the README is changed
+  accordingly, see [tasks.md](../tasks.md#decisions-recorded-here)).** An honest stamp is at most the
+  sender's server time + 10 minutes at upload (stage-2 task14 holds back anything above it), and the
+  receiver's server time is later than the sender's, so a legitimate file is never above the receiver's
+  server time + 10 minutes; 15 minutes leaves five minutes for the `Date` header's granularity and a slow
+  cycle. Why tight: a received stamp inside the bound is applied and observed, after which this device
+  cannot publish new edits until Google's time passes it (the publisher holds back stamps above the
+  10-minute limit), so **every margin minute is a minute a receiving device can be held from publishing**
+  by one bad file; the quarantine releases itself (below), which makes a tight bound cheap: a file that
+  was merely early is fetched again as soon as the time has passed it.
 - `QuarantineReason` gains `FutureStamp("future_stamp")`, `WrongOwner("wrong_owner")` and
   `Declined("declined")` (a file the person chose to leave out, task18: never applied, never in a
   manifest, never deleted, and, unlike every other reason, it never blocks compaction or raises a
@@ -77,7 +78,7 @@ maximum, `SEED`, empty, children ignored); real `HybridChangeClock` with `observ
 maximum carrying into the millis; `QuarantineReason` code round trip; the `future_stamp@millis`
 encoding round trip, `releaseFutureStamps` releasing only entries at or below the limit and leaving every
 other reason alone (androidHostTest); `SyncReportTest` grammar for the new breadcrumbs and the privacy
-fixture for the new reason codes; androidHostTest: a foreign row stamped 30 minutes ahead plus an own
+fixture for the new reason codes; androidHostTest: a foreign row stamped 12 minutes ahead (inside the bound, above the publish limit) plus an own
 unpublished edit above the limit → `restampFutureStamps` returns 0 twice and rewrites no row (no
 `updated_at` change, no outbox growth), and after virtual time passes the floor the third run restamps.
 

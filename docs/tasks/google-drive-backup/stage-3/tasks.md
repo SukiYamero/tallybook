@@ -28,7 +28,7 @@ reviewing this spec before dispatch and the branch diff at the end of the stage.
 
 | Task | Unit | Blocked by |
 | --- | --- | --- |
-| [task1](task1/task.md) | Foreign-stamp bound (1 h), file screening, self-releasing future-stamp quarantine, telemetry vocabulary | stage 2 |
+| [task1](task1/task.md) | Foreign-stamp bound (15 min), file screening, self-releasing future-stamp quarantine, telemetry vocabulary | stage 2 |
 | [task2](task2/task.md) | Report a kept orphan dataset once, only when really sent (parent item 1) | stage 2 |
 | [task3](task3/task.md) | Cuenta currency and type lock in Google datasets (P1) | stage 2 |
 | [task4](task4/task.md) | Deterministic occurrence IDs for recurrencia confirms | stage 2 |
@@ -49,7 +49,7 @@ reviewing this spec before dispatch and the branch diff at the end of the stage.
 | [task19](task19/task.md) | Dataset convergence (P2): trigger and transition | task10, task13, task14, task15 |
 | [task20](task20/task.md) | Join UI | task5, task14 |
 | [task21](task21/task.md) | Former-dataset files absorbed into the manifest and deleted by it | task16, task19 |
-| [task22](task22/task.md) | Whole-copy choice UI (with the export step) | task5, task17, task18 |
+| [task22](task22/task.md) | Whole-copy choice UI (keep is the default; honest note about the internal copy) | task5, task17, task18 |
 | [task23](task23/task.md) | Simulation: the world, identities, dataset IDs, smoke tests | task13, task14, task16, task17, task19 |
 | [task24](task24/task.md) | Simulation: gates, call hooks, per-device delete evidence | task23 |
 | [task25](task25/task.md) | Simulation: write log and world invariants | task23 |
@@ -113,7 +113,7 @@ implement and test them.
   (task6).
 - **M1 Apply set.** Every unapplied, unquarantined dataset file, current bases first (a base's manifest marks
   what it includes as applied without a download) then uncovered changes; never a protection base (a base
-  superseded by a current one: the current base contains it). A file stamped more than one hour
+  superseded by a current one: the current base contains it). A file stamped more than fifteen minutes
   (`StampBound.RECEIVE_TOLERANCE`) ahead of Google's time is quarantined (`FutureStamp`), never applied,
   never deleted, and released by the listing step of the next cycle once Google's time passes
   `stamp − tolerance` (a quarantined base is pending, never a Choice); `observe` never
@@ -157,8 +157,9 @@ implement and test them.
 
 ## Decisions recorded here
 
-README gaps or imprecisions the tasks resolve; none edits the README (the orchestrator decides). Items
-marked **USER** need the product owner.
+README gaps or imprecisions the tasks resolve. The product owner has decided the open points; the README now
+carries items 1–5, 9 and 13 (bound, outbox and capture rule, `hasBase`, repairs, cleanup sets, P2, base cap,
+sizes). Items marked **DECIDED** or **ACCEPTED** are settled; **USER (copy)** is reviewed at the checkpoint.
 
 1. **Outbox rule broadened and node filter removed** (task9): the keys of every aggregate the merge wrote
    leave the outbox, and `captureChanges` publishes every remaining key whatever its stamp's node. Closes the
@@ -171,13 +172,13 @@ marked **USER** need the product owner.
    future-stamp scan use it; `verifiedBaseFileId` stays the cleanup authority.
 4. **No live cuenta at all** after two devices deleted different cuentas (task10): the most recently stamped
    tombstoned cuenta is revived active; the README covers only the all-archived case.
-5. **USER / README change — receive bound one hour, not 24** (task1): a received stamp inside the bound is
-   applied and observed, after which the device cannot publish until Google's time passes it; with 24 h one
-   bad file could freeze every device for a day. An honest writer is at most 10 minutes ahead, so one hour is
-   ample. Files beyond it are quarantined and released by the next cycle's listing step (`CycleChecks.listing`, and
-   the private applies of join and convergence) once Google's time catches up
-   (`future_stamp@millis`, a number only). The README's Clock limits and boundary-matrix row must change from
-   24 h to this bound; the 24 h alternative is the same constant.
+5. **DECIDED — receive bound 15 minutes, not 24 h** (task1; README changed): a received stamp inside the
+   bound is applied and observed, after which the device cannot publish until Google's time passes it, so
+   every margin minute is a minute a receiver can be held by one bad file. An honest stamp is at most the
+   sender's server time + 10 minutes and the receiver's server time is later, so 15 minutes is ample. Files
+   beyond it are quarantined and released by the next cycle's listing step (`CycleChecks.listing`, and the
+   private applies of join and convergence) once Google's time catches up (`future_stamp@millis`, a number
+   only), which makes the tight bound cheap.
 6. **Apply batching and repairs once** (tasks 9, 11): batches of at most 12 MiB, one commit each, repairs in
    the last batch's commit (or after the merge-in of a join, convergence or guest merge); merge being
    idempotent keeps each commit consistent. A repair's rewrite deliberately beats an older concurrent edit.
@@ -190,24 +191,24 @@ marked **USER** need the product owner.
    deleted at the end of the convergence. The record gains `convergedFrom` for crash recovery (task15). A
    convergence that keeps failing shows the transition's Failed state and a repeated-failure event; it does
    not loop.
-10. **USER — whole-copy choice semantics** (task18): "Use Drive's copy" (local copy protected, local rows
-    replaced by the fold of the readable files, epoch bump) and "Keep this phone's copy" (blocking files
-    declined, nothing replaced); no Drive file is deleted by either; a declined base is removed from the
-    listing before current/protection are computed. A joining device that meets an unreadable base gets an
-    error sheet (task20), not the choice, because it has no dataset yet.
-11. **USER — recoverability of the protected copy** (task22): the internal gzip copy cannot be opened by the
-    person. Default: "Use Drive's copy" requires first opening the existing CSV export of this phone's data
-    and the text says so (the export reports "presented", not "saved"). Alternative: keep only the internal
-    copy and say honestly that it stays inside the app (drop the gate, one string). Stage-4 erasure must call
-    `ProtectedCopyStore.deleteAll()` (task18).
+10. **DECIDED — whole-copy choice semantics** (task18): "Keep this phone's copy" (blocking files declined,
+    nothing replaced) is the primary, default action; "Use Drive's copy" (local copy protected, local rows
+    replaced by the fold of the readable files, epoch bump) is secondary; no Drive file is deleted by
+    either; a declined base is removed from the listing before current/protection are computed. A joining
+    device that meets an unreadable base gets an error sheet (task20), not the choice, because it has no
+    dataset yet.
+11. **DECIDED — the protected copy is the internal copy only** (tasks 18, 22): no export gate and no CSV
+    export step; the confirmation says honestly that the previous copy stays inside the app and the person
+    cannot open it. Stage-4 erasure must call `ProtectedCopyStore.deleteAll()` (task18).
 12. **Dataset IDs are injectable** (task12) so the simulation is byte-identical and can fix the P2 winner;
     both convergence directions are tested.
 13. **More than eight current bases** (task6): the plan supersedes eight, folds and keeps all; each round
     removes at least seven.
-14. **USER (copy) — proposed wording** for the join sheet (task20), the whole-copy sheet and its export step
-    (task22), the transition messages (task12), and the "····ab12" source-device label; and the cosmetic
-    consequence that a join whose guest default cash has another currency leaves an extra empty Efectivo
-    cuenta (task14).
+14. **ACCEPTED — extra empty Efectivo cuenta on join** (task14): a join whose guest default cash has another
+    currency than the account's leaves an extra empty Efectivo cuenta; accepted as is, with no auto-archive.
+15. **USER (copy) — proposed wording** for the join sheet (task20), the whole-copy sheet and its
+    confirmation (task22), the transition messages (task12), the "Uniendo tus datos" status (task13) and the
+    "····ab12" source-device label, reviewed at the stage checkpoint.
 
 ## Exit
 
@@ -233,10 +234,10 @@ marked **USER** need the product owner.
     one dataset after the next compaction;
   - the debug poison actions (task17), each removed afterwards with "Delete poison files": the
     "future-stamped file" is quarantined on both devices, which keep syncing and release it at the next
-    cycle after about an hour (or after Back up now once the time has passed); the "newer-format file" makes both
+    cycle after about fifteen minutes (or after Back up now once the time has passed); the "newer-format file" makes both
     show Update required with the Play Store action and resume after the delete; the "unreadable base" shows
-    the whole-copy sheet on both, each action verified (the export sheet appears before "Use Drive's copy";
-    the internal copy is listed with `adb shell run-as com.kurobello.tallybook ls
+    the whole-copy sheet on both, each action verified ("Keep this phone's copy" is the default action, "Use Drive's copy" shows the confirmation that the previous
+    copy stays inside the app; the internal copy is listed with `adb shell run-as com.kurobello.tallybook ls
     no_backup/protected-copies`);
   - kill the app on each device at a delayed checkpoint during apply, upload and compaction; reopening
     converges with no lost row and no unverified delete;

@@ -17,7 +17,7 @@ task22.
   reasons `Declined`, `WrongOwner` (task1); `SyncLocalStore.replaceWith`;
   `ActiveDatasetController.bumpEpoch()`; `ChangeClock.prepare`; `SyncCodec`; `SyncFileFetcher` (task8);
   the `Declined` handling of the listing analysis (task6).
-- **README gap, decisions for the product owner** (see [tasks.md](../tasks.md#decisions-recorded-here)):
+- **README gap; semantics decided by the product owner** (see [tasks.md](../tasks.md#decisions-recorded-here)):
   the outline says "choose the complete copy to keep, protect the other (a local artifact for this
   device's copy; Drive files of the losing dataset are kept…)". This task fixes the semantics as two
   options over one dataset:
@@ -26,8 +26,9 @@ task22.
   - **Keep this phone's copy**: the local rows stay; the blocking files are declined (kept on Drive,
     ignored from now on) and syncing resumes, merging the readable files as in normal operation and
     publishing a first base if the unreadable one was the only base.
-  How the protected copy reaches the person (an export gate) is task22's decision point; the core takes it
-  as a precondition flag.
+  **Decided:** "Keep this phone's copy" is the primary, default action and "Use Drive's copy" the
+  secondary one (task22); neither deletes anything on Drive. The protected copy is the **internal copy
+  only**: there is no export gate (the person cannot open it, and the UI says so, task22).
 
 ## Behavior
 
@@ -35,12 +36,12 @@ task22.
   ```kotlin
   class WholeCopyChoice(...) {
     suspend fun preview(): ChoicePreview                 // read-only
-    suspend fun useDriveCopy(exportAcknowledged: Boolean): ChoiceResult
+    suspend fun useDriveCopy(): ChoiceResult
     suspend fun keepThisPhone(): ChoiceResult
   }
   data class CopyPreview(val capturedAt: Instant?, val sourceDevice: String?, val counts: AssociationCounts, val currencies: Set<Moneda>)
   data class ChoicePreview(val account: String, val thisPhone: CopyPreview, val drive: CopyPreview?, val blocking: Int)
-  sealed interface ChoiceResult { Done; ExportRequired; CannotProtect; DriveUnreadable; Failed(retryable) }
+  sealed interface ChoiceResult { Done; CannotProtect; DriveUnreadable; Failed(retryable) }
   ```
   `account` is the linked email (display only). `thisPhone` is built from `captureBase()` (counts via
   `countsOf`, currencies = the live cuentas' monedas, `capturedAt = now`, `sourceDevice = null`); `drive`
@@ -63,16 +64,15 @@ task22.
 - Both actions run through `DatasetTransitions.runTransition(TransitionKind.WholeCopyReplace)` and under
   the coordinator's cycle lock (new `SyncCoordinator.exclusive { }`, which takes the same mutex
   `SyncCycle.run` holds), only while the pause `choice_required` holds (otherwise `Failed`).
-- **`useDriveCopy(exportAcknowledged)`**: returns `ExportRequired` without touching anything when the flag
-  is false (the person must have been offered the export of this phone's copy first, task22);
+- **`useDriveCopy()`**:
   1. `ProtectedCopyStore.save` of this phone's copy: `captureBase()` → a base envelope encoded with
      `SyncCodec` (gzip) and decoded back once as verification, written to
      `<noBackupFilesDir>/protected-copies/<datasetId>-<yyyyMMdd'T'HHmmss>.tallybook.gz`
      (`interface ProtectedCopyStore { save; list; deleteAll }` in commonMain; Android writes under
      `noBackupFilesDir` so Auto Backup never copies it; iOS returns a failure, it stays guest-only). A copy
      that does not encode (too large) or a failed write returns `CannotProtect` and **nothing else
-     changes**. `deleteAll()` exists for stage-4 erasure, which must remove these files (they hold the
-     person's data and nothing else deletes them);
+     changes**. `deleteAll()` exists for stage-4 erasure, which must call it (the files hold the
+     person's data, nothing else deletes them, and the person cannot open or remove them);
   2. fetch and fold the set above;
   3. one `SyncLocalStore.replaceWith(folded)` transaction that also records the folded files as applied
      with their bases' manifests, declines the blocking files, sets `lastKnownBases` to the remaining
@@ -91,8 +91,8 @@ task22.
 Tests (androidHostTest, file-backed; Android file test for the store): preview of a dataset with one
 unreadable base and readable changes (both copies' counts and currencies; `drive == null` when nothing is
 readable); **a declined base `U` listing `b1` in its `supersedes`: the fold includes `b1`** (the review's
-data-loss case), and the same with `U` declined as an `Unreadable` entry listed by ID; `useDriveCopy`
-without the flag returns `ExportRequired` and changes nothing; with it: the protected file decodes to
+data-loss case), and the same with `U` declined as an `Unreadable` entry listed by ID; `useDriveCopy`:
+the protected file decodes to
 exactly the local rows, then the local rows equal the fold, the unreadable base is `Declined` and still on
 Drive, the clock is above the stored maximum, the epoch changed, a later cycle neither republishes the
 replaced rows nor re-pauses; an unencodable local copy returns `CannotProtect` and changes nothing; a

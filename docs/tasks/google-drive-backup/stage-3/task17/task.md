@@ -41,9 +41,9 @@ contain none of it.
 - **Poison files** (three upload actions, one delete action; all debug-only, bound only by
   `syncDebugModule`):
   - "Upload a future-stamped file": a valid change file in the open dataset holding one etiqueta stamped
-    **two hours** ahead of Google's time (above `StampBound.RECEIVE_TOLERANCE`), under a random foreign
+    **thirty minutes** ahead of Google's time (above `StampBound.RECEIVE_TOLERANCE`), under a random foreign
     node, through the production codec and `DriveSyncRemote.create`; every device that lists it must
-    quarantine it (`future_stamp`) and keep working, and release it at the first cycle after about an hour.
+    quarantine it (`future_stamp`) and keep working, and release it at the first cycle after about fifteen minutes.
   - "Upload a newer-format file": a change file whose `appProperties.formatVersion` is one above
     `SYNC_FILE_FORMAT_VERSION` (production `create` accepts the integer); every device that lists it
     pauses with "Update the app" (task5).

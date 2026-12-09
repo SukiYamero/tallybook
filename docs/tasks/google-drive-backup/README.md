@@ -169,12 +169,18 @@ files are applied.
   categoría keeps the receiver's localized `nombre` whatever wins.
 - Laws, property-tested on generated aggregates and compared through the canonical hash:
   commutative, associative, idempotent, independent of grouping.
-- Applying to the database (stage 3): one write transaction per batch of files:
-  `ChangeClock.observe(maxIncomingStamp)` first (bounded, see clock limits), so repair stamps and every
-  later local write are above what was merged (an edit made after seeing a row always beats it); write
-  each winning aggregate (root upsert, replace its child set); the repairs below; drop outbox entries
-  whose row now carries another node's stamp (a local unpublished edit that lost); mark the files
-  applied. Screens observe SQL, so they update once, after commit.
+- Applying to the database (stage 3): one write transaction per batch of files (a batch is at most
+  12 MiB of stored bytes; a normal cycle is one batch, and merge being idempotent keeps each commit
+  consistent): `ChangeClock.observe(maxIncomingStamp)` first (bounded, see clock limits), so repair stamps
+  and every later local write are above what was merged (an edit made after seeing a row always beats
+  it); write each winning aggregate (root upsert, replace its child set); drop from the outbox the key of
+  every aggregate the merge **wrote** (the row now equals an aggregate Drive holds, whichever node stamped
+  it, which also covers this device's own earlier files read again after a rejoin; a local unpublished edit
+  that lost is thereby dropped, one that won keeps its key); in the **last batch** of an apply step, the
+  repairs below (once per step, never after an earlier batch, so a repair never sees half of the files); mark
+  the files and base manifests applied. Screens observe SQL, so they update once, after commit. Merges
+  made outside an apply (a join, a convergence, the merge of guest data created after a sign-out) run the
+  repairs after the merge-in and its verification.
 - Repairs keep the local invariants that two devices can break together. Each writes content fully
   determined by the merged rows, so devices that repair concurrently converge even though their repair
   stamps differ. They turn a merged deletion that the local rules would have refused into the
@@ -186,7 +192,10 @@ files are applied.
   - two live presupuestos for the same `(categoria, moneda)`: the one with the higher stamp stays, the
     others are tombstoned;
   - no live, non-archived cuenta left (two devices archived the last two): the most recently stamped
-    archived cuenta is unarchived.
+    archived cuenta is unarchived; if no cuenta is live at all (two devices each deleted a different one
+    while the other was the last non-archived), the most recently stamped tombstoned cuenta is revived
+    active.
+  A repair's rewrite carries a newer stamp, so it beats an older concurrent edit of the same row by design.
   Limit: repairs see what has been applied so far; if listing lag hides a file, a repair may revive a
   row that a later file would have left deleted. The user's next deletion settles it.
 - Accepted outcomes (no repair):
@@ -218,20 +227,32 @@ files are applied.
     stamps never left the device (the first rule blocked them), and the reset is above every stamp
     this device ever published (each was at most the tolerance ahead of Google's time when it left),
     so a restamped edit still beats the version it replaced;
-  - stage 3: a received file with a stamp more than 24 hours ahead of Google's time is quarantined
+  - stage 3: a received file with a stamp more than 15 minutes ahead of Google's time is quarantined
     (not applied, reported, never deleted), and `observe` never advances past that bound, so one bad
     device can neither drag every clock into the future nor push a stamp toward the format's maximum.
+    An honest stamp is at most the sender's server time + 10 minutes at upload and the receiver's server
+    time is later, so 15 minutes never rejects an honest file; every margin minute is a minute a receiving
+    device could be kept from publishing (it cannot publish stamps above the 10-minute limit after
+    observing a higher one). The quarantine releases itself: the listing step of every cycle releases the
+    files whose recorded maximum stamp is now within the bound (a number stored with the entry, no
+    content), so a file that was merely early is applied as soon as the time has passed it. A quarantined
+    base is pending, never a Choice.
 
 ### Outbox and publication
 
 - `AFTER INSERT` and `AFTER UPDATE` triggers on every stamped table insert `(table, id)` into
   `sync_outbox` (ignore if present). Triggers run inside the writing transaction, so a write can never
   commit outside the outbox, whatever order transactions commit in (a max-stamp watermark would miss a
-  transaction that issued its stamp first and committed last). Dirty = outbox not empty, or no verified base yet (an associated dataset
-  before its first upload).
-- A change file holds the current aggregates of the outbox keys whose stamp has this installation's
-  node; capture deletes every other outbox key (a row overwritten by a merged row, or a `SEED`
-  write), so the outbox empties. Capture reads the outbox and the
+  transaction that issued its stamp first and committed last). Dirty = outbox not empty, or no base yet
+  (`hasBase = verifiedBaseFileId != null || lastKnownBases` not empty: an associated dataset before its
+  first upload has none, a joined device has one as soon as a base is listed; `verifiedBaseFileId` stays
+  the base this device uploaded and verified, the authority of the cleanup).
+- A change file holds the current aggregates of **every** outbox key whose row exists and is not `SEED`,
+  whoever stamped the row; capture deletes only `SEED` writes and keys whose row vanished. There is no
+  "stamp is from this installation" filter: the keys a merge wrote were removed by the apply, so every
+  other key is a local unpublished write — a repository write, a repair, or a row merged in from guest
+  data or a former dataset, including rows an Auto Backup restore stamped with an old installation ID
+  (a node filter would strand them: the guest would be erased and every compaction would stop). Capture reads the outbox and the
   rows in one read transaction and stages `(table, id, stamp)` in `sync_staged`; acknowledgement
   deletes each staged key from the outbox only if the row still has the staged stamp, so an edit made
   during the upload stays dirty and publishes next.
@@ -290,11 +311,16 @@ previous base survives until the next one is verified.
   change files, so compaction runs every few days and costs one base download and upload.
 - Preconditions, checked on a fresh listing taken at the start of compaction (never the one the cycle
   published against, which lacks the file just uploaded): the device is caught up (every listed file
-  of the dataset applied, none quarantined), its outbox is empty, no pause, at most 8 current bases.
-  Compaction never runs on the ON_STOP flush.
+  of the dataset applied, none quarantined), its outbox is empty, no pause. More than 8 current bases do not
+  block it: a base file lists at most eight superseded bases (`sup0`…`sup7`), so the plan supersedes eight,
+  folds and keeps all of them, and compaction is also due while more than 8 are listed (each round removes
+  at least seven). Compaction never runs on the ON_STOP flush.
 - Steps; the plan is persisted with the staged base (`sync_staged_plan`), so a crash resumes or
   abandons safely:
-  1. Manifest M = every listed file of the dataset (current and protection bases, changes).
+  1. Manifest M = every listed file of the dataset that is not quarantined or declined (current and
+     protection bases, changes — this device's and other devices' alike, all applied by the caught-up
+     precondition) plus, after a convergence (P2), the *absorbed* files of the former dataset (files of
+     another dataset that this database applied). It never names a file this database has not applied.
   2. Download each current base and uncovered change in M (a protection base is not downloaded: a
      current base already contains it), check its `sha256`, decode, and fold them with `merge` into
      the new content (from Drive's bytes, not from the local database). A 404 aborts (another device
@@ -309,9 +335,10 @@ previous base survives until the next one is verified.
      the cleanup set from the plan.
   5. Cleanup set = M minus the bases that were current at step 1 (they become the protection); delete
      each; failed deletes stay in the set and are retried; 404 counts as done.
-- Concurrency: two devices compacting at once produce two current bases with disjoint cleanup sets;
-  each deletes only its own manifest, and a change uploaded meanwhile is in neither manifest, so it
-  survives. Both bases are valid (merge is commutative); other devices apply both; the next compaction
+- Concurrency: two devices compacting at once produce two current bases; their cleanup sets overlap
+  (both manifests name the files both saw, and the second delete gets 404, which counts as done), and what
+  holds is that each delete is covered by the deleting device's own verified base. A change uploaded
+  meanwhile is in neither manifest, so it survives. Both bases are valid (merge is commutative); other devices apply both; the next compaction
   folds them (its `sup` lists both). A device that downloads a file just deleted gets 404 and re-lists.
 - Why two checks, not more: the canonical hash at step 3 is the runtime guard (the only check that
   sees real data, catching a merge, codec or capture bug before anything is deleted); a deterministic
@@ -342,12 +369,16 @@ One cycle at a time for the open Google dataset; exact steps in
      this dataset is listed, every last known base answers 404 by ID, and the same holds on the next
      cycle too (listing lag cannot fake it twice);
    - clock check against the `Date` header, then the stamp repair if needed.
-4. Apply every unapplied file of this dataset (current bases first, then uncovered changes) in one
-   merge transaction (stage 3; in stage 2 an unapplied file pauses with Choice required until stage 3
-   lands, because nothing but this database's own acknowledged uploads can be applied yet).
+   Right after the listing and before the analysis, future-stamp quarantines whose stamp is now within the
+   bound are released.
+4. Apply every unapplied file of this dataset (current bases first, then uncovered changes; never a
+   protection base) in merge transactions as described under Merge (stage 3; an unreadable current base is
+   quarantined and pauses with Choice required, an unreadable change is quarantined and skipped). A 404
+   re-lists. Without a server time the apply is skipped.
 5. If dirty and the trigger allows publishing: capture the change file, or the first base when the
    dataset has none (its manifest may name only files this database applied, so it never claims
-   another device's edits), stage, re-check link and session epoch, upload, verify, acknowledge.
+   another device's edits, and it is not built while any file is unapplied), stage, re-check link and
+   session epoch, upload, verify, acknowledge.
 6. Compaction if its trigger and preconditions hold (not on the ON_STOP flush); then pending cleanup.
 
 - Normal cycle budget: list, generateIds, create, at most one delete = 3–4 Drive requests, plus one
@@ -361,9 +392,15 @@ One cycle at a time for the open Google dataset; exact steps in
 - Decision P2 (stage 3): two devices that associate with an empty Drive at
   the same moment each create a dataset (Drive has no conditional write). Instead of a whole-copy
   choice, the dataset with the lower ID wins deterministically: the other device adopts that ID, merges
-  its own rows into it (merge ignores dataset boundaries) and publishes them, and its former dataset's
-  files are deleted only after its rows are verified in the winner's next base. The whole-copy choice
-  then remains only for unreadable bases and files of a different owner.
+  its own rows into it (merge ignores dataset boundaries), repairs, and publishes them. Its former
+  dataset's files are deleted **through the winner's manifest**: the files its database applied become
+  *absorbed* files of the winner dataset, enter the next compaction's manifest and download set, and are
+  deleted by the same verified cleanup, so only after a verified winner base holds their rows; no second
+  deletion authority exists. The device's local former database is deleted at the end of the convergence,
+  and the retained record carries `convergedFrom` so a crash between the record switch and that delete is
+  finished by startup recovery. A pending convergence shows its own status ("Uniendo tus datos"); one that
+  keeps failing shows the transition's failure with Retry and a repeated-failure event, never a loop. The
+  whole-copy choice then remains only for unreadable bases and files of a different owner.
 
 ### Sync coordinator
 
@@ -468,7 +505,7 @@ no new backend or analytics ([stage-2/task19](stage-2/task19/task.md)).
 | Local unpublished edit loses to a newer merged row | Outbox entry dropped; nothing stale is published | Apply / fixture |
 | Device clock off by more than 10 minutes from Google | No publish; "Check this phone's date and time" | Publish / `Date` header fixture |
 | Rows stamped in the future while the clock was wrong, clock now right | Restamped before capture; nothing future-stamped reaches Drive | Clock guard / fixture with a future HLC |
-| Received stamp far in the future (stage 3) | File quarantined, `observe` bounded; no device's clock jumps | Apply / fixture |
+| Received stamp more than 15 minutes ahead (stage 3) | File quarantined (never applied or deleted), `observe` bounded; no device's clock jumps; released by the listing step once Google's time passes it | Apply + cycle / fixtures |
 | Cuenta currency or type changed on A while B adds a movimiento to it | Cannot happen: locked in Google datasets (P1) | Repositories / lock test |
 | App update adds a system categoría on one device first | Not published, not hashed; reads tolerate it missing elsewhere | Canonical hash / SEED fixture |
 | Two devices with different region currencies join | Preference rows carry real stamps; one primary currency wins on both | Association + merge / fixture |
@@ -477,7 +514,7 @@ no new backend or analytics ([stage-2/task19](stage-2/task19/task.md)).
 | Device erased locally, rejoins later (stage 3) | Its old files are downloaded (applied set is per database), not skipped | Listing analysis / fixture |
 | Empty listing once because of lag | Not Backups missing: needs a 404 for every last known base on two consecutive cycles | Listing analysis / fixture |
 | Compaction while another device uploads a change | The change is outside the manifest and survives | Compaction / simulation |
-| Two devices compact at once | Two current bases, both valid; each deletes only its own manifest; folded next time | Compaction / simulation |
+| Two devices compact at once | Two current bases, both valid; each delete is covered by the deleting device's own verified base (overlapping deletes are 404 = done); folded next time | Compaction / simulation |
 | Kill during compaction at any step | Resumes or abandons; no file deleted before the new base is verified | Compaction / failure injection |
 | Reconstructed base hash ≠ local hash | Pause "Couldn't verify the backup"; no delete; reported without content | Compaction / corrupted fixture |
 | Download of a file deleted by another device's cleanup | 404 → re-list; its content is in a listed base | Apply / simulation |
@@ -507,7 +544,7 @@ no new backend or analytics ([stage-2/task19](stage-2/task19/task.md)).
 | --- | --- | --- | --- |
 | [1 — Dataset boundary](stage-1/tasks.md) (13 tasks) | Moneda in SQL, dataset identity and per-dataset files, `DatasetSession` + `ActiveDatasetController`, session-scoped DI and shell, Drive contract probe on the device. Behavior unchanged for the user (guest dataset only). | Host tests prove isolation and clean switching; app behaves as today on the Xiaomi. | Sonnet boundary review, then the parent session's stage-diff review |
 | [2 — Backup engine on this device](stage-2/tasks.md) (28 tasks) | Row model, canonical hash, pure merge, codec with gzip, outbox, Drive client, tokens, network, listing analysis, clock guard, upload verification, publish cycle, compaction and cleanup, coordinator, telemetry, startup selection and dataset transitions, association (move) and its UI, recovery, D3 choice, debug sync tools, Profile status, single-device simulation. | Verified base + change files on the Xiaomi; compaction verified and cleaned; request counts asserted. | Sonnet boundary review, then the parent session's stage-diff review |
-| [3 — Multi-device sync](stage-3/tasks.md) | Apply other devices' files (merge transaction, repairs, clock observe), deterministic occurrence IDs, duplicate tolerance, joining an existing dataset, concurrent compaction, multi-device simulation, exceptional whole-copy choice. | Two Android devices converge, including concurrent edits and compaction. | Sonnet boundary review, then the parent session's stage-diff review |
+| [3 — Multi-device sync](stage-3/tasks.md) (27 tasks) | Apply other devices' files (merge transaction, repairs, clock observe), deterministic occurrence IDs, duplicate tolerance, joining an existing dataset, dataset convergence, concurrent compaction, multi-device simulation, exceptional whole-copy choice, update-required hint. | Two Android devices converge, including concurrent edits and compaction. | Sonnet boundary review, then the parent session's stage-diff review |
 | [4 — Access and erasure](stage-4/tasks.md) | Sign-out local-access setting, account replacement, guest and Google erasure. | Both setting modes and erasure verified on device. | Final independent Sonnet review, then the parent session's pre-merge review |
 
 First slice: stages 1–2 (D4). Stages 3–4 get per-task files (same granularity) before their execution
@@ -515,7 +552,8 @@ starts.
 
 ### Size and estimate
 
-About 56 tasks: 13 + 28 written, roughly 15 for stage 3 and 6 for stage 4 once their files are cut.
+87 tasks: 13 + 28 + 27 + 19 (stage 3 grew from the
+planned 15 to 27, and stage 4 from 4 to 19, when the apply, join, convergence, simulation and erasure tasks were split to one boundary each).
 Estimate as a range of active orchestration time (subagents working, checks, reviews, fixes, device
 steps), then calendar time:
 
@@ -524,8 +562,9 @@ steps), then calendar time:
 | Stage 1 | 7 | 7–13 h | 1–2 days | 3–5 days |
 | Stage 2 | 11 | 15–31 h | 2–5 days | 1–2 weeks |
 | First slice (1–2) | 18 | 22–44 h | 3–7 days | 1.5–3 weeks |
-| Stages 3–4 (incl. writing their task files) | ~10 | 23–46 h | 4–7 days | 1.5–3 weeks |
-| All of B | ~28 | 45–90 h | 1.5–3 weeks | 3–6 weeks |
+| Stage 3 | 8 | 20–40 h | 3–6 days | 1–2.5 weeks |
+| Stage 4 | 7 | 12–24 h | 2–4 days | 1–1.5 weeks |
+| All of B | 33 | 54–108 h | 1.5–3.5 weeks | 3.5–7 weeks |
 
 Assumptions: calibrated on budgets and error reporting (about 8 implementation tasks each, 1.5–3 h
 from plan to merge), with sync tasks counted at 1.5–3× those because of concurrency and fault tests;

@@ -51,11 +51,11 @@ device reaches the checkpoint **after the gate is armed** (task24).
    nothing; its edits made meanwhile are restamped after the clock is fixed and still beat the version B
    published; no stamp more than 10 minutes ahead is ever in Drive (the write log re-logs the restamped
    rows).
-6. **Poisoned file** — a change stamped two hours ahead (above `StampBound.RECEIVE_TOLERANCE`, written by the
+6. **Poisoned file** — a change stamped thirty minutes ahead (above `StampBound.RECEIVE_TOLERANCE`, written by the
    harness as a foreign node) is quarantined `FutureStamp` by every device; no clock jumps (the next edit's
    stamp is within the tolerance of Google's time); compaction is blocked while it is listed and nothing
    deletes it; Back up now re-fetches it and it stays quarantined; **once virtual time passes `stamp −
-   tolerance` the next foreground cycle releases and applies it with no user action** — also when the
+   tolerance` (about fifteen minutes later) the next foreground cycle releases and applies it with no user action** — also when the
    poisoned file is a *base* (no `choice_required` pause at any point, the other files apply meanwhile); one just inside the
    tolerance applies at once. Invariants merge only non-quarantined, non-declined files and skip the poison
    file in the stamp bound (task25).

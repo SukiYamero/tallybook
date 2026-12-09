@@ -47,8 +47,8 @@ sheet is task20.
      the account deleted that guest movimientos reference, is repaired before the dataset opens; the
      repairs' keys stay in the outbox). A guest `SEED` default cash cuenta whose ID the dataset already
      holds is dropped by the merge (SEED never overwrites); one with another ID (another region currency)
-     is restamped and kept — an extra empty Efectivo cuenta in that case is accepted and recorded as an
-     open point;
+     is restamped and kept — an extra empty Efectivo cuenta in that case is **accepted by the product owner**, with
+     no auto-archive;
   5. `recordListing(current bases)` (so `hasBase` holds and `ConfirmBasesMissing` can work),
      `markAssociationReady(counts)`; close the private driver; (15);
   6. (16) `retain(owner, guestPendingErase = guestHeldData)` (one DataStore edit);
