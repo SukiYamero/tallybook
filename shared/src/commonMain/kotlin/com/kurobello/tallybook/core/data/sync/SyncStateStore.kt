@@ -378,6 +378,22 @@ class SyncStateStore(
     files.forEach { (fileId, kind) -> queries.insertAppliedFile(fileId, kind.wireName) }
   }
 
+  /**
+   * Replaces the applied set and every recorded base manifest with exactly [files] and [manifests]:
+   * for a database whose rows were just replaced, a file it applied before holds rows it no longer
+   * has, and a stale entry would make every later compaction fold files the rows do not contain.
+   */
+  fun TransactionWithoutReturn.replaceApplied(
+      files: Map<String, SyncFileKind>,
+      manifests: Map<String, Collection<String>>,
+  ) {
+    requireState()
+    queries.deleteAllAppliedFiles()
+    queries.deleteAllBaseManifests()
+    this.recordApplied(files)
+    manifests.forEach { (baseId, manifest) -> this.recordBaseManifest(baseId, manifest) }
+  }
+
   /** Records the [manifest] of a received base, the files its content provably includes. */
   fun TransactionWithoutReturn.recordBaseManifest(baseId: String, manifest: Collection<String>) {
     requireState()

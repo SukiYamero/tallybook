@@ -372,6 +372,9 @@ SELECT file_id, kind
 FROM sync_applied_file
 ORDER BY file_id;
 
+deleteAllAppliedFiles:
+DELETE FROM sync_applied_file;
+
 insertBaseManifestEntry:
 INSERT OR IGNORE INTO sync_base_manifest(base_id, file_id)
 VALUES (?, ?);
@@ -381,6 +384,9 @@ SELECT file_id
 FROM sync_base_manifest
 WHERE base_id = ?
 ORDER BY file_id;
+
+deleteAllBaseManifests:
+DELETE FROM sync_base_manifest;
 
 insertCleanup:
 INSERT OR IGNORE INTO sync_cleanup(file_id)

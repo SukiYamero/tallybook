@@ -289,11 +289,12 @@ class SyncLocalStore(
 
   /**
    * "Use Drive's copy", all or nothing: replaces every synced row with [WholeCopyReplacement], then
-   * records what the next cycle must believe in the same transaction (the folded files and the
-   * files their manifests cover as applied with those manifests, the declined files, the current
-   * bases, no outbox, no pause). It checks first that the rows are still the ones the protected
-   * copy holds ([LocalChangedSinceProtection]) and afterwards that they equal the fold, so a row
-   * written in between is never lost unprotected and a bad write never commits. Callers prepare the
+   * records what the next cycle must believe in the same transaction (the applied set and the base
+   * manifests become exactly the folded files and the files their manifests cover, whatever was
+   * applied before is forgotten; the declined files, the current bases, no outbox, no pause). It
+   * checks first that the rows are still the ones the protected copy holds
+   * ([LocalChangedSinceProtection]) and afterwards that they equal the fold, so a row written in
+   * between is never lost unprotected and a bad write never commits. Callers prepare the
    * [ChangeClock] afterwards: the stored maximum stamp may have risen.
    */
   suspend fun replaceWithDriveCopy(copy: WholeCopyReplacement): DataOutcome<Unit> = inTransaction {
@@ -311,8 +312,7 @@ class SyncLocalStore(
     with(stateStore) {
       clearOutbox()
       this@inTransaction.decline(copy.declined)
-      recordApplied(copy.applied)
-      copy.manifests.forEach { (baseId, manifest) -> recordBaseManifest(baseId, manifest) }
+      this@inTransaction.replaceApplied(copy.applied, copy.manifests)
       this@inTransaction.recordListing(copy.currentBases)
       this@inTransaction.clearPause()
     }

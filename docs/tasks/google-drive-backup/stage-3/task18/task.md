@@ -61,6 +61,12 @@ task22.
   `SyncFileFetcher`; if no remaining current base exists the fold is the changes alone, and if nothing is
   readable `drive == null`. A readable file that fails to fetch fails the action with `DriveUnreadable`
   (nothing changed).
+  (3) the *absorbed* files: listed files of a former dataset this database had applied (a convergence
+  left them applied, and their rows are in the local rows), each decoded against its own dataset. An
+  absorbed file that cannot be read is declined with the blocking files (counted in the preview, never
+  deleted), and the choice completes without it. "Use Drive's copy" then resets the applied set and the
+  base manifests to exactly the folded files and what their manifests cover, in the replacing
+  transaction, so no file whose rows were replaced stays applied.
 - Both actions run through `DatasetTransitions.runTransition(TransitionKind.WholeCopyReplace)` and under
   the coordinator's cycle lock (new `SyncCoordinator.exclusive { }`, which takes the same mutex
   `SyncCycle.run` holds), only while the pause `choice_required` holds (otherwise `Failed`).
