@@ -125,4 +125,5 @@ enum class DataOperation(
   DATASET_JOIN("dataset.join", OperationKind.WRITE),
   SYNC_CYCLE("sync.cycle", OperationKind.WRITE),
   SYNC_APPLY("sync.apply", OperationKind.WRITE),
+  SYNC_CHOICE("sync.choice", OperationKind.WRITE),
 }
