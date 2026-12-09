@@ -110,6 +110,12 @@ internal class AuditedRemote : SyncRemote {
   val stored = linkedMapOf<String, StoredFile>()
   val listedOnly = mutableListOf<SyncFile>()
   val unlisted = mutableSetOf<String>()
+
+  /** Files that are gone from Drive but that a lagging listing still shows; by ID they are 404. */
+  val staleListed = mutableListOf<SyncFile>()
+
+  /** Makes every delete leave its file in the listing, as a lagging listing does. */
+  var listingLagsOnDelete = false
   var serverTime: Instant? = CYCLE_NOW
   var onCreate: suspend () -> Unit = {}
 
@@ -165,7 +171,8 @@ internal class AuditedRemote : SyncRemote {
     }
     val files =
         stored.filterKeys { it !in unlisted }.map { (id, file) -> describe(id, file) } +
-            listedOnly.filter { it.fileId !in unlisted }
+            listedOnly.filter { it.fileId !in unlisted } +
+            staleListed
     return GoogleApiResult.Success(Listing(files, serverTime), serverTime)
   }
 
@@ -228,7 +235,8 @@ internal class AuditedRemote : SyncRemote {
     }
     onDelete(id)
     deleted += id
-    stored.remove(id)
+    val removed = stored.remove(id)
+    if (listingLagsOnDelete && removed != null) staleListed += describe(id, removed)
     return GoogleApiResult.Success(Unit, null)
   }
 
@@ -277,6 +285,9 @@ internal class CycleHarness(
   var beforeRelist: () -> Unit = {}
   var atCheckpoint: suspend (SyncCheckpoint) -> Unit = {}
   var tuning: CompactionTuning = CompactionTuning.Default
+
+  /** Runs after the cycle decided to publish and before it captures the rows. */
+  var beforeCapture: suspend () -> Unit = {}
 
   val stateStore: SyncStateStore
     get() = fixture.stateStore
@@ -335,7 +346,10 @@ internal class CycleHarness(
             fixture.store,
             stateStore,
             codec,
-            OwnNode::nodeId,
+            {
+              beforeCapture()
+              OwnNode.nodeId()
+            },
             wall,
         )
     val publisher = CyclePublisher(drive, preparer, verifier, context)

@@ -6,6 +6,7 @@ import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.CompactionPlan
 import com.kurobello.tallybook.core.model.sync.Digests
 import com.kurobello.tallybook.core.model.sync.StagedFile
@@ -28,6 +29,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CancellationException
 
@@ -271,6 +273,78 @@ class SyncCycleTest {
   }
 
   @Test
+  fun `a base the listing has not caught up with is never uploaded twice`() = withCycle { h ->
+    h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+    assertIs<SyncStatus.UpToDate>(h.run())
+    h.audited.unlisted += "gen-1"
+    h.fixture.write(movimientoAggregate("mov-2", ownStamp(10)))
+
+    assertEquals(SyncStatus.Pending, h.run())
+
+    assertEquals(listOf(SyncFileKind.Base), h.audited.createdKinds())
+    assertEquals(1, h.audited.count("create"))
+    assertNull(h.stateStore.read()?.pause)
+
+    h.audited.unlisted.clear()
+    assertIs<SyncStatus.UpToDate>(h.run())
+    assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), h.audited.createdKinds())
+  }
+
+  @Test
+  fun `a settled base joins the known bases and a compaction replaces the ones it supersedes`() =
+      withCycle { h ->
+        h.stateStore.stage(
+            StagedFile("base-1", SyncFileKind.Base, Digests("s", "m", 1)),
+            emptyMap(),
+            StagedPlan(emptyMap(), emptySet(), emptySet()),
+        )
+        h.stateStore.acknowledgeStaged(h.wall.now())
+        assertEquals(listOf("base-1"), h.stateStore.read()?.lastKnownBases)
+
+        h.stateStore.stage(
+            StagedFile("base-2", SyncFileKind.Base, Digests("s", "m", 1)),
+            emptyMap(),
+            StagedPlan(emptyMap(), setOf("base-1"), emptySet()),
+        )
+        h.stateStore.acknowledgeStaged(h.wall.now())
+
+        assertEquals(listOf("base-2"), h.stateStore.read()?.lastKnownBases)
+      }
+
+  @Test
+  fun `a corrupt upload the listing still shows after its delete is not a choice to make`() =
+      withCycle { h ->
+        h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+        h.audited.listingLagsOnDelete = true
+        h.audited.corruptNextCreate = true
+        assertEquals(SyncStatus.Failed("upload_mismatch", retryable = true), h.run())
+        assertEquals(listOf("gen-1"), h.audited.staleListed.map { it.fileId })
+
+        val status = h.run()
+
+        assertIs<SyncStatus.UpToDate>(status, status.toString())
+        assertNull(h.stateStore.read()?.pause)
+        assertEquals("gen-2", h.stateStore.read()?.verifiedBaseFileId)
+        assertEquals(setOf("gen-2"), h.audited.stored.keys)
+      }
+
+  @Test
+  fun `an unapplied file that answers by ID still pauses and a failed probe does not`() =
+      withCycle { h ->
+        h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+        h.audited.staleListed += listedFile("ghost")
+        h.audited.listedOnly += listedFile("alive")
+        h.audited.failOnce("metadata", GoogleApiError.Network)
+
+        assertEquals(SyncStatus.Offline, h.run())
+        assertNull(h.stateStore.read()?.pause)
+
+        assertEquals(SyncStatus.ChoiceRequired, h.run())
+        assertEquals("NotYetMergeable", h.stateStore.read()?.pauseDetail)
+        assertNoWrites(h)
+      }
+
+  @Test
   fun `the first base manifest names only the files this database applied`() = withCycle { h ->
     h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
     applyChange(h, "chg-applied")
@@ -332,6 +406,54 @@ class SyncCycleTest {
         val published = ChangeStamp.parse(h.envelope("gen-1").aggregates.single().root.updatedAt)
         assertTrue(published.epochMillis <= (CYCLE_NOW + 10.minutes).toEpochMilliseconds())
       }
+
+  @Test
+  fun `a write stamped ahead after the repair is held back and restamped by the next cycle`() =
+      withCycle { h ->
+        h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+        assertIs<SyncStatus.UpToDate>(h.run())
+        h.fixture.write(movimientoAggregate("mov-2", ownStamp(10)))
+        val ahead = aheadStamp()
+        h.beforeCapture = {
+          h.beforeCapture = {}
+          h.fixture.write(movimientoAggregate("mov-race", ahead))
+        }
+
+        assertEquals(SyncStatus.Pending, h.run())
+
+        assertEquals(1, h.audited.count("create"))
+        assertNull(h.stateStore.read()?.staged)
+        assertEquals(ahead, h.fixture.stamps().getValue("movimiento:mov-race"))
+        assertTrue(AggregateKey("movimiento", "mov-race") in h.fixture.outbox())
+
+        assertIs<SyncStatus.UpToDate>(h.run())
+        assertPublishedWithinTolerance(h, "gen-2")
+      }
+
+  @Test
+  fun `a write stamped ahead after the repair never reaches the first base`() = withCycle { h ->
+    h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+    h.beforeCapture = {
+      h.beforeCapture = {}
+      h.fixture.write(movimientoAggregate("mov-race", aheadStamp()))
+    }
+
+    assertEquals(SyncStatus.Pending, h.run())
+
+    assertEquals(0, h.audited.count("create"))
+    assertNull(h.stateStore.read()?.staged)
+
+    assertIs<SyncStatus.UpToDate>(h.run())
+    assertPublishedWithinTolerance(h, "gen-1")
+  }
+
+  @Test
+  fun `without a server time nothing is held back`() = withCycle { h ->
+    h.audited.serverTime = null
+    h.fixture.write(movimientoAggregate("mov-1", aheadStamp()))
+
+    assertIs<SyncStatus.UpToDate>(h.run())
+  }
 
   @Test
   fun `one empty listing is pending and two consecutive confirmations are backups missing`() =
@@ -617,6 +739,17 @@ class SyncCycleTest {
     assertEquals(emptyList(), h.telemetry.events)
     assertTrue("secret-token" !in h.telemetry.text())
     assertTrue("gen-1" !in h.telemetry.text())
+  }
+
+  private fun aheadStamp(): String =
+      ChangeStamp.of((CYCLE_NOW + 1.hours).toEpochMilliseconds(), 0, OWN_NODE).value
+
+  private fun assertPublishedWithinTolerance(h: CycleHarness, fileId: String) {
+    val limit = (CYCLE_NOW + 10.minutes).toEpochMilliseconds()
+    h.envelope(fileId).aggregates.forEach {
+      assertTrue(ChangeStamp.parse(it.root.updatedAt).epochMillis <= limit, "${it.key}")
+    }
+    assertTrue(h.envelope(fileId).aggregates.any { it.key.id == "mov-race" })
   }
 
   private fun assertNoWrites(h: CycleHarness) {

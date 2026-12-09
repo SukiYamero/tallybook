@@ -63,7 +63,7 @@ internal class SyncCycle(
       if (mode == CycleMode.CheckOnly) {
         Proceed
       } else {
-        publisher.publish(analysis.decision).andThen { uploaded ->
+        publisher.publish(analysis.decision, analysis.listing.serverTime).andThen { uploaded ->
           if (mode == CycleMode.Full) maintenance.maintain(analysis, uploaded) else Proceed
         }
       }
