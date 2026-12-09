@@ -41,8 +41,9 @@ it is replaced, and ends with a verified state.
     (movimientos, cuentas, categorías), currencies, "Dispositivo ····ab12" for Drive; Drive's card is
     replaced by "No se puede leer ninguna copia de Drive" when `drive == null` (then only "Conservar este
     teléfono" is offered).
-  - Actions: "Conservar este teléfono" (`keepThisPhone`, no confirmation: nothing is lost or removed) and
-    "Usar la copia de Drive" → `ExportFirst`: "Esto reemplaza los datos de este teléfono por los de Drive.
+  - Actions: "Conservar este teléfono" is the primary, default action (filled button, first in reading
+    order, the one a confirm key or the sheet's default focus triggers; `keepThisPhone`, no confirmation:
+    nothing is lost or removed); "Usar la copia de Drive" is secondary (outlined/text button) → `ExportFirst`: "Esto reemplaza los datos de este teléfono por los de Drive.
     Antes, guarda una copia: exporta tus datos y elige dónde guardarla." with "Exportar mis datos"
     (calls the existing export, which presents the share sheet) and, once the sheet was presented, "Seguir"
     → `ConfirmDrive`: "Se reemplazarán los datos de este teléfono. Además de tu exportación, la app
@@ -66,7 +67,8 @@ Tests: view model with a fake gateway and a fake sharer for each step and failur
 clearing on status change; "Usar la copia de Drive" cannot reach `ConfirmDrive` before the sharer reported
 the sheet presented, and a failed export keeps the person on `ExportFirst`; Cancel at `ConfirmDrive` calls
 nothing; `drive == null` offers only keep; a second tap while Working is ignored; Profile action opens the
-sheet; string parity; the singleton table test.
+sheet; "Conservar este teléfono" is the primary (default-focused, filled) action and "Usar la copia de
+Drive" the secondary one (a Compose UI test on the semantics); string parity; the singleton table test.
 
 ## Checks
 

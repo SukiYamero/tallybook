@@ -25,8 +25,10 @@ sheet is task20.
   `DatasetTransitions.runTransition` (started only from a tap or the seeds-only auto path, never from the
   background, like `move`), each step reported to the checkpoints once done:
   1. (11) close the guest session; if `tallybook-<id>.db` already exists and no record names it, it is an
-     earlier attempt of this same join: delete it (sidecars first) only if its `sync_state` has no
-     verified base and nothing staged, otherwise fail without touching it;
+     earlier attempt of this same join: delete it (sidecars first) only if it is readable, its
+     `sync_state` association is `building`, and it has no verified base, nothing staged and no applied
+     file — the same rule as `DatasetRecovery`, so a `ready` file is never deleted automatically —
+     otherwise fail without touching it;
   2. (12) open the dataset privately (`AssociationStorage.withDatabase`), `state.create(subject,
      Building)`;
   3. (13) apply every file with a `SyncApplier` built over the private stores and `driveFor(owner)`:
@@ -79,8 +81,9 @@ already budgets, and a guest movimiento on a cuenta the account tombstoned, both
 session opens (one live budget with the higher stamp; the cuenta revived archived), and the same through
 `mergeGuestInto`; failure injection at each of steps 11–17 followed by a simulated restart (reopen every
 store): before 16 → guest intact, no dataset file, no record; after 16 → the dataset opens and publishes; a
-stale unrecorded file of the same ID (killed attempt) is replaced; a stale file with a staged file or
-verified base is not touched; one dataset holds the data at every point; P1 is in force (task3) for the
+stale unrecorded `building` file of the same ID (killed attempt) is replaced; a stale file that is
+`ready`, unreadable, has no `sync_state` row, or has a staged file, verified base or applied file is not
+touched (one test each); one dataset holds the data at every point; P1 is in force (task3) for the
 joined dataset; the stage-2 move tests still pass.
 
 ## Checks
