@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.ui.component
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,17 +18,26 @@ import com.composeunstyled.Scrim
 import com.composeunstyled.UnstyledDialog
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 
+/**
+ * [busy] marks the confirmed work as running: both actions are disabled, the confirm button shows
+ * its progress indicator ([TallybookBusyButton]), and Back and a scrim tap are ignored. [overlay]
+ * draws inside the dialog window, above the scrim, so a message stays visible over the dialog (a
+ * screen-level snackbar sits under it).
+ */
 @Composable
+@Suppress("LongParameterList")
 internal fun TallybookConfirmationDialog(
     visible: Boolean,
     copy: TallybookConfirmationDialogCopy,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     confirmColors: TallybookButtonColors = TallybookButtonDefaults.primaryColors(),
+    busy: Boolean = false,
+    overlay: @Composable BoxScope.() -> Unit = {},
 ) {
   UnstyledDialog(
       visible = visible,
-      onDismissRequest = onDismiss,
+      onDismissRequest = { if (!busy) onDismiss() },
       overlay = { Scrim(scrimColor = TallybookTheme.colors.interaction.scrim) },
   ) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -57,10 +67,11 @@ internal fun TallybookConfirmationDialog(
                 color = TallybookTheme.colors.foreground.secondary,
                 style = TallybookTheme.typography.body,
             )
-            ConfirmationActions(copy, confirmColors, onConfirm, onDismiss)
+            ConfirmationActions(copy, confirmColors, busy, onConfirm, onDismiss)
           }
         }
       }
+      overlay()
     }
   }
 }
@@ -69,6 +80,7 @@ internal fun TallybookConfirmationDialog(
 private fun ConfirmationActions(
     copy: TallybookConfirmationDialogCopy,
     confirmColors: TallybookButtonColors,
+    busy: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -77,10 +89,15 @@ private fun ConfirmationActions(
       horizontalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space8),
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    TallybookTextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+    TallybookTextButton(onClick = onDismiss, modifier = Modifier.weight(1f), enabled = !busy) {
       TallybookText(text = copy.dismissLabel)
     }
-    TallybookButton(onClick = onConfirm, modifier = Modifier.weight(1f), colors = confirmColors) {
+    TallybookBusyButton(
+        onClick = onConfirm,
+        busy = busy,
+        modifier = Modifier.weight(1f),
+        colors = confirmColors,
+    ) {
       TallybookText(text = copy.confirmLabel)
     }
   }

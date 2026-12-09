@@ -5,60 +5,59 @@ Blocks: task14. Blocked by: task3.
 ## Goal
 
 The guest dataset and its local artifacts can be erased with no connectivity, no authentication and no
-Drive call, leaving a fresh empty guest dataset open.
+Drive call, and the app then starts again like a first launch (the account link is `Undecided`, the welcome
+screen shows). A kill anywhere in the erase is finished by the next start.
 
 ## Context
 
 - Product rule: "Guest/local-only erasure can run offline after confirmation." The confirmation itself
-  is UI (task14).
-- What a guest's data leaves on the phone: `tallybook.db` with its sidecars (`movimiento` … rows, learned
-  `correccion_frase` rules, `dataset_preference` primary currency), the newest CSV export
-  (task3 `LocalArtifacts`), and ViewModel state of the open session (cleared with the session key).
-  Not erased, by design: device preferences (theme, language, error-report switch), the installation
-  node ID, the problem-report counter, the account link and every account's retained Google dataset, and Android's
-  Auto Backup snapshot of the old guest file in Google's backup service (the next backup replaces it;
-  copy must not promise otherwise). `guestPendingErase` is cleared on whichever record carries it (at most one, task2's invariant: the guest was
-  moved into one specific account) because the guest copy it waited to erase is gone; other accounts' records
-  and datasets are never touched.
-- `AssociationStorage.delete`, `RetainedDatasetRepository.clearGuestPendingErase`.
+  is UI (task14). User decision (2026-12-10): "si sale bien debe tratarse como entrar por primera vez y
+  quedarías en la pantalla del login".
+- What a guest's data leaves on the phone: `tallybook.db` with its sidecars, the newest CSV export (task3
+  `LocalArtifacts`), and ViewModel state of the open session (cleared with the session key). Not erased, by
+  design: device preferences, the installation node ID, the problem-report counter, every account's retained
+  Google dataset and record, and Android's Auto Backup snapshot of the old guest file. The account link **is**
+  cleared (the same `AccountLinkRepository.signOut` path, which also clears the platform credential state; it
+  needs no network). `guestPendingErase` is cleared on whichever record carries it, because the guest copy it
+  waited to erase is gone.
 
 ## Behavior
 
-- `core/data/dataset/GuestErasure.kt` (app-level, bound in `datasetModule`), `fun erase(): Deferred<Unit?>`
-  through `DatasetTransitions.runTransition(EraseGuest)`:
-  1. remember whether the guest session is the open one; if so `datasets.close()` (two-phase; completes
-     at the next foreground when the Activity is stopped, so it is started only from the person's tap);
-     an open Google session is **never** closed or reopened by a guest erase;
-  2. `storage.delete(Dataset.Guest)` (sidecars first);
-  3. `retained.clearGuestPendingErase(subject)` for the flagged record, if any (a failure throws → `Failed(EraseGuest)` with Retry; the file is
-     already gone and the retry is safe);
-  4. `artifacts.clearExports()` best effort (reported, never blocks);
-  5. if step 1 closed the guest, `datasets.ensureOpen(Dataset.Guest, Linked)` bootstraps a fresh dataset (default
-     cash cuenta, seeded categorías, the region default primary currency; the legacy DataStore currency
-     key is already gone after its one-time seed, so it cannot resurrect the old value).
-- Crash safety: killed after step 2 and before step 5, the next start opens the guest through
-  selection, which creates and bootstraps it; killed before step 2 nothing changed. The post-erase
-  guest-data read never recreates an unbootstrapped file (stage-2 review finding 3 stays fixed).
-- No dependency on Drive, the network monitor, the account link or the Google client: the class takes none.
-- Available whenever the guest dataset exists, including with a Google link and no retained record, and
-  while a retained Google dataset is hidden behind the guest (setting off). Selection and offers are
-  unaffected: after an erase `guestHasUserData` is false, so a pending merge offer disappears.
+- `GuestDataWipe` (`run()`), idempotent in every step, in this order: `storage.delete(Guest)` (sidecars first),
+  release the claim, `artifacts.clearExports()`, `accountLinks.signOut()`, then forget the owed flag.
+- `GuestErasure.erase(): Deferred<Unit?>` through `DatasetTransitions.runTransition(EraseGuest)`:
+  1. set `retained_guest_erase_owed` (device store, outside the retained document) — the first step, before
+     anything is deleted; a failed write fails the erase with nothing changed;
+  2. register a cleanup that forgets the flag on failure: a failed run owes nothing, because its person sees the
+     failure and decides whether to retry (a kill is not a failure and leaves the flag);
+  3. close the guest session when it is the open one (two-phase; completes at the next foreground, so it is only
+     started from the person's tap);
+  4. `GuestDataWipe.run()`;
+  5. reopen the guest (`ensureOpen(Guest)`: bootstraps a fresh dataset).
+- `TransitionKind.EraseGuest` draws nothing in `DatasetTransitionHost` (its caller, the dialog, owns progress and
+  failure), and a failure leaves the transition `Idle` after the guest is reopened: no `Failed` state blocks the
+  app, and the retry is simply calling `erase()` again.
+- Startup: `OwedGuestErase` (a decorator of `DatasetRecovery`, bound in `datasetModule`) runs before anything else;
+  when the flag is owed it runs `GuestDataWipe.run()`, so the guest is erased by the time it opens, the link is
+  `Undecided` and selection gives the welcome screen. An unreadable flag or a failing step leaves it owed for the
+  next start and never stops the rest of recovery.
+- Crash safety by step: killed before the flag is set, nothing changed; killed after it, at any step, the restart
+  finishes the erase and lands on the welcome screen; killed after the flag is forgotten, the state is the final one.
+- No Drive, network monitor or Google sign-in/authorization: the only Google-side effect is the credential-state
+  clear of the sign-out path. If the link was `Google(X)` while a guest session was open (reachable: X without a
+  record yet, or a hidden retained dataset), it is cleared too. A Google session open at the time (not reachable
+  from the UI) ends on the guest after the link clear; its dataset and record stay.
 
 ## Tests (androidHostTest, real controller and file-backed driver factory)
 
-- Guest with movimientos, tags, a learned correction, a non-default primary currency and a CSV in the
-  export cache → after erase: the open guest has only seeds (`hasUserData` false), region primary currency,
-  cache empty, `guestPendingErase` false; the Google record and its file untouched; the link unchanged.
-- Offline: built with fakes for network, client and remote that fail the test when touched.
-- Open Google session (no guest open): the Google session stays open, same epoch.
-- Killed at each step (checkpoint-style hook or driver failure injection after steps 1–4) then a restart
-  (new controller over the same files): ends in an empty guest, never a stale row, never an unbootstrapped
-  file; running `erase` again is safe.
-- Step 3 failing → `Failed(EraseGuest)`, guest reopened, Retry completes; also with a test driver factory that
-  copies the iOS factory's opened-flag semantics (task5): step 2 deleted the file, step 3 failed, the retry's
-  second delete succeeds instead of throwing for an absent file.
-- `guestPendingErase` true with the Google dataset not yet backed up: the guest copy is removed (the
-  moved rows are complete in the Google dataset) and the later `GuestEraser` check is a no-op.
+- Erase with data: fresh bootstrapped guest, region currency, no export, link `Undecided`, `Onboarding`, other
+  accounts' records and files unchanged, no sign-in or connect call.
+- Kill at every step (before the flag: unchanged; owed, after the delete, after the claim release, before the link
+  clear, after it) then a restart: `Onboarding`, `Undecided`, guest already erased, claim released, other records
+  and files untouched, the flag forgotten.
+- Failures (claim release, file delete, link clear): `Idle`, guest reopened, nothing owed, the next `erase()`
+  completes; the iOS delete semantics included.
+- A Google session open: its dataset and record stay, the link is cleared.
 
 ## Checks
 

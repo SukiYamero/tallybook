@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.asLocalDataOutcome
+import com.kurobello.tallybook.core.data.dataset.RetainedDocument
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -103,7 +104,10 @@ class AccountLinkRepositoryImpl(
       else GoogleAccount(subject, email, this[DISPLAY_NAME_KEY])
     }
 
+    // A new sign-in supersedes the sign-out an erasure owed, in the same write as the link: a
+    // later recovery must not sign the new link out, and a failed link must not drop the flag.
     fun MutablePreferences.storeGoogle(account: GoogleAccount) {
+      remove(RetainedDocument.SIGN_OUT_PENDING_KEY)
       this[MODE_KEY] = MODE_GOOGLE
       this[SUBJECT_KEY] = account.subject
       this[EMAIL_KEY] = account.email

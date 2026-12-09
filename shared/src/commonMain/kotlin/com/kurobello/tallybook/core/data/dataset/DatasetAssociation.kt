@@ -236,8 +236,9 @@ internal constructor(
   }
 
   private suspend fun linkedAccount(): GoogleAccount =
-      (accountLinks.link.first().orThrow() as? AccountLink.Google)?.account
-          ?: throw DataError.InvalidInput("No Google account is linked")
+      (effectiveLink(accountLinks.link, retained.signOutPending).first().orThrow()
+              as? AccountLink.Google)
+          ?.account ?: throw DataError.InvalidInput("No Google account is linked")
 
   /**
    * Resumes a run whose record was written but whose open failed, and opens the account's own

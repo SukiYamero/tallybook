@@ -15,9 +15,6 @@ import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
-import com.kurobello.tallybook.core.data.dataset.FakeRetainedDatasetRepository
-import com.kurobello.tallybook.core.data.dataset.GuestClaim
-import com.kurobello.tallybook.core.data.dataset.RetainedRecord
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.RepositoryExportSource
@@ -49,8 +46,6 @@ import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
-import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
@@ -980,94 +975,12 @@ class ProfileViewModelTest {
         profileViewModel(
             FakePreferences(AppPreferences()),
             accountLinks = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT)),
-            guestErase = FakeGuestErase().dependencies(),
+            offersGuestErase = true,
         )
     runCurrent()
 
     assertFalse(googleSession.uiState.value.guestErase.isOffered)
     assertTrue(guestSession.uiState.value.guestErase.isOffered)
-
-    googleSession.onGuestEraseRequested()
-    googleSession.onGuestEraseConfirmed()
-    assertFalse(googleSession.uiState.value.guestErase.isConfirming)
-    assertFalse(googleSession.uiState.value.guestErase.isErasing)
-  }
-
-  @Test
-  fun confirmingStartsTheEraseOncePerTapAndAnExtraTapIsIgnored() = runTest {
-    val erase = FakeGuestErase()
-    val vm = guestViewModel(erase)
-
-    vm.onGuestEraseRequested()
-    assertTrue(vm.uiState.value.guestErase.isConfirming)
-    vm.onGuestEraseConfirmed()
-    vm.onGuestEraseConfirmed()
-    runCurrent()
-
-    assertEquals(1, erase.started.size)
-    assertTrue(vm.uiState.value.guestErase.isErasing)
-    assertFalse(vm.uiState.value.guestErase.isConfirming)
-
-    vm.onGuestEraseRequested()
-    vm.onGuestEraseDismissed()
-    vm.onGuestEraseConfirmed()
-    assertEquals(1, erase.started.size)
-    assertTrue(vm.uiState.value.guestErase.isErasing)
-    assertFalse(vm.uiState.value.guestErase.isConfirming)
-  }
-
-  @Test
-  fun cancellingOrDismissingTheConfirmationErasesNothing() = runTest {
-    val erase = FakeGuestErase()
-    val vm = guestViewModel(erase)
-
-    vm.onGuestEraseRequested()
-    vm.onGuestEraseDismissed()
-    vm.onGuestEraseConfirmed()
-    // A confirm with no open dialog is not a confirmation.
-    vm.onGuestEraseConfirmed()
-    runCurrent()
-
-    assertEquals(0, erase.started.size)
-    assertEquals(ProfileGuestErase(isOffered = true), vm.uiState.value.guestErase)
-  }
-
-  @Test
-  fun aFailedEraseLeavesTheDialogClosedAndTheEntryUsableAgain() = runTest {
-    val erase = FakeGuestErase()
-    val vm = guestViewModel(erase)
-    vm.onGuestEraseRequested()
-    vm.onGuestEraseConfirmed()
-    runCurrent()
-
-    erase.started.single().complete(null)
-    runCurrent()
-
-    assertEquals(ProfileGuestErase(isOffered = true), vm.uiState.value.guestErase)
-    vm.onGuestEraseRequested()
-    assertTrue(vm.uiState.value.guestErase.isConfirming)
-  }
-
-  @Test
-  fun theConfirmationNamesKeptAccountsWheneverTheStoreHoldsOneOrCannotBeRead() = runTest {
-    val store = FakeRetainedDatasetRepository()
-    val erase = FakeGuestErase(store.state.holdsAccounts())
-    val vm = profileViewModel(FakePreferences(AppPreferences()), guestErase = erase.dependencies())
-    assertTrue(vm.uiState.value.guestErase.phoneHoldsAccounts)
-    runCurrent()
-    assertFalse(vm.uiState.value.guestErase.phoneHoldsAccounts)
-
-    store.set(RetainedRecord(RETAINED_DATASET, GuestClaim.None))
-    runCurrent()
-    assertTrue(vm.uiState.value.guestErase.phoneHoldsAccounts)
-
-    store.set(null as RetainedRecord?)
-    runCurrent()
-    assertFalse(vm.uiState.value.guestErase.phoneHoldsAccounts)
-
-    store.failReads(DataError.RetainedStoreUnreadable(DataError.Local(IllegalStateException())))
-    runCurrent()
-    assertTrue(vm.uiState.value.guestErase.phoneHoldsAccounts)
   }
 
   @Test
@@ -1157,7 +1070,7 @@ private fun TestScope.profileViewModel(
     monedaPrincipal: MonedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
     backupSource: ProfileBackupSource? = null,
     storeLink: StoreLink? = null,
-    guestErase: ProfileGuestEraseDependencies? = null,
+    offersGuestErase: Boolean = false,
 ): ProfileViewModel {
   val clock =
       object : Clock {
@@ -1192,7 +1105,7 @@ private fun TestScope.profileViewModel(
       computationDispatcher = StandardTestDispatcher(testScheduler),
       backupSource = backupSource,
       storeLink = storeLink,
-      guestErase = guestErase,
+      offersGuestErase = offersGuestErase,
       scope = backgroundScope,
   )
 }
@@ -1384,21 +1297,3 @@ private class FakeBackupSource(initial: SyncStatus = SyncStatus.Pending) : Profi
     gate?.await()
   }
 }
-
-private val RETAINED_DATASET = Dataset.Google(DatasetId.parse("aaaa0001-aaaa")!!, "subject-a")
-
-private class FakeGuestErase(private val phoneHoldsAccounts: Flow<Boolean> = flow {}) {
-  val started = mutableListOf<CompletableDeferred<Unit?>>()
-
-  fun dependencies() =
-      ProfileGuestEraseDependencies(
-          erase = { CompletableDeferred<Unit?>().also { started += it } },
-          phoneHoldsAccounts = phoneHoldsAccounts,
-      )
-}
-
-@OptIn(ExperimentalCoroutinesApi::class)
-private fun TestScope.guestViewModel(erase: FakeGuestErase): ProfileViewModel =
-    profileViewModel(FakePreferences(AppPreferences()), guestErase = erase.dependencies()).also {
-      runCurrent()
-    }

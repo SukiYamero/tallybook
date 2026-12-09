@@ -1,7 +1,5 @@
 <resources>
-    <string name="erasure_guest_working">Borrando los datos de este teléfono.</string>
-    <string name="erasure_guest_failed_title">No pudimos borrar los datos de este teléfono</string>
-    <string name="erasure_guest_failed_body">Inténtalo de nuevo.</string>
+    <string name="erasure_guest_failed">No pudimos borrar los datos de invitado. Inténtalo de nuevo.</string>
     <string name="erasure_google_working">Borrando tus datos de Google. Puede tardar un momento.</string>
     <string name="erasure_google_failed_title">No pudimos terminar de borrar tus datos</string>
     <string name="erasure_google_failed_body">Lo que falta sigue pendiente y nada se respalda mientras tanto. Inténtalo de nuevo.</string>

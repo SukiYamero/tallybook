@@ -509,8 +509,8 @@ class GoogleAccountErasureTest {
 
     assertEquals(ErasureOutcome.Refused(ErasureRefusal.NoRetained), bed.erase())
 
-    assertEquals(ACCOUNT_B.subject, bed.fixture.retained.signOutOwed)
     assertEquals(0, bed.fixture.links.signOutCalls)
+    assertEquals(DataOutcome.Success(TEST_GOOGLE_LINK), bed.fixture.links.state.value)
   }
 
   @Test

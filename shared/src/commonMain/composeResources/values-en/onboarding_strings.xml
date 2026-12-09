@@ -70,9 +70,9 @@
     <string name="profile_backup_action_reconnecting">Reconnecting Drive</string>
     <string name="profile_backup_action_free_up_space">Free up space</string>
     <string name="profile_backup_action_show_options">See options</string>
-    <string name="profile_guest_erase_action">Erase guest mode data</string>
-    <string name="profile_guest_erase_title">Erase the guest mode data?</string>
-    <string name="profile_guest_erase_body">The movements, accounts and categories of guest mode are erased and this can’t be undone. Files you already shared and system copies aren’t erased.</string>
-    <string name="profile_guest_erase_accounts_note">The data of the Google accounts saved on this phone isn’t erased.</string>
+    <string name="profile_guest_erase_action">Erase guest data</string>
+    <string name="profile_guest_erase_title">Erase guest data</string>
+    <string name="profile_guest_erase_body">Everything you recorded as a guest will be erased. This can’t be undone.</string>
+    <string name="profile_guest_erase_busy">Erasing guest data</string>
     <string name="profile_guest_erase_confirm">Erase</string>
 </resources>

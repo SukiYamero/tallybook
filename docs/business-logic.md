@@ -1198,6 +1198,17 @@ Drive persistence; a second device linked to the same account merges the same da
 - Drive copies use hidden app-specific storage: a compressed base plus small change files. A base
   replaces older files only after it is verified to contain exactly what they held; the previous base
   is kept until the next one is verified.
+- **Erasing the guest data.** Profile offers "Borrar datos de invitado" in guest use. The confirmation
+  says "Borrar datos de invitado" — "Se borrará todo lo que registraste como invitado. No se puede
+  deshacer." — "Borrar" / "Cancelar"; it mentions neither other accounts nor what the erase cannot
+  reach, and it works offline. Erasing deletes the guest data and clears the account link, so the app
+  starts again like a first launch, on the welcome screen with "Continuar con Google" and "Continuar
+  como invitado". Retained Google data and records stay untouched and hidden. Files the person already
+  shared from the CSV sheet and the system's own copies (Android's backup service) are outside the
+  app and are not erased. While it runs the dialog stays open with its button busy and cannot be
+  dismissed; a failure keeps the dialog open and says "No pudimos borrar los datos de invitado.
+  Inténtalo de nuevo." A restart at any point once the erase has started finishes it and lands on the
+  welcome screen; the old guest data never comes back.
 - Guest/local-only erasure can run offline after confirmation. Erasing Google-associated local and
   Drive data requires authentication as its owner, Drive authorization, connectivity and confirmation.
   Partial deletion stays visibly incomplete and cannot be followed by automatic re-upload. The exact

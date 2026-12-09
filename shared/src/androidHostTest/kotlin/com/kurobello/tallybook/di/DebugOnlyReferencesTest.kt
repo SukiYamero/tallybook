@@ -44,6 +44,24 @@ class DebugOnlyReferencesTest {
     assertTrue(strays.isEmpty(), "Outside the debug Sync tools: $strays")
   }
 
+  @Test
+  fun `the account store reset and the erasure holds are named only by debug code`() {
+    val allowed = listOf("/core/data/sync/debug/", "/feature/synctools/", "/di/SyncDebugModule.kt")
+    val strays =
+        listOf("DeviceAccountStoreReset", "ErasureDelayableCheckpoints", "canResetAccountStore")
+            .flatMap { name ->
+              sourcesMentioning(name)
+                  .map { "/" + it.invariantSeparatorsPath }
+                  .filter { path ->
+                    !path.startsWith("/src/commonTest/") &&
+                        !path.startsWith("/src/androidHostTest/") &&
+                        allowed.none { it in path }
+                  }
+            }
+
+    assertTrue(strays.isEmpty(), "Outside the debug Sync tools: $strays")
+  }
+
   private fun sourcesMentioning(name: String): List<File> =
       File("src")
           .walkTopDown()

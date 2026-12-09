@@ -267,7 +267,7 @@ class SignedOutStartupTest {
   }
 }
 
-private class StartupCallLog {
+internal class StartupCallLog {
   private val entries = mutableListOf<String>()
 
   fun record(call: String): Nothing {
@@ -295,7 +295,7 @@ private class StartupFailingClient(private val log: StartupCallLog) : GoogleAcce
   override suspend fun signOut(): GoogleAccessResult<Unit> = log.record("signOut")
 }
 
-private class StartupFailingRemote(private val log: StartupCallLog) : SyncRemote {
+internal class StartupFailingRemote(private val log: StartupCallLog) : SyncRemote {
   override suspend fun list(grant: DriveAccessGrant): GoogleApiResult<Listing> = log.record("list")
 
   override suspend fun generateIds(

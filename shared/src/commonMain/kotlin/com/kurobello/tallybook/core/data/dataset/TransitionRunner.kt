@@ -40,7 +40,9 @@ internal class TransitionRunner(
 
   /**
    * Publishes `Working` while [block] runs. A failure runs its cleanups, reopens the guest dataset
-   * when none is open, publishes `Failed` with a retry that runs [retry], and returns `null`.
+   * when none is open, publishes `Failed` with a retry that runs [retry], and returns `null`. A
+   * kind that [ownsItsProgress] publishes `Idle` instead: its caller reports the failure and starts
+   * the retry itself, so no blocking state is left behind.
    */
   suspend fun <T> run(
       kind: TransitionKind,
@@ -61,7 +63,8 @@ internal class TransitionRunner(
                 state.value = TransitionState.Idle(selection)
                 throw error
               }
-              state.value = failed(kind, retry)
+              state.value =
+                  if (kind.ownsItsProgress) TransitionState.Idle(selection) else failed(kind, retry)
               null
             },
         )

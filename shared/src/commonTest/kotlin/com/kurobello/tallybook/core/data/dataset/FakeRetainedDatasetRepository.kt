@@ -22,6 +22,28 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
 
   override val signOutPending: Flow<DataOutcome<String?>> = owedSignOut
 
+  private val owedGuestErase = MutableStateFlow<DataOutcome<Boolean>>(DataOutcome.Success(false))
+
+  override val guestEraseOwed: Flow<DataOutcome<Boolean>> = owedGuestErase
+
+  /** Whether a guest erase is owed. */
+  var guestEraseIsOwed: Boolean
+    get() = (owedGuestErase.value as DataOutcome.Success).data
+    set(value) {
+      owedGuestErase.value = DataOutcome.Success(value)
+    }
+
+  /** Fails the next [setGuestEraseOwed] calls with `true`. */
+  var failOwingGuestErase = false
+
+  override suspend fun setGuestEraseOwed(owed: Boolean): DataOutcome<Unit> {
+    if (owed && failOwingGuestErase) {
+      return DataOutcome.Failure(DataError.Local(IllegalStateException("write")))
+    }
+    guestEraseIsOwed = owed
+    return DataOutcome.Success(Unit)
+  }
+
   /** The subject whose sign-out is owed. */
   var signOutOwed: String?
     get() = (owedSignOut.value as DataOutcome.Success).data
