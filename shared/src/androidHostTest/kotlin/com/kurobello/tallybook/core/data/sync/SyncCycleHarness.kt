@@ -44,8 +44,12 @@ internal val CYCLE_OWNER = Dataset.Google(checkNotNull(DatasetId.parse("dataset-
  */
 internal val CYCLE_NOW: Instant = Instant.fromEpochMilliseconds(1_767_261_600_000 + 60_000)
 
-internal class WallClock(var instant: Instant = CYCLE_NOW) : Clock {
-  override fun now(): Instant = instant
+/** [elapsed] lets a virtual-time test move the clock along with its scheduler. */
+internal class WallClock(
+    var instant: Instant = CYCLE_NOW,
+    var elapsed: () -> Duration = { Duration.ZERO },
+) : Clock {
+  override fun now(): Instant = instant + elapsed()
 }
 
 internal class RecordingSyncTelemetry : SyncTelemetry {
@@ -264,6 +268,7 @@ internal class CycleHarness(
     private set
 
   var sessionCurrent = true
+  var sessionGuard: () -> Boolean = { sessionCurrent }
   var compaction: CompactionHook = CompactionHook.None
 
   /** Wires the real [SyncCompactor] in place of [compaction]. */
@@ -315,7 +320,7 @@ internal class CycleHarness(
             telemetry = telemetry,
             checkpoints = checkpoints,
             clock = wall,
-            sessionIsCurrent = { sessionCurrent },
+            sessionIsCurrent = { sessionGuard() },
             compaction = compaction,
         )
     val drive = OwnerDrive(CYCLE_OWNER, tokens, remote, pause = { backoffPauses += it })

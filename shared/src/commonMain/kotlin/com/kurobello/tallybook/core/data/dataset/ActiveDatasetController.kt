@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -96,6 +97,13 @@ class ActiveDatasetController(
     }
   }
 
+  /**
+   * The epoch of the open session that owns [scope], `null` when that scope is not the open one
+   * (closing, closed or replaced). A bump changes the epoch but keeps the scope.
+   */
+  fun openEpoch(scope: Scope): Long? =
+      (active.value as? ActiveDataset.Open)?.session?.takeIf { it.scope === scope }?.epoch
+
   /** Publishes a new key on the open session's scope; the driver stays open. */
   suspend fun bumpEpoch(): DataOutcome<DatasetSession> = operations.withLock {
     val current = active.value as? ActiveDataset.Open
@@ -136,12 +144,15 @@ class ActiveDatasetController(
   private suspend fun openLocked(dataset: Dataset): DataOutcome<DatasetSession> {
     val epoch = ++lastEpoch
     val scope = koin.createScope("dataset-${dataset.id}-$epoch", datasetScopeQualifier)
+    // Declared before the bootstrap so scoped components can run on the session's jobs.
+    val jobs = CoroutineScope(SupervisorJob() + ioDispatcher)
     var opened = false
     try {
       val outcome =
           try {
             withContext(ioDispatcher) {
               scope.declare<Dataset>(dataset)
+              scope.declare<CoroutineScope>(jobs, qualifier = sessionJobsQualifier)
               bootstrap(scope)
             }
           } catch (error: CancellationException) {
@@ -152,15 +163,18 @@ class ActiveDatasetController(
       return when (outcome) {
         is DataOutcome.Failure -> outcome
         is DataOutcome.Success -> {
-          val jobs = CoroutineScope(SupervisorJob() + ioDispatcher)
           val session = DatasetSession(dataset, epoch, scope, jobs)
           active.value = ActiveDataset.Open(session)
           opened = true
+          session.onOpen()
           DataOutcome.Success(session)
         }
       }
     } finally {
-      if (!opened) withContext(NonCancellable + ioDispatcher) { scope.close() }
+      if (!opened) {
+        jobs.cancel()
+        withContext(NonCancellable + ioDispatcher) { scope.close() }
+      }
     }
   }
 }

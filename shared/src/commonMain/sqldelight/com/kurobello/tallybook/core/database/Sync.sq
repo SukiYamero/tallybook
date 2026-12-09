@@ -189,6 +189,30 @@ BEGIN
     INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('dataset_preference', CAST(new.id AS TEXT));
 END;
 
+-- Never executed for its value: SQLDelight notifies a query's listeners on any write to a table it
+-- reads, which makes it the change signal of the sync coordinator. A new stamped table must join it.
+changeSignal:
+SELECT max(updated_at)
+FROM (
+    SELECT updated_at FROM movimiento
+    UNION ALL
+    SELECT updated_at FROM categoria
+    UNION ALL
+    SELECT updated_at FROM etiqueta
+    UNION ALL
+    SELECT updated_at FROM cuenta
+    UNION ALL
+    SELECT updated_at FROM transferencia
+    UNION ALL
+    SELECT updated_at FROM recurrencia
+    UNION ALL
+    SELECT updated_at FROM correccion_frase
+    UNION ALL
+    SELECT updated_at FROM presupuesto
+    UNION ALL
+    SELECT updated_at FROM dataset_preference
+);
+
 selectSyncState:
 SELECT *
 FROM sync_state

@@ -21,6 +21,7 @@ import com.kurobello.tallybook.core.model.sync.SyncState
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
@@ -82,6 +83,13 @@ class SyncStateStore(
 
   fun observe(): Flow<SyncState?> =
       queries.selectSyncState().asFlow().mapToOneOrNull(dispatcher).map { it?.toState() }
+
+  /**
+   * One emission per write to any stamped table made after collection starts. The query is never
+   * executed: SQLDelight notifies it on any repository write, while the outbox triggers' own
+   * inserts notify nobody, so the signal says "something changed" and the outbox says what.
+   */
+  fun changes(): Flow<Unit> = queries.changeSignal().asFlow().drop(1).map {}
 
   fun outboxKeys(): List<AggregateKey> =
       queries.selectOutboxKeys().executeAsList().map { AggregateKey(it.table_name, it.row_id) }

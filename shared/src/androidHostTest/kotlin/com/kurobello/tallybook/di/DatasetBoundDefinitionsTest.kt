@@ -29,6 +29,7 @@ import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.legacyMonedaPrincipal
+import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.sync.ClockGuard
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncLocalStore
@@ -51,6 +52,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.koin.core.KoinApplication
@@ -140,7 +142,7 @@ private fun withApplication(block: (KoinApplication) -> Unit) {
 }
 
 // One database file per dataset: the in-memory factory would share a single database between them.
-private fun datasetApplication(directory: Path): KoinApplication = koinApplication {
+internal fun datasetApplication(directory: Path): KoinApplication = koinApplication {
   allowOverride(true)
   modules(
       appModules +
@@ -158,6 +160,11 @@ private fun datasetApplication(directory: Path): KoinApplication = koinApplicati
             }
             single<VoiceDictation> { UnavailableVoiceDictation }
             single<GoogleAccessClient> { GoogleAccessClient.Unsupported }
+            single<NetworkMonitor> {
+              object : NetworkMonitor {
+                override val available = MutableStateFlow(true)
+              }
+            }
             single { CategorySeedProvider { "Category" } }
             single { CuentaSeedProvider(get()) { "Cash" } }
           }
