@@ -4,16 +4,17 @@ import com.kurobello.tallybook.core.data.sync.Listing
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.data.sync.SyncRemote
 import com.kurobello.tallybook.core.data.sync.cycleDigestsOf
-import com.kurobello.tallybook.core.data.sync.unsupportedMarkerCreate
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
+import com.kurobello.tallybook.core.model.sync.sanitizeDeviceName
 import com.kurobello.tallybook.core.network.google.DriveFileDto
 import com.kurobello.tallybook.core.network.google.GoogleApiError
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
+import com.kurobello.tallybook.core.network.google.map
 import com.kurobello.tallybook.core.network.google.toDriveProperties
 import com.kurobello.tallybook.core.network.google.toSyncFile
 import kotlin.random.Random
@@ -330,7 +331,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
       grant: DriveAccessGrant,
       id: String,
       data: EraseMarkerData,
-  ): GoogleApiResult<SyncFile.EraseMarker> = unsupportedMarkerCreate()
+  ): GoogleApiResult<SyncFile.EraseMarker> = single.createEraseMarker(grant, id, data)
 
   override suspend fun metadata(grant: DriveAccessGrant, id: String) = single.metadata(grant, id)
 
@@ -552,11 +553,15 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
       return GoogleApiResult.Success(Unit, date())
     }
 
+    /** The marker is stored as the properties the production writer sends, with the `{}` body. */
     override suspend fun createEraseMarker(
         grant: DriveAccessGrant,
         id: String,
         data: EraseMarkerData,
-    ): GoogleApiResult<SyncFile.EraseMarker> = unsupportedMarkerCreate()
+    ): GoogleApiResult<SyncFile.EraseMarker> =
+        createRaw(id, data.toDriveProperties(), MARKER_BODY, accountOf(grant)).map {
+          SyncFile.EraseMarker(id, data.datasetIds, data.erasedAt, sanitizeDeviceName(data.device))
+        }
 
     override suspend fun metadata(
         grant: DriveAccessGrant,
@@ -659,6 +664,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
       )
 
   private companion object {
+    val MARKER_BODY = "{}".encodeToByteArray()
     const val KIND_KEY = "tallybookKind"
     const val DATASET_KEY = "datasetId"
     const val NODE_KEY = "node"

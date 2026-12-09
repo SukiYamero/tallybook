@@ -6,17 +6,23 @@ import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.sync.DriveErasure
 import com.kurobello.tallybook.core.data.sync.DriveErasureReason
 import com.kurobello.tallybook.core.data.sync.DriveErasureResult
+import com.kurobello.tallybook.core.data.sync.ErasePlan
+import com.kurobello.tallybook.core.data.sync.EraseStamp
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
+import com.kurobello.tallybook.core.data.sync.TooManyDatasets
+import com.kurobello.tallybook.core.data.sync.toErasureReason
+import com.kurobello.tallybook.core.data.sync.toStatus
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.fold
-import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import com.kurobello.tallybook.core.network.google.GoogleApiError
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import com.kurobello.tallybook.core.network.google.toAccessError
+import kotlin.time.Clock
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.first
 
@@ -64,11 +70,11 @@ sealed interface ErasureOutcome {
   data class Refused(val reason: ErasureRefusal) : ErasureOutcome
 }
 
-private const val AFTER_MARKER = 1
-private const val AFTER_STOP = 2
-private const val AFTER_LOCAL_FILES = 5
-private const val AFTER_LOCAL = 6
-private const val AFTER_SIGN_OUT = 7
+private sealed interface Planning
+
+private data class Planned(val plan: ErasePlan) : Planning
+
+private data class NotPlanned(val reason: DriveErasureReason) : Planning
 
 private sealed interface Target {
   data class Found(val record: RetainedRecord) : Target
@@ -111,6 +117,7 @@ internal constructor(
     private val checkpoints: SyncCheckpoints,
     private val driveFor: (Dataset.Google) -> OwnerDrive,
     private val erasureFor: (OwnerDrive) -> DriveErasure,
+    private val clock: Clock = Clock.System,
 ) {
   /** Reads what the confirmation needs; it calls neither Drive nor Google. */
   suspend fun preflight(): ErasePreflight =
@@ -159,16 +166,25 @@ internal constructor(
       drive: OwnerDrive,
   ): ErasureOutcome {
     val owner = record.dataset
-    val deletion = erasureFor(drive).erase(stagedFileIds(owner), ::reportProgress)
-    if (deletion is DriveErasureResult.Incomplete) return ErasureOutcome.Incomplete(deletion.reason)
+    val stopped =
+        when (val planned = drive.planFor(record)) {
+          is NotPlanned -> planned.reason
+          is Planned -> {
+            val stamp = EraseStamp(device = null, erasedAt = clock.now())
+            val deletion =
+                erasureFor(drive).erase(planned.plan, stagedFileIds(owner), stamp, ::reportProgress)
+            (deletion as? DriveErasureResult.Incomplete)?.reason
+          }
+        }
+    if (stopped != null) return ErasureOutcome.Incomplete(stopped)
     eraser.eraseLocal(
         subject = owner.subject,
         scope = LocalEraseScope.AllGoogleData,
         authority = ClearAuthority.ErasureCompleted,
         alsoGuestCopy = record.guestClaim != GuestClaim.None,
-        afterFile = { checkpoints.reached(SyncCheckpoint.ErasureStep(AFTER_LOCAL_FILES)) },
+        afterFile = { checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.LocalFiles)) },
     )
-    checkpoints.reached(SyncCheckpoint.ErasureStep(AFTER_LOCAL))
+    checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.RecordCleared))
     return finishOwedSignOut(owner.subject)
   }
 
@@ -215,12 +231,12 @@ internal constructor(
         }
         marked = true
       }
-      checkpoints.reached(SyncCheckpoint.ErasureStep(AFTER_MARKER))
+      checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.Persisted))
       if (datasets.sessionDataset() == owner) datasets.close()
       datasets
           .ensureOpen(Dataset.Guest)
           .fold(onSuccess = {}, onFailure = { throw OpenFailure(Dataset.Guest, it) })
-      checkpoints.reached(SyncCheckpoint.ErasureStep(AFTER_STOP))
+      checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.SessionClosed))
       return null
     } finally {
       // A marker that is persisted but whose session is still open leaves the gate held: only the
@@ -252,7 +268,7 @@ internal constructor(
       owed.data != subject -> ErasureOutcome.Refused(ErasureRefusal.NoRetained)
       else -> {
         if (accountLinks.signOut() is DataOutcome.Success) {
-          checkpoints.reached(SyncCheckpoint.ErasureStep(AFTER_SIGN_OUT))
+          checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.SignedOut))
           retained.clearSignOutPending()
         }
         ErasureOutcome.Erased
@@ -260,6 +276,40 @@ internal constructor(
     }
   }
 }
+
+/** The plan over a raw listing and one generated marker ID; no listing proves nothing. */
+private suspend fun OwnerDrive.planFor(record: RetainedRecord): Planning =
+    when (val listing = listingRaw().fetched()) {
+      is Fetched.Stopped -> NotPlanned(listing.reason)
+      is Fetched.Got ->
+          when (val markerId = call { generateIds(it, 1) }.fetched()) {
+            is Fetched.Stopped -> NotPlanned(markerId.reason)
+            is Fetched.Got -> {
+              val ownIds = setOfNotNull(record.dataset.id, record.convergedFrom)
+              when (val plan = ErasePlan.from(listing.value, ownIds, markerId.value.single())) {
+                is ErasePlan -> Planned(plan)
+                TooManyDatasets -> NotPlanned(DriveErasureReason.Unknown)
+              }
+            }
+          }
+    }
+
+private sealed interface Fetched<out T> {
+  data class Got<out T>(val value: T) : Fetched<T>
+
+  data class Stopped(val reason: DriveErasureReason) : Fetched<Nothing>
+}
+
+private fun <T> DriveCall<T>.fetched(): Fetched<T> =
+    when (this) {
+      is DriveCall.NoToken -> Fetched.Stopped(error.toStatus().toErasureReason())
+      is DriveCall.Completed ->
+          when (val outcome = result) {
+            is GoogleApiResult.Success -> Fetched.Got(outcome.value)
+            is GoogleApiResult.Failure ->
+                Fetched.Stopped(outcome.error.toStatus().toErasureReason())
+          }
+    }
 
 private fun ActiveDatasetController.isOpen(owner: Dataset.Google): Boolean =
     (active.value as? ActiveDataset.Open)?.session?.dataset == owner
