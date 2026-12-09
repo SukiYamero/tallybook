@@ -169,6 +169,8 @@ internal constructor(
     val record = retained.record.first().orThrow()
     if (record != null) {
       if (record.dataset.subject != account.subject) throw DataError.RetainedDatasetConflict()
+      // Opening a file that is gone would create a new, empty dataset under the retained ID.
+      if (!storage.exists(record.dataset)) throw DataError.RetainedDatasetFileMissing()
       openOrThrow(record.dataset)
     }
     return record != null

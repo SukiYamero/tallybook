@@ -30,6 +30,7 @@ internal class TransitionsFixture(
     scope: TestScope,
     directory: File,
     googleAvailable: Boolean = true,
+    private val requireGoogleFile: Boolean = false,
     private val bootstrap: suspend (dataset: Dataset, call: Int) -> DataOutcome<Unit> = { _, _ ->
       DataOutcome.Success(Unit)
     },
@@ -60,7 +61,13 @@ internal class TransitionsFixture(
       DatasetTransitions(
           datasets = controller,
           accountLinks = links,
-          sources = StartupSources(retained) { guestHasUserData() },
+          sources =
+              StartupSources(
+                  retained,
+                  googleFileExists = { !requireGoogleFile || factory.exists(it) },
+              ) {
+                guestHasUserData()
+              },
           foreground = foreground,
           scope = scope,
           recovery = recovery,
