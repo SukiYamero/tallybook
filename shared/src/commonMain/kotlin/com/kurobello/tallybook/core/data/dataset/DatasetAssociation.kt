@@ -184,7 +184,7 @@ internal constructor(
         storage.prepare(changeClock, google).orThrow()
         google.local.restampForSync(changeClock).orThrow()
         google.local.runRepairs(changeClock, SyncRepairs::run).orThrow()
-        retained.markGuestPendingErase().orThrow()
+        retained.markGuestPendingErase(dataset.subject).orThrow()
       }
 
   private suspend fun TransitionScope.moveInto(owner: Dataset.Google) {
@@ -221,12 +221,13 @@ internal constructor(
 
   /**
    * Resumes a run whose record was written but whose open failed: the dataset exists, so a second
-   * one must not be built. A record of another account is a conflict.
+   * one must not be built. Another account's record without one for this account is a conflict.
    */
   private suspend fun openRetained(account: GoogleAccount): Boolean {
-    val record = retained.record.first().orThrow()
+    val state = retained.state.first().orThrow()
+    val record = state.recordOf(account.subject)
+    if (record == null && state.records.isNotEmpty()) throw DataError.RetainedDatasetConflict()
     if (record != null) {
-      if (record.dataset.subject != account.subject) throw DataError.RetainedDatasetConflict()
       // Opening a file that is gone would create a new, empty dataset under the retained ID.
       if (!storage.exists(record.dataset)) throw DataError.RetainedDatasetFileMissing()
       datasets.openOrThrow(record.dataset, DatasetAccess.Linked)

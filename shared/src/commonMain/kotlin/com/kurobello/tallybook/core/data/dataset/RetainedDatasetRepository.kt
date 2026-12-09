@@ -6,62 +6,119 @@ import com.kurobello.tallybook.core.model.dataset.DatasetId
 import kotlinx.coroutines.flow.Flow
 
 /**
- * [convergedFrom] is the former dataset of a convergence whose local file still has to be deleted;
- * it never equals [dataset]'s own ID.
+ * Who holds the guest's data. [Moved]: the guest was moved into this account's dataset and waits
+ * for its first verified base. [Diverged]: the guest then gained data of its own and still holds
+ * the moved rows. At most one record holds a claim other than [None].
  */
-data class RetainedDatasetRecord(
-    val dataset: Dataset.Google,
-    val guestPendingErase: Boolean,
-    val convergedFrom: DatasetId? = null,
-)
+enum class GuestClaim {
+  None,
+  Moved,
+  Diverged,
+}
 
 /**
- * Device-scoped record of the single Google dataset this installation keeps, with the
- * `guestPendingErase` flag that survives a crash between linking and erasing the guest data.
+ * [convergedFrom] is the former dataset of a convergence whose local file still has to be deleted;
+ * it never equals [dataset]'s own ID. [googleErasePending] is the unfinished-erase marker of this
+ * account.
+ */
+data class RetainedRecord(
+    val dataset: Dataset.Google,
+    val guestClaim: GuestClaim,
+    val convergedFrom: DatasetId? = null,
+    val googleErasePending: Boolean = false,
+)
+
+/** [lastActive] is the subject of the record that was active last, when one still exists. */
+data class RetainedState(val records: List<RetainedRecord>, val lastActive: String?) {
+  fun recordOf(subject: String): RetainedRecord? = records.firstOrNull {
+    it.dataset.subject == subject
+  }
+
+  /** The record that holds the guest claim; at most one does. */
+  val claimed: RetainedRecord?
+    get() = records.firstOrNull { it.guestClaim != GuestClaim.None }
+
+  /** Whether any record names [id], as its dataset or as the former one of a convergence. */
+  fun names(id: DatasetId): Boolean = records.any { it.dataset.id == id || it.convergedFrom == id }
+
+  internal fun replacing(
+      subject: String,
+      transform: (RetainedRecord) -> RetainedRecord,
+  ): RetainedState =
+      copy(records = records.map { if (it.dataset.subject == subject) transform(it) else it })
+
+  internal fun idsUsedExcept(subject: String): Set<DatasetId> =
+      records
+          .filter { it.dataset.subject != subject }
+          .flatMapTo(mutableSetOf()) { listOfNotNull(it.dataset.id, it.convergedFrom) }
+
+  companion object {
+    val Empty = RetainedState(emptyList(), lastActive = null)
+  }
+}
+
+/**
+ * Device-scoped record of every Google dataset this installation keeps, one per account, with the
+ * guest claim that survives a crash between linking and erasing the guest data. Every operation is
+ * one atomic write.
  */
 interface RetainedDatasetRepository {
   /**
-   * `Success(null)` means no record exists. A read failure or a stored record that is not valid is
-   * a [DataOutcome.Failure], so a caller never mistakes an unreadable record for an empty slot.
+   * A read failure, a document that is not valid or one that breaks an invariant is a
+   * [DataOutcome.Failure], so a caller never mistakes an unreadable store for an empty one.
    */
-  val record: Flow<DataOutcome<RetainedDatasetRecord?>>
+  val state: Flow<DataOutcome<RetainedState>>
+
+  /** The record of [subject], derived from [state]. */
+  fun record(subject: String): Flow<DataOutcome<RetainedRecord?>>
 
   /**
-   * Stores [dataset] and [guestPendingErase] in one write. Retaining the dataset that is already
-   * stored succeeds without changing the record; any other dataset fails with
-   * [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict].
+   * Adds the record of [dataset]'s subject and makes it the last active. Retaining the dataset that
+   * is already stored leaves its flags alone and only sets the last active. Another ID for the same
+   * subject, or an ID that another record uses, fails with
+   * [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict]; so does
+   * [guestPendingErase] while another subject holds the guest claim.
    */
   suspend fun retain(dataset: Dataset.Google, guestPendingErase: Boolean): DataOutcome<Unit>
 
   /**
-   * Arms the flag of the stored record, for guest data that moved into the dataset it names after
-   * the record was written: [retain] of an already stored dataset never re-arms it. Without a
-   * record it fails with [com.kurobello.tallybook.core.model.DataError.InvalidInput].
+   * Sets the claim of [subject] to [GuestClaim.Moved], for guest data that moved into the dataset
+   * after its record was written: [retain] of an already stored dataset never re-arms it. Without a
+   * record it fails with [com.kurobello.tallybook.core.model.DataError.InvalidInput]; while another
+   * subject holds the claim, with
+   * [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict].
    */
-  suspend fun markGuestPendingErase(): DataOutcome<Unit>
+  suspend fun markGuestPendingErase(subject: String): DataOutcome<Unit>
 
-  suspend fun clearGuestPendingErase(): DataOutcome<Unit>
+  /** Like [markGuestPendingErase], for [GuestClaim.Diverged]. */
+  suspend fun markGuestDiverged(subject: String): DataOutcome<Unit>
+
+  /** Releases the claim of [subject]; without a record it succeeds and writes nothing. */
+  suspend fun clearGuestPendingErase(subject: String): DataOutcome<Unit>
 
   /**
-   * Replaces the retained dataset [from] with [to] in one write, keeping `guestPendingErase`, and
-   * records [from] as `convergedFrom` so a crash before its file is deleted is finished by
-   * recovery. Repeating a call that already took effect succeeds without writing.
+   * Replaces the retained dataset [from] with [to] in one write, keeping the flags, and records
+   * [from] as `convergedFrom` so a crash before its file is deleted is finished by recovery.
+   * Repeating a call that already took effect succeeds without writing.
    *
-   * Both datasets must belong to the same subject, which must be the stored record's. Any other
-   * record fails and writes nothing: no record or equal IDs with
-   * [com.kurobello.tallybook.core.model.DataError.InvalidInput], a record of another subject or
-   * dataset, or one that still has a pending `convergedFrom`, with
+   * Both datasets must belong to the same subject, whose record must exist. Any other case fails
+   * and writes nothing: equal IDs or no record with
+   * [com.kurobello.tallybook.core.model.DataError.InvalidInput]; a record that names neither
+   * dataset, one that still has a pending `convergedFrom`, or a [to] that another record uses, with
    * [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict].
    */
   suspend fun convergeTo(from: Dataset.Google, to: Dataset.Google): DataOutcome<Unit>
 
-  /**
-   * Clears only `convergedFrom` of the record of [subject]. Without a record it succeeds and writes
-   * nothing; a record of another subject fails with
-   * [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict].
-   */
+  /** Clears only `convergedFrom` of [subject]'s record; without a record it writes nothing. */
   suspend fun clearConvergedFrom(subject: String): DataOutcome<Unit>
 
-  /** Frees the slot; reserved for erasing the retained dataset. */
-  suspend fun clear(): DataOutcome<Unit>
+  /** [subject] must name a record, or be `null` to leave none active. */
+  suspend fun setLastActive(subject: String?): DataOutcome<Unit>
+
+  /** Removes the record of [subject] only, and the last active when it named that subject. */
+  suspend fun clear(subject: String): DataOutcome<Unit>
 }
+
+/** The record of the linked [subject], or the only record when none is linked to one. */
+internal fun RetainedState.recordFor(subject: String?): RetainedRecord? =
+    subject?.let(::recordOf) ?: records.singleOrNull()

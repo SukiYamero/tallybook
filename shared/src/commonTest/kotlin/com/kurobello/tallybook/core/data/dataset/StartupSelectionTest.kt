@@ -14,14 +14,14 @@ class StartupSelectionTest {
   private val datasetA = Dataset.Google(DatasetId.parse("dataset-a")!!, "subject-A")
   private val datasetB = Dataset.Google(DatasetId.parse("dataset-b")!!, "subject-B")
   private val googleA = AccountLink.Google(GoogleAccount("subject-A", "a@example.com", null))
-  private val noRecord = DataOutcome.Success<RetainedDatasetRecord?>(null)
+  private val noRecord = DataOutcome.Success<RetainedRecord?>(null)
 
   private fun record(dataset: Dataset.Google) =
-      DataOutcome.Success<RetainedDatasetRecord?>(RetainedDatasetRecord(dataset, false))
+      DataOutcome.Success<RetainedRecord?>(RetainedRecord(dataset, GuestClaim.None))
 
   private fun select(
       link: AccountLink,
-      retained: DataOutcome<RetainedDatasetRecord?>,
+      retained: DataOutcome<RetainedRecord?>,
       guestHasUserData: Boolean = false,
   ) = selectStartup(DataOutcome.Success(link), retained, guestHasUserData)
 
@@ -43,11 +43,42 @@ class StartupSelectionTest {
 
   @Test
   fun googleWithAPendingEraseDoesNotOfferToMoveTheGuestDataAgain() {
-    val pending = DataOutcome.Success<RetainedDatasetRecord?>(RetainedDatasetRecord(datasetA, true))
+    val pending = DataOutcome.Success<RetainedRecord?>(RetainedRecord(datasetA, GuestClaim.Moved))
 
     assertEquals(
         StartupSelection.OpenGoogle(datasetA, offerMergeGuest = false),
         select(googleA, pending, guestHasUserData = true),
+    )
+  }
+
+  @Test
+  fun googleWithADivergedClaimDoesNotOfferToMoveTheGuestDataAgain() {
+    val diverged =
+        DataOutcome.Success<RetainedRecord?>(RetainedRecord(datasetA, GuestClaim.Diverged))
+
+    assertEquals(
+        StartupSelection.OpenGoogle(datasetA, offerMergeGuest = false),
+        select(googleA, diverged, guestHasUserData = true),
+    )
+  }
+
+  @Test
+  fun theRecordOfTheLinkedSubjectIsTheOneChosenFromSeveral() {
+    val state =
+        RetainedState(
+            listOf(
+                RetainedRecord(datasetA, GuestClaim.None),
+                RetainedRecord(datasetB, GuestClaim.None),
+            ),
+            lastActive = datasetB.subject,
+        )
+
+    assertEquals(datasetA, state.recordFor("subject-A")?.dataset)
+    assertEquals(null, state.recordFor("subject-C"))
+    assertEquals(null, state.recordFor(null))
+    assertEquals(
+        datasetB,
+        RetainedState(state.records.takeLast(1), null).recordFor("subject-A")?.dataset,
     )
   }
 

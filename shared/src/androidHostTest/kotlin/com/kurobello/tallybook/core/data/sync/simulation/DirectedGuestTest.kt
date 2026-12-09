@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.sync.simulation
 
 import com.kurobello.tallybook.core.data.dataset.AssociationInspection
+import com.kurobello.tallybook.core.data.dataset.GuestClaim
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.sync.selectAllAggregates
 import com.kurobello.tallybook.core.data.sync.upsertAggregateRaw
@@ -95,7 +96,8 @@ class DirectedGuestTest {
   }
 
   private suspend fun SimDevice.guestPendingErase(): Boolean =
-      (koin.get<RetainedDatasetRepository>().record.first() as? DataOutcome.Success)
+      (koin.get<RetainedDatasetRepository>().state.first() as? DataOutcome.Success)
           ?.data
-          ?.guestPendingErase == true
+          ?.claimed
+          ?.guestClaim == GuestClaim.Moved
 }

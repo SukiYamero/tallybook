@@ -125,7 +125,7 @@ class DatasetJoinTest {
     assertEquals(listOf(DRIVE_BASE), state.lastKnownBases)
     assertTrue(state.hasBase)
     assertEquals(DRIVE_DATASET, bed.fixture.openDataset())
-    assertEquals(RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = true), bed.record)
+    assertEquals(RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.Moved), bed.record)
     assertEquals(guest, bed.harness.guestRows())
     assertEquals((11..17).toList(), bed.reachedSteps)
     assertEquals(SyncBreadcrumb.Join, bed.harness.telemetry.crumbs.first())
@@ -200,7 +200,7 @@ class DatasetJoinTest {
         bed.eraser.eraseIfBackedUp()
 
         assertTrue(guestFile.exists(), "The moved rows are not acknowledged yet")
-        assertTrue(checkNotNull(bed.record).guestPendingErase)
+        assertEquals(GuestClaim.Moved, checkNotNull(bed.record).guestClaim)
 
         val published = bed.publishPending()
         assertEquals(bed.outbox(DRIVE_DATASET), emptySet())
@@ -210,7 +210,7 @@ class DatasetJoinTest {
 
         assertFalse(guestFile.exists())
         assertEquals(listOf<Dataset>(Dataset.Guest), bed.fixture.factory.deleted)
-        assertEquals(RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = false), bed.record)
+        assertEquals(RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.None), bed.record)
         assertNull(bed.syncState(DRIVE_DATASET)?.verifiedBaseFileId)
       }
 
@@ -225,7 +225,7 @@ class DatasetJoinTest {
     assertEquals(setOf("mov-drive", "mov-both", "mov-change", "cue-drive", "1"), joined)
     assertEquals(emptySet(), bed.outbox(DRIVE_DATASET))
     assertEquals(AssociationCounts(0, 0, 0), bed.syncState(DRIVE_DATASET)?.associationCounts)
-    assertEquals(RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = false), bed.record)
+    assertEquals(RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.None), bed.record)
     assertEquals(DRIVE_DATASET, bed.fixture.openDataset())
     assertEquals(guest, bed.harness.guestRows())
   }
@@ -253,7 +253,7 @@ class DatasetJoinTest {
         assertEquals(listOf("own-base", "own-change"), bed.remote.downloaded)
         assertEquals(emptySet(), bed.outbox(DRIVE_DATASET))
         assertTrue(bed.clock.next() > ChangeStamp.parse(ownStamp(301_000)))
-        assertEquals(RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = false), bed.record)
+        assertEquals(RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.None), bed.record)
         val state = SyncStateStore(bed.sessionDatabase(), Dispatchers.Unconfined)
         val local = SyncLocalStore(bed.sessionDatabase(), state, Dispatchers.Unconfined, OWN_NODE)
         assertNull((local.captureChanges() as DataOutcome.Success).data)
@@ -408,7 +408,7 @@ class DatasetJoinTest {
         bed.eraser.eraseIfBackedUp()
 
         assertTrue(bed.fixture.factory.fileOf(Dataset.Guest).exists())
-        assertTrue(checkNotNull(bed.record).guestPendingErase)
+        assertEquals(GuestClaim.Moved, checkNotNull(bed.record).guestClaim)
       }
 
   @Test

@@ -182,7 +182,7 @@ class DatasetAssociationTest {
         assertEquals(before, harness.guestRows())
         assertTrue(harness.fixture.factory.fileOf(Dataset.Guest).exists())
         assertEquals(
-            RetainedDatasetRecord(google, guestPendingErase = true),
+            RetainedRecord(google, guestClaim = GuestClaim.Moved),
             harness.retainedRecord(),
         )
         assertEquals(listOf(Dataset.Guest, google), harness.fixture.bootstrapped)
@@ -269,7 +269,7 @@ class DatasetAssociationTest {
     val record = checkNotNull(harness.retainedRecord())
     assertEquals(Dataset.Guest, harness.fixture.openDataset())
     assertEquals(1, harness.newDatabaseFiles().size)
-    assertTrue(record.guestPendingErase)
+    assertEquals(GuestClaim.Moved, record.guestClaim)
 
     assertIs<TransitionState.Failed>(harness.transitions.state.value).retry()
     runCurrent()
@@ -303,7 +303,7 @@ class DatasetAssociationTest {
     assertNotNull(harness.association.createFromSeeds().await())
 
     val google = assertIs<Dataset.Google>(harness.fixture.openDataset())
-    assertEquals(RetainedDatasetRecord(google, guestPendingErase = false), harness.retainedRecord())
+    assertEquals(RetainedRecord(google, guestClaim = GuestClaim.None), harness.retainedRecord())
     assertEquals(AssociationState.Ready, harness.syncState(google)?.association)
     assertEquals(before, harness.guestRows())
   }
@@ -356,7 +356,7 @@ class DatasetAssociationTest {
             .toSet(),
     )
     assertEquals(owner, harness.fixture.openDataset())
-    assertEquals(RetainedDatasetRecord(owner, guestPendingErase = true), harness.retainedRecord())
+    assertEquals(RetainedRecord(owner, guestClaim = GuestClaim.Moved), harness.retainedRecord())
   }
 
   @Test
@@ -429,8 +429,7 @@ class DatasetAssociationTest {
             !it.name.endsWith("-journal")
       }
 
-  private fun AssociationHarness.retainedRecord(): RetainedDatasetRecord? =
-      (fixture.retained.state.value as DataOutcome.Success).data
+  private fun AssociationHarness.retainedRecord(): RetainedRecord? = fixture.retained.only
 
   private fun AssociationHarness.syncState(dataset: Dataset) =
       withDatabase(dataset) { SyncStateStore(it, Dispatchers.Unconfined).current() }

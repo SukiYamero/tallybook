@@ -7,9 +7,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
-import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRecord
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
+import com.kurobello.tallybook.core.data.dataset.RetainedRecord
+import com.kurobello.tallybook.core.data.dataset.RetainedState
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
@@ -100,11 +101,7 @@ class AccountLinkRepositoryTest {
       assertEquals(0, client.authorizations)
       assertEquals(DataOutcome.Success(AccountLink.Undecided), repository.link.first())
       assertEquals(
-          setOf(
-              "retained_dataset_id",
-              "retained_dataset_subject",
-              "retained_dataset_guest_pending_erase",
-          ),
+          setOf("retained_datasets"),
           store.data.first().asMap().keys.map { it.name }.toSet(),
       )
     }
@@ -243,18 +240,24 @@ class AccountLinkRepositoryTest {
     }
   }
 
-  private class FailingRetainedDatasets(outcome: DataOutcome<RetainedDatasetRecord?>) :
+  private class FailingRetainedDatasets(outcome: DataOutcome<RetainedState>) :
       RetainedDatasetRepository {
-    override val record: Flow<DataOutcome<RetainedDatasetRecord?>> = flowOf(outcome)
+    override val state: Flow<DataOutcome<RetainedState>> = flowOf(outcome)
+
+    override fun record(subject: String): Flow<DataOutcome<RetainedRecord?>> = error("not used")
 
     override suspend fun retain(
         dataset: Dataset.Google,
         guestPendingErase: Boolean,
     ): DataOutcome<Unit> = error("not used")
 
-    override suspend fun markGuestPendingErase(): DataOutcome<Unit> = error("not used")
+    override suspend fun markGuestPendingErase(subject: String): DataOutcome<Unit> =
+        error("not used")
 
-    override suspend fun clearGuestPendingErase(): DataOutcome<Unit> = error("not used")
+    override suspend fun markGuestDiverged(subject: String): DataOutcome<Unit> = error("not used")
+
+    override suspend fun clearGuestPendingErase(subject: String): DataOutcome<Unit> =
+        error("not used")
 
     override suspend fun convergeTo(
         from: Dataset.Google,
@@ -263,7 +266,9 @@ class AccountLinkRepositoryTest {
 
     override suspend fun clearConvergedFrom(subject: String): DataOutcome<Unit> = error("not used")
 
-    override suspend fun clear(): DataOutcome<Unit> = error("not used")
+    override suspend fun setLastActive(subject: String?): DataOutcome<Unit> = error("not used")
+
+    override suspend fun clear(subject: String): DataOutcome<Unit> = error("not used")
   }
 
   private class DirectoryPathProvider(private val directory: Path) : PreferencesPathProvider {

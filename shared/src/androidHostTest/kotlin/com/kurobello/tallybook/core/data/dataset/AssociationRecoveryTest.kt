@@ -64,7 +64,7 @@ private class CountingRetained(private val delegate: RetainedDatasetRepository) 
     RetainedDatasetRepository by delegate {
   var reads = 0
 
-  override val record = delegate.record.onEach { reads++ }
+  override val state = delegate.state.onEach { reads++ }
 }
 
 private object NoScope : TransitionScope {
@@ -75,7 +75,7 @@ private object NoScope : TransitionScope {
 
 /** The app as it is after a restart: every driver, store and controller built anew over [files]. */
 @OptIn(ExperimentalCoroutinesApi::class)
-private class Device(test: TestScope, files: File, record: RetainedDatasetRecord?) {
+private class Device(test: TestScope, files: File, record: RetainedRecord?) {
   val fixture = TransitionsFixture(test, files, requireGoogleFile = true)
   val failures = RecordingFailures()
   private val dispatcher: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler)
@@ -89,15 +89,15 @@ private class Device(test: TestScope, files: File, record: RetainedDatasetRecord
   val trigger = GuestEraseTrigger(transitions, eraser, test.backgroundScope)
 
   init {
-    fixture.retained.state.value = DataOutcome.Success(record)
+    fixture.retained.set(record)
     fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
     val guestSource =
         DatabaseGuestUserDataSource(fixture.controller, fixture.factory, dispatcher, failures)
     fixture.guestHasUserData = { guestSource.hasUserData() }
   }
 
-  val record: RetainedDatasetRecord?
-    get() = (fixture.retained.state.value as DataOutcome.Success).data
+  val record: RetainedRecord?
+    get() = fixture.retained.only
 
   val keptOrphanReports: Int
     get() = orphanReporter.reports.size
@@ -109,7 +109,7 @@ private class Device(test: TestScope, files: File, record: RetainedDatasetRecord
 /** What a process kill leaves behind: a copy of the files and the record at that instant. */
 private class Killed(
     val files: File,
-    val record: RetainedDatasetRecord?,
+    val record: RetainedRecord?,
     val guestRows: List<SyncAggregate>,
 )
 
@@ -169,7 +169,7 @@ class AssociationRecoveryTest {
         val harness = AssociationHarness(device.fixture, device.transitions, this)
         assertNotNull(harness.association.move().await())
         val record = checkNotNull(device.record)
-        assertTrue(record.guestPendingErase)
+        assertEquals(GuestClaim.Moved, record.guestClaim)
         assertNotEquals(orphan, record.dataset.id.toString())
         assertEquals(record.dataset, device.fixture.openDataset())
       }
@@ -250,8 +250,7 @@ class AssociationRecoveryTest {
   fun `a file with applied files that the record names is never touched`() = runTest {
     writeGuest(directory)
     writeGoogle(directory, ORPHAN, AssociationState.Building, published = Published.AppliedFile)
-    val device =
-        device(directory, record = RetainedDatasetRecord(ORPHAN, guestPendingErase = false))
+    val device = device(directory, record = RetainedRecord(ORPHAN, guestClaim = GuestClaim.None))
 
     device.recovery.recover(NoScope)
 
@@ -303,14 +302,14 @@ class AssociationRecoveryTest {
     writeGoogle(directory, recorded, AssociationState.Building)
     writeGoogle(directory, ORPHAN, AssociationState.Building)
     writeGoogle(directory, OTHER, AssociationState.Ready, verified = true)
-    val device = device(directory, RetainedDatasetRecord(recorded, false))
+    val device = device(directory, RetainedRecord(recorded, GuestClaim.None))
 
     device.recovery.recover(NoScope)
 
     assertTrue(device.fixture.factory.fileOf(recorded).exists())
     assertFalse(device.fixture.factory.fileOf(ORPHAN).exists())
     assertTrue(device.fixture.factory.fileOf(OTHER).exists())
-    assertEquals(RetainedDatasetRecord(recorded, false), device.record)
+    assertEquals(RetainedRecord(recorded, GuestClaim.None), device.record)
   }
 
   @Test
@@ -324,7 +323,7 @@ class AssociationRecoveryTest {
     assertTrue(device.fixture.factory.fileOf(TEST_GOOGLE_DATASET).exists())
     assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
     assertTrue(device.deletedFiles.isEmpty())
-    assertTrue(checkNotNull(device.record).guestPendingErase)
+    assertEquals(GuestClaim.Moved, checkNotNull(device.record).guestClaim)
   }
 
   @Test
@@ -333,7 +332,7 @@ class AssociationRecoveryTest {
     writeGoogle(directory, ORPHAN, AssociationState.Building)
     writeGoogle(directory, TEST_GOOGLE_DATASET, AssociationState.Ready, verified = true)
     val device = device(directory, record = null)
-    device.fixture.retained.state.value = DataOutcome.Failure(DataError.Local(IOException("read")))
+    device.fixture.retained.failReads(DataError.Local(IOException("read")))
 
     device.recovery.recover(NoScope)
 
@@ -355,7 +354,7 @@ class AssociationRecoveryTest {
 
         assertFalse(device.fixture.factory.fileOf(Dataset.Guest).exists())
         assertEquals(listOf<Dataset>(Dataset.Guest), device.deletedFiles)
-        assertEquals(RetainedDatasetRecord(TEST_GOOGLE_DATASET, false), device.record)
+        assertEquals(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None), device.record)
         assertEquals(TEST_GOOGLE_DATASET, device.fixture.openDataset())
       }
 
@@ -386,7 +385,7 @@ class AssociationRecoveryTest {
 
           assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists(), case.name)
           assertTrue(device.deletedFiles.isEmpty(), case.name)
-          assertTrue(checkNotNull(device.record).guestPendingErase, case.name)
+          assertEquals(GuestClaim.Moved, checkNotNull(device.record).guestClaim, case.name)
         }
       }
 
@@ -399,11 +398,69 @@ class AssociationRecoveryTest {
     device.recovery.recover(NoScope)
 
     assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
-    assertTrue(checkNotNull(device.record).guestPendingErase)
+    assertEquals(GuestClaim.Moved, checkNotNull(device.record).guestClaim)
     assertEquals(
         1,
         device.failures.failures.count { it.first == DataOperation.DATASET_ERASE_GUEST },
     )
+  }
+
+  @Test
+  fun `with two records only the one that holds the claim is evaluated`() = runTest {
+    val claimed = Dataset.Google(DatasetId.parse("dataset-claimed")!!, "subject-claimed")
+    writeGuest(directory)
+    // The unclaimed account backs up everything and must not be what erases the guest.
+    writeGoogle(directory, TEST_GOOGLE_DATASET, AssociationState.Ready, verified = true)
+    writeGoogle(directory, claimed, AssociationState.Ready, verified = false)
+    val device = device(directory, null)
+    val unclaimed = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None)
+    val holder = RetainedRecord(claimed, GuestClaim.Moved)
+    device.fixture.retained.set(RetainedState(listOf(unclaimed, holder), claimed.subject))
+
+    device.eraser.eraseIfBackedUp()
+
+    assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
+    assertEquals(listOf(unclaimed, holder), device.fixture.retained.current.records)
+  }
+
+  @Test
+  fun `the account that backs up the guest erases it and releases only its own claim`() = runTest {
+    val claimed = Dataset.Google(DatasetId.parse("dataset-claimed")!!, "subject-claimed")
+    writeGuest(directory)
+    // The other account's dataset is not backed up, and says nothing about the guest.
+    writeGoogle(directory, TEST_GOOGLE_DATASET, AssociationState.Ready, verified = false)
+    writeGoogle(directory, claimed, AssociationState.Ready, verified = true)
+    val device = device(directory, null)
+    val unclaimed = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None)
+    device.fixture.retained.set(
+        RetainedState(
+            listOf(unclaimed, RetainedRecord(claimed, GuestClaim.Moved)),
+            TEST_GOOGLE_DATASET.subject,
+        )
+    )
+
+    device.eraser.eraseIfBackedUp()
+
+    assertFalse(device.fixture.factory.fileOf(Dataset.Guest).exists())
+    assertEquals(
+        listOf(unclaimed, RetainedRecord(claimed, GuestClaim.None)),
+        device.fixture.retained.current.records,
+    )
+    assertTrue(device.fixture.factory.fileOf(TEST_GOOGLE_DATASET).exists())
+    assertTrue(device.fixture.factory.fileOf(claimed).exists())
+  }
+
+  @Test
+  fun `a diverged claim never erases the guest`() = runTest {
+    writeGuest(directory)
+    writeGoogle(directory, TEST_GOOGLE_DATASET, AssociationState.Ready, verified = true)
+    val device = device(directory, RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Diverged))
+
+    device.eraser.eraseIfBackedUp()
+
+    assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
+    assertEquals(GuestClaim.Diverged, checkNotNull(device.record).guestClaim)
+    assertFalse(device.eraser.hasPendingErase())
   }
 
   @Test
@@ -416,7 +473,7 @@ class AssociationRecoveryTest {
     device.eraser.eraseIfBackedUp()
 
     assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
-    assertTrue(checkNotNull(device.record).guestPendingErase)
+    assertEquals(GuestClaim.Moved, checkNotNull(device.record).guestClaim)
   }
 
   @Test
@@ -429,13 +486,13 @@ class AssociationRecoveryTest {
     device.eraser.eraseIfBackedUp()
 
     assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
-    assertTrue(checkNotNull(device.record).guestPendingErase)
+    assertEquals(GuestClaim.Moved, checkNotNull(device.record).guestClaim)
 
     device.fixture.factory.failDeletes = false
     device.eraser.eraseIfBackedUp()
 
     assertFalse(device.fixture.factory.fileOf(Dataset.Guest).exists())
-    assertFalse(checkNotNull(device.record).guestPendingErase)
+    assertEquals(GuestClaim.None, checkNotNull(device.record).guestClaim)
   }
 
   @Test
@@ -454,7 +511,7 @@ class AssociationRecoveryTest {
 
     assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
     assertTrue(device.deletedFiles.isEmpty())
-    assertEquals(RetainedDatasetRecord(google, false), device.record)
+    assertEquals(RetainedRecord(google, GuestClaim.None), device.record)
     assertEquals(
         TransitionState.Idle(StartupSelection.OpenGoogle(google, offerMergeGuest = true)),
         device.transitions.state.value,
@@ -475,7 +532,7 @@ class AssociationRecoveryTest {
     runCurrent()
 
     assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
-    assertFalse(checkNotNull(device.record).guestPendingErase)
+    assertEquals(GuestClaim.None, checkNotNull(device.record).guestClaim)
   }
 
   @Test
@@ -493,7 +550,7 @@ class AssociationRecoveryTest {
     runCurrent()
 
     assertFalse(device.fixture.factory.fileOf(Dataset.Guest).exists())
-    assertEquals(RetainedDatasetRecord(google, false), device.record)
+    assertEquals(RetainedRecord(google, GuestClaim.None), device.record)
   }
 
   @Test
@@ -506,7 +563,7 @@ class AssociationRecoveryTest {
 
     assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
     assertTrue(device.deletedFiles.isEmpty())
-    assertTrue(checkNotNull(device.record).guestPendingErase)
+    assertEquals(GuestClaim.Moved, checkNotNull(device.record).guestClaim)
     assertEquals(
         1,
         device.failures.failures.count { it.first == DataOperation.DATASET_ERASE_GUEST },
@@ -519,7 +576,7 @@ class AssociationRecoveryTest {
   fun `a record whose file is missing opens the guest with an error and creates nothing`() =
       runTest {
         writeGuest(directory)
-        val device = device(directory, RetainedDatasetRecord(TEST_GOOGLE_DATASET, false))
+        val device = device(directory, RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None))
 
         startAndSettle(device)
 
@@ -540,7 +597,7 @@ class AssociationRecoveryTest {
     assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
     assertTrue(device.deletedFiles.isEmpty())
     assertTrue(googleFiles(directory).isEmpty())
-    assertTrue(checkNotNull(device.record).guestPendingErase)
+    assertEquals(GuestClaim.Moved, checkNotNull(device.record).guestClaim)
   }
 
   @Test
@@ -566,7 +623,7 @@ class AssociationRecoveryTest {
     device.trigger.cycleCompleted()
     runCurrent()
     assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
-    assertTrue(checkNotNull(device.record).guestPendingErase)
+    assertEquals(GuestClaim.Moved, checkNotNull(device.record).guestClaim)
 
     markUploaded(device)
     repeat(3) {
@@ -577,7 +634,7 @@ class AssociationRecoveryTest {
     assertFalse(device.fixture.factory.fileOf(Dataset.Guest).exists())
     assertEquals(listOf<Dataset>(Dataset.Guest), device.deletedFiles)
     val google = checkNotNull(killed.record).dataset
-    assertEquals(RetainedDatasetRecord(google, false), device.record)
+    assertEquals(RetainedRecord(google, GuestClaim.None), device.record)
     assertEquals(google, device.fixture.openDataset())
   }
 
@@ -607,7 +664,7 @@ class AssociationRecoveryTest {
   @Test
   fun `a cycle with no pending erase never waits for the transition lock`() = runTest {
     writeGuest(directory)
-    val device = device(directory, RetainedDatasetRecord(TEST_GOOGLE_DATASET, false))
+    val device = device(directory, RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None))
     val gate = CompletableDeferred<Unit>()
     launch { device.transitions.exclusively { gate.await() } }
     runCurrent()
@@ -652,7 +709,7 @@ class AssociationRecoveryTest {
 
   private suspend fun TestScope.assertRecordedKillKeepsTheGuestThenErasesOnce(killed: Killed) {
     val record = checkNotNull(killed.record)
-    assertTrue(record.guestPendingErase)
+    assertEquals(GuestClaim.Moved, record.guestClaim)
     val device = restart(killed)
 
     startAndSettle(device)
@@ -672,7 +729,7 @@ class AssociationRecoveryTest {
     runCurrent()
 
     assertFalse(device.fixture.factory.fileOf(Dataset.Guest).exists())
-    assertEquals(RetainedDatasetRecord(record.dataset, false), device.record)
+    assertEquals(RetainedRecord(record.dataset, GuestClaim.None), device.record)
     assertEquals(record.dataset, device.fixture.openDataset())
     assertEquals(listOf(record.dataset.id.toString()), googleFiles(killed.files))
   }
@@ -692,7 +749,7 @@ class AssociationRecoveryTest {
     runCurrent()
   }
 
-  private fun TestScope.device(files: File, record: RetainedDatasetRecord?): Device =
+  private fun TestScope.device(files: File, record: RetainedRecord?): Device =
       Device(this, files, record).also { fixtures += it.fixture }
 
   private fun TestScope.restart(killed: Killed): Device = device(killed.files, killed.record)
@@ -706,11 +763,11 @@ class AssociationRecoveryTest {
     harness.seedGuest(ALL_GUEST_ROWS)
     val guestRows = harness.guestRows()
     val files = Files.createTempDirectory("killed").toFile()
-    var record: RetainedDatasetRecord? = null
+    var record: RetainedRecord? = null
     harness.atCheckpoint = {
       if (it == AssociationStep(step)) {
         directory.copyRecursively(files, overwrite = true)
-        record = (fixture.retained.state.value as DataOutcome.Success).data
+        record = fixture.retained.only
         error("killed after step $step")
       }
     }
@@ -729,7 +786,7 @@ class AssociationRecoveryTest {
     database.syncQueries.deleteAllOutbox()
   }
 
-  private fun pendingRecord() = RetainedDatasetRecord(TEST_GOOGLE_DATASET, guestPendingErase = true)
+  private fun pendingRecord() = RetainedRecord(TEST_GOOGLE_DATASET, guestClaim = GuestClaim.Moved)
 
   private fun googleFiles(files: File): List<String> =
       files

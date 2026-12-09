@@ -26,7 +26,7 @@ sealed interface StartupSelection {
 
 fun selectStartup(
     link: DataOutcome<AccountLink>,
-    retained: DataOutcome<RetainedDatasetRecord?>,
+    retained: DataOutcome<RetainedRecord?>,
     guestHasUserData: Boolean,
 ): StartupSelection =
     link
@@ -37,7 +37,7 @@ fun selectStartup(
 
 private fun choose(
     link: AccountLink,
-    record: RetainedDatasetRecord?,
+    record: RetainedRecord?,
     guestHasUserData: Boolean,
 ): StartupSelection =
     when (link) {
@@ -50,7 +50,7 @@ private fun choose(
                 StartupSelection.OpenGoogle(
                     record.dataset,
                     // Guest data that already moved waits for its erase, not for a second move.
-                    offerMergeGuest = guestHasUserData && !record.guestPendingErase,
+                    offerMergeGuest = guestHasUserData && record.guestClaim == GuestClaim.None,
                 )
             else -> StartupSelection.Blocked(record.dataset)
           }

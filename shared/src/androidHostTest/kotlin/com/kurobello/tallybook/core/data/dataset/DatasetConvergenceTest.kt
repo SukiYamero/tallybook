@@ -99,7 +99,7 @@ class DatasetConvergenceTest {
 
       val winner = googleOf(LOWER_ID)
       assertEquals(winner, loser.fixture.openDataset())
-      assertEquals(RetainedDatasetRecord(winner, guestPendingErase = true), loser.record)
+      assertEquals(RetainedRecord(winner, guestClaim = GuestClaim.Moved), loser.record)
       assertEquals(listOf(LOWER_ID.value), loser.googleFiles())
       assertEquals(CONVERGE_STEPS, loser.reachedSteps.filter { it in CONVERGE_STEPS })
       val expected =
@@ -131,7 +131,7 @@ class DatasetConvergenceTest {
         assertEquals("winner", rows.getValue("mov-winner-wins").root.descriptionOf())
         assertTrue(before.all { it.key.id in rows } && "mov-winner" in rows && "mov-change" in rows)
         assertEquals(winner, bed.fixture.openDataset())
-        assertEquals(RetainedDatasetRecord(winner, guestPendingErase = true), bed.record)
+        assertEquals(RetainedRecord(winner, guestClaim = GuestClaim.Moved), bed.record)
         assertEquals(listOf(LOWER_ID.value), bed.googleFiles())
         assertFalse(bed.fixture.factory.fileOf(loser).exists(), "The loser's file is deleted")
         assertTrue(
@@ -294,7 +294,7 @@ class DatasetConvergenceTest {
 
         assertFalse(guestFile.exists())
         assertEquals(
-            RetainedDatasetRecord(googleOf(LOWER_ID), guestPendingErase = false),
+            RetainedRecord(googleOf(LOWER_ID), guestClaim = GuestClaim.None),
             bed.record,
         )
       }

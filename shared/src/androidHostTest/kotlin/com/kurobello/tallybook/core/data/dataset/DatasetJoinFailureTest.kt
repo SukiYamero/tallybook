@@ -104,7 +104,7 @@ class DatasetJoinFailureTest {
     assertEquals(DRIVE_DATASET, bed.fixture.openDataset())
     assertEquals(1, bed.googleFiles().size)
     assertEquals(guest, bed.harness.guestRows())
-    assertEquals(RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = true), bed.record)
+    assertEquals(RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.Moved), bed.record)
   }
 
   @Test
@@ -154,7 +154,7 @@ class DatasetJoinFailureTest {
     assertEquals(AssociationState.Ready, restarted.syncState(DRIVE_DATASET)?.association)
     assertEquals(guest, restarted.harness.guestRows())
     assertEquals(
-        RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = true),
+        RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.Moved),
         restarted.record,
     )
   }
@@ -180,7 +180,7 @@ class DatasetJoinFailureTest {
     assertEquals(1, restarted.googleFiles(killed.files).size)
     assertTrue(restarted.fixture.factory.deleted.isEmpty())
     assertEquals(built, restarted.rowsOf(DRIVE_DATASET, killed.files))
-    assertEquals(RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = true), restarted.record)
+    assertEquals(RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.Moved), restarted.record)
     assertTrue(restarted.publishPending().any { it.key.id == "mov-1" })
   }
 
@@ -196,7 +196,7 @@ class DatasetJoinFailureTest {
 
         assertTrue(restarted.fixture.factory.fileOf(Dataset.Guest).exists())
         assertEquals(
-            RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = false),
+            RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.None),
             restarted.record,
         )
         assertFalse(restarted.rowsOf(DRIVE_DATASET, killed.files).any { it.key.id == "mov-after" })
@@ -213,7 +213,7 @@ class DatasetJoinFailureTest {
 
     assertTrue(emptied.association.join(DRIVE_DATASET.id).await() != null)
 
-    assertEquals(RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = false), emptied.record)
+    assertEquals(RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.None), emptied.record)
     emptied.fixture.controller.close()
 
     val (filled, _) = killedAfterReady(GUEST_SEED_ROWS, File(directory, "filled"))
@@ -221,7 +221,7 @@ class DatasetJoinFailureTest {
 
     assertTrue(filled.association.join(DRIVE_DATASET.id).await() != null)
 
-    assertEquals(RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = true), filled.record)
+    assertEquals(RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.Moved), filled.record)
   }
 
   @Test
@@ -432,7 +432,7 @@ class DatasetJoinFailureTest {
 
     assertNull(bed.association.join(DRIVE_DATASET.id).await())
 
-    val record = RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = true)
+    val record = RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.Moved)
     assertEquals(record, bed.record)
     assertEquals(1, bed.googleFiles().size)
     assertEquals(guest, bed.harness.guestRows())

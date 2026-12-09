@@ -7,9 +7,10 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.first
 
 /**
- * Decision D3, "Borrar de este teléfono": removes the retained Google dataset from this phone. The
- * account link stays, so the next selection opens the guest with the association offer. Nothing is
- * written to Drive and no erasure record exists.
+ * Decision D3, "Borrar de este teléfono": removes the open Google dataset's record and file (or the
+ * only retained one) from this phone; other accounts' datasets are untouched. The account link
+ * stays, so the next selection opens the guest with the association offer. Nothing is written to
+ * Drive and no erasure record exists.
  *
  * It closes the session, and that close completes only when the shell leaves composition, which
  * waits for the next foreground while the Activity is stopped. It therefore has no timeout and must
@@ -34,11 +35,12 @@ internal constructor(
    */
   fun erase(): Deferred<Unit?> =
       transitions.runTransition(TransitionKind.EraseGoogleData) {
-        val record = retained.record.first().orThrow()
+        val open = datasets.sessionDataset()
+        val record = retained.state.first().orThrow().recordFor((open as? Dataset.Google)?.subject)
         if (record != null) {
-          if (datasets.sessionDataset() == record.dataset) datasets.close()
+          if (open == record.dataset) datasets.close()
           storage.delete(record.dataset)
-          retained.clear().orThrow()
+          retained.clear(record.dataset.subject).orThrow()
         }
         datasets
             .ensureOpen(Dataset.Guest, DatasetAccess.Linked)

@@ -105,7 +105,7 @@ internal fun ForeignWriter.standardDataset(
 internal class JoinTestBed(
     private val test: TestScope,
     val directory: File,
-    record: RetainedDatasetRecord? = null,
+    record: RetainedRecord? = null,
     val remote: AuditedRemote = AuditedRemote(),
     codec: SyncCodec = SyncCodec(),
     private val ids: DatasetIdFactory = DatasetIdFactory.Random,
@@ -135,15 +135,15 @@ internal class JoinTestBed(
   val drive = ForeignWriter(remote, codec, DRIVE_DATASET.id, DRIVE_DATASET.subject, FOREIGN_NODE)
 
   init {
-    fixture.retained.state.value = DataOutcome.Success(record)
+    fixture.retained.set(record)
     fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
     val guestSource =
         DatabaseGuestUserDataSource(fixture.controller, fixture.factory, dispatcher, failures)
     fixture.guestHasUserData = { guestSource.hasUserData() }
   }
 
-  val record: RetainedDatasetRecord?
-    get() = (fixture.retained.state.value as DataOutcome.Success).data
+  val record: RetainedRecord?
+    get() = fixture.retained.only
 
   val association: DatasetAssociation
     get() = harness.association
@@ -186,7 +186,7 @@ internal class JoinTestBed(
   /** The app after a restart: every store, driver and controller built anew over the same files. */
   fun restart(
       files: File = directory,
-      from: RetainedDatasetRecord? = record,
+      from: RetainedRecord? = record,
       ledger: OrphanReportLedger = this.ledger,
   ): JoinTestBed {
     fixture.close()
@@ -255,5 +255,5 @@ internal class JoinTestBed(
   }
 
   /** What a process kill leaves behind. */
-  class Killed(val files: File, val record: RetainedDatasetRecord?)
+  class Killed(val files: File, val record: RetainedRecord?)
 }

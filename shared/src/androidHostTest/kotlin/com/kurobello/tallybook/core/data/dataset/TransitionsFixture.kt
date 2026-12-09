@@ -78,8 +78,7 @@ internal class TransitionsFixture(
       )
 
   fun linkGoogleWithRecord() {
-    retained.state.value =
-        DataOutcome.Success(RetainedDatasetRecord(TEST_GOOGLE_DATASET, guestPendingErase = false))
+    retained.set(RetainedRecord(TEST_GOOGLE_DATASET, guestClaim = GuestClaim.None))
     links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
   }
 

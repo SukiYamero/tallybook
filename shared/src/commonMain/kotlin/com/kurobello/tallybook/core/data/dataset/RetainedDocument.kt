@@ -1,0 +1,212 @@
+package com.kurobello.tallybook.core.data.dataset
+
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.andThen
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.map
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+// Fixed messages: a report of this failure must never carry a subject or a dataset ID.
+internal class InvalidRetainedStoreException(message: String) : IllegalStateException(message)
+
+@Serializable
+private enum class StoredClaim(val claim: GuestClaim) {
+  @SerialName("absent") Absent(GuestClaim.None),
+  @SerialName("moved") Moved(GuestClaim.Moved),
+  @SerialName("diverged") Diverged(GuestClaim.Diverged),
+}
+
+@Serializable
+private class StoredRecord(
+    @SerialName("s") val subject: String,
+    @SerialName("d") val dataset: String,
+    @SerialName("g") val claim: StoredClaim,
+    @SerialName("c") val convergedFrom: String? = null,
+    @SerialName("e") val erasePending: Boolean,
+)
+
+@Serializable
+private class StoredDocument(
+    @SerialName("v") val version: Int,
+    @SerialName("records") val records: List<StoredRecord>,
+    @SerialName("last") val last: String? = null,
+)
+
+/**
+ * The single versioned document that holds every retained record: one key, so every change is one
+ * atomic edit, and a document that cannot be trusted whole is not trusted in part.
+ */
+internal object RetainedDocument {
+  const val VERSION = 2
+
+  val KEY = stringPreferencesKey("retained_datasets")
+
+  // Unknown keys are a failure on purpose: a newer build's field must not be silently dropped by
+  // the next write of this one.
+  private val json = Json {
+    encodeDefaults = true
+    explicitNulls = false
+  }
+
+  /** @throws InvalidRetainedStoreException for anything but a valid document of this version. */
+  fun decode(text: String): RetainedState {
+    val document =
+        try {
+          json.decodeFromString<StoredDocument>(text)
+        } catch (_: IllegalArgumentException) {
+          invalid("The retained store document is not valid")
+        }
+    if (document.version != VERSION) invalid("The retained store document has an unknown version")
+    val state = RetainedState(document.records.map { it.toRecord() }, lastActive = document.last)
+    state.violation()?.let(::invalid)
+    return state
+  }
+
+  /** What the device file holds: the document, or the failure to read it. */
+  fun read(preferences: Preferences): DataOutcome<RetainedState> =
+      try {
+        when (val document = preferences.asMap()[KEY]) {
+          is String -> DataOutcome.Success(decode(document))
+          null ->
+              // The migration removes every old key it converts, so one that is left is a record it
+              // refused as invalid: reads and writes fail until it is repaired, never an empty
+              // store.
+              if (LegacyRetainedKeys.anyPresent(preferences)) {
+                invalid("An old retained record could not be migrated")
+              } else {
+                DataOutcome.Success(RetainedState.Empty)
+              }
+          else -> invalid("The retained store document is not a string")
+        }
+      } catch (error: InvalidRetainedStoreException) {
+        DataOutcome.Failure(DataError.Local(error))
+      }
+
+  /**
+   * Applies [change] to the stored state and stores the result when it differs: the preferences
+   * stay untouched for any failure, and a state that is invalid before or after the change is a
+   * failure, never a partial write. Meant to run inside one DataStore `edit`.
+   */
+  fun edit(
+      preferences: MutablePreferences,
+      change: (RetainedState) -> DataOutcome<RetainedState>,
+  ): DataOutcome<Unit> =
+      read(preferences).andThen { before ->
+        change(before).andThen(::checked).map { after ->
+          if (after != before) store(preferences, after)
+        }
+      }
+
+  private fun checked(state: RetainedState): DataOutcome<RetainedState> =
+      state.violation()?.let {
+        DataOutcome.Failure(DataError.Local(InvalidRetainedStoreException(it)))
+      } ?: DataOutcome.Success(state)
+
+  private fun store(preferences: MutablePreferences, state: RetainedState) {
+    if (state == RetainedState.Empty) {
+      preferences.remove(KEY)
+    } else {
+      preferences[KEY] = encode(state)
+    }
+  }
+
+  fun encode(state: RetainedState): String =
+      json.encodeToString(
+          StoredDocument(
+              version = VERSION,
+              records = state.records.map { it.toStored() },
+              last = state.lastActive,
+          )
+      )
+
+  private fun StoredRecord.toRecord(): RetainedRecord {
+    val id = validDatasetId(dataset)
+    val former = convergedFrom?.let(::validDatasetId)
+    return RetainedRecord(
+        dataset = Dataset.Google(id, subject.requireSubject()),
+        guestClaim = claim.claim,
+        convergedFrom = former,
+        googleErasePending = erasePending,
+    )
+  }
+
+  private fun RetainedRecord.toStored() =
+      StoredRecord(
+          subject = dataset.subject,
+          dataset = dataset.id.value,
+          claim = StoredClaim.entries.first { it.claim == guestClaim },
+          convergedFrom = convergedFrom?.value,
+          erasePending = googleErasePending,
+      )
+
+  private fun String.requireSubject(): String =
+      takeIf(String::isNotBlank) ?: invalid("A retained record has a blank subject")
+
+  private fun validDatasetId(raw: String): DatasetId =
+      DatasetId.parse(raw)?.takeIf { it != DatasetId.GUEST }
+          ?: invalid("A retained record has an invalid dataset ID")
+}
+
+private fun invalid(message: String): Nothing = throw InvalidRetainedStoreException(message)
+
+/** The first invariant [RetainedState] breaks, or `null`. */
+internal fun RetainedState.violation(): String? {
+  val ids = records.flatMap { listOfNotNull(it.dataset.id, it.convergedFrom) }
+  return when {
+    records.map { it.dataset.subject }.distinct().size != records.size ->
+        "The retained store holds two records of one subject"
+    ids.distinct().size != ids.size -> "The retained store reuses a dataset ID"
+    records.count { it.guestClaim != GuestClaim.None } > 1 ->
+        "The retained store holds more than one guest claim"
+    lastActive != null && recordOf(lastActive) == null ->
+        "The retained store names a last active subject without a record"
+    else -> null
+  }
+}
+
+/**
+ * The keys of the stage-2/3 single-record store. They are read only by the migration and to refuse
+ * a store whose old record could not be migrated.
+ */
+internal object LegacyRetainedKeys {
+  private val ID = stringPreferencesKey("retained_dataset_id")
+  private val SUBJECT = stringPreferencesKey("retained_dataset_subject")
+  private val GUEST_PENDING_ERASE = booleanPreferencesKey("retained_dataset_guest_pending_erase")
+  private val CONVERGED_FROM = stringPreferencesKey("retained_dataset_converged_from")
+
+  private val all = listOf(ID, SUBJECT, GUEST_PENDING_ERASE, CONVERGED_FROM)
+
+  fun anyPresent(preferences: Preferences): Boolean = all.any { it in preferences }
+
+  fun removeAll(preferences: MutablePreferences) = all.forEach { preferences.remove(it) }
+
+  /** `null` when the old keys do not hold one valid record. */
+  fun readRecord(preferences: Preferences): RetainedRecord? {
+    // Raw values, so a wrongly typed key is invalid instead of a ClassCastException.
+    val values = preferences.asMap()
+    val id = (values[ID] as? String)?.let(DatasetId::parse)?.takeIf { it != DatasetId.GUEST }
+    val subject = (values[SUBJECT] as? String)?.takeIf(String::isNotBlank)
+    val flag = values[GUEST_PENDING_ERASE] as? Boolean
+    val rawFormer = values[CONVERGED_FROM]
+    val former =
+        (rawFormer as? String)?.let(DatasetId::parse)?.takeIf { it != DatasetId.GUEST && it != id }
+    return if (id != null && subject != null && flag != null) {
+      RetainedRecord(
+              dataset = Dataset.Google(id, subject),
+              guestClaim = if (flag) GuestClaim.Moved else GuestClaim.None,
+              convergedFrom = former,
+          )
+          .takeIf { rawFormer == null || former != null }
+    } else {
+      null
+    }
+  }
+}

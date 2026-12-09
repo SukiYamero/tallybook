@@ -141,8 +141,7 @@ class DatasetTransitionsTest {
   fun `a record of another account blocks and leaves the guest dataset open`() = runTest {
     val fixture = fixture()
     val other = Dataset.Google(TEST_GOOGLE_DATASET.id, "another-subject")
-    fixture.retained.state.value =
-        DataOutcome.Success(RetainedDatasetRecord(other, guestPendingErase = false))
+    fixture.retained.set(RetainedRecord(other, guestClaim = GuestClaim.None))
     fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
     val transitions = fixture.transitions(backgroundScope)
 
@@ -209,8 +208,8 @@ class DatasetTransitionsTest {
         transitions.state.value,
     )
     assertEquals(
-        RetainedDatasetRecord(TEST_GOOGLE_DATASET, guestPendingErase = false),
-        (fixture.retained.state.value as DataOutcome.Success).data,
+        RetainedRecord(TEST_GOOGLE_DATASET, guestClaim = GuestClaim.None),
+        fixture.retained.only,
     )
   }
 
