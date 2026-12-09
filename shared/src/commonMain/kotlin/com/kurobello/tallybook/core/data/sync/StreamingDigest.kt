@@ -24,6 +24,8 @@ private class OkioStreamingDigest(private val hashing: HashingSink) : StreamingD
     require(offset >= 0 && count >= 0 && offset + count <= bytes.size) {
       "Range out of bounds: offset=$offset count=$count size=${bytes.size}"
     }
+    // Okio's HashingSink dereferences the head segment of the source, which an empty buffer lacks.
+    if (count == 0) return
     val chunk = Buffer().write(bytes, offset, count)
     hashing.write(chunk, chunk.size)
   }

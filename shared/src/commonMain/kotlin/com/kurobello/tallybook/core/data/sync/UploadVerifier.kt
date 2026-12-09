@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.sync
 
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.sync.Digests
+import com.kurobello.tallybook.core.model.sync.SizeBucket
 import com.kurobello.tallybook.core.model.sync.StagedFile
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
@@ -14,6 +15,8 @@ import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.core.network.google.GoogleApiError
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import kotlin.time.Clock
+
+private const val BASE_ALERT_4_MIB = 4
 
 internal sealed interface VerifyResult {
   data object Match : VerifyResult
@@ -103,17 +106,29 @@ internal class UploadVerifier(
   suspend fun reconcileStaged(grant: DriveAccessGrant): ReconcileResult {
     val staged = stateStore.read()?.staged ?: return ReconcileResult.Acknowledged(null)
     return when (val result = verify(grant, null, staged.fileId, staged.digests)) {
-      VerifyResult.Match -> acknowledge()
+      VerifyResult.Match -> ReconcileResult.Acknowledged(acknowledge())
       VerifyResult.Missing -> discard()
       VerifyResult.Mismatch -> deleteThenDiscard(grant, staged.fileId)
       is VerifyResult.Failed -> ReconcileResult.Pending(result.error)
     }
   }
 
-  private suspend fun acknowledge(): ReconcileResult {
-    val settled = stateStore.acknowledgeStaged(clock.now())
+  /**
+   * Acknowledges the staged file, whose bytes the caller has verified, and reports a base that
+   * first crossed a size threshold. Returns the settled file, `null` when nothing was staged.
+   */
+  suspend fun acknowledge(): StagedFile? {
+    val settled = stateStore.settleStaged(clock.now())
+    settled.crossedLevel?.let { level ->
+      val key =
+          if (level >= BASE_ALERT_4_MIB) SyncEventKey.BASE_SIZE_4MIB
+          else SyncEventKey.BASE_SIZE_2MIB
+      telemetry.event(
+          SyncReport(key, sizeBucket = settled.file?.let { SizeBucket.of(it.digests.size) })
+      )
+    }
     checkpoints.reached(SyncCheckpoint.AfterAcknowledge)
-    return ReconcileResult.Acknowledged(settled)
+    return settled.file
   }
 
   private suspend fun discard(): ReconcileResult {
