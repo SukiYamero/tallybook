@@ -151,6 +151,7 @@ enum class SyncOutcome(val code: String) {
   SOME_FILES_UNREADABLE("some_files_unreadable"),
   CHECK_DATE("check_date"),
   DRIVE_FULL("drive_full"),
+  ERASED_ELSEWHERE("erased_elsewhere"),
 }
 
 private val outcomes: Map<SyncStatus, SyncOutcome> =
@@ -168,6 +169,7 @@ private val outcomes: Map<SyncStatus, SyncOutcome> =
         SyncStatus.CouldNotVerify to SyncOutcome.COULD_NOT_VERIFY,
         SyncStatus.CheckDate to SyncOutcome.CHECK_DATE,
         SyncStatus.DriveFull to SyncOutcome.DRIVE_FULL,
+        SyncStatus.ErasedElsewhere to SyncOutcome.ERASED_ELSEWHERE,
     )
 
 /** The statuses that carry data are not in the table: the count never reaches telemetry. */

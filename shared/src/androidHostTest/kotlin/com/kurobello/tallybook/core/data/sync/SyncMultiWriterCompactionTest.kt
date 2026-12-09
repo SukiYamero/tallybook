@@ -450,7 +450,11 @@ class SyncMultiWriterCompactionTest {
   fun `a failed listing while looking for the superseder keeps the abandon`() = withMulti { h ->
     val status =
         replacedMidCleanup(h, supersedes = { ours -> listOf("gen-1", ours) }) {
-          h.audited.failAlways("list", GoogleApiError.Network)
+          // The first listing after the acknowledgement is the upload's own re-list.
+          var listings = 0
+          h.audited.onList = {
+            if (++listings == 2) h.audited.failAlways("list", GoogleApiError.Network)
+          }
         }
 
     assertAbandoned(h, status)

@@ -185,6 +185,20 @@ internal fun manifestDigest(manifest: List<String>): String =
         .hex()
 
 /**
+ * One listing after an upload is acknowledged: an erase that landed between this cycle's first
+ * listing and its create names the dataset now. The file just written [id] is then a stray, deleted
+ * by ID in case a lagging listing does not show it yet. A failed listing does not undo the
+ * acknowledged upload; the next cycle checks.
+ */
+private suspend fun CycleContext.checkErased(drive: OwnerDrive, id: String): Step<Unit> {
+  val listed = listing(drive)
+  if ((listed as? Step.Stop)?.status == SyncStatus.ErasedElsewhere) {
+    drive.call { delete(it, id) }
+  }
+  return listed.map {}
+}
+
+/**
  * Stages, uploads, verifies and acknowledges what a [PublicationPreparer] produced. Staging comes
  * first so a kill at any later point leaves an ID the next cycle can settle by asking Drive.
  */
@@ -249,6 +263,7 @@ internal class CyclePublisher(
             context.step = SyncStep.VERIFY
             verify(id, prepared, created)
           }
+          .andThen { uploaded -> context.checkErased(drive, id).map { uploaded } }
     }
   }
 

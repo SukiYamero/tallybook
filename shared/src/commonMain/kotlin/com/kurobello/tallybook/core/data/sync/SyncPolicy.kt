@@ -86,7 +86,8 @@ internal fun SyncStatus.listed(): Boolean =
       SyncStatus.CouldNotVerify,
       SyncStatus.CheckDate,
       SyncStatus.Converging,
-      SyncStatus.ConvergenceBlocked -> true
+      SyncStatus.ConvergenceBlocked,
+      SyncStatus.ErasedElsewhere -> true
       SyncStatus.BackingUp,
       SyncStatus.ConsentRequired,
       SyncStatus.Offline,
@@ -149,9 +150,7 @@ internal class SyncMemory(private val clock: Clock) {
   fun listingIsStale(): Boolean = lastListingAt?.let { clock.now() - it > LISTING_FRESH } ?: true
 }
 
-private fun CycleMode.rank(): Int =
-    when (this) {
-      CycleMode.CheckOnly -> 0
-      CycleMode.PublishOnly -> 1
-      CycleMode.Full -> 2
-    }
+private val modesByStrength =
+    listOf(CycleMode.MarkersOnly, CycleMode.CheckOnly, CycleMode.PublishOnly, CycleMode.Full)
+
+private fun CycleMode.rank(): Int = modesByStrength.indexOf(this)

@@ -31,6 +31,7 @@ private val previewStatuses: List<SyncStatus?> =
         SyncStatus.CouldNotVerify,
         SyncStatus.CheckDate,
         SyncStatus.DriveFull,
+        SyncStatus.ErasedElsewhere,
         null,
     )
 

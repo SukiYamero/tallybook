@@ -57,6 +57,7 @@ internal enum class BackupMessage(val needsAttention: Boolean) {
   SOME_FILES_UNREADABLE(true),
   CHECK_DATE(true),
   DRIVE_FULL(true),
+  ERASED_ELSEWHERE(false),
 }
 
 internal enum class BackupAction {
@@ -102,6 +103,7 @@ private val singletonLines: Map<SyncStatus, BackupLine> =
                 BackupMessage.DRIVE_FULL,
                 listOf(BackupAction.FREE_UP_SPACE, BackupAction.BACK_UP_NOW),
             ),
+        SyncStatus.ErasedElsewhere to BackupLine(BackupMessage.ERASED_ELSEWHERE, emptyList()),
     )
 
 // The statuses that carry data, or whose actions depend on the platform, are built here; every

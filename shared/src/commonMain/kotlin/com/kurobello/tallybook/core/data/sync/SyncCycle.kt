@@ -10,6 +10,12 @@ import kotlinx.coroutines.sync.withLock
 
 /** Which parts of a cycle run: the ON_STOP flush never compacts, a throttled check never writes. */
 enum class CycleMode {
+  /**
+   * Lists and looks for an erase marker naming the dataset, and does nothing else: it settles, sets
+   * and clears no pause or state. Without a marker it ends with the status of the pause it found.
+   */
+  MarkersOnly,
+
   /** List, apply other devices' files, publish and, when due, compact. */
   Full,
 
@@ -44,6 +50,7 @@ internal class SyncCycle(
   private val lock = Mutex()
 
   suspend fun run(mode: CycleMode): SyncStatus = lock.withLock {
+    context.startCycle()
     context.step = SyncStep.TOKEN
     context.telemetry.breadcrumb(SyncBreadcrumb.CycleStart)
     val status = execute(mode)
@@ -55,6 +62,7 @@ internal class SyncCycle(
   suspend fun <T> exclusive(block: suspend () -> T): T = lock.withLock { block() }
 
   private suspend fun execute(mode: CycleMode): SyncStatus {
+    if (mode == CycleMode.MarkersOnly) return checkMarkers()
     val outcome =
         checks
             .listing(mode)
@@ -67,6 +75,12 @@ internal class SyncCycle(
       is Step.Ok -> inspector.heldStatus(finalStatus(outcome.value))
     }
   }
+
+  private suspend fun checkMarkers(): SyncStatus =
+      when (val checked = checks.markers()) {
+        is Step.Stop -> checked.status
+        is Step.Ok -> context.stateStore.read()?.pause?.toStatus() ?: SyncStatus.Pending
+      }
 
   /** A check publishes nothing; only a full cycle goes on to compaction. */
   private suspend fun finish(mode: CycleMode, analysis: Analysis): Step<Unit> =

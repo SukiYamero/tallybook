@@ -6,6 +6,7 @@ import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetConvergenceTrigger
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereSink
 import com.kurobello.tallybook.core.data.dataset.SessionLifecycleListener
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.dataset.sessionJobsQualifier
@@ -61,6 +62,7 @@ private val syncLifecycleQualifier = named("SyncLifecycle")
 internal val syncHooksModule = module {
   single<SyncCheckpoints> { SyncCheckpoints.None }
   single<CompactionTuning> { CompactionTuning.Default }
+  single<ErasedElsewhereSink> { ErasedElsewhereSink.None }
 }
 
 /**
@@ -92,6 +94,7 @@ val syncScopeModule = module {
           checkpoints = get(),
           clock = get(),
           sessionIsCurrent = session::isCurrent,
+          erasedElsewhere = get(),
       )
     }
     scoped {

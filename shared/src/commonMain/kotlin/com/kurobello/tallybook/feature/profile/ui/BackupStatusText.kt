@@ -26,6 +26,7 @@ import tallybook.shared.generated.resources.profile_backup_convergence_blocked
 import tallybook.shared.generated.resources.profile_backup_converging
 import tallybook.shared.generated.resources.profile_backup_could_not_verify
 import tallybook.shared.generated.resources.profile_backup_drive_full
+import tallybook.shared.generated.resources.profile_backup_erased_elsewhere
 import tallybook.shared.generated.resources.profile_backup_failed
 import tallybook.shared.generated.resources.profile_backup_offline
 import tallybook.shared.generated.resources.profile_backup_pending
@@ -56,6 +57,7 @@ internal val backupMessageStrings: Map<BackupMessage, StringResource> =
         BackupMessage.COULD_NOT_VERIFY to Res.string.profile_backup_could_not_verify,
         BackupMessage.CHECK_DATE to Res.string.profile_backup_check_date,
         BackupMessage.DRIVE_FULL to Res.string.profile_backup_drive_full,
+        BackupMessage.ERASED_ELSEWHERE to Res.string.profile_backup_erased_elsewhere,
     )
 
 internal val backupActionLabels: Map<BackupAction, StringResource> =
