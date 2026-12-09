@@ -9,11 +9,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
-import com.kurobello.tallybook.core.data.dataset.AppForeground
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
 import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.reporting.ErrorReporting
@@ -54,12 +53,9 @@ fun App(
 ) {
   GoogleAccessHost()
   val transitions: DatasetTransitions = koinInject()
-  val foreground: AppForeground = koinInject()
-  LifecycleStartEffect(foreground) {
-    foreground.set(true)
-    onStopOrDispose { foreground.set(false) }
-  }
+  val sessionForeground: SessionForegroundRelay = koinInject()
   LaunchedEffect(transitions) { transitions.start() }
+  LaunchedEffect(sessionForeground) { sessionForeground.start() }
   val display: AppDisplayViewModel = koinViewModel()
   val settings by display.settings.collectAsStateWithLifecycle()
   val resolved = settings

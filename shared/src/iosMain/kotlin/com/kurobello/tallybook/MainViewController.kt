@@ -14,6 +14,7 @@ fun MainViewController(
   val launchMode = resolveAppLaunchMode(developmentToolsEnabled, uiCatalogRequested)
   lateinit var controller: UIViewController
   controller = ComposeUIViewController {
+    IosAppForegroundEffect()
     App(
         launchMode = launchMode,
         developmentToolsEnabled = developmentToolsEnabled,

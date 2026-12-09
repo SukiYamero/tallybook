@@ -1,9 +1,12 @@
 package com.kurobello.tallybook.di
 
 import android.content.Context
+import com.kurobello.tallybook.core.data.dataset.AppForeground
+import com.kurobello.tallybook.core.data.dataset.followProcess
 import com.kurobello.tallybook.core.reporting.ErrorReportingConfig
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
+import org.koin.mp.KoinPlatform
 
 fun initKoinAndroid(
     context: Context,
@@ -20,4 +23,5 @@ fun initKoinAndroid(
         }
     )
   }
+  KoinPlatform.getKoin().get<AppForeground>().followProcess()
 }

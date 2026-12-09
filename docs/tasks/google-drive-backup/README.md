@@ -390,6 +390,13 @@ One cycle at a time for the open Google dataset; exact steps in
   amounts between apps switches every 10–30 s, so one minute turns such a session into one change
   file instead of one per switch, while the edits exposed to a process death stay at most one minute
   old and are still on the device.
+- Foreground and ON_STOP are app-level events: Android's process lifecycle (`ProcessLifecycleOwner`,
+  whose stop is delayed so an Activity recreation never reports one) sets `AppForeground`, and
+  `SessionForegroundRelay` turns its edges into the open session's `onForeground`/`onBackground`
+  from the application scope. Why: a rotation recreates the Activity, and driving the callbacks from
+  the shell's composition ran a listing (or a full cycle) and an ON_STOP flush on every rotation and
+  re-offered the D3 sheet; the relay also still delivers a background that arrives after the last
+  Activity is gone.
 - Pauses (Update required, Choice required, Backups missing, Too large, Couldn't verify, Check the
   date, Drive full) are persisted and block automatic triggers. Back up now re-evaluates all of them;
   foreground re-evaluates Update required, Choice required, Backups missing, Check the date and

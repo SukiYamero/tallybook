@@ -155,23 +155,18 @@ internal class DatasetSessionShellHostTest {
   }
 
   @Test
-  fun `the foreground and background callbacks follow the Activity lifecycle`() = runTest {
+  fun `the Activity lifecycle and its recreation do not call the session listeners`() = runTest {
     withShellSuite {
       openGuest()
-      attach()
-      assertEquals(listOf("foreground"), listenerEvents)
+      val first = attach()
 
-      activity.pause()
+      activity.pause().stop()
       settle()
-      assertEquals(listOf("foreground"), listenerEvents)
-
-      activity.stop()
-      settle()
-      assertEquals(listOf("foreground", "background"), listenerEvents)
-
       activity.start().resume()
       settle()
-      assertEquals(listOf("foreground", "background", "foreground"), listenerEvents)
+      recreate(first)
+
+      assertEquals(emptyList(), listenerEvents)
     }
   }
 }

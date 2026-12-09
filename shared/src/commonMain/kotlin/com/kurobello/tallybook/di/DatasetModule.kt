@@ -19,6 +19,7 @@ import com.kurobello.tallybook.core.data.dataset.GuestEraser
 import com.kurobello.tallybook.core.data.dataset.GuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
+import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
 import com.kurobello.tallybook.core.data.dataset.StartupRecovery
 import com.kurobello.tallybook.core.data.dataset.StartupSources
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
@@ -50,6 +51,7 @@ val datasetModule = module {
     )
   }
   single { AppForeground() }
+  single { SessionForegroundRelay(get(), get(), get(named(ScopeQualifier.APPLICATION))) }
   single { VerifiedDriveTokens(client = get(), links = get(), userInfo = get()) }
   single {
     AssociationStorage(
