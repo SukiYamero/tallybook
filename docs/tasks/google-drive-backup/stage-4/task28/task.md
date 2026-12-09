@@ -1,79 +1,50 @@
-# Stage 4 / Task 28 — Single-device simulation: the erasure matrix reworked for the marker
+# Stage 4 / Task 28 — Single-device simulation: the erasure matrix reworked for the marker, the guest copy and auto-resume
 
-Blocks: task29. Blocked by: task25. Reworks task12. Redesign: [erasure-redesign.md](../erasure-redesign.md#5-the-erasing-device).
+Blocks: task29. Blocked by: task25. Reworks task12. Redesign: [erasure-redesign.md](../erasure-redesign.md) section 5.
 
 ## Goal
 
-The Google erasure is proven, with the stage-2 kill mechanism (a real process restart), to write its marker first, to be
-interruptible at each of its eight checkpoints and at each delete, to leave the guest and every other account untouched, and never to
-upload while unfinished, with the marker as the new oracle. Test sources only.
+The Google erasure is proven, with the stage-2 kill mechanism (a real process restart), to write its marker first, to resume by itself from each of its nine checkpoints and at each delete, to wait offline and resume when the network returns, to delete a `Moved` guest copy first, to leave other accounts untouched and never to upload while unfinished, with the marker as the new oracle. Test sources only.
 
 ## Context
 
-- The merged account-aware harness (task12): `FakeDrive` (account registry, audit log, listing/delete lag, suspended uploads),
-  `SimEnvironment` (`SimAccounts`), `SimDevice` (the production Koin graph over files, `KillPlan(point, nth)`, `arm`, `restart`,
-  `boot`, `device.erase(reauthenticated = true)`), `ErasureMatrixSupport`, `ErasureCrashMatrixTest`, `ErasureInterruptionTest`,
-  `ErasureAccountsTest`, `ErasePendingSimTest`, `GoogleAccountErasureSimTest`, `SimStoreFaults` (`failMarkWrites`,
-  `failSignOuts`). A **kill is a process death**: `KillPlan` on a `SyncCheckpoint` followed by `restart()`; a throwing hook would run
-  the transition rollback and prove nothing.
-- Oracle changes. The old oracle "zero files with any `tallybookKind`" (`assertDriveHoldsNothing`) becomes **"only erase markers"**:
-  `assertDriveHoldsOnlyMarkers(expectedIds)`: every remaining file has kind `erase-marker`, its readable ids are a superset of
-  `expectedIds`, and no base, change, access-check or unknown file remains. A **sync file** is still a created `base` or `change`.
-  The access-check file is the only create the flow may make besides markers; markers are not sync files.
-- Steps are the named constants of task24 (`ErasureSteps`); no literal 1 to 8.
+- The merged account-aware harness: `FakeDrive` (account registry, audit log, listing/delete lag, suspended uploads), `SimEnvironment` (`SimAccounts`), `SimDevice` (the production Koin graph over files, `KillPlan(point, nth)`, `arm`, `restart`, `boot`, `device.erase(reauthenticated = true)`), `ErasureMatrixSupport`, `ErasureCrashMatrixTest`, `ErasureInterruptionTest`,
+  `ErasureAccountsTest`, `ErasePendingSimTest`, `GoogleAccountErasureSimTest`, `SimStoreFaults` (`failMarkWrites`, `failSignOuts`), the fake network monitor. A **kill is a process death**: `KillPlan` on a `SyncCheckpoint` followed by `restart()`; a throwing hook would run the transition rollback and prove nothing.
+- Task24 already migrated every literal step to the `ErasureSteps` constants (the nine of redesign 5.2); this task uses only the constants. Oracle change: "zero files with any `tallybookKind`" becomes **"only erase markers"** (`assertDriveHoldsOnlyMarkers(expectedIds)`: every remaining file has kind `erase-marker`, its readable ids are a superset of the plan, no base, change, access-check or unknown file remains). A sync file is still a created
+  `base` or `change`; the access-check file is the only other create the flow may make.
 
 ## Behavior (tests, deterministic, each failure prints the audit log)
 
-1. **Marker first**: the audit shows the erasing device's marker `Created`, read back, **before its first `Deleted`**; its ids are exactly the
-   datasets present (a P2 loser's included); no `Deleted` ever targets a marker.
-2. **Crash at each of `ErasureSteps` 1..8 and at each Drive delete** (`KillPlan` + `restart()`): the selection is `ErasePending` while the local
-   marker holds (steps 1 to 6); no Google session of the owner opens; `erase()` again completes; across every kill the fake Drive saw **zero
-   sync-file creates**; the guest file is byte-identical at every point; the final state is exactly: only markers on Drive, no Google database,
-   protected copy or `convergedFrom` leftover of the owner, record and local marker gone, link signed out, `signOutPending` cleared, and
-   **exactly one marker set** (never two markers naming the same id across the restarts). Killed at `ErasureSteps.DriveMarker` and inside a
-   marker create (accepted but not read back): the resume writes no duplicate.
-2b. **The last window** (kills at `RecordCleared` and `SignedOut`): the restart ends with link `Undecided`, flag cleared, the guest open and
-    unchanged, the selection `OpenGuest(offerAssociation = false)` (no association sheet, no `inspect`, no `createFromSeeds`), zero sync-file
-    creates and zero Drive calls from recovery; a second restart changes nothing; with `signOut` failing once the flag stays and the next start
-    finishes it.
-3. **Background between steps 1 and 3**: hold `LocalMarker` with a suspended gate, send `onBackground` (ON_STOP flush), a foreground and a
-   connectivity event to the open linked session of a dirty dataset, release: no sync-file create, no compaction create; the dirty rows stay local.
-4. **In-flight create**: a publish suspended after its `create` was sent; the erasure cancels the session, writes the marker, deletes; the suspended
-   create is accepted later and stays hidden from the next two listings (lag) → `Erased` only after it was deleted by its staged ID.
-   A create accepted **after** the final clean listing (the residual of redesign section 8) is not deleted by this run, is hidden by
-   `OwnerDrive.listing()` and is swept by the next listing (a second device in task29; here a fresh `SimDevice` sign-in).
-5. **Partial failure and restart**: delete #k fails (5xx beyond backoff, offline, 403) → `Incomplete`, `ErasePending` after restart, nothing
-   requested with the network down, retry finishes with **no second marker**; the marker create failing (401 twice, 403, offline) → `Incomplete`
-   with zero deletes.
-6. **Block, scoped to the erased account** (unchanged from task12): with A's marker set and the link still A, foreground/background/connectivity
-   and A's association entry points do nothing to Drive; every attempt to open A's dataset fails; B's dataset opens, syncs and publishes while A
-   stays pending.
-7. **Another account is never touched** (unchanged): databases, `convergedFrom` leftovers, protected copies, a proven-B orphan and an unprovable
-   orphan; after A's erasure every B file is byte-identical and B's parsed record equal.
-8. **What is deleted for A**: the retained database, `convergedFrom`, a proven-A orphan, two protected copies, a CSV export: none remains.
-9. **The guest is intact (reverses task12 case 7/7b)**: A's claim `None`, `Moved`, `Diverged`, and the guest unreadable (`Unknown`): the guest file is
-   byte-identical after the erasure, the guest session never closed (same epoch), the claim gone with the record, `GuestEraser` deletes nothing
-   afterwards; B's claim leaves the guest and B's record untouched; **after A's erasure, signing in as B is offered the guest data** (the claim was
-   released).
-10. **Resume with the file already gone** (killed after `LocalFiles`): `ErasePending`, the resume completes with no error and no second marker.
-11. **Gate scope after a restart and a failure** (unchanged): a failed local marker write is `Refused(LocalStorage)`, the gate released, the session
-    still publishing, the next tap completes; a failure after the marker is `Failed` and its Retry resumes; an `Incomplete` erasure leaves the process
-    able to open B's dataset and to create a new account's dataset.
-12. **Marker removed mid-erasure** (the fake deletes it after the deletes): rewritten and re-verified once; a second removal → `Incomplete(MarkerMissing)`.
-13. **A fresh start after the erasure**: the same account links again on the same device: Drive holds markers only, `JoinTarget.Empty` → a **new**
-    dataset with a new ID is created and publishes; the old marker never matches it; the next cycle is `UpToDate`, never `ErasedElsewhere`.
-14. **Frozen set**: a dataset created by another device after the marker (a new ID) is neither deleted by the run nor by its resume.
-15. Telemetry privacy for every event these runs raise (no ID, device name, email, subject, token), including the new marker events.
+1. **Marker first**: the audit shows the marker `Created` and read back **before the first `Deleted`**; its ids are exactly the persisted plan's (a P2 loser's included); no `Deleted` ever targets a marker; the local marker and the plan are persisted in one edit before any Drive write.
+2. **Crash at each of the nine checkpoints and at each Drive delete** (`KillPlan` + `restart()`): after the restart the selection is `ErasePending` while the local marker holds (checkpoints 1 to 7); no Google session of the owner opens; **the erase resumes by itself** (the resumer runs once the monitor is online and the app in foreground), with **no re-authentication call**; across every kill the fake Drive saw
+   **zero sync-file creates**; the guest file is byte-identical at every point when the claim is `None`; the final state is exactly: only markers on Drive (**one marker**, never two for the same ids across restarts), no Google database, protected copy, `convergedFrom` leftover or export of the owner, record and local marker gone, link signed out, `signOutPending` cleared. Killed inside the marker create (accepted, not read back): the resume
+   probes the persisted ID and writes no duplicate.
+2b. **The last window** (kills at `RecordCleared` and `SignedOut`): the restart ends with link `Undecided`, flag cleared, the selection `OpenGuest(offerAssociation = false)` (no association sheet, no `inspect`, no `createFromSeeds`), zero sync-file creates and zero Drive calls from recovery; a second restart changes nothing; with `signOut` failing once the flag stays and the next start finishes it.
+3. **Offline waits, online resumes**: kill at `FirstDelete`, restart with the network down → no transition runs, the guest is open and usable and claim-free, the account's dataset does not open and nothing of it syncs, **zero Drive requests**; flip the monitor online → the resumer runs and completes; flip it offline mid-resume (a failing delete as `Offline`) → the marker stays, the next online event finishes it. A marked account that is **not** linked
+   waits for its sign-in; B syncs and publishes meanwhile.
+4. **Background between `Persisted` and `SessionClosed`**: hold `Persisted` with a suspended gate, send `onBackground` (the ON_STOP flush), a foreground and a connectivity event to the open linked session of a dirty dataset, release: no sync-file create, no compaction create; the dirty rows stay local until the erase deletes them.
+5. **In-flight create**: a publish suspended after its `create` was sent; the erasure cancels the session, writes the marker, deletes; the suspended create is accepted later and stays hidden from the next two listings (lag) → `Erased` only after it was deleted by its staged ID. A create accepted **after** the final clean listing (the residual of redesign section 8) is not deleted by this run, is hidden by `OwnerDrive.listing()` and is
+   swept by the next listing (a fresh `SimDevice` sign-in).
+6. **Partial failure**: delete #k fails (5xx beyond backoff, offline, 403) → `Incomplete`, `ErasePending` after restart; a **consent failure** on resume → the failure screen state whose Retry (a user action) runs the interactive fallback once; wrong account refused and nothing changed; the marker create failing (401 twice, 403, offline) → `Incomplete` with zero deletes; the Drive-full case (`StorageFull` at the create) deletes one own change file,
+   never a base, then succeeds.
+7. **Block, scoped to the erased account**: with A's marker set and the link still A, foreground/background/connectivity and A's association entry points do nothing to Drive; every attempt to open A's dataset fails; **B's dataset opens, syncs and publishes** while A stays pending (unchanged from task12).
+8. **Another account and its exports are never touched**: databases, `convergedFrom` leftovers, protected copies, a proven-B orphan, an unprovable orphan, **B's export and the guest's export**: after A's erasure every B file is byte-identical and B's parsed record equal; A's own export is gone.
+9. **What is deleted for A**: the retained database, `convergedFrom`, a proven-A orphan, two protected copies, A's export: none remains.
+10. **The guest copy (user decision D)**: claim `Moved` with a readable guest and, separately, a **corrupt** guest file → deleted at `GuestCopyErased`, **before the first Drive request** (audit order), the claim released, the open guest a new epoch over a fresh file; claim `None` → the guest file byte-identical and the session the same epoch; a claim held by B's record leaves the guest and B untouched; a kill right after `Persisted` or
+    `SessionClosed` resumes with the guest-copy step done first, also **offline** (recovery runs it with no network).
+11. **Resume with the files already gone** (killed after `LocalFiles`): `ErasePending`, the resume completes with no error and no second marker.
+12. **Gate scope after a restart and a failure**: a failed local-marker write is `Refused(LocalStorage)`, the gate released, the session still publishing, the next tap completes; a failure after the marker is `Failed` and its Retry resumes; an `Incomplete` erasure leaves the process able to open B's dataset and to create a new account's dataset.
+13. **`TooManyDatasets`**: a Drive with 61 datasets refuses before any change (no marker, no gate, session intact).
+14. **Marker removed mid-erasure**: rewritten once; a second removal → `Incomplete(MarkerMissing)`.
+15. **A fresh start after the erasure**: the same account links again on the same device: Drive holds only a marker, `JoinTarget.Empty` → a **new** dataset with a new ID is created and publishes; the old marker never matches it; the next cycle is `UpToDate`, never `ErasedElsewhere`.
+16. **Frozen set**: a dataset created by another device after the plan is neither deleted by the run nor by its resume.
+17. Telemetry privacy for every event these runs raise (no ID, device name, email, subject, token), including the marker events.
 
-## Harness changes (test sources only, never production)
+## Harness changes (test sources only)
 
-- `FakeDrive`: `DriveEvent.Created.isMarker`, listing helpers `markers()`, `files(excludingMarkers)` (the paused task17's `DeleteEvidence.erasing` and
-  `ErasureWindow` belong to task29, which edits these files in the next wave).
-- `SimDevice`: a fake `DeviceModel` with a settable name; `ErasureWindow` bookkeeping is task29's. Constants replace the literal steps in
-  `ErasureCrashMatrixTest`, `ErasureInterruptionTest`, `ErasePendingSimTest`, `GoogleAccountErasureSimTest`.
+- `FakeDrive`: `DriveEvent.Created.isMarker`, `markers()`, `files(excludingMarkers)`, real marker behavior in its `SyncRemote` (the paused task17's `DeleteEvidence.erasing` and `ErasureWindow` belong to task29); `SimPhone` real marker behavior. `SimDevice`: a fake `DeviceModel` with a settable name; the fake network monitor drives `PendingErasureResumer`.
 - The old "zero Drive files" helpers are replaced, not kept beside the new oracle.
 
 ## Checks
 
-Full host suite, the single-device simulation at **200 seeds** (`-Ptallybook.simSeeds=200`, extended to include an erase-and-fresh-start action with
-the marker oracle), detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. No device.
+Full host suite, the single-device simulation at **200 seeds** (`-Ptallybook.simSeeds=200`, extended with an erase-and-fresh-start action and the marker oracle), detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. No device.

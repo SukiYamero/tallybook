@@ -1,81 +1,47 @@
-# Stage 4 / Task 22 — Cycle: marker check before the analysis, post-upload re-list, stray sweep, `MarkersOnly`
+# Stage 4 / Task 22 — Cycle: marker check before the analysis, one post-upload re-list, stray sweep, `MarkersOnly`
 
-Blocks: task29. Blocked by: task21. Redesign: [erasure-redesign.md](../erasure-redesign.md#3-where-every-device-checks), [section 8](../erasure-redesign.md#8-the-publish-race-what-can-and-cannot-be-guaranteed).
+Blocks: task29. Blocked by: task21. Redesign: [erasure-redesign.md](../erasure-redesign.md) sections 3 and 8.
 
 ## Goal
 
-A sync cycle that lists a marker naming its own dataset stops before it applies, converges, publishes or compacts anything,
-asks for the local erase, and removes the files of erased datasets it can see. A cycle never uploads into an erased dataset
-without noticing it right after. No marker exists on Drive until task24, so nothing is reachable by the person yet.
+A sync cycle that lists a marker naming its own dataset stops before it applies, converges, publishes or compacts anything, asks for the local erase through the sink, and removes the files of erased datasets it can see. A cycle never uploads into an erased dataset without noticing it
+right after. No marker exists on Drive until task25, so nothing is reachable by the person yet.
 
 ## Context
 
-- `CycleChecks.listing(mode)` (ready state → token → reconcile → list → release future stamps → clock), `SyncCycle.execute`,
-  `CycleApply` (the 404 re-list), `CycleMaintenance` (fresh listing, cleanup), `SyncCompactor.list`,
-  `CompactionCleanup`, `CyclePublisher`, `CompactionUpload`, `CycleContext`, `SyncTriggers` (`HELD_UNTIL_REQUESTED = {CouldNotVerify,
-  TooLarge}` skip foreground), `SyncCoordinator`, `SyncPolicy` (`listed()`, `toStatus`), `SyncReport` (`toOutcome`), Profile's
-  backup status text, `ListingInspector.confirmBasesMissing` (D3).
-- Task21's hidden `Listing` and `ErasureView`; task19's `ErasedElsewhereSink` and telemetry symbols. The sink has no real
-  implementation until task23: this task binds `ErasedElsewhereSink.None` and tests with a recording fake.
-- Closing the session joins the cycle, so a cycle can never perform the erase; it only signals.
+- `CycleChecks.listing(mode)` (ready state → token → reconcile → list → release future stamps → clock), `SyncCycle.execute`, `CycleApply` (the 404 re-list), `CycleMaintenance` (fresh listing, cleanup), `SyncCompactor.list`, `CompactionCleanup` (its listing is read as `(settle as? Step.Ok)?.value`,
+  which turns a stop into `null`), `CyclePublisher.upload` (and `publishPrepared`, which compaction's base also goes through), `CycleContext`, `SyncTriggers` (`HELD_UNTIL_REQUESTED = {CouldNotVerify, TooLarge}` skip foreground), `SyncCoordinator`, `SyncPolicy` (`listed()`, `toStatus`), `SyncReport` (`toOutcome`), Profile's backup status text, `ListingInspector.confirmBasesMissing`
+  (D3), `guestErase.cycleCompleted()`.
+- Task21's hidden `Listing` and `ErasureView`; task19's `ErasedElsewhereSink` and telemetry symbols. The sink's real implementation is task23: this task binds `ErasedElsewhereSink.None` and tests with a recording fake. A cycle can never perform the erase (closing the session joins the cycle); it only signals.
 
 ## Behavior
 
-- `SyncStatus.ErasedElsewhere` (+ `SyncOutcome.ERASED_ELSEWHERE`, its `when` branches in `SyncPolicy.listed()` (true),
-  `toOutcome`, and Profile's status text: a short neutral "Actualizando tus datos." string, es proposed, all four locales; it is
-  shown only for the seconds before the reaction's progress screen).
-- One function `CycleContext.listing(drive): Step<Listing>` used by **all five** listing sites (`CycleChecks.list`, the
-  `CycleApply` 404 re-list, `CycleMaintenance`, `SyncCompactor`, `CompactionCleanup`). It calls `drive.listing()`, then, in this order:
-  1. **Own dataset named** (`erasure.names(drive.owner.id)`): sweep the strays (below), call
-     `sink.requested(drive.owner, erasure.deviceFor(drive.owner.id))` and return `Step.Stop(SyncStatus.ErasedElsewhere)`. The cycle
-     persists no pause (a pause would survive the reaction); the next cycle lists the marker again.
-  2. Otherwise **sweep** the strays and return the hidden listing.
-  The stop happens **before** `releaseFutureStamps`, the clock check, `ListingInspector.inspect`, apply, publish and compaction, in
-  every `CycleMode` (`Full`, `PublishOnly`, `CheckOnly`, `MarkersOnly`). It is also before D3's `confirmBasesMissing`, which is the
-  whole distinction between "erased" and "vanished": D3 is reached only on a listing with no marker naming the dataset.
-- **Stray sweep** (`StraySweeper`, best effort): at most 20 deletes per cycle through `drive.call { delete }`, strays ordered
-  bases first, a 404 counts as done, a failure is ignored (the next cycle retries) and never changes the cycle's status. The
-  authority is the marker alone (readable, from the owner-verified listing); nothing is recorded locally. Raises
-  `ERASE_STRAY_REMOVED` with `count.files` = deleted, once per sweep that deleted at least one. A sweep never runs for a dataset
-  the marker does not name, and never deletes a marker or a file that names no dataset.
-- **Post-upload re-list**, in `CyclePublisher` after the upload is acknowledged and in `CompactionUpload` after its base is
-  acknowledged: `CycleContext.listing(drive)` again. If the own dataset is now named, the just-uploaded file's ID is deleted too
-  (by ID, ignoring a failure), the sweep runs, the sink is called and the cycle ends `ErasedElsewhere`. A listing that fails
-  here does not undo the acknowledged upload: the status is the existing failure status, the next cycle checks. One extra list
-  request per upload and per compaction base; the normal budget of the cycle test is updated (list, generateIds, create, list,
-  at most one delete).
-- `CycleMode.MarkersOnly`: list through `CycleContext.listing`, stop (or return the status the listing gives) and do nothing
-  else: no reconcile of a staged upload beyond what `CycleChecks` does before the list, no apply, no publish, no compaction,
-  no clock repair. `SyncTriggers.onForegrounded` runs it, throttled to once per 5 minutes (`LISTING_FRESH`), for a dataset
-  paused with `CouldNotVerify` or `TooLarge`; their other triggers are unchanged. `CycleMode.rank()` places it lowest.
-- `ListingInspector.confirmBasesMissing` is unchanged, but a test pins the order: a listing that names the dataset never reaches it.
+- `SyncStatus.ErasedElsewhere` (+ `SyncOutcome.ERASED_ELSEWHERE`; its `when` branches in `SyncPolicy.listed()` (true), `toOutcome`, and Profile's status text, a short neutral line, es "Actualizando tus datos." in `sync_strings.xml`, four locales, **PROPOSED**; it is visible only for the seconds before the reaction).
+- One function `CycleContext.listing(drive): Step<Listing>` used by **all five** sites (`CycleChecks.list`, the `CycleApply` 404 re-list, `CycleMaintenance`, `SyncCompactor`, `CompactionCleanup`). It calls `drive.listing()` and then, in this order: (1) **own dataset named** (`erasure.names(drive.owner.id)`): sweep the strays, call
+  `sink.requested(drive.owner, erasure.erasedIds, erasure.deviceFor(drive.owner.id))`, return `Step.Stop(SyncStatus.ErasedElsewhere)`; no pause is persisted; (2) otherwise sweep and return the hidden listing. The stop is **before** `releaseFutureStamps`, the clock check, `ListingInspector.inspect`, apply, publish and
+  compaction, in every `CycleMode`, and before D3's `confirmBasesMissing`.
+- **Every site propagates the stop.** `CompactionCleanup` and `CycleMaintenance` stop converting a `Step.Stop` into `null` or ignoring it: the cycle's final status is `ErasedElsewhere`, and nothing is deleted by the cleanup after it. A test per site.
+- **Stray sweep** (`StraySweeper`, best effort): at most 20 deletes per cycle through `drive.call { delete }`, strays ordered bases first, a 404 is done, a failure is ignored (retried next cycle) and never changes the status. The authority is a readable marker alone. It deletes **only files whose `datasetId` is named by a readable
+  marker**: never a marker (of any version, readable or not), never a file with no `tallybookKind` (not in any listing), never an access-check file (`DriveErasure`'s job), never a file that names no dataset. `ERASE_STRAY_REMOVED` with `count.files` once per sweep that deleted at least one.
+- **One post-upload re-list** in `CyclePublisher.upload`, after the upload is acknowledged (compaction's base is covered because it goes through `publishPrepared`): `CycleContext.listing(drive)` again. If the own dataset is now named, the just-uploaded file's ID is deleted too (by ID, ignoring a failure), the sweep runs, the sink is called and the cycle ends `ErasedElsewhere`. A listing that fails does not
+  undo the acknowledged upload (the existing failure status; the next cycle checks). One extra list request per upload: the cycle's request budget test becomes list, generateIds, create, list, at most one delete.
+- **`CycleMode.MarkersOnly` (review I8)**: lists through `CycleContext.listing`, and **nothing else**: when a marker matches it stops as above; when none matches it returns the **persisted pause status unchanged** (`TooLarge`/`CouldNotVerify`); it sets no `clearsPause`, skips `retryQuarantined` and the stamp repair, writes no sync state and does not call `guestErase.cycleCompleted()`. `SyncTriggers.onForegrounded` runs it,
+  throttled to once per 5 minutes (`LISTING_FRESH`), for a dataset paused with `CouldNotVerify` or `TooLarge`; other triggers and pauses are unchanged; `CycleMode.rank()` places it lowest.
+- `SyncCycleHarness` gets real marker behavior in its fake remote (this task owns it); every other fake keeps the task19 stub.
 
-## Tests (failing first; real `SyncCycle` over file-backed datasets and `MockEngine`/`FakeDrive`)
+## Tests (failing first; real `SyncCycle` over file-backed datasets and the harness fake)
 
-- **Marker before analysis**: own dataset X erased (marker + deleted bases) → status `ErasedElsewhere`, the sink called once with
-  `(owner, device)`, zero apply, zero create, zero compaction, no pause persisted; in all four modes.
-- **No resurrection**: X's marker plus a lower-ID dataset Y and a higher-ID dataset Y' on Drive → no `ConvergeTo`, no download of
-  Y, the same stop.
-- **D3 stays for a vanishing**: bases deleted with **no** marker → two cycles then `BackupsMissing`, as before; the same listing
-  plus a marker for the dataset → `ErasedElsewhere` on the first cycle, never `BackupsMissing`; a corrupt marker plus no bases →
-  `BackupsMissing` (the fallback) and the unreadable-marker event.
-- **Publish race, both orders** (a suspended create): (a) B lists with no marker, E writes the marker and deletes everything, B's
-  create is accepted, then B's post-upload re-list sees the marker → B deletes its own file, Drive ends with markers only, the
-  sink is called; (b) the marker is written after B's re-list: B's file stays until B's next cycle, whose listing hides and
-  deletes it; (c) **the residual**: B killed right after its create (`KillPlan` + restart is not run): the stray stays, hidden
-  from every consumer, and a third device's first listing deletes it (`ERASE_STRAY_REMOVED` once).
-- Stray sweep: strays of a marked id are deleted bases first, at most 20 per cycle, a failing delete does not change the
-  status, a 404 is done; a device whose own dataset is another one sweeps the old strays; the sweep never touches a file of an
-  unmarked id, a file naming no dataset, or a marker.
-- Compaction: a marker appearing between the compactor's fresh listing and its base upload → the base is deleted after the re-list
-  and the cleanup set is not run; before the upload → the compaction stops at the listing.
-- `MarkersOnly`: foreground on a dataset paused `TooLarge` or `CouldNotVerify` runs it once per 5 minutes (a fake clock); other
-  triggers and pauses unchanged; it publishes nothing.
-- Telemetry privacy fixture for every event and breadcrumb this task raises (no id, device name, email, subject, file id).
-- The existing cycle, coordinator and compaction tests and the single-device simulation at 20 seeds stay green with the
-  updated request budget.
+- **Marker before analysis**: own dataset X erased (marker + deleted bases) → `ErasedElsewhere`, the sink called once with the owner, the named ids and the device, zero apply, create or compaction, no pause persisted; in all four modes.
+- **No resurrection**: X's marker plus a lower-ID dataset Y and a higher-ID dataset Y′ on Drive → no `ConvergeTo`, no download of Y, the same stop.
+- **D3 stays for vanishing**: bases deleted with no marker → two cycles then `BackupsMissing`; the same listing plus a marker naming the dataset → `ErasedElsewhere` on the first cycle, never `BackupsMissing`; a corrupt marker plus no bases → `BackupsMissing` and the unreadable-marker event.
+- **Publish race, both orders** (a suspended create): (a) B lists with no marker, the erasing side writes the marker and deletes everything, B's create is accepted, B's post-upload re-list sees the marker → B deletes its own file, Drive ends with markers only, the sink is called; (b) the marker lands after B's re-list → the stray is hidden and
+  deleted by B's next cycle; (c) **the residual**: B killed right after the create: the stray stays, hidden from every consumer, and a third device's first listing deletes it (`ERASE_STRAY_REMOVED` once).
+- **Sweep rules**: a Moneta-style file (no `tallybookKind`) and an access-check file of the same account both survive a sweep; a marker survives, including an `Unrecognized` newer-format marker (an older build never deletes it); an unreadable base and an unrecognized file **with a datasetId named by a marker** are swept; one that names no dataset is not; at most 20 deletes, bases first; a failing delete does not change
+  the status; a device whose own dataset is another one sweeps the old strays.
+- **Propagation**: `CompactionCleanup`, `CycleMaintenance` and `SyncCompactor` each return the `ErasedElsewhere` stop and delete nothing after it.
+- **`MarkersOnly`**: with a dataset paused `TooLarge` and then `CouldNotVerify`, foreground runs it once per 5 minutes (fake clock): no marker → the status stays the pause, the pause is not cleared, no state row changes (assert the sync tables identical), `retryQuarantined` and the stamp repair are not called, `cycleCompleted` is not called, nothing is uploaded; a marker → the stop.
+- Telemetry privacy fixture for every event and breadcrumb this task raises (no id, device name, email, subject, file id). The existing cycle, coordinator and compaction tests and the single-device simulation at 20 seeds stay green with the updated request budget.
 
 ## Checks
 
-Full host suite, the single-device simulation at 20 seeds, detekt, ktfmtCheck, `:androidApp:assembleDebug`,
-`:shared:compileKotlinIosArm64`.
+Full host suite, the single-device simulation at 20 seeds, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.

@@ -1,70 +1,50 @@
-# Stage 4 / Task 25 — `GoogleAccountErasure` rework: Drive marker step, guest intact, preflight without facts
+# Stage 4 / Task 25 — `GoogleAccountErasure` rework: persisted plan, guest-copy step, Drive, local, sign-out; auto-resume
 
-Blocks: task26, task28, task29. Blocked by: task20, task23, task24. Reworks task11. Redesign: [erasure-redesign.md](../erasure-redesign.md#5-the-erasing-device).
+Blocks: task26, task28, task29. Blocked by: task20, task23, task24, task32. Reworks task11. Redesign: [erasure-redesign.md](../erasure-redesign.md) sections 5 and 6.
 
 ## Goal
 
-Erasing the signed-in account's data writes its Drive marker before deleting anything, leaves the guest database and every other
-account untouched while releasing the guest claim, ends signed out on the welcome screen, and resumes from a kill at any of its
-eight checkpoints. After this task the other devices can react (task22 and task23 are in place); the person still reaches it only
-through the old UI until task26.
+Erasing the signed-in account's data, online only, validates first, persists a plan with the local marker, deletes a `Moved` guest copy, writes its Drive marker before any delete, deletes the account's Drive data, then the phone's, signs out and lands on the welcome screen. A kill at any of its nine checkpoints resumes **by itself**, without
+re-authentication or a tap; offline it waits and resumes when the network returns. There is no pending sheet. The UI that shows it is task26.
 
 ## Context
 
-- `GoogleAccountErasure` (`preflight`, `erase`, `eraseRecord`, `markAndStop`, `eraseDriveThenPhone`, `finishOwedSignOut`,
-  `ErasePreflight`, `ErasureOutcome`, `ErasureRefusal`), `RetainedFactsReader`, `RetainedDatasetEraser`, `ErasureGate`,
-  `DriveErasure` (task24: `erase(extraIds, stamp, ownDatasetIds, progress)`, `ErasureSteps`), `OwedSignOut` (task23), `DeviceModel`
-  (task20), `SyncDebugControls`, the `SimDevice` binding of the erasure pieces (task11's seam).
-- Reversal of task11's rule: no `alsoGuestCopy`. The guest claim is a field of the record, so clearing the record releases it
-  (redesign, section 6). The guest session is already open from `markAndStop`; the eraser must not close or reopen it.
-- D3 (`GoogleDataErasure`) and `RetainedFactsReader`/`GuestCopyState` are not changed.
+- `GoogleAccountErasure` (`preflight`, `erase`, `refusalBeforeAnything`, `markAndStop`, `eraseDriveThenPhone`, `finishOwedSignOut`, `ErasePreflight`, `ErasureOutcome`, `ErasureRefusal`), `RetainedDatasetEraser` (`eraseLocal`; task31 scoped exports, task23 added the authority), `RetainedDatasetRepository` (`markGoogleErasePending`), `ErasureGate`, `DriveErasure`, `ErasePlan`, `ErasureSteps` (task24),
+  `OwedSignOut` (task23), `DeviceModel` (task20), `DatasetRecovery`, `StartupSelection.ErasePending`, `DatasetTransitions`, `NetworkMonitor`, `AppForeground`, `GuestEraseTrigger` (pattern), `SyncDebugControls`, the `SimDevice` graph binding of the erasure pieces (task11's seam).
+- Task32: the claim is `None | Moved`, facts are gone, `Ready(owner)` has no facts. Online-only: no owed Drive job exists.
 
 ## Behavior
 
-- `ErasePreflight.Ready(owner: Dataset.Google)` (its `toString` shows nothing): no facts, no `RetainedFactsReader` call, no guest or
-  protected-copy read. The other cases stay (`NoRetained`, `NotSignedInAsOwner`, `Offline`, `LocalStorage`). `RetainedFacts` stays
-  for D3; the erasure no longer imports it. So that the app keeps compiling and never lies about the guest between this wave and
-  task26, the merged `feature/erasure/viewmodel` and `ui` files (`ErasureUiState.toStep`, `ErasureViewModel.eraseIfUnchanged`,
-  `ErasureCopy`) are patched **only** to build their `Explain` state from `Ready(owner)` with neutral facts
-  (`RetainedFacts(hasProtectedCopy = false, guestCopy = NotPending)`); task26 deletes those files' logic in the next wave.
-- `erase()` steps, each followed by its named checkpoint (`ErasureSteps`):
-  1. gate → local marker → `LocalMarker`; 2. close the owner's session, `ensureOpen(Guest)` → `SessionClosed`;
-  3. read the owner's staged file ID (private driver, as today) and call `erasureFor(drive).erase(extraIds, EraseStamp(deviceModel.name(),
-     clock.now()), ownDatasetIds = {record.dataset.id, record.convergedFrom}, ::reportProgress)`; `DriveMarker`, `FirstDelete` and
-     `DriveClean` are reached inside it; `Incomplete` ends with `ErasureOutcome.Incomplete(reason)` and **keeps the local marker**, as today;
-  4. `eraser.eraseLocal(subject, AllGoogleData, ErasureCompleted, alsoGuestCopy = false, afterFile = { LocalFiles })`: the account's
-     dataset, `convergedFrom`, proven orphans, protected copies and exports; the guest file and session are not read, closed or
-     deleted; `RecordCleared` after the clear, which sets `signOutPending` in the same edit (task8);
-  5. `OwedSignOut.finish(subject)` (replaces the private `finishOwedSignOut`; `SignedOut` before `clearSignOutPending`).
-- `refusalBeforeAnything` keeps its first-list proof through a raw listing (task21 leaves it on `listingRaw`); no other precondition
-  changes. A failed marker write is `Refused(LocalStorage)` and the gate is released, as in task11.
-- Guest bookkeeping, explicit: nothing calls `markGuestDiverged`, `clearGuestPendingErase` or `GuestEraser` for this account; after the
-  clear `GuestEraser.hasPendingErase()` is false and `eraseIfBackedUp()` is a no-op for it; while the erasure is only pending the
-  claim stays on the marked record ("Sin salida"); a claim held by another account's record is untouched.
-- `SimDevice`'s graph binding supplies a fake `DeviceModel` with a settable name (test sources are task28's; this task adds only the
-  production binding lines for the orchestrator).
+- `ErasePreflight`: `Ready(owner)` (its `toString` shows nothing), `NoRetained`, `NotSignedInAsOwner`, `LocalStorage`. **No network branch** (the Profile row hides the action offline, task26); `ErasePreflight.Offline` and the preflight's `network.available` read are deleted. `ErasureRefusal` gains `TooManyDatasets`; `Offline` stays only as the result of the first Drive call failing.
+- `erase()` steps (named `ErasureSteps`; the interactive owner re-authentication is still the caller's step right before, task26):
+  0. **Precondition**, nothing changes if it fails: linked as the owner; `listingRaw` through `VerifiedDriveTokens.forOwner`; `generateIds(1)` for the marker; `ErasePlan.from(listing, ownIds = {record.dataset.id, record.convergedFrom}, id)` (`TooManyDatasets` → `Refused(TooManyDatasets)`, mapped by the UI to the generic `erasure_message_could_not_start`).
+  1. gate → `retained.markGoogleErasePending(subject, plan)`: **one edit** writes the local marker and the plan `(frozenIds, markerFileId)` on the record (the marker becomes `googleErasePending: ErasePlan?`; document handled like task8's field; a failed edit is `Refused(LocalStorage)`, gate released) → `Persisted`.
+  2. close the owner's session when open, `ensureOpen(Guest)` → `SessionClosed`.
+  3. **Guest copy**: `RetainedDatasetEraser.eraseGuestCopy(subject)` (new, idempotent): when the record's claim is `Moved`, close the guest session if open, delete the guest database and sidecars **even if unreadable**, release the claim in the record, reopen a fresh guest → `GuestCopyErased` (reached also when there is nothing to do). Needs no network.
+  4. `erasureFor(drive).erase(plan, stagedFileIds(owner), EraseStamp(deviceModel.name(), clock.now()), ::reportProgress)`; `DriveMarker`, `FirstDelete`, `DriveClean` are reached inside it; `Incomplete` ends with `ErasureOutcome.Incomplete(reason)`, **keeps the local marker** and releases nothing else; the cause (offline, Drive error) decides the resume below.
+  5. `eraser.eraseLocal(subject, AllGoogleData, ErasureCompleted, alsoGuestCopy = false, afterFile = LocalFiles)` (exports owner-scoped; the guest copy was handled at step 3), then the clear, which sets `signOutPending` in the same edit → `RecordCleared`.
+  6. `OwedSignOut.finish(afterSignOut = SignedOut)`; the grant is not revoked.
+- **Resume** (`resume()`): the same function from the persisted plan, idempotent at every checkpoint (the redesign's kill table); it needs **no re-authentication**: the verified silent token (`forOwner`). It is run by `PendingErasureResumer`, an app-level class (the `GuestEraseTrigger` pattern) that collects `network.available`, the retained store (a record with `googleErasePending`), the
+  link and `AppForeground`, and, **only when the marked account is the linked one, the network is up and the app is in foreground**, calls `transitions.runTransition(EraseGoogleAccount) { resume() }`. A marked account that is not linked waits for its sign-in (no UI, other accounts unaffected). The kind's working text is
+  "Estamos borrando tus datos de este teléfono y de tu Drive." (approved copy; the key `erasure_google_working`, four locales); the failure screen text is PROPOSED ("No pudimos terminar de borrar tus datos" / "Inténtalo de nuevo."). Offline → no transition is entered (task26 draws the waiting strip from `ErasePending`); on a non-network failure (consent, 5xx) the transition ends in
+  the host's failure screen whose **Retry** is a user tap and runs `resume(interactiveFallback = true)`: silent token first, and when consent is missing a single `OwnerReauthentication` (wrong account refused, nothing changes).
+- **Recovery** (`DatasetRecovery.recover`, before selection, every start, no network): for each record carrying `googleErasePending`, run `eraseGuestCopy(subject)`, so a phone that stays offline never opens a `Moved` copy as a usable guest.
+- `StartupSelection.ErasePending(dataset)` stays (guest open, nothing offered, the account's dataset never opens, the gate and open policy unchanged). The pending sheet's supporting code (`PendingErase`, `markedOwners`, `signInAsOwner`) is deleted in task26.
+- Guest bookkeeping: nothing calls `markGuestDiverged` (gone) or `GuestEraser` for this account; after the clear `hasPendingErase()` is false; while the erasure is only pending, a claim that was `Moved` is already released at step 3; a claim held by another account's record is untouched (the lock makes that case unreachable, the migration releases legacy ones).
+- Debug controls list the nine steps through the constants (task24 did the list). `SimDevice` gets a fake `DeviceModel` with a settable name (test sources are task28's; this task adds only the production binding lines for the orchestrator). `GoogleAccountErasureBed` (this task owns it) gets real marker behavior.
 - Telemetry: unchanged keys; no name, id, subject or email anywhere, including `toString` of the outcome types.
 
 ## Tests (failing first; real controller, file-backed datasets, `FakeDrive`; the crash and block matrix is task28)
 
-- **Order**: gate before the local marker, the coordinator stopped before the Drive marker, the Drive marker read back before the first
-  delete (audit order), then local, then sign-out; the Drive ends with markers only; the marker carries the fake device name.
-- **Guest intact**: the owner's record claim `None`, `Moved`, `Diverged`; and the guest unreadable (`Unknown`): after the erasure the guest
-  file is **byte-identical**, the guest session is the same epoch (never closed and reopened), the claim is gone with the record, the
-  guest still has its rows, and a later sign-in with account B **is offered the guest data** (the claim no longer hides it); a claim held
-  by B's record leaves the guest and B's record untouched.
-- **Other accounts untouched**: B's record parsed equal and every B file byte-identical (databases, `convergedFrom`, protected copies,
-  a proven-B orphan, an unprovable orphan), as in task11, with A's `AllGoogleData` erase deleting A's proven orphan.
-- Preflight: `Ready(owner)` carries no facts; no call to `RetainedFactsReader`, `GuestEraser` or the protected-copy store (a recording
-  fake asserts it); the refusals as before.
-- **Resume**: a run killed after each checkpoint 1 to 8 (`KillPlan` + restart, in task28's matrix; here a smoke test per half) completes
-  with exactly one Drive marker set and the final state: markers only on Drive, no database, copy or leftover of A, record gone, link
-  `Undecided`, flag cleared.
-- Partial failure keeps the local marker and releases the gate; a failed marker write is `Refused(LocalStorage)`.
-- The window after the clear: kill at `RecordCleared` and `SignedOut` land on the welcome screen with `OpenGuest(false)`, no association
-  offer, zero Drive calls from recovery.
-- Telemetry privacy fixture as task11.
+- **Order**: precondition (no change on failure) → gate → the plan persisted with the local marker (one edit) → session closed → guest copy → Drive marker read back before the first delete (audit order) → local → sign-out; Drive ends with only the marker; the marker carries the fake device name; `TooManyDatasets` (61 ids) refuses with nothing changed.
+- **Guest**: claim `Moved` (readable and a corrupt guest file): the guest copy is deleted **at step 3, before any Drive request**, the claim released, the open guest a new epoch over a fresh file; claim `None`: the guest file and session untouched (byte-identical, same epoch); a claim held by B's record leaves the guest and B untouched.
+- **Other accounts untouched**: B's parsed record and every B file and export byte-identical (databases, `convergedFrom`, protected copies, a proven-B orphan, an unprovable orphan), as in task11.
+- **Resume**: a run killed after each checkpoint completes through `PendingErasureResumer` with exactly one marker, no re-authentication call (a recording fake asserts zero `OwnerReauthentication` calls on the happy resume), and the final state: markers only on Drive, no database, copy, leftover or export of A, record and local marker gone, link `Undecided`, flag cleared.
+- **Offline resume**: kill at `FirstDelete`, restart offline → no transition runs, the guest session is open and claim-free, A's dataset does not open, nothing of A syncs, zero Drive requests; the network returns → the resumer runs the transition and completes. A marked account that is not linked: nothing runs until its sign-in; B syncs and publishes meanwhile.
+- **Failure paths**: a consent failure on resume → `Failed` whose Retry (a user action) runs the interactive fallback once; the wrong account is refused and nothing changes; a delete failure keeps the marker and the next network event retries; a failed marker write is `Refused(LocalStorage)`, gate released, the session still publishing.
+- **Recovery**: the guest-copy step runs from `DatasetRecovery` with the network down; the window after the clear (kills at `RecordCleared` and `SignedOut`) lands on the welcome screen with `OpenGuest(false)`, no association offer, zero Drive calls from recovery.
+- Preflight: `Ready(owner)` with no facts; offline is not a preflight answer; refusals as before. Telemetry privacy fixture as task11.
 
 ## Checks
 
-Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. Device: with task26 (exit steps 1, 2, 6).
+Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. Device: with task26 (exit steps 3 and 4).

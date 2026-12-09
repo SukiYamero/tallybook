@@ -1,6 +1,6 @@
 # Stage 4 / Task 20 — `DeviceModel`: the name of this device (Android and iOS)
 
-Blocks: task25. Blocked by: task19 (it owns `sanitizeDeviceName`). Redesign: [erasure-redesign.md](../erasure-redesign.md#11-devicemodel).
+Blocks: task25. Blocked by: task19 (it owns `sanitizeDeviceName`). Redesign: [erasure-redesign.md](../erasure-redesign.md) section 11.
 
 ## Goal
 
