@@ -373,7 +373,7 @@ class WorldInvariantsTest {
             envelope(0, content, baseInfo(content, manifest = listOf(change))),
             asDevice = 0,
         )
-        drive.view(0).deleteProbe = { DeleteEvidence(null, "forged-base", setOf(change)) }
+        drive.view(0).deleteProbe = { DeleteEvidence(0, null, "forged-base", setOf(change)) }
 
         drive.view(0).delete(GRANT, change)
 
@@ -400,7 +400,7 @@ class WorldInvariantsTest {
             corruptManifestDigest = true,
             asDevice = 0,
         )
-        drive.view(0).deleteProbe = { DeleteEvidence(null, "forged-base", setOf(change)) }
+        drive.view(0).deleteProbe = { DeleteEvidence(0, null, "forged-base", setOf(change)) }
 
         drive.view(0).delete(GRANT, change)
 
@@ -422,7 +422,7 @@ class WorldInvariantsTest {
             ),
             asDevice = 0,
         )
-        drive.view(0).deleteProbe = { DeleteEvidence(null, "newer-base", setOf(oldBase)) }
+        drive.view(0).deleteProbe = { DeleteEvidence(0, null, "newer-base", setOf(oldBase)) }
 
         drive.view(0).delete(GRANT, oldBase)
 
@@ -444,7 +444,7 @@ class WorldInvariantsTest {
             envelope(0, content, baseInfo(content, manifest = listOf(change))),
             asDevice = 0,
         )
-        drive.view(0).deleteProbe = { DeleteEvidence(null, "forged-base", setOf(change)) }
+        drive.view(0).deleteProbe = { DeleteEvidence(0, null, "forged-base", setOf(change)) }
         drive.view(0).delete(GRANT, change)
         healthy.invariants.watchForeignChange(change, compactor = 0, fromSeq = fromSeq)
 
