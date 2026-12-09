@@ -23,40 +23,47 @@ one that makes its behavior reachable. Nothing is reachable on iOS that task4 ha
 | Task | Unit | Blocked by |
 | --- | --- | --- |
 | [task1](task1/task.md) | `DatasetAccess` in sessions (required parameter): a signed-out Google session has no coordinator and makes no token request | stage 3 |
-| [task2](task2/task.md) | Per-account retained store (one versioned document), migration of the single-record keys, every caller re-pointed | task1 |
+| [task2](task2/task.md) | Per-account retained store (one versioned document, guest claim), migration of the single-record keys, every caller re-pointed, recovery and guest erase made multi-record-safe | task1 |
 | [task3](task3/task.md) | Shared local erase: transition kinds and copy, exports eraser, owner-scoped eraser, per-account protected copies, D3 erase rebuilt | task1, task2, task6 |
 | [task4](task4/task.md) | iOS guest database path: verified `exists` and `deleteDatabase` (iPhone) | — |
 | [task5](task5/task.md) | `GuestErasure` (offline, confirmation only) | task3 |
-| [task6](task6/task.md) | Local-access setting, multi-account startup selection, explicit signed-out state; mismatch guard and `Blocked` removed | task1, task2 |
-| [task7](task7/task.md) | Recovery, guest claim and association rules with several accounts | task2, task6 |
+| [task6](task6/task.md) | Local-access setting, multi-account startup selection, `last` mirror, per-record file-missing, claim suppression in the association; mismatch guard and `Blocked` removed | task1, task2 |
+| [task7](task7/task.md) | Guest claim: diverged state, explanation sheet and explicit transfer | task2, task6 |
 | [task8](task8/task.md) | Per-account erase marker, `ErasureGate`, open policy, `ErasePending`, sign-out pending, clear authority, guest-copy state | task3, task6, task7 |
 | [task9](task9/task.md) | `OwnerReauthentication` | — |
 | [task10](task10/task.md) | `DriveErasure`: delete (bases first), staged IDs, verify every Tallybook file; erasure telemetry and checkpoints | — |
 | [task11](task11/task.md) | `GoogleAccountErasure` (owner-scoped): gate, marker, stop, Drive, local, sign out; resumable; simulation binding | task3, task8, task9, task10 |
-| [task12](task12/task.md) | Erasure crash and block matrix on the single-device simulation device | task11 |
+| [task12](task12/task.md) | Account-aware single-device simulation harness; erasure crash and block matrix | task11 |
 | [task13](task13/task.md) | Profile: access setting and signed-out card | task1, task6 |
 | [task14](task14/task.md) | Guest erase UI in Profile | task4, task5, task13 |
 | [task15](task15/task.md) | Erasure flow view model (no UI) | task3, task9, task11 |
 | [task16](task16/task.md) | Erasure UI, Profile wiring, pending sheet | task14, task15 |
-| [task17](task17/task.md) | After-erasure scenarios in the multi-device simulation | task11, stage-3 tasks 23–27 |
+| [task17](task17/task.md) | After-erasure scenarios in the multi-device simulation (single-account `SimWorld`) | task11, task12, stage-3 tasks 23–27 |
 | [task18](task18/task.md) | Documentation sync (business logic, README, Profile feature doc, error reporting, backlog) | task1–task17 |
 
 Waves: A = task1, task4, task9, task10 · B = task2 · C = task6 · D = task3, task7, task13 · E = task5, task8 ·
-F = task11, task14 · G = task12, task15, task17 · H = task16 · I = task18.
+F = task11, task14 · G = task12, task15 · H = task16, task17 · I = task18.
 
 Task1 changes the signature of `ActiveDatasetController.open`/`ensureOpen` and task2 the retained API; each edits every
 call site and test, so nothing else touching those files runs in its wave, which is why they are sequential (A, B).
 
 Within a wave no two tasks edit the same file: A (controller, session scope, `SyncModule`, every `open`/`ensureOpen`
 call site and its tests · iOS driver factory · new reauthentication file · sync telemetry and Drive deletion),
-B (retained repository, the device DataStore module, every retained-API call site and test), C (selection, sources,
-transitions, the host's `Blocked` screen, `AccountLinkRepositoryImpl`, the Google access error, the setting
-repository), D (transition kinds, host, exports, protected-copy store, eraser, `GoogleDataErasure` · recovery, guest
-erase, association and its inspector and view model · Profile), E (new guest-erase file · retained repository,
-selection variant, transitions, controller policy, `SyncSession`, `SyncModule`, `GuestErase`, recovery,
-association guards, `GoogleDataErasure`, host, `sync_strings.xml`), F (new erasure file, debug controls and
-`SimDevice` graph · Profile guest card), G (matrix test files · new `feature/erasure/viewmodel` · world-scenario
-files), H (Profile, `feature/erasure/ui`, `App.kt`, erasure strings), I (docs).
+B (retained repository, the device DataStore module, every retained-API call site and test, `DatasetRecovery` and
+`GuestErase` multi-record rules), C (selection, sources, transitions, the host's `Blocked` screen and its store-failure
+dialog, `AssociationViewModel.offerTarget()`, `DatasetAssociation` claim suppression, `AccountLinkRepositoryImpl`, the
+Google access error, the setting repository, `DataError`), D (transition kinds, host, exports, protected-copy store,
+`RetainedDatasetEraser`, `GoogleDataErasure` · guest-claim rules in `GuestErase`, association inspector, association view
+model/sheets and strings · Profile), E (new guest-erase file · retained repository, selection variant, transitions,
+controller policy, `SyncSession`, `SyncModule`, `GuestErase`, recovery, association guards, `RetainedDatasetEraser`,
+`GoogleDataErasure`, host, `sync_strings.xml`), F (new erasure file, debug controls and `SimDevice` graph binding ·
+Profile guest card), G (account-aware simulation harness and matrix test files · new `feature/erasure/viewmodel`),
+H (Profile, `feature/erasure/ui`, `App.kt`, erasure strings · world-scenario files), I (docs).
+
+Between waves C and D two records are reachable but the claim's explanation is not: task2 (B) and task6 (C) already
+carry the safety rules (recovery names every record, the guest eraser evaluates only the claimed record, offers and moves
+of the guest are suppressed while another account holds the claim), so the interim behavior is safe if silent; task7
+adds the explanation and the Diverged state.
 
 ## Shared files
 
@@ -69,16 +76,21 @@ files), H (Profile, `feature/erasure/ui`, `App.kt`, erasure strings), I (docs).
   sign-out pending, clear authority). `FakeRetainedDatasetRepository`: the same two.
 - `StartupSelection.kt`, `StartupSources.kt`, `DatasetTransitions.kt`: task2 (call sites), task6 (selection), then
   task8 (`ErasePending`, sign-out pending). The host's `Blocked` screen and `dataset_blocked_*` strings: task6.
-- `DatasetRecovery.kt`, `GuestErase.kt`, `DatasetAssociation.kt`, `AssociationInspector`, `AssociationViewModel`: task2
-  (call sites), task7 (rules), then task8 (guards, sign-out pending, skip while marked).
+- `DatasetRecovery.kt`, `GuestErase.kt`: task2 (call sites, every recorded dataset named, claimed-record-only erase),
+  task7 (Diverged claim), then task8 (sign-out pending, skip while marked). `DatasetAssociation.kt`,
+  `AssociationInspector`: task2 (call sites), task6 (claim suppression), task7 (claim flag, transfer), then task8
+  (guards). `AssociationViewModel` and the association strings: task6 (`offerTarget()` after `Blocked`), then task7.
+  `RetainedDatasetEraser.kt`: task3, then task8 (authority, gate release).
 - `TransitionKind`, `DatasetTransitionHost` and `erasure_strings.xml`: task6 (removes `Blocked`), task3 adds the two
   new kinds with their working and failure copy, task8 adds the `ErasePending` branch; task16 appends its own
   strings to the same file in a later wave.
 - Exhaustive `when` over `StartupSelection` that new variants break, all in task8: `AssociationViewModel.offerTarget()`,
   `DatasetTransitionHost`, `DatasetTransitions.dataset()`, and any stage-3 consumer the grep finds.
 - `SyncReport.kt` (events, steps, reason codes) and `SyncTypes.kt` (`SyncCheckpoint.ErasureStep`): task10 only; tasks 11,
-  12 and 15 use them. `SyncDebugControls.kt` and the `SimDevice.kt` graph binding of the erasure pieces: task11 only;
-  matrix tests: task12; scenarios (`WorldScenario` files): task17. `sync_strings.xml`: task8 only (the D3 refusal).
+  12 and 15 use them. `SyncDebugControls.kt` (including the debug "reset device account store") and the `SimDevice.kt`
+  graph binding of the erasure pieces: task11. The account-aware harness (`FakeDrive.kt` account registry,
+  `SimEnvironment.kt` accounts, `SimDevice.kt` account linking) and the matrix tests: task12; scenarios (`WorldScenario`
+  files): task17. `SimWorld` stays single-account. `sync_strings.xml`: task8 only (the D3 refusal).
 - Profile (`ProfileViewModel`, `ProfileUiState`, `AccountCard`, `AccountEntries`, `ProfileRoute`,
   `onboarding_strings.xml` Profile keys): task13, then task14, then task16 (different waves). `App.kt`: task16 only.
 - `AccountLinkRepositoryImpl`, `GoogleAccessError` (`AnotherAccountRetained` removed) and the Google access error
@@ -100,18 +112,25 @@ files), H (Profile, `feature/erasure/ui`, `App.kt`, erasure strings), I (docs).
   own delete is in flight. A literal "zero files in `appDataFolder`" is not claimed (files without a `tallybookKind`
   are outside the boundary). `DriveErasure` counts check files apart.
 - The **local erasure oracle** is per account: after account A's erasure none of A's record, databases (recorded,
-  `convergedFrom`, proven orphans), protected copies or flagged guest copy remains, and **every file and record of any
-  other account is byte-identical** to before.
+  `convergedFrom`, proven orphans), protected copies (by owner tag) or claimed guest copy remains, and **every file of any other account is
+  byte-identical and its parsed record equal** to before (the oracles compare B's parsed record and B's files, never
+  the whole DataStore document, which any erase rewrites).
 
 ## Design decisions recorded here
 
 - **One versioned document per device** holds all records (task2): a single `DataStore.edit` makes every change atomic;
   a corrupt or invariant-violating document is a failure, never "no records".
-- **The guest is claimed by at most one account.** `guestPendingErase` (the guest's rows were moved into one account's
-  dataset and wait for its first verified backup) is true on at most one record. While it is, no other account is
-  offered the guest data (so A's rows are never duplicated into B nor erased on B's evidence); the claim clears when
-  A's backup verifies or A erases its data. D2's guest offer and `mergeGuestInto` always target the **linked
-  account's** record.
+- **The guest is claimed by at most one account.** A claim (`Moved`: the guest's rows were moved into one account's
+  dataset and wait for its first verified backup; `Diverged`: it then gained data of its own and still holds the moved
+  rows) sits on at most one record and **is never released by divergence**. While it is held, no other account is
+  offered the guest data (so A's rows are never duplicated into B nor erased on B's evidence), B is told why, and the
+  claim clears only when A's backup verifies, A erases its data, or the person explicitly transfers it (decision 9).
+  D2's guest offer and `mergeGuestInto` always target the **linked account's** record.
+- **`last` mirrors the linked account while linked**: the signed-out setting reopens exactly the account that was
+  active, and an account linked without a dataset leaves `last` empty so signing out opens the guest.
+- **Protected copies carry an owner tag** in their file name (`<ownerTag>-<datasetId>-<timestamp>.tallybook.gz`, first 16
+  hex of SHA-256 of the subject), so they stay attributable after a convergence; the exact naming is task3's, to be
+  folded into stage-3 task18.
 - **Erase locks are per account** (marker, gate, open policy): A's unfinished erase never stops B's dataset from
   opening or syncing.
 - **Orphan attribution requires proof**: an unrecorded database is deleted only if its own `sync_state.ownerSubject`
@@ -134,6 +153,13 @@ files), H (Profile, `feature/erasure/ui`, `App.kt`, erasure strings), I (docs).
    passing it on.
 8. Erasing from a phone with no local dataset for the account is not offered; the Android system backup snapshot of the
    old guest file is not erased until its next backup run.
+9. **Explicit guest-claim transfer** (new, recommended default): when the guest holds another account's moved data and
+   that account may be unreachable, the offer for the linked account explains why the guest is not offered and has a
+   secondary "Pasarlos igual a esta cuenta" (with a warning that it copies data that also belongs to another account on
+   this phone). It never deletes anything and moves the claim to the linked account. Alternative: no way out except
+   signing in as the claiming account.
+10. **Erase failures before the marker** are a refusal that changes nothing ("No pudimos empezar el borrado…"), not a
+    pending erasure.
 
 ## Exit
 
@@ -148,12 +174,16 @@ files), H (Profile, `feature/erasure/ui`, `App.kt`, erasure strings), I (docs).
   - Access setting off (default): sign out → guest opens, the account's data hidden; sign in with the same account →
     data back, backup resumes with no duplicate upload.
   - Access setting on: sign out → the last active account's data stays open and editable, Profile shows the signed-out
-    card; add a movimiento; force-stop and reopen (also in airplane mode) → still signed out, data intact, the inspector
+    card; add a movimiento while signed out (the unsent edit that later publishes needs the setting on); force-stop and reopen (also in airplane mode) → still signed out, data intact, the inspector
     shows no cycle and no Drive request; sign in with the same account → the edit is published and verified.
-  - **Two accounts**: A has data and an unsent edit made while signed out; sign in with B (no data on the phone, empty
+  - **Two accounts** (setting on, so A's unsent edit can be made signed out): A has data and an unsent edit made while
+    signed out; sign in with B (no data on the phone, empty
     Drive) → B starts empty (association/new), A's data untouched and hidden; add data as B; sign out, sign in as A →
     A's data and its unsent edit publish, B's data hidden; sign in as B again → B's local data opens with no Drive join.
     A second phone/tablet already holding B's Drive dataset: signing in as B on a fresh install joins it.
+  - **Guest claim**: A links, moves its guest data (do not wait for the first base: use the debug delay), sign in with
+    B before it verifies → B is told the guest data belongs to another account and is not offered it; "Pasarlos igual a
+    esta cuenta" (if confirmed) copies it to B, nothing is deleted, A's dataset keeps its rows.
   - Guest erase: fresh guest data and a CSV export; erase in airplane mode → empty guest, `databases/` holds one clean
     `tallybook.db`, `cache/exports` empty; both accounts' files in `no_backup` untouched.
   - Google erasure of A while B's data is on the phone: refused offline; the wrong account in the picker is refused and

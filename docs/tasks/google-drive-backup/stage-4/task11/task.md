@@ -40,11 +40,15 @@ block matrix is task12.
   fun erase(): Deferred<ErasureOutcome?>  // runTransition(EraseGoogleAccount); also resumes a pending one
   ```
   `ErasureOutcome`: `Erased` | `Incomplete(reason)` | `Refused(reason)` (`NotSignedInAsOwner`, `Offline`,
-  `DriveUnavailable(GoogleAccessError)`). The owner is the linked `Google` account; its record must exist.
+  `DriveUnavailable(GoogleAccessError)`, `LocalStorage`). A failed **marker write** (step 1) is `Refused(LocalStorage)`,
+  not a thrown failure: nothing was changed, no erasure is pending and backups keep working, so the transition ends
+  `Idle` and the UI says so (task16's own message); `Failed` (the transition's Retry state, whose copy says the erasure
+  is pending) is reserved for failures **after** the marker is persisted. The owner is the linked `Google` account; its record must exist.
   `preflight` reads that record, the link, the network hint and `RetainedFactsReader` (task8: `hasProtectedCopy`
-  of **this account's** IDs and `guestCopyState`) so the confirmation can name what will be deleted: with the flag
-  set the guest copy is erased in either case (Diverged says "con los datos que agregaste después"); the
-  confirmation is the person's consent. Preconditions checked before anything changes: the record is readable and
+  of **this account's** IDs and `guestCopyState`) so the confirmation can name what will be deleted: with a guest
+  claim set (`Moved`, `Diverged` or `Unknown`) the guest copy is erased in every case (`Diverged`: "con los datos que
+  agregaste después"; `Unknown`, the guest or dataset could not be read: neutral wording "puede que también se
+  borre…"); the confirmation is the person's consent. Preconditions checked before anything changes: the record is readable and
   present; the stored link is `Google` with the owner's subject; the network monitor reports available (a hint:
   a real Drive failure is still handled); and the first `list` through `VerifiedDriveTokens.forOwner` succeeds,
   which proves owner, Drive access and connectivity in one request. A failure returns `Refused`, with no gate, no
@@ -68,11 +72,13 @@ block matrix is task12.
      `Incomplete(reason)`, **keeps the marker** (not the gate), reports `ERASE_INCOMPLETE` (counts only); the
      transition is `Idle`, the owner's pending state is shown by the pending sheet (task16). A missing or
      unreadable dataset file (a resume) gives no extra IDs and is not an error;
-  4. local: `RetainedDatasetEraser.eraseLocal(subject, OwnerData, alsoGuestCopy = record.guestPendingErase,
+  4. local: `RetainedDatasetEraser.eraseLocal(subject, OwnerData, alsoGuestCopy = (record.guestClaim != None),
      authority = ErasureCompleted, afterFile = { reached(ErasureStep(5)) })` deletes the owner's databases (dataset,
-     `convergedFrom`, proven orphans), their protected copies, the guest copy when this record is flagged, the
-     exports, and then **clears that record including the marker and sets `signOutPending` in the same edit**
-     (authority `ErasureCompleted`) → n=6;
+     `convergedFrom`, proven orphans), their protected copies, the guest copy when this record's claim is not
+     `None` (the eraser closes the open guest session first and reopens a fresh guest at the end, task3, so no stale
+     handle shows the deleted rows), the exports, and then **clears that record including the marker and sets
+     `signOutPending = <this subject>` in the same edit** (authority `ErasureCompleted`; the eraser then releases the
+     gate) → n=6;
   5. sign out locally: `accountLinks.signOut()` (link `guest`, this device's token cleared, the SDK credential
      state cleared) → n=7, then `clearSignOutPending()`. **No revocation** (see Context). A sign-out failure after a
      successful erase is reported and leaves the flag set: startup recovery retries it before selection; the data
@@ -103,7 +109,7 @@ block matrix is task12.
   copies, record and marker gone, exports cleared, link `guest`, no revoke call exists, guest open and fresh; a
   Moneta-style file survives; gate released.
 - **Other accounts untouched**: with a second account B's record, dataset, `convergedFrom` leftover and protected
-  copies on the phone, erasing A leaves every B file and the B record byte-identical, B's dataset is still openable
+  copies on the phone, erasing A leaves every B file unchanged and B's parsed record equal (not the whole DataStore document, which A's erase rewrites), B's dataset is still openable
   and syncs once B signs in, and `last` is cleared only if it named A; an orphan proven B's and an unprovable
   orphan survive; the guest survives unless A's record was flagged.
 - Preconditions: offline, wrong or missing link, unreadable store, failing first `list` (401 twice, 403) →
@@ -112,12 +118,20 @@ block matrix is task12.
 - Staged ID read: a dataset with a staged file ID gives that ID to `DriveErasure` even though no listing shows it.
 - Partial failure: delete #k fails → `Incomplete`, marker kept and **gate released**, `ERASE_INCOMPLETE` raised once;
   `erase()` again finishes; meanwhile B's dataset opens and publishes (the pending erase blocks only A).
-- Gate scope (see task8's tests, repeated through the real class): a failing marker write → `Failed`, gate released,
-  session still linked and publishing; **Retry after `Failed`** re-holds the gate and completes; cancellation before
+- Gate scope (see task8's tests, repeated through the real class): a failing marker write → `Refused(LocalStorage)`
+  (not `Failed`), gate released, session still linked and publishing, nothing pending; **the next tap** re-holds the gate
+  and completes; a failure **after** the marker (for example the session close) → `Failed` whose Retry resumes;
+  cancellation before
   the marker releases it.
 - Kill at `ErasureStep(6)` and at `(7)` (`KillPlan` + restart, as in task12): the restart ends signed out on an empty
   guest, the flag cleared, the selection `OpenGuest(offerAssociation = false)`, no association sheet state and no
   Drive create.
+- **Flagged guest copy**: the owner's record claim `Moved` and, separately, `Diverged`: after the erase the open guest is a
+  **new epoch** (the guest session was closed before the file delete and reopened after), its file recreated with
+  seed-only rows, no stale row visible; a claim of **another** account's record leaves the guest untouched.
+- Debug: the Sync tools gain a debug-only action "Reset device account store" that discards an unreadable retained
+  document (task2's failure state) after a confirmation, so a developer is not forced to clear app data; bound only by
+  `syncDebugModule`, never in release.
 - Telemetry privacy fixture as task10, for every event this class raises.
 
 ## Checks

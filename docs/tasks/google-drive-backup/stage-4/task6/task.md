@@ -36,27 +36,54 @@ alone: startup never asks the Google SDK whether a credential exists and makes n
 
   | link | store | selection |
   | --- | --- | --- |
-  | Google(X) | record for X | `OpenGoogle(X's dataset, Linked, offerMergeGuest = guestHasUserData && no record is flagged)` |
+  | Google(X) | record for X, its dataset file exists | `OpenGoogle(X's dataset, Linked, offerMergeGuest = guestHasUserData && (no record holds a guest claim, or X's own claim is `Diverged`))` |
+  | Google(X) | record for X, its file is gone | `GuestWithError(RetainedDatasetFileMissing(X's dataset))` |
   | Google(X) | no record for X (any records of other subjects) | `OpenGuest(offerAssociation = true)`; the association decides join or new (below) |
-  | Guest | `last` names a record, setting true | `OpenGoogle(last's dataset, SignedOut, offerMergeGuest = false)` |
+  | Guest | `last` names a record, setting true, its file exists | `OpenGoogle(last's dataset, SignedOut, offerMergeGuest = false)` |
+  | Guest | `last` names a record, setting true, its file is gone | `GuestWithError(RetainedDatasetFileMissing(last's dataset))` |
   | Guest | any, setting false, or `last` null or not naming a record | `OpenGuest(false)` |
   | Guest | records, setting read failure | `GuestWithError(reason)` (only when a record could open: `last` names one) |
   | Undecided | any | `OpenGuest(false)` |
   | link read failure, or store read failure | | `GuestWithError` as today |
 
   Records of other subjects never open and **never block**: the stage-2 `Blocked` selection, its host screen
-  (`BlockedMessage`) and strings (`dataset_blocked_*`) are removed. A merge offer never appears signed out.
+  (`BlockedMessage`), its strings (`dataset_blocked_*`) and its branch in `AssociationViewModel.offerTarget()` are
+  removed (the view model is in this task's files for that reason). A merge offer never appears signed out. A claim
+  (`Moved`/`Diverged`) that belongs to another account suppresses the offer: only the claimant, and only while its
+  claim is `Diverged` (task7), is offered the merge.
+- **A store that cannot be read locks every account's dataset** (one invalid field makes the whole document a
+  failure, by design): the `GuestWithError` dialog for a store failure gets its own copy that says so and names the
+  reset: "No pudimos leer las cuentas guardadas en este teléfono. Lo que registraste sigue ahí, pero no podemos
+  abrirlo. Si sigue pasando, borra los datos de la app en Ajustes de Android (Ajustes → Apps → Tallybook →
+  Almacenamiento → Borrar datos); eso también borra los datos de todas las cuentas y del modo invitado de este
+  teléfono." plus Retry (strings in `dataset_strings.xml`, four locales, owned by this task). A debug-only repair
+  (a debug Sync tools action that discards an unreadable document) is task11's.
+- **Claim suppression in the association** (reachability starts with this task, so the rule starts with it): while any
+  record holds a guest claim **of another account**, `DatasetAssociation.inspect` reports no offerable guest data
+  (`guestCounts == null`), `createFromSeeds`/`join` skip the guest move and retain with no claim, and
+  `mergeGuestInto` is refused for the linked account. D2's offer and `mergeGuestInto` always target the **linked
+  account's** record. Task7 adds the explanation and the explicit transfer on top.
 - `StartupSources` carries the setting; `DatasetTransitions.select()` reads it only when the link is `Guest`, so a
   broken setting cannot block a linked device. `observeChanges` combines link, store **and** setting, so toggling
   the setting while signed out re-runs selection (on: opens the signed-out dataset; off: closes it and opens the
   guest). Every selection passes its access to `ensureOpen(dataset, access)` (task1: required parameter).
-- **`last` (the last active pointer)**: written when a Google dataset opens `Linked` (`applySelection`, only if it
-  differs from the stored value; one edit) and by `retain`; cleared with its record. Signing out never changes it,
-  so the setting reopens the account that was active. It does not name an account that has no record
-  (task2 invariant). With several accounts and the setting on, only `last`'s dataset ever opens signed out.
+- **`last` (the last active pointer) mirrors the linked account while linked**: whenever selection runs with link
+  `Google(X)`, `last` is set to `X` if X has a record and to `null` otherwise (one edit, only when it differs), and
+  `retain` of the linked account's dataset also sets it (task2: a no-op `retain` rewrites `last` only when it
+  differs). Signing out never changes it (it is written while linked, so a Profile sign-out that bypasses
+  `DatasetTransitions.signOut()` is covered), hence the setting reopens exactly the account that was active, and an
+  account linked **without** a dataset (declined or pending association) leaves `last` null, so signing out of it
+  opens the guest and never a previous account's data. It never names an account without a record (task2
+  invariant). With several accounts and the setting on, only `last`'s dataset ever opens signed out. A failed
+  `setLastActive` is reported and **never fails or delays the open**.
 - Target comparison includes access: `open == target` compares (dataset, access). Transition kind: a Google
   session open `Linked` whose target is the guest or the same dataset `SignedOut` is `SignOut`; `SignedOut` →
   `Linked`, or a switch from A's dataset to B's, is `Switch`.
+- **`RetainedDatasetFileMissing` carries the dataset** (`RetainedDatasetFileMissing(dataset: Dataset.Google)` in
+  `DataError`, so the selection and its dialog know which record): `forgetRetainedWithoutFile` (the `retrySelection`
+  path) clears **exactly that record**, after re-reading the store and the file and checking that the file is still
+  gone and the record is unmarked (task8: a marked record is refused). With several records it never guesses and
+  never clears another subject's record. Authority `LocalErase` once task8 adds it.
 - **Signing in as B while A's data is on the phone** is just a link change: `connectDrive` no longer consults the
   store. `AccountLinkRepositoryImpl` loses its `RetainedDatasetRepository` dependency, `retainedConflict` and the
   `GoogleAccessError.AnotherAccountRetained` value, its string (`google_access_error_*`), its mapping in
@@ -85,12 +112,21 @@ alone: startup never asks the Google SDK whether a credential exists and makes n
   - toggling the setting while signed out switches both ways; a write made signed out is in `sync_outbox` and
     survives;
   - **B links while A's data is on the phone**: with A's dataset holding unsent changes and a retained record for
-    A, `connectDrive(B)` succeeds (guard gone), selection offers B's association, A's database file, record and
-    outbox are byte-identical; B creates or joins; sign out, sign in as A: A's dataset opens `Linked`, the first
+    A, `connectDrive(B)` succeeds (guard gone), selection offers B's association, A's database file and outbox are byte-identical and A's parsed record is equal; B creates or joins; sign out, sign in as A: A's dataset opens `Linked`, the first
     cycle publishes A's unsent change files; B's dataset stays untouched and hidden;
   - sign-in as B with B's record already present opens B's local dataset and never lists Drive for a join;
   - the still-open linked coordinator with the stored link `guest` (Activity stopped) makes zero client calls;
-  - sign-out followed at once by the setting turned off lands on the guest.
+  - sign-out followed at once by the setting turned off lands on the guest;
+  - **`last` mirror**: setting on, A active (data) → link B with no record (A's `last` becomes null) → "Ahora no" on
+    B's offer → B signs out → the **guest** opens, never A's dataset; B then associates (`retain` sets `last` = B) and
+    signs out → B's dataset opens signed out; a no-op `retain` for an already-last subject writes nothing; a failing
+    `setLastActive` still opens the dataset;
+  - **file missing with two records**: A's file gone → `GuestWithError(RetainedDatasetFileMissing(A))`; Retry's forget
+    clears only A's record (B's untouched), refuses a marked record and a record whose file reappeared;
+  - **claim suppression**: A holds a claim; B links → no guest offer, B's `createFromSeeds`/`join` leave the guest
+    untouched and retain B without a claim; `mergeGuestInto` refused for B; A linked with a `Diverged` claim →
+    `offerMergeGuest` true; with a `Moved` claim → false;
+  - the store-failure dialog shows the reset copy.
 - Upgrade: a stage-2 device state (link guest, one record, no setting key) behaves as before (task2's migration
   gives `last` = that subject; the setting defaults off).
 - `AccountLinkRepositoryTest`: the mismatch-guard tests are removed; `connectDrive` stores the link for any account

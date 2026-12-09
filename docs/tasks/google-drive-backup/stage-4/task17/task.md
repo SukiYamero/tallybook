@@ -1,6 +1,6 @@
 # Stage 4 / Task 17 — After-erasure scenarios in the multi-device simulation
 
-Blocks: task18. Blocked by: task11, stage-3 simulation tasks 23–27.
+Blocks: task18. Blocked by: task11, task12 (it edits the shared fake Drive/`SimDevice` that `SimWorld` uses), stage-3 simulation tasks 23–27.
 
 ## Goal
 
@@ -15,7 +15,8 @@ and no sync file is created while an erasure is unfinished.
   `WorldScenario` (seeded steps incl. `ArmKill`, `ProcessDeath`, `Interleave`), `WorldRunner` (restarts killed
   devices, quiesces), `WorldInvariants`, `DirectedWorldScenarios`/`DirectedWorldTest`, and the properties
   `-Ptallybook.simWorldSeeds` (default 15) / `-Ptallybook.simWorldSeed=S`. Single-device: `-Ptallybook.simSeeds`.
-- Task11's `SimDevice` binding of the erasure pieces and `device.erase(...)` helper (the only place the graph
+- **`SimWorld` stays single-account** (all devices share `SIM_ACCOUNT`; task12 adds account-awareness only to the
+  single-device harness, and its multi-account cases are tested there, not here). Task11's `SimDevice` binding of the erasure pieces and `device.erase(...)` helper (the only place the graph
   binding lives) (the single-device matrix is task12); stage 4 adds nothing to `FakeDrive` except what an assertion below needs.
 - **Kills are `KillPlan` on a `SyncCheckpoint` followed by `restart()`** (a process death through the
   harness's mechanism), including `ErasureStep(n)`; a throwing hook would trigger the transition runner's

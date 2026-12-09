@@ -1,79 +1,86 @@
-# Stage 4 / Task 7 — Recovery, guest claim and association rules with several accounts
+# Stage 4 / Task 7 — Guest claim: diverged state, explanation and explicit transfer
 
 Blocks: task8. Blocked by: task2, task6.
 
 ## Goal
 
-The stage-2/3 rules that assumed one retained dataset are rewritten for several: recovery never mistakes
-another account's dataset for an orphan, the guest's moved data is claimed by exactly one account at a time, and
-the association (join or new) and the guest offer target the account that is signing in.
+The guest's moved data stays attributed to the one account it was moved into, even after the guest gained data of its
+own; every other account is told why the guest offer is not made, and a person whose claiming account is unreachable
+has an explicit, non-destructive way to take the guest data to the account they are using.
 
 ## Context
 
-- `DatasetRecovery` (stage-2 task24, stage-3 tasks 2, 12, 15): deletes an abandoned `building` file no record
-  names, reports kept orphans once (`OrphanReportLedger`), deletes a `convergedFrom` leftover, then runs
-  `GuestEraser`. `GuestEraser`/`GuestEraseTrigger` delete the guest file once the record's dataset backs it up.
-  `DatasetAssociation` (`inspect`, `createFromSeeds`, `move`, `mergeGuestInto`, stage-3 `join`),
-  `AssociationInspector`, `AssociationViewModel.offerTarget()`. Task2 gave them the per-subject API; this task
-  changes their rules.
-- **The guest is claimed by at most one account.** `guestPendingErase` means "the guest's rows were moved into this
-  account's dataset and the guest file waits for that dataset's first verified, empty-outbox base". While any
-  record carries it, the guest file holds that account's rows (stage 2 keeps it visible as the guest copy). If
-  another account B then linked and were offered "move my guest data", A's rows would be duplicated into B; and if
-  the guest were erased on B's evidence, A's unbacked rows could be lost. So: task2's invariant (at most one
-  flagged record) is enforced, and a flagged record **claims the guest**.
+- Tasks 2 and 6 already hold the base rules: at most one record holds a guest claim (`GuestClaim { None, Moved,
+  Diverged }`), recovery names every recorded dataset, `GuestEraser` evaluates only the claimed record, and the
+  association suppresses the guest offer, `createFromSeeds`/`join` guest moves and `mergeGuestInto` while **another**
+  account holds the claim. This task adds the part stage 2 got wrong for several accounts and the explanation.
+- **Why the claim must survive "diverged"**: stage 2's `GuestEraser` clears `guestPendingErase` when the guest "holds
+  more" than the account's dataset (data created after a sign-out), so the next selection can offer the merge. With
+  one account that is fine. With two, the guest still contains A's moved rows, so clearing the flag releases the
+  guest: B is then offered A's rows (the duplication the claim exists to prevent) and A's later erasure no longer
+  knows the guest holds its data. The claim therefore stays; only its state changes.
+- `GuestEraser`/`GuestEraseTrigger`, `DatasetAssociation` (`inspect`, `move`, `join`, `mergeGuestInto`),
+  `AssociationInspector`, `AssociationViewModel`/sheets (stage-2 task23, stage-3 join UI), `association_strings.xml`.
 
 ## Behavior
 
-- **Which record the guest offers target.** Both guest offers target the **record of the subject whose link is
-  active**: the D2 move/offer (`inspect` → `Offer`, `move`) creates a new dataset for the linked subject only when
-  that subject has **no** record; `mergeGuestInto` (guest data created after a sign-out, same account signs in)
-  merges into the linked subject's own record's dataset. Neither ever targets another account's dataset. Both are
-  **suppressed while any record, of any subject, is flagged** (the guest is claimed): `inspect` reports the guest
-  as having no offerable data (`guestCounts == null`), `createFromSeeds`/`join` skip the guest move and retain with
-  `guestPendingErase = false`, `mergeGuestInto` is not offered, and `selectStartup`'s `offerMergeGuest` is already
-  false (task6). Why suppress rather than ask: the person can finish the claim by signing in as the flagged account
-  (its first verified base erases the guest, clearing the claim); until then B simply starts from its own local
-  dataset, its Drive dataset or an empty one.
-- **Association order for the signed-in account without a record** (unchanged in substance, now explicit): stage-3
-  `inspect` → `Join(datasetId, …)` when the account's Drive holds a dataset (the guest offer folded into the join
-  as stage 3 specifies, unless claimed), `SeedsOnly`/`Offer` when Drive is empty, `UpdateRequired`/`Unreadable`
-  otherwise. B's local dataset, when it exists, was already chosen by selection (task6).
-- **Flag invariant at the writes**: `retain(..., guestPendingErase = true)` and `markGuestPendingErase` fail with the
-  typed `RetainedDatasetConflict` when another record is flagged (task2); `DatasetAssociation` checks the claim
-  first so the failure never surfaces to the person.
-- **`DatasetRecovery`** per record, any subject:
-  1. an orphan is a `tallybook-<id>.db` whose ID **no record of any subject names**, neither as `dataset` nor as
-     `convergedFrom`; every recorded dataset counts as named, so another account's database is never discarded,
-     reported as an orphan, or touched. The `building` abandoned-file rule is unchanged for true orphans (guest file
-     exists, `sync_state` building, no verified base, nothing staged — stage-3's relaxed rule);
-  2. `convergedFrom` leftovers are processed for **every** record (delete the file sidecars first, then
-     `clearConvergedFrom(subject)`), never for an ID equal to that record's own dataset;
-  3. a failed read of the store deletes nothing;
-  4. the report-once ledger (stage-3 task2) keys on the orphan's ID as before; a recorded dataset is never in it.
-- **`GuestEraser`/`GuestEraseTrigger`** act on the **flagged** record only (at most one): `eraseIfBackedUp` evaluates
-  that record's dataset (`backsUp`, `guestHoldsMoreThan`) and clears that record's flag; with no flagged record it
-  is a no-op and never takes the transition lock. `hasPendingErase()` = some record is flagged. A flagged record
-  whose account is not the linked one still waits (its dataset is hidden; its evidence is read through a private
-  driver as stage 2 does), so a hidden account whose first base verified earlier erases the guest at the next
-  start.
-- `AssociationViewModel.offerTarget()` maps the selections of task6 (no variant for another subject).
+- **`GuestEraser`** (stage-2/3 code change):
+  - when the claimed record's dataset backs up the data (ready, owner's subject, `hasBase`, nothing staged, empty
+    outbox) and the guest holds nothing the dataset would still change → delete the guest file and clear the claim
+    (`clearGuestPendingErase`), as today;
+  - when it holds more → **do not clear the claim**: `markGuestDiverged(subject)` (claim `Diverged`), report as today
+    (`KeptDivergedGuestException`), keep the file. Selection then offers the merge **to the claimant only** (task6:
+    `offerMergeGuest` is true for the linked account whose own claim is `Diverged`);
+  - `mergeGuestInto` by the claimant merges the guest into its dataset and then sets the claim to `Moved`
+    (`markGuestPendingErase`), so the guest is erased after the next verified base, exactly once; a merge that changes
+    nothing is the `Moved` case above.
+- **Erasure of the claimant** (task11) deletes the guest copy whenever its record's claim is not `None`
+  (`Moved` or `Diverged`), so A's rows are never left behind.
+- **`AssociationInspection` carries the claim**: `Join`, `Offer`, `SeedsOnly` and the "account already has a local
+  dataset" case gain `guestClaimedByAnother: Boolean` (true when another record holds a claim and the guest has data).
+  `inspect` still reports `guestCounts == null` in that case (the guest is not offered silently); the flag makes the
+  sheet explain it. `AssociationViewModel` maps it to a one-time line in the Join/Offer sheets and to the Profile
+  entry's sheet: the entry (`LocalAssociationOfferEntry`) is available while the guest has user data and the linked
+  account has no claim of its own to wait for, and when the guest is claimed by another account it opens the
+  explanation instead of silently doing nothing.
+  Proposed es copy (en, es-AR, pt-BR adapted per [wording](../../../wording.md)), in `association_strings.xml`:
+  - explanation: "Los datos del modo invitado de este teléfono ya pasaron a otra cuenta de Google que todavía no
+    terminó de respaldarlos, así que no se ofrecen aquí. Inicia sesión con esa cuenta para terminar.";
+  - secondary action: "Pasarlos igual a esta cuenta";
+  - its confirmation: "Se copian a esta cuenta datos que también pertenecen a otra cuenta de este teléfono. No se borra
+    nada." / "Pasar" / "Cancelar".
+- **Explicit transfer (USER decision, recommended default)**: "Pasarlos igual a esta cuenta" runs the normal move/merge
+  for the linked account with the claim transferred atomically (`retain(..., takeGuestClaim = true)` for an account with
+  no dataset yet, `mergeGuestInto(takeClaim = true)` → `markGuestPendingErase(subject, takeGuestClaim = true)` for one
+  that has it): the other account's claim is cleared in the same edit and the claim moves to the linked account. It
+  **never deletes anything**: the other account's dataset keeps all its rows (so nothing is lost if it never returns),
+  the guest file waits for the new claimant's verified base. The cost is that a copy of data that also belongs to the
+  other account now lives in this account's dataset and Drive, which the confirmation says. This is the only way out
+  when the claiming account is unreachable (there is no local exit); the alternative is no way out except signing in
+  as the claiming account.
+- Accepted behavior, recorded: while B is linked and A holds the claim, the guest copy of A's moved rows stays visible
+  as the guest dataset (signed out with the setting off, or after B's account is unlinked); stage 2 already showed it
+  as the guest copy and nothing deletes it until A's backup verifies, A erases, or the claim is transferred.
+- Flag invariants stay in task2's store: at most one claim; `markGuestDiverged` fails if another record holds one.
 
 ## Tests
 
-- Recovery: with records A (`dataset = a1`, `convergedFrom = a0`) and B (`b1`), files `a0`, `a1`, `b1` and an
-  unrecorded building file `x`: only `x` is deleted (by the stage-3 rule) and only `a0` is deleted as a leftover;
-  `a1` and `b1` are never reported or touched; a failing store read deletes nothing; B's `convergedFrom` leftover
-  is cleaned independently of A's.
-- Guest claim: A flagged; B links (no record) → no offer, `inspect` reports no guest data, `createFromSeeds`/`join`
-  retain B with `guestPendingErase = false`, the guest file untouched; A signs in and its first verified base
-  erases the guest and clears A's flag; then a **new** B-type association offers the guest again only if the guest
-  holds data of its own.
-- `GuestEraser`: with A flagged and B's dataset also present, only A's evidence is used; B's flag is never set; a
-  diverged guest for A keeps the guest and clears A's flag (stage-2 behavior); no flagged record → no lock, no read.
-- `mergeGuestInto` targets the linked subject's record and is refused (not offered) when another record is flagged.
-- Single-account behavior of every stage-2/3 association, join, convergence and recovery test is unchanged.
+- `GuestEraser`: claimed record backed up and the guest equals the dataset → guest deleted, claim cleared; guest holds
+  more → claim becomes `Diverged`, file kept, reported, **B is still not offered the guest** and B's flag operations
+  are refused; the claimant is offered the merge, merges, claim returns to `Moved`, the next verified base erases the
+  guest once; hidden claimant (not linked) is evaluated through a private driver as before.
+- Erasure interplay (against task11's `alsoGuestCopy`): A `Diverged` then A erased → guest copy gone.
+- Inspection: B linked with A's claim → `guestClaimedByAnother = true` in `Join`, `Offer` and `SeedsOnly`, `guestCounts`
+  still null; the sheets map it (view-model tests for every sheet variant); the Profile entry opens the explanation;
+  no claim → the flag is false and nothing changes.
+- Transfer: B with no dataset takes the claim (`retain` + guest move), A's claim cleared in the same edit, A's dataset
+  rows untouched, the guest file kept until B's base verifies and then erased once; B with a dataset (merge) likewise;
+  cancelling the confirmation changes nothing; a crash between the two writes cannot happen (one edit; tested with a
+  failing DataStore: neither claim changes).
+- Single-account stage-2/3 behavior unchanged apart from the Diverged state (the old "flag cleared, merge offered" test
+  becomes "claim Diverged, merge offered to the claimant").
 
 ## Checks
 
-Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.
+Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`; Xiaomi (two
+accounts): the Exit sequence "Guest claim".

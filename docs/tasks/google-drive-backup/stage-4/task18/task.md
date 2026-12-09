@@ -51,9 +51,17 @@ reference for rules, including the multi-account model.
      teléfono'. An account the person can no longer sign in to keeps its hidden data on this phone until they clear
      the app's data in Android settings (Settings → Apps → Tallybook → Storage → Clear data). That also removes every
      other account's data, the guest data and the app's settings from this phone; backups in Drive are not touched."
+  7. *Guest data moved into an account* (amends the association bullet): "The guest data that moved into an account
+     stays attributed to it until that account's first verified backup erases the guest copy, even if the guest then
+     gained data of its own (that data is offered to that account to merge). Other accounts are not offered it: they are
+     told it belongs to another account on this phone, and they may explicitly copy it to themselves ('Pasarlos igual a
+     esta cuenta'), which moves the attribution and deletes nothing."
+  8. *Last active account* (with bullet 3): "Signed out with local access on, the account that was signed in last
+     reopens; an account that never had data on this phone leaves nothing to reopen, so signing out of it opens the
+     guest."
   Remove every mention of replacing an account, of the retained account mismatch, and of a single retained slot.
 - `docs/tasks/google-drive-backup/README.md`: *Scope* ("Out of B: a profile registry or switcher" → "no account switcher
-  UI; the account link selects the dataset; one dataset per account"), *Dataset identity and storage* (the device
+  UI; the account link selects the dataset; one dataset per account"), *Dataset identity and storage* (protected copies carry an owner tag; the device
   DataStore holds one retained record **per account** in a single versioned document plus the last-active pointer, the
   sign-out-pending flag and the erase marker per record; replaces "the single retained-Google-dataset record"),
   *Dataset session* (`DatasetAccess`; `OpenPolicy` and the per-account `ErasureGate`), the boundary-matrix rows that

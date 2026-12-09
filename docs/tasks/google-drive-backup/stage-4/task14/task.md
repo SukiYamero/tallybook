@@ -17,14 +17,17 @@ Android and on iOS.
 
 ## Behavior
 
-- Profile's data section shows the entry "Borrar los datos de este teléfono" whenever the open dataset is the
+- Profile's data section shows the entry "Borrar los datos del modo invitado" (not "de este teléfono": other accounts'
+  data may stay on the phone) whenever the open dataset is the
   guest (guest card, guest with a Google link, guest with a hidden retained dataset). It is not shown for a
   Google or signed-out Google session (task16 owns those entries).
-- Tap opens a destructive confirmation (a dialog over Profile, no second question): title "¿Borrar los datos de
-  este teléfono?"; body "Se borran tus movimientos, cuentas y categorías de este teléfono y no se puede
-  deshacer. Los archivos que ya compartiste y las copias del sistema no se borran."; actions "Borrar"
-  (destructive) / "Cancelar". Cancel changes nothing. If a hidden retained Google dataset exists, the body adds
-  nothing about it (it is untouched and stays hidden or signed out as before).
+- Tap opens a destructive confirmation (a dialog over Profile, no second question): title "¿Borrar los datos del
+  modo invitado?"; body "Se borran los movimientos, cuentas y categorías del modo invitado y no se puede deshacer.
+  Los archivos que ya compartiste y las copias del sistema no se borran."; **when the phone holds any account record
+  (read from the retained store, hidden or not) the body adds "Los datos de las cuentas de Google guardadas en este
+  teléfono no se borran."** so the confirmation never implies the phone is wiped; actions "Borrar" (destructive) /
+  "Cancelar". Cancel changes nothing. A guest copy that holds an account's moved rows is erased with the rest, which
+  is the guest's own data (the claim clears with it, task5).
 - Confirm calls `GuestErasure.erase()` once (the confirmation state lives in the Profile view model; the
   work runs on the app scope, so closing the session that hosts it does not cancel it) and Profile shows the
   host's blocking `Working` screen; `Failed` shows the host's Retry. When it ends the guest is open and empty

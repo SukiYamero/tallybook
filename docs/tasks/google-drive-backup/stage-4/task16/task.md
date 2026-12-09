@@ -35,7 +35,8 @@ unfinished erasure and how to finish it.
      archivos de tu Drive. Tampoco se borran los datos de otras cuentas en este teléfono." / when
      `hasProtectedCopy`: "También se borran las copias de seguridad de esta cuenta guardadas solo en este
      teléfono." / when `guestCopy != NotPending`: "También se borra la copia del modo invitado que quedaba de estos
-     datos" (`Diverged`: "…, con los datos que agregaste después de pasarlos a tu cuenta.") / "Los archivos que ya
+     datos" (`Diverged`: "…, con los datos que agregaste después de pasarlos a tu cuenta."; `Unknown`: "Puede que
+     también se borre la copia del modo invitado que quedaba de estos datos.") / "Los archivos que ya
      compartiste y las copias del sistema no se borran." Offline: action disabled with "Necesitas conexión para
      borrar los respaldos de tu Drive." Actions "Continuar" / "Cancelar".
   2. Final dialog "Esto borra tus datos de Google y no se puede deshacer." / "Borrar" / "Cancelar".
@@ -47,9 +48,10 @@ unfinished erasure and how to finish it.
      verán “Tus respaldos ya no están en Drive” y elegirán qué hacer." and the note "Tallybook sigue teniendo permiso
      en tu cuenta de Google. Puedes quitarlo en la página de permisos de tu cuenta; si lo haces, tus otros
      dispositivos te pedirán permiso otra vez." and an action opening Google's account permissions page through
-     `LocalUriHandler` (URL confirmed at implementation, as "Liberar espacio" does). `Refused` → the matching message,
+     `LocalUriHandler` (URL confirmed at implementation, as "Liberar espacio" does). `Refused` → the matching message (`LocalStorage`: "No pudimos empezar el borrado. No se borró nada y tus respaldos
+     siguen funcionando.", which is not a pending state),
      nothing changed. `Incomplete` → the pending sheet.
-- Pending sheet (once per foreground while an erasure is pending for the linked account or the active selection, never
+- Pending sheet (once per foreground for **every** pending entry, including an account pending while another is linked, never
   blocking the open dataset): "El borrado de tus datos de Google no terminó" / "Mientras tanto, nada se respalda en
   esa cuenta. Lo que falta se borrará cuando lo termines." Actions: "Reintentar" (reauthentication then resume) or,
   when the stored link is not the owner's, "Iniciar sesión con la cuenta de estos datos"; "Ahora no". For a pending
