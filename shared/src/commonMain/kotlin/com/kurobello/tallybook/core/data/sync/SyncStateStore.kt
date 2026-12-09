@@ -32,8 +32,22 @@ private const val PLAN_SUPERSEDES = "supersedes"
 private const val PLAN_CLEANUP = "cleanup"
 private const val ALERT_2_MIB = 2
 private const val ALERT_4_MIB = 4
+private const val BYTES_PER_MIB = 1024L * 1024
 private val BASE_SIZE_ALERT_LEVELS = setOf(ALERT_2_MIB, ALERT_4_MIB)
 private val idListSerializer = ListSerializer(String.serializer())
+
+/**
+ * What [SyncStateStore.settleStaged] settled; [crossedLevel] is the base-size level newly raised.
+ */
+data class Settlement(val file: StagedFile?, val crossedLevel: Int?)
+
+private fun StagedFile.baseSizeLevel(): Int? =
+    when {
+      kind != SyncFileKind.Base -> null
+      digests.size >= ALERT_4_MIB * BYTES_PER_MIB -> ALERT_4_MIB
+      digests.size >= ALERT_2_MIB * BYTES_PER_MIB -> ALERT_2_MIB
+      else -> null
+    }
 
 /**
  * The only code that writes the sync tables of one dataset, over the dataset's own database so the
@@ -175,6 +189,16 @@ class SyncStateStore(
     return staged
   }
 
+  /**
+   * [acknowledgeStaged] and, for a base whose size first crosses 2 or 4 MiB, [raiseBaseSizeAlert],
+   * in the caller's transaction so the alert is raised exactly when the acknowledgement commits.
+   */
+  fun TransactionWithoutReturn.settleStaged(publishedAt: Instant): Settlement {
+    val file = this.acknowledgeStaged(publishedAt)
+    val level = file?.baseSizeLevel()?.takeIf { this.raiseBaseSizeAlert(it) }
+    return Settlement(file, level)
+  }
+
   /** Abandons the staged file; an unfinished compaction upload ends with it. */
   fun TransactionWithoutReturn.clearStaged() {
     val state = requireState()
@@ -285,6 +309,10 @@ class SyncStateStore(
 
   suspend fun acknowledgeStaged(publishedAt: Instant): StagedFile? = inTransaction {
     this.acknowledgeStaged(publishedAt)
+  }
+
+  suspend fun settleStaged(publishedAt: Instant): Settlement = inTransaction {
+    this.settleStaged(publishedAt)
   }
 
   suspend fun clearStaged() = inTransaction { this.clearStaged() }

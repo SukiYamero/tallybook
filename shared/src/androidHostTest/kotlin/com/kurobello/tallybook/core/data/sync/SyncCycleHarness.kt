@@ -1,0 +1,335 @@
+package com.kurobello.tallybook.core.data.sync
+
+import com.kurobello.tallybook.core.data.HybridChangeClock
+import com.kurobello.tallybook.core.data.InstallationIdRepository
+import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
+import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
+import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
+import com.kurobello.tallybook.core.data.auth.VerifiedDriveTokens
+import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.auth.AccountLink
+import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
+import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.auth.GoogleAccount
+import com.kurobello.tallybook.core.model.auth.GoogleScopes
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.AssociationState
+import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
+import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
+import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
+import com.kurobello.tallybook.core.model.sync.SyncFile
+import com.kurobello.tallybook.core.model.sync.SyncFileKind
+import com.kurobello.tallybook.core.model.sync.SyncReport
+import com.kurobello.tallybook.core.model.sync.SyncStatus
+import com.kurobello.tallybook.core.model.sync.SyncTelemetry
+import com.kurobello.tallybook.core.network.google.GoogleApiError
+import com.kurobello.tallybook.core.network.google.GoogleApiResult
+import com.kurobello.tallybook.core.network.google.GoogleApiTransport
+import com.kurobello.tallybook.core.network.google.createGoogleHttpClient
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Instant
+
+internal val CYCLE_OWNER = Dataset.Google(checkNotNull(DatasetId.parse("dataset-1")), "subject-A")
+
+/**
+ * Ten minutes' worth of tolerance after the stamps [ownStamp] issues, so rows are never "future".
+ */
+internal val CYCLE_NOW: Instant = Instant.fromEpochMilliseconds(1_767_261_600_000 + 60_000)
+
+internal class WallClock(var instant: Instant = CYCLE_NOW) : Clock {
+  override fun now(): Instant = instant
+}
+
+internal class RecordingSyncTelemetry : SyncTelemetry {
+  val events = mutableListOf<SyncReport>()
+  val crumbs = mutableListOf<SyncBreadcrumb>()
+
+  override fun event(report: SyncReport) {
+    events += report
+  }
+
+  override fun breadcrumb(crumb: SyncBreadcrumb) {
+    crumbs += crumb
+  }
+
+  fun text(): String = (events.map { "$it ${it.tags()}" } + crumbs.map { it.message() }).toString()
+}
+
+internal class FakeDriveClient : GoogleAccessClient {
+  val queue = ArrayDeque<GoogleAccessResult<DriveAccessGrant>>()
+  val invalidated = mutableListOf<String>()
+  var issued = 0
+    private set
+
+  override val isAvailable: Boolean = true
+
+  override suspend fun signIn(): GoogleAccessResult<GoogleAccount> = error("not used")
+
+  override suspend fun authorizeDrive(
+      account: GoogleAccount
+  ): GoogleAccessResult<DriveAccessGrant> = error("The sync path must never present UI")
+
+  override suspend fun driveToken(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant> =
+      queue.removeFirstOrNull()
+          ?: GoogleAccessResult.Success(
+              DriveAccessGrant("secret-token-${++issued}", GoogleScopes.driveAccess)
+          )
+
+  override suspend fun invalidate(grant: DriveAccessGrant) {
+    invalidated += grant.accessToken
+  }
+
+  override suspend fun signOut(): GoogleAccessResult<Unit> = error("not used")
+}
+
+internal class StoredFile(val properties: SyncFileProperties, val bytes: ByteArray)
+
+/** A [SyncRemote] that keeps real bytes and records every request, with injectable failures. */
+internal class AuditedRemote : SyncRemote {
+  val log = mutableListOf<String>()
+  val stored = linkedMapOf<String, StoredFile>()
+  val listedOnly = mutableListOf<SyncFile>()
+  val unlisted = mutableSetOf<String>()
+  var serverTime: Instant? = CYCLE_NOW
+  var onCreate: suspend () -> Unit = {}
+  var corruptNextCreate = false
+  private val queued = mutableMapOf<String, ArrayDeque<GoogleApiError>>()
+  private val persistent = mutableMapOf<String, GoogleApiError>()
+  private var generated = 0
+
+  fun count(op: String): Int = log.count { it == op || it.startsWith("$op:") }
+
+  fun failOnce(op: String, error: GoogleApiError) {
+    queued.getOrPut(op) { ArrayDeque() }.addLast(error)
+  }
+
+  fun failAlways(op: String, error: GoogleApiError?) {
+    if (error == null) persistent.remove(op) else persistent[op] = error
+  }
+
+  private fun failure(op: String): GoogleApiResult.Failure? =
+      (queued[op]?.removeFirstOrNull() ?: persistent[op])?.let { GoogleApiResult.Failure(it) }
+
+  fun describe(id: String, file: StoredFile): SyncFile.Recognized {
+    val digests = cycleDigestsOf(file.bytes)
+    val p = file.properties
+    return SyncFile.Recognized(
+        fileId = id,
+        kind = p.kind,
+        datasetId = p.datasetId,
+        node = p.node,
+        formatVersion = p.formatVersion,
+        sha256 = p.sha256,
+        contentHash = p.contentHash,
+        manifestSha256 = p.manifestSha256,
+        supersedes = p.supersedes,
+        size = digests.size,
+        md5Checksum = digests.md5,
+        sha256Checksum = digests.sha256,
+    )
+  }
+
+  override suspend fun list(grant: DriveAccessGrant): GoogleApiResult<Listing> {
+    log += "list"
+    failure("list")?.let {
+      return it
+    }
+    val files =
+        stored.filterKeys { it !in unlisted }.map { (id, file) -> describe(id, file) } +
+            listedOnly.filter { it.fileId !in unlisted }
+    return GoogleApiResult.Success(Listing(files, serverTime), serverTime)
+  }
+
+  override suspend fun generateIds(
+      grant: DriveAccessGrant,
+      count: Int,
+  ): GoogleApiResult<List<String>> {
+    log += "generateIds"
+    failure("generateIds")?.let {
+      return it
+    }
+    return GoogleApiResult.Success(List(count) { "gen-${++generated}" }, null)
+  }
+
+  override suspend fun create(
+      grant: DriveAccessGrant,
+      id: String,
+      properties: SyncFileProperties,
+      bytes: ByteArray,
+  ): GoogleApiResult<SyncFile.Recognized> {
+    log += "create"
+    onCreate()
+    failure("create")?.let {
+      return it
+    }
+    if (id in stored) return GoogleApiResult.Failure(GoogleApiError.Conflict)
+    val file = StoredFile(properties, if (corruptNextCreate) bytes + 1 else bytes)
+    corruptNextCreate = false
+    stored[id] = file
+    return GoogleApiResult.Success(describe(id, file), null)
+  }
+
+  override suspend fun metadata(grant: DriveAccessGrant, id: String): GoogleApiResult<SyncFile?> {
+    log += "metadata"
+    failure("metadata")?.let {
+      return it
+    }
+    val file = stored[id]?.let { describe(id, it) } ?: listedOnly.firstOrNull { it.fileId == id }
+    return GoogleApiResult.Success(file, null)
+  }
+
+  override suspend fun download(
+      grant: DriveAccessGrant,
+      id: String,
+      maxBytes: Long,
+  ): GoogleApiResult<ByteArray> {
+    log += "download"
+    return stored[id]?.let { GoogleApiResult.Success(it.bytes, null) }
+        ?: GoogleApiResult.Failure(GoogleApiError.NotFound)
+  }
+
+  override suspend fun delete(grant: DriveAccessGrant, id: String): GoogleApiResult<Unit> {
+    log += "delete"
+    failure("delete")?.let {
+      return it
+    }
+    stored.remove(id)
+    return GoogleApiResult.Success(Unit, null)
+  }
+
+  /** The kinds of the created files, in creation order. */
+  fun createdKinds(): List<SyncFileKind> = stored.values.map { it.properties.kind }
+}
+
+internal fun cycleDigestsOf(value: ByteArray) =
+    com.kurobello.tallybook.core.model.sync.Digests(
+        sha256 = sha256Digest().also { it.update(value) }.hex(),
+        md5 = md5Digest().also { it.update(value) }.hex(),
+        size = value.size.toLong(),
+    )
+
+private object OwnNode : InstallationIdRepository {
+  override suspend fun nodeId(): DataOutcome<String> = DataOutcome.Success(OWN_NODE)
+}
+
+/** Builds [SyncCycle]s over a file-backed dataset, a fake Drive and real token verification. */
+internal class CycleHarness(
+    val fixture: SyncLocalStoreFixture,
+    private val codec: SyncCodec = SyncCodec(),
+    private val remote: SyncRemote = AuditedRemote(),
+    userInfoEngine: MockEngine? = null,
+) {
+  val audited: AuditedRemote
+    get() = remote as AuditedRemote
+
+  val wall = WallClock()
+  val client = FakeDriveClient()
+  val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+  val telemetry = RecordingSyncTelemetry()
+  val backoffPauses = mutableListOf<Duration>()
+  var userInfoSubject = CYCLE_OWNER.subject
+  var userInfoCalls = 0
+    private set
+
+  var sessionCurrent = true
+  var compaction: CompactionHook = CompactionHook.None
+  var atCheckpoint: suspend (SyncCheckpoint) -> Unit = {}
+
+  val stateStore: SyncStateStore
+    get() = fixture.stateStore
+
+  private val userInfo: HttpClient =
+      createGoogleHttpClient(
+          userInfoEngine
+              ?: MockEngine {
+                userInfoCalls++
+                respond(
+                    """{"sub":"$userInfoSubject"}""",
+                    HttpStatusCode.OK,
+                    headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+              }
+      )
+  private val tokens = VerifiedDriveTokens(client, links, GoogleApiTransport(userInfo))
+
+  suspend fun associate() {
+    stateStore.create(CYCLE_OWNER.subject, AssociationState.Ready)
+  }
+
+  suspend fun cycle(): SyncCycle {
+    val checkpoints = SyncCheckpoints { atCheckpoint(it) }
+    val context =
+        CycleContext(
+            stateStore = stateStore,
+            telemetry = telemetry,
+            checkpoints = checkpoints,
+            clock = wall,
+            sessionIsCurrent = { sessionCurrent },
+            compaction = compaction,
+        )
+    val drive = OwnerDrive(CYCLE_OWNER, tokens, remote, pause = { backoffPauses += it })
+    val verifier = UploadVerifier(remote, stateStore, telemetry, checkpoints, wall)
+    val changeClock = HybridChangeClock(wall, OwnNode)
+    changeClock.prepare { DataOutcome.Success(fixture.maxStamp()) }
+    val inspector = ListingInspector(drive, context)
+    val preparer =
+        PublicationPreparer(
+            CYCLE_OWNER,
+            fixture.store,
+            stateStore,
+            codec,
+            OwnNode::nodeId,
+            wall,
+        )
+    return SyncCycle(
+        checks =
+            CycleChecks(drive, ClockGuard(wall, changeClock, fixture.store), verifier, context),
+        inspector = inspector,
+        publisher = CyclePublisher(drive, preparer, verifier, context),
+        maintenance = CycleMaintenance(drive, inspector, context),
+        context = context,
+    )
+  }
+
+  suspend fun run(mode: CycleMode = CycleMode.Full): SyncStatus = cycle().run(mode)
+}
+
+internal fun accountOf(subject: String): GoogleAccount = TEST_GOOGLE_ACCOUNT.copy(subject = subject)
+
+/** A listed file this device never wrote: it exists in Drive's listing only. */
+internal fun listedFile(
+    id: String,
+    dataset: String = CYCLE_OWNER.id.value,
+    kind: SyncFileKind = SyncFileKind.Change,
+    formatVersion: Int = 1,
+    size: Long? = 10,
+): SyncFile.Recognized =
+    SyncFile.Recognized(
+        fileId = id,
+        kind = kind,
+        datasetId = checkNotNull(DatasetId.parse(dataset)),
+        node = FOREIGN_NODE,
+        formatVersion = formatVersion,
+        sha256 = "0".repeat(64),
+        contentHash = "1".repeat(64).takeIf { kind == SyncFileKind.Base },
+        manifestSha256 = "2".repeat(64).takeIf { kind == SyncFileKind.Base },
+        supersedes = emptyList(),
+        size = size,
+        md5Checksum = null,
+        sha256Checksum = null,
+    )
+
+internal fun withCycle(codec: SyncCodec = SyncCodec(), block: suspend (CycleHarness) -> Unit) =
+    withLocalStore { fixture ->
+      val harness = CycleHarness(fixture, codec)
+      harness.associate()
+      block(harness)
+    }

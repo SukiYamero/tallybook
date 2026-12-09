@@ -82,6 +82,18 @@ class StreamingDigestTest {
   }
 
   @Test
+  fun anEmptyUpdateChangesNothing() {
+    val digest = sha256Digest()
+    digest.update(ByteArray(0))
+    digest.update("abc".encodeToByteArray(), offset = 1, count = 0)
+    digest.update("abc".encodeToByteArray())
+    assertEquals(
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        digest.hex(),
+    )
+  }
+
+  @Test
   fun hexIsStableAndFinalizes() {
     val digest = sha256Digest().apply { update("abc".encodeToByteArray()) }
     assertEquals(digest.hex(), digest.hex())

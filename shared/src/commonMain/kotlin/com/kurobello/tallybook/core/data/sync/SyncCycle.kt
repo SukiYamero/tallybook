@@ -1,0 +1,81 @@
+package com.kurobello.tallybook.core.data.sync
+
+import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
+import com.kurobello.tallybook.core.model.sync.SyncStatus
+import com.kurobello.tallybook.core.model.sync.SyncStep
+import com.kurobello.tallybook.core.model.sync.toOutcome
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Which parts of a cycle run: the ON_STOP flush never compacts, a throttled check never writes. */
+enum class CycleMode {
+  /** List, publish and, when due, compact. */
+  Full,
+
+  /** The ON_STOP flush: list and publish only. */
+  PublishOnly,
+
+  /** List and analyze only: nothing is captured, created or deleted. */
+  CheckOnly,
+}
+
+/**
+ * One publish cycle for one Google dataset, as a single suspend call: it never uploads to an
+ * account, dataset or format it has not checked, acknowledges only bytes Drive was seen to hold,
+ * and returns a truthful status. It composes tested parts and adds no rule of its own; the steps
+ * are those of the backup README, "Sync cycle": [CycleChecks] (link, token, reconcile, list,
+ * clock), [ListingInspector] (analysis and its pauses), [CyclePublisher] (capture to
+ * acknowledgement) and [CycleMaintenance] (cleanup and compaction).
+ *
+ * Cycles are serialized. Pause gating is the caller's: the cycle runs when asked and persists the
+ * pause its own checks decide. A storage failure of the local database throws; a Drive or token
+ * failure is a status. Cancelling the call at any point leaves the staged file and the outbox for
+ * the next cycle to settle, and nothing here touches financial rows.
+ */
+internal class SyncCycle(
+    private val checks: CycleChecks,
+    private val inspector: ListingInspector,
+    private val publisher: CyclePublisher,
+    private val maintenance: CycleMaintenance,
+    private val context: CycleContext,
+) {
+  private val lock = Mutex()
+
+  suspend fun run(mode: CycleMode): SyncStatus = lock.withLock {
+    context.step = SyncStep.TOKEN
+    context.telemetry.breadcrumb(SyncBreadcrumb.CycleStart)
+    val status = execute(mode)
+    context.telemetry.breadcrumb(SyncBreadcrumb.CycleEnd(context.step, status.toOutcome()))
+    status
+  }
+
+  private suspend fun execute(mode: CycleMode): SyncStatus {
+    val outcome =
+        checks.listing(mode).andThen { inspector.inspect(it) }.andThen { finish(mode, it) }
+    return when (outcome) {
+      is Step.Stop -> outcome.status
+      is Step.Ok -> finalStatus()
+    }
+  }
+
+  /** A throttled check publishes nothing; only a full cycle goes on to compaction. */
+  private suspend fun finish(mode: CycleMode, analysis: Analysis): Step<Unit> =
+      if (mode == CycleMode.CheckOnly) {
+        Proceed
+      } else {
+        publisher.publish(analysis.decision).andThen { uploaded ->
+          if (mode == CycleMode.Full) maintenance.maintain(analysis, uploaded) else Proceed
+        }
+      }
+
+  /** An edit made during the cycle, or no verified base yet, is not backed up. */
+  private suspend fun finalStatus(): SyncStatus {
+    val (state, outbox) =
+        context.stateStore.readTransaction { checkNotNull(current()) to outboxSize() }
+    return if (state.verifiedBaseFileId == null || outbox > 0) {
+      SyncStatus.Pending
+    } else {
+      SyncStatus.UpToDate(state.lastPublishAt ?: context.clock.now())
+    }
+  }
+}
