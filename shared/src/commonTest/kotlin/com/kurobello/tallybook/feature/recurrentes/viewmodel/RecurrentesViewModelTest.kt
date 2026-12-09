@@ -284,6 +284,30 @@ class RecurrentesViewModelTest {
   }
 
   @Test
+  fun pagadoOnAnOccurrenceConfirmedElsewhereShowsANeutralNoticeWithoutUndoOrBudget() = runTest {
+    val f = fixture(rent())
+    f.presupuestos.statuses.value = DataOutcome.Success(listOf(hogarBudget()))
+    f.recurrencias.occurrenceAlreadyConfirmed = true
+    f.viewModel.onOpenOccurrence("rent")
+
+    f.viewModel.onPaid()
+    runCurrent()
+    f.viewModel.onSheetHidden()
+
+    assertEquals(emptyList(), f.recurrencias.confirmed)
+    assertEquals(
+        LocalDate(2026, 10, 5),
+        f.recurrencias.recurrencias.value.getValue("rent").proximaFecha,
+    )
+    val outcome = f.feedbackOutcome()
+    assertEquals(ManagementSubject.Recurrencia, outcome.subject)
+    assertEquals(ManagementFeedbackKind.AlreadyConfirmed, outcome.kind)
+    assertNull(outcome.undo)
+    assertNull(outcome.budget)
+    assertEquals(emptyList(), f.presupuestos.noticeReads)
+  }
+
+  @Test
   fun aRefusedTemplateSaysSoAndOffersItsSheet() = runTest {
     val f = fixture(rent())
     f.recurrencias.confirmFailure = DataError.InvalidInput("Archived cuenta")

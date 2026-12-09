@@ -58,6 +58,7 @@ import tallybook.shared.generated.resources.recurrencia_undo_error
 import tallybook.shared.generated.resources.recurrencia_undoing
 import tallybook.shared.generated.resources.recurrencia_undone
 import tallybook.shared.generated.resources.recurrencia_updated
+import tallybook.shared.generated.resources.recurrente_already_confirmed
 import tallybook.shared.generated.resources.retry
 import tallybook.shared.generated.resources.transferencia_deleted
 import tallybook.shared.generated.resources.transferencia_missing
@@ -247,6 +248,7 @@ internal val managementFeedbackStatuses: Map<ManagementFeedbackKind, TallybookSn
         ManagementFeedbackKind.Skipped to TallybookSnackbarStatus.Success,
         ManagementFeedbackKind.Restored to TallybookSnackbarStatus.Success,
         ManagementFeedbackKind.Sent to TallybookSnackbarStatus.Success,
+        ManagementFeedbackKind.AlreadyConfirmed to TallybookSnackbarStatus.Info,
         ManagementFeedbackKind.Missing to TallybookSnackbarStatus.Warning,
         ManagementFeedbackKind.RestoreConflict to TallybookSnackbarStatus.Warning,
         ManagementFeedbackKind.RestoreMissingCuenta to TallybookSnackbarStatus.Warning,
@@ -272,6 +274,7 @@ private val recurrenciaMessages: Map<ManagementFeedbackKind, StringResource> =
         ManagementFeedbackKind.Deleted to Res.string.recurrencia_deleted,
         ManagementFeedbackKind.Confirmed to Res.string.recurrencia_confirmed,
         ManagementFeedbackKind.Skipped to Res.string.recurrencia_skipped,
+        ManagementFeedbackKind.AlreadyConfirmed to Res.string.recurrente_already_confirmed,
         ManagementFeedbackKind.Restored to Res.string.recurrencia_undone,
         ManagementFeedbackKind.RestoreFailed to Res.string.recurrencia_undo_error,
         ManagementFeedbackKind.RestoreConflict to Res.string.recurrencia_undo_conflict,

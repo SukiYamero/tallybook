@@ -600,6 +600,18 @@ Home total, History, Search, Statistics or CSV export until it becomes a movimie
   does not move it into another month, because its fecha starts at the due date, not today. **Todavía no** closes and leaves
   it pending. **Saltar** skips that occurrence without money. Pagado and Saltar each advance
   `proximaFecha` by one occurrence in one transaction and one stamp, and offer Undo.
+- **Occurrence identity.** Pagado gives the movimiento an ID derived from the occurrence:
+  `occ-` plus the first 32 hex characters of SHA-256 over `recurrencia_id`, `fechaAncla` and the
+  occurrence date. Every device confirming the same occurrence writes the same row, so a merge keeps
+  one movimiento; the anchor keeps a re-dated series from colliding with an earlier confirm. The
+  derivation is fixed across devices, platforms and releases. If that ID already belongs to a live
+  movimiento (another device confirmed first), Pagado writes nothing to it: the first writer's amount
+  and fecha stay, the amount typed here is not applied (nor made the template's), only `proximaFecha`
+  advances, a neutral notice says the date was already confirmed, and there is no Undo (it would
+  delete the other device's entry). If it belongs to a tombstone (deleted on another device, or
+  undone), Pagado revives it with the content confirmed here and offers Undo as usual. Pagado on one
+  device and Saltar on another merge to the Pagado's movimiento. Movimientos confirmed before this
+  rule keep their random IDs.
 - **Undo** of Pagado or Saltar restores `proximaFecha` and the amount and tombstones the created
   movimiento, only while neither the recurrencia nor that movimiento changed since (compared by
   stamp); otherwise nothing is written and the conflict feedback says so.

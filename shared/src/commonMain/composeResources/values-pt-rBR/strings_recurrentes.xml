@@ -42,6 +42,7 @@
     <string name="recurrencia_confirmed">Movimentação registrada</string>
     <string name="recurrencia_skipped">Data pulada</string>
     <string name="recurrencia_undone">Alteração desfeita</string>
+    <string name="recurrente_already_confirmed">Essa data já tinha sido confirmada em outro dispositivo.</string>
     <string name="recurrencia_undo_error">Não conseguimos desfazer. Seus dados continuam salvos; tente de novo.</string>
     <string name="recurrencia_undo_conflict">Não desfizemos porque mudou desde então. A versão atual foi mantida.</string>
     <string name="recurrencia_undoing">Desfazendo</string>
