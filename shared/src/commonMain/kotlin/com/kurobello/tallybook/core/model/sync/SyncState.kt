@@ -41,6 +41,14 @@ data class SyncState(
     val baseSizeAlert: Int,
     val failure: SyncFailure?,
 ) {
+  /**
+   * Whether the dataset has a base Drive holds: the one this device uploaded and verified, or one
+   * it has seen listed (a joined device has one before it uploads anything). [verifiedBaseFileId]
+   * stays the cleanup authority.
+   */
+  val hasBase: Boolean
+    get() = verifiedBaseFileId != null || lastKnownBases.isNotEmpty()
+
   // The subject identifies a person and must not reach logs through the data-class default.
   override fun toString(): String = "SyncState(association=$association, pause=$pause)"
 }

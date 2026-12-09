@@ -5,11 +5,15 @@ import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.sync.AggregateKey
+import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.CanonicalContent
 import com.kurobello.tallybook.core.model.sync.CategoriaRow
 import com.kurobello.tallybook.core.model.sync.DatasetPreferenceRow
+import com.kurobello.tallybook.core.model.sync.Digests
 import com.kurobello.tallybook.core.model.sync.MovimientoRow
+import com.kurobello.tallybook.core.model.sync.StagedFile
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
+import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.model.sync.SyncTables
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,6 +21,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 
 class SyncLocalStoreTest {
@@ -92,7 +97,7 @@ class SyncLocalStoreTest {
   }
 
   @Test
-  fun `captureChanges keeps own keys and drops foreign and SEED keys from the outbox`() =
+  fun `captureChanges keeps every non-SEED key whatever its node and drops SEED and vanished keys`() =
       withLocalStore { fixture ->
         fixture.write(
             movimientoAggregate(
@@ -102,51 +107,85 @@ class SyncLocalStoreTest {
             ),
             movimientoAggregate("mov-foreign", foreignStamp(2)),
             categoriaAggregate("cat-seed", SEED_STAMP, origen = "sistema"),
+            cuentaAggregate("cue-gone", ownStamp(3)),
         )
-        assertEquals(3, fixture.outbox().size)
+        fixture.database.deleteAllRaw(SyncTables.Cuenta)
+        assertEquals(4, fixture.outbox().size)
 
         val capture = checkNotNull(success(fixture.store.captureChanges()))
 
-        val key = AggregateKey("movimiento", "mov-own")
-        assertEquals(listOf(key), capture.aggregates.map { it.key })
-        assertEquals(1, capture.aggregates.single().children.size)
-        assertEquals(mapOf(key to ChangeStamp.parse(ownStamp(1))), capture.outboxKeys)
-        assertEquals(setOf(key), fixture.outbox())
+        val own = AggregateKey("movimiento", "mov-own")
+        val foreign = AggregateKey("movimiento", "mov-foreign")
+        val gone = AggregateKey("cuenta", "cue-gone")
+        assertEquals(listOf(foreign, own), capture.aggregates.map { it.key })
+        assertEquals(1, capture.aggregates.single { it.key == own }.children.size)
+        assertEquals(
+            mapOf(
+                own to ChangeStamp.parse(ownStamp(1)),
+                foreign to ChangeStamp.parse(foreignStamp(2)),
+            ),
+            capture.outboxKeys,
+        )
+        assertEquals(setOf(own, foreign), fixture.outbox())
+        assertTrue(gone !in fixture.outbox())
       }
 
   @Test
-  fun `captureChanges is null once nothing of this node is left and still empties the outbox`() =
+  fun `captureChanges drops keys whose row vanished and SEED writes and then returns null`() =
       withLocalStore { fixture ->
-        fixture.write(movimientoAggregate("mov-foreign", foreignStamp(2)))
+        fixture.write(
+            cuentaAggregate("cue-gone", ownStamp(3)),
+            categoriaAggregate("cat-seed", SEED_STAMP, origen = "sistema"),
+        )
+        fixture.database.deleteAllRaw(SyncTables.Cuenta)
 
         assertNull(success(fixture.store.captureChanges()))
         assertEquals(emptySet(), fixture.outbox())
       }
 
   @Test
-  fun `a key overwritten by a merged foreign row is dropped by the next capture`() =
-      withLocalStore { fixture ->
-        fixture.write(movimientoAggregate("mov-a", ownStamp(1)))
-        fixture.write(movimientoAggregate("mov-a", foreignStamp(5)))
+  fun `captureChanges does not need the node`() = withLocalStore { fixture ->
+    fixture.write(movimientoAggregate("mov-old", foreignStamp(2)))
+    val store =
+        SyncLocalStore(
+            fixture.database,
+            fixture.stateStore,
+            Dispatchers.Unconfined,
+            { DataOutcome.Failure(DataError.InvalidInput("no node")) },
+        )
 
-        assertNull(success(fixture.store.captureChanges()))
-        assertEquals(emptySet(), fixture.outbox())
-      }
+    val capture = checkNotNull(success(store.captureChanges()))
+
+    assertEquals(listOf(AggregateKey("movimiento", "mov-old")), capture.aggregates.map { it.key })
+  }
 
   @Test
-  fun `captureChanges fails when the node cannot be read and leaves the outbox alone`() =
+  fun `rows of an unrelated old node merged in stay in the outbox and publish until acknowledged`() =
       withLocalStore { fixture ->
-        fixture.write(movimientoAggregate("mov-foreign", foreignStamp(2)))
-        val store =
-            SyncLocalStore(
-                fixture.database,
-                fixture.stateStore,
-                Dispatchers.Unconfined,
-                { DataOutcome.Failure(DataError.InvalidInput("no node")) },
+        fixture.stateStore.create("subject-1", AssociationState.Ready)
+        val stamp = ChangeStamp.of(1_700_000_000_000, 0, OLD_NODE)
+        val guest =
+            listOf(
+                movimientoAggregate("mov-guest-1", stamp.value),
+                movimientoAggregate(
+                    "mov-guest-2",
+                    ChangeStamp.of(1_700_000_000_001, 0, OLD_NODE).value,
+                ),
             )
 
-        assertIs<DataOutcome.Failure>(store.captureChanges())
-        assertEquals(1, fixture.outbox().size)
+        success(fixture.store.mergeIn(guest.asSequence()))
+
+        val capture = checkNotNull(success(fixture.store.captureChanges()))
+        assertEquals(guest.map { it.key }, capture.aggregates.map { it.key })
+        assertEquals(guest.map { it.key }.toSet(), fixture.outbox())
+        fixture.stateStore.stage(
+            StagedFile("change-1", SyncFileKind.Change, Digests("sha", "md5", 10)),
+            capture.outboxKeys,
+            plan = null,
+        )
+        fixture.stateStore.acknowledgeStaged(Instant.fromEpochMilliseconds(1_800_000_000_000))
+        assertEquals(emptySet(), fixture.outbox())
+        assertNull(success(fixture.store.captureChanges()))
       }
 
   @Test

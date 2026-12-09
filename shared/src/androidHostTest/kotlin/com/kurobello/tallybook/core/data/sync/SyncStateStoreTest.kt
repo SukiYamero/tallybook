@@ -560,6 +560,89 @@ class SyncStateStoreTest {
     assertEquals(emptySet(), db.outbox())
   }
 
+  @Test
+  fun `hasBase holds for a verified base or a listed base and for neither before the first`() =
+      withSyncDatabase { db ->
+        val store = db.store
+        runBlocking {
+          store.create(owner, AssociationState.Ready)
+          assertFalse(checkNotNull(store.read()).hasBase)
+
+          store.recordListing(listOf("base-a"))
+          assertTrue(checkNotNull(store.read()).hasBase)
+
+          store.recordListing(emptyList())
+          assertFalse(checkNotNull(store.read()).hasBase)
+
+          db.database.syncQueries.updateVerifiedBase("base-b")
+          val verified = checkNotNull(store.read())
+          assertTrue(verified.hasBase)
+          assertEquals(emptyList(), verified.lastKnownBases)
+        }
+      }
+
+  @Test
+  fun `recordApplied and recordBaseManifest are idempotent and need a sync state`() =
+      withSyncDatabase { db ->
+        val store = db.store
+        db.database.transaction {
+          assertFailsWith<IllegalStateException> {
+            with(store) { this@transaction.recordApplied(mapOf("a" to SyncFileKind.Change)) }
+          }
+        }
+        runBlocking { store.create(owner, AssociationState.Ready) }
+
+        repeat(2) {
+          db.database.transaction {
+            with(store) {
+              this@transaction.recordApplied(
+                  mapOf("base-1" to SyncFileKind.Base, "chg-1" to SyncFileKind.Change)
+              )
+              this@transaction.recordBaseManifest("base-1", listOf("chg-1", "chg-2"))
+            }
+          }
+        }
+
+        assertEquals(
+            mapOf("base-1" to SyncFileKind.Base, "chg-1" to SyncFileKind.Change),
+            store.appliedFiles(),
+        )
+        assertEquals(setOf("chg-1", "chg-2"), store.baseManifest("base-1"))
+      }
+
+  @Test
+  fun `quarantineMany records every entry and clearQuarantine lifts only the named ones`() =
+      withSyncDatabase { db ->
+        val store = db.store
+        runBlocking {
+          store.quarantineMany(
+              listOf(
+                  QuarantineEntry("late", QuarantineReason.FutureStamp, 1_900_000_000_000),
+                  QuarantineEntry("bad", QuarantineReason.DecodeFailed),
+                  QuarantineEntry("left-out", QuarantineReason.Declined),
+              )
+          )
+          assertEquals(
+              mapOf(
+                  "late" to QuarantineReason.FutureStamp,
+                  "bad" to QuarantineReason.DecodeFailed,
+                  "left-out" to QuarantineReason.Declined,
+              ),
+              store.readTransaction { quarantined() },
+          )
+
+          store.clearQuarantine(listOf("late", "bad", "unknown"))
+
+          assertEquals(
+              mapOf("left-out" to QuarantineReason.Declined),
+              store.readTransaction { quarantined() },
+          )
+          assertFailsWith<IllegalArgumentException> {
+            store.quarantineMany(listOf(QuarantineEntry("x", QuarantineReason.FutureStamp)))
+          }
+        }
+      }
+
   private fun stamp(counter: Int): ChangeStamp =
       ChangeStamp.parse(SyncRowSamples.stamp(1_800_000_000_000, counter))
 
