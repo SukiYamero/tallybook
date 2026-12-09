@@ -104,8 +104,8 @@ private fun List<InspectedFile>.count(kind: InspectedKind, owner: InspectedOwner
 internal fun wipeLabel(uiState: SyncToolsUiState): String =
     when {
       uiState.running == SyncToolsRun.Wipe -> "Deleting..."
-      uiState.wipeArmed -> "Tap again to delete this dataset's Drive files"
-      else -> "Delete this dataset's Drive files"
+      uiState.wipeArmed -> "Tap again to delete this dataset's Drive files and every erase marker"
+      else -> "Delete this dataset's Drive files and every erase marker"
     }
 
 internal fun wipeResult(wipe: DriveWipe): String =

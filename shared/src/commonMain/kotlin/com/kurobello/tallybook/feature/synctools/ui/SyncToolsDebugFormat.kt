@@ -17,17 +17,19 @@ internal fun poisonDeleteLabel(uiState: SyncToolsUiState): String =
       else -> "Delete poison files (${uiState.poisonFileCount} listed)"
     }
 
-internal fun poisonUploadLabel(kind: PoisonKind, uiState: SyncToolsUiState): String =
+internal fun poisonUploadLabel(kind: PoisonKind?, uiState: SyncToolsUiState): String =
     if (uiState.running == SyncToolsRun.PoisonUpload) "Uploading..." else uploadText(kind)
 
-private fun uploadText(kind: PoisonKind): String =
+private fun uploadText(kind: PoisonKind?): String =
     when (kind) {
+      null -> "Plant an erase marker"
       PoisonKind.FutureStamp -> "Upload a future-stamped file"
       PoisonKind.NewerFormat -> "Upload a newer-format file"
       PoisonKind.UnreadableBase -> "Upload an unreadable base"
+      PoisonKind.CorruptMarker -> "Plant a corrupt erase marker"
     }
 
-internal fun poisonUploadResult(kind: PoisonKind, result: PoisonUpload): String =
+internal fun poisonUploadResult(kind: PoisonKind?, result: PoisonUpload): String =
     when (result) {
       PoisonUpload.Uploaded -> "Last upload: ${uploadText(kind)}, done"
       is PoisonUpload.Failed -> "Last upload failed: ${uploadText(kind)} (${result.outcome})"

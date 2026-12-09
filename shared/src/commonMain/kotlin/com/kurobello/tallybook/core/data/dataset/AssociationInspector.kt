@@ -116,7 +116,7 @@ internal class AssociationInspector(
 
   /** `null` when the listing could not be read. */
   private suspend fun joinTargetOf(owner: Dataset.Google): JoinTarget? =
-      when (val call = driveFor(owner).call { list(it) }) {
+      when (val call = driveFor(owner).listing()) {
         is DriveCall.NoToken -> null
         is DriveCall.Completed ->
             when (val result = call.result) {

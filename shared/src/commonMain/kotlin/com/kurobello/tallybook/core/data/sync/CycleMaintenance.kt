@@ -105,7 +105,7 @@ internal class CycleMaintenance(
 
   /** A failed re-list only skips compaction: the upload already succeeded. */
   private suspend fun relist(): Listing? =
-      when (val step = context.settle(drive.call { list(it) })) {
+      when (val step = context.settle(drive.listing())) {
         is Step.Ok -> step.value
         is Step.Stop -> null
       }

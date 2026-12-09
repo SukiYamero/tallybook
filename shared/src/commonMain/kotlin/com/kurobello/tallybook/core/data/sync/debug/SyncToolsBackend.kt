@@ -6,6 +6,7 @@ import com.kurobello.tallybook.core.data.sync.ListingInspector
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
 import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
+import com.kurobello.tallybook.core.data.sync.hidingErased
 import com.kurobello.tallybook.core.data.sync.toStatus
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.model.sync.toOutcome
@@ -31,6 +32,9 @@ internal interface SyncToolsBackend {
 
   /** Plants one file of [kind] in the open dataset; every device that lists it reacts. */
   suspend fun uploadPoison(kind: PoisonKind): PoisonUpload
+
+  /** Plants a valid erase marker naming [datasetId]; every device that lists it reacts. */
+  suspend fun plantEraseMarker(datasetId: String): PoisonUpload
 
   /** Removes the files [poisonFiles] names: only those the debug uploads planted. */
   suspend fun deletePoisonFiles(): DriveWipe
@@ -69,10 +73,14 @@ internal class GoogleSyncToolsBackend(
     }
   }
 
-  /** A read-only look: it takes a listing and analyzes it without pausing or writing anything. */
+  /**
+   * A read-only look: it takes a listing and analyzes it without pausing or writing anything. The
+   * files shown are the raw listing, markers included; the decision is the one the sync cycle would
+   * reach, over the listing without the datasets a marker names.
+   */
   override suspend fun inspectDrive(): DriveReading {
     if (stateStore.read() == null) return DriveReading.NoSyncState
-    return when (val call = drive.call { list(it) }) {
+    return when (val call = drive.listingRaw()) {
       is DriveCall.NoToken -> DriveReading.Failed(call.error.toStatus().outcomeCode())
       is DriveCall.Completed ->
           when (val result = call.result) {
@@ -88,13 +96,16 @@ internal class GoogleSyncToolsBackend(
 
   override suspend fun uploadPoison(kind: PoisonKind): PoisonUpload = poison.upload(kind)
 
+  override suspend fun plantEraseMarker(datasetId: String): PoisonUpload =
+      poison.plantEraseMarker(datasetId)
+
   override suspend fun deletePoisonFiles(): DriveWipe = poison.delete()
 
   private suspend fun inspect(listing: Listing) =
       inspectListing(
           listing = listing,
           installation = InspectedInstallation(drive.owner.id, readout.node()),
-          decision = inspector.decide(listing),
+          decision = inspector.decide(listing.hidingErased()),
           applied = stateStore.readTransaction { appliedFiles().keys },
           quarantined = stateStore.readTransaction { quarantined() },
       )

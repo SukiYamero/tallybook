@@ -71,7 +71,8 @@ internal data class InspectedFile(
  * [appliedForeign] counts the dataset's files from another installation that this database applied,
  * [absorbedFiles] the other datasets' files it applied that are still listed (the former-dataset
  * cleanup still pending), and [poisonFiles] those "Delete poison files" would remove: only the
- * files the debug uploads planted.
+ * files the debug uploads planted. [datasetIds] are the datasets any listed file names, sorted, so
+ * a debug erase marker can be aimed at one; the screen shows them by suffix only.
  */
 internal data class DriveInspection(
     val files: List<InspectedFile>,
@@ -81,6 +82,7 @@ internal data class DriveInspection(
     val appliedForeign: Int = 0,
     val absorbedFiles: Int = 0,
     val poisonFiles: Int = 0,
+    val datasetIds: List<DatasetId> = emptyList(),
 )
 
 /** What a read of Drive came to: an inspection, or the status code of the call that failed. */
@@ -174,8 +176,18 @@ internal fun inspectListing(
           },
       absorbedFiles = files.count { it.role == InspectedRole.Absorbed },
       poisonFiles = listing.poisonFiles().size,
+      datasetIds = listing.files.mapNotNull { it.namedDataset() }.distinct().sorted(),
   )
 }
+
+private fun SyncFile.namedDataset(): DatasetId? =
+    when (this) {
+      is SyncFile.Recognized -> datasetId
+      is SyncFile.Unreadable -> datasetId
+      is SyncFile.Unrecognized -> datasetId
+      is SyncFile.EraseMarker -> null
+      is SyncFile.UnreadableMarker -> null
+    }
 
 private fun SyncFile.inspectedKind(): InspectedKind =
     when (this) {

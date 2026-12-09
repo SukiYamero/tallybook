@@ -6,7 +6,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.Modifier
 import com.kurobello.tallybook.core.data.sync.debug.PoisonKind
 import com.kurobello.tallybook.core.ui.component.TallybookButton
+import com.kurobello.tallybook.core.ui.component.TallybookChoicePill
 import com.kurobello.tallybook.core.ui.component.TallybookText
+import com.kurobello.tallybook.core.ui.component.TallybookTextField
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsActions
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsUiState
@@ -31,6 +33,7 @@ internal fun LazyListScope.poisonSection(uiState: SyncToolsUiState, actions: Syn
       }
     }
   }
+  markerSection(uiState, actions)
   item(key = "poison-upload-result") {
     uiState.lastPoisonUpload?.let { TallybookText(text = poisonUploadResult(it.kind, it.result)) }
   }
@@ -43,6 +46,39 @@ internal fun LazyListScope.poisonSection(uiState: SyncToolsUiState, actions: Syn
       TallybookText(text = poisonDeleteLabel(uiState))
     }
     uiState.lastPoisonDelete?.let { TallybookText(text = poisonDeleteResult(it)) }
+  }
+}
+
+private fun LazyListScope.markerSection(uiState: SyncToolsUiState, actions: SyncToolsActions) {
+  item(key = "marker-target") {
+    TallybookTextField(
+        value = uiState.markerTarget,
+        onValueChange = actions::onMarkerTargetChange,
+        label = "Dataset ID the marker names",
+        modifier = Modifier.fillMaxWidth(),
+    )
+  }
+  if (uiState.listedDatasetIds.isNotEmpty()) {
+    item(key = "marker-listed") {
+      ChoiceGroup(label = "Or pick a listed dataset") {
+        uiState.listedDatasetIds.forEach { id ->
+          TallybookChoicePill(
+              label = "...${id.value.takeLast(ID_SUFFIX)}",
+              selected = uiState.markerTarget == id.value,
+              onClick = { actions.onMarkerTargetChange(id.value) },
+          )
+        }
+      }
+    }
+  }
+  item(key = "marker-plant") {
+    TallybookButton(
+        onClick = actions::onPlantEraseMarker,
+        enabled = uiState.canRun && uiState.markerTarget.isNotBlank(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+      TallybookText(text = poisonUploadLabel(null, uiState))
+    }
   }
 }
 
@@ -60,6 +96,8 @@ internal fun LazyListScope.accountStoreSection(
     uiState.lastAccountStoreReset?.let { TallybookText(text = accountStoreResetResult(it)) }
   }
 }
+
+private const val ID_SUFFIX = 4
 
 internal const val ACCOUNT_STORE_NOTE =
     "Removes only a retained-datasets document or owed sign-out that cannot be read, so a " +

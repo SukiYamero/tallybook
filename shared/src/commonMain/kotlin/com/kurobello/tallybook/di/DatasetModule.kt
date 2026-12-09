@@ -242,5 +242,5 @@ val datasetModule = module {
 
 // Resolved per call: iOS has no Drive remote and never reaches a Google owner.
 private fun Scope.ownerDrives(): (Dataset.Google) -> OwnerDrive = { owner ->
-  OwnerDrive(owner = owner, tokens = get(), remote = get())
+  OwnerDrive(owner = owner, tokens = get(), remote = get(), telemetry = get())
 }

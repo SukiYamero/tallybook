@@ -97,7 +97,7 @@ internal class CycleApply(
   private suspend fun relist(): Step<Analysis> {
     pause(RELIST_DELAY)
     context.step = SyncStep.LIST
-    return context.settle(drive.call { list(it) }).andThen { inspector.inspect(it) }
+    return context.settle(drive.listing()).andThen { inspector.inspect(it) }
   }
 
   /**

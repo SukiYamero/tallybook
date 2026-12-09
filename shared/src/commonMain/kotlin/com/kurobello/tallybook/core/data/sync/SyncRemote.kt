@@ -20,8 +20,18 @@ data class SyncFileProperties(
     val supersedes: List<String>,
 )
 
-/** [serverTime] is Google's clock at the end of the listing, `null` when no page reported it. */
-data class Listing(val files: List<SyncFile>, val serverTime: Instant?)
+/**
+ * [serverTime] is Google's clock at the end of the listing, `null` when no page reported it.
+ * [erasure] is what [hidingErased] took out of [files]: empty for a raw listing.
+ */
+data class Listing(
+    val files: List<SyncFile>,
+    val serverTime: Instant?,
+    val erasure: ErasureView = ErasureView.Empty,
+) {
+  // File IDs and dataset IDs must not reach logs through the data-class default.
+  override fun toString(): String = "Listing(files=${files.size}, erasure=$erasure)"
+}
 
 /** Typed operations on the sync files of `appDataFolder`: HTTP and Drive only, no sync policy. */
 internal interface SyncRemote {
