@@ -10,21 +10,34 @@ import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
+import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.CompactionThresholds
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestCoroutineScheduler
 
-/** The account every simulated device is linked to; its subject owns the dataset. */
-internal val SIM_ACCOUNT = GoogleAccount("sim-subject", "sim@example.com", "Sim")
+/** The account every single-account simulated device is linked to; its subject owns the dataset. */
+internal val SIM_ACCOUNT_A = GoogleAccount("sim-subject", "sim@example.com", "Sim")
+
+/** The second account of a phone that holds several; only the multi-account tests use it. */
+internal val SIM_ACCOUNT_B = GoogleAccount("sim-subject-b", "sim-b@example.com", "Sim B")
+
+internal val SIM_ACCOUNT = SIM_ACCOUNT_A
 
 /** The node of the first simulated installation, fixed so a seed replays the same stamps. */
 internal const val SIM_NODE = "5151515151515151"
@@ -140,26 +153,100 @@ internal class SimFailures : DataFailureReporter {
   }
 }
 
-internal class SimGoogleClient : GoogleAccessClient {
+/**
+ * The Google accounts of one simulated phone, as the operating system holds them: which account's
+ * credential the app gets now ([current]) and the tokens it issues. It belongs to the device, so a
+ * process restart keeps it, as it keeps the files. A token is `sim-token:<subject>:<n>`: the fake
+ * Drive routes a call to the folder of the subject the token names, and the fake UserInfo answers
+ * it, so an account can only ever reach its own files.
+ *
+ * The phone starts with [SIM_ACCOUNT_A] as the current account, which is what every single-account
+ * simulation relies on; [SimGoogleClient.authorizeDrive] makes the account the person authorizes
+ * the current one and [SimGoogleClient.signOut] clears it.
+ */
+internal class SimAccounts(initial: GoogleAccount? = SIM_ACCOUNT_A) {
+  var current: GoogleAccount? = initial
+    private set
+
   private var issued = 0
 
+  /** Every `signOut` of the platform client so far: recovery's sign-out needs no Drive call. */
+  var signOuts = 0
+    private set
+
+  fun client(): GoogleAccessClient = SimGoogleClient(this)
+
+  internal fun choose(account: GoogleAccount) {
+    current = account
+  }
+
+  internal fun clear() {
+    current = null
+    signOuts++
+  }
+
+  internal fun grantFor(account: GoogleAccount) =
+      DriveAccessGrant("$TOKEN_PREFIX${account.subject}:${++issued}", GoogleScopes.driveAccess)
+
+  /** A UserInfo endpoint that answers the subject the bearer token names. */
+  fun userInfoEngine(testDispatcher: CoroutineDispatcher): MockEngine =
+      MockEngine(
+          MockEngineConfig().apply {
+            dispatcher = testDispatcher
+            addHandler { request ->
+              val subject =
+                  request.headers[HttpHeaders.Authorization]
+                      ?.removePrefix("Bearer ")
+                      ?.let(::subjectOf)
+              if (subject == null) {
+                respond("", HttpStatusCode.Unauthorized)
+              } else {
+                respond(
+                    """{"sub":"$subject"}""",
+                    HttpStatusCode.OK,
+                    headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+              }
+            }
+          }
+      )
+
+  companion object {
+    private const val TOKEN_PREFIX = "sim-token:"
+
+    /** The account a token was issued to; `null` for one that names none (a unit test's own). */
+    fun subjectOf(token: String): String? =
+        token
+            .takeIf { it.startsWith(TOKEN_PREFIX) }
+            ?.removePrefix(TOKEN_PREFIX)
+            ?.substringBeforeLast(':')
+  }
+}
+
+internal class SimGoogleClient(private val accounts: SimAccounts) : GoogleAccessClient {
   override val isAvailable: Boolean = true
 
   override suspend fun signIn(): GoogleAccessResult<GoogleAccount> =
-      GoogleAccessResult.Success(SIM_ACCOUNT)
+      accounts.current?.let { GoogleAccessResult.Success(it) }
+          ?: GoogleAccessResult.Failure(GoogleAccessError.Cancelled)
 
   override suspend fun authorizeDrive(
       account: GoogleAccount
-  ): GoogleAccessResult<DriveAccessGrant> = GoogleAccessResult.Success(grant())
+  ): GoogleAccessResult<DriveAccessGrant> {
+    accounts.choose(account)
+    return GoogleAccessResult.Success(accounts.grantFor(account))
+  }
 
   override suspend fun driveToken(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant> =
-      GoogleAccessResult.Success(grant())
+      accounts.current?.let { GoogleAccessResult.Success(accounts.grantFor(it)) }
+          ?: GoogleAccessResult.Failure(GoogleAccessError.ConsentRequired)
 
   override suspend fun invalidate(grant: DriveAccessGrant) = Unit
 
-  override suspend fun signOut(): GoogleAccessResult<Unit> = GoogleAccessResult.Success(Unit)
-
-  private fun grant() = DriveAccessGrant("sim-token-${++issued}", GoogleScopes.driveAccess)
+  override suspend fun signOut(): GoogleAccessResult<Unit> {
+    accounts.clear()
+    return GoogleAccessResult.Success(Unit)
+  }
 }
 
 /**

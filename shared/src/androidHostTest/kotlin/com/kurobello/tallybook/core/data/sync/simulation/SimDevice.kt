@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepositoryImpl
 import com.kurobello.tallybook.core.data.auth.DriveAccessVerifier
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.auth.OwnerReauthentication
@@ -26,6 +27,8 @@ import com.kurobello.tallybook.core.data.dataset.ErasePreflight
 import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.dataset.GoogleAccountErasure
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
+import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
+import com.kurobello.tallybook.core.data.dataset.RetainedRecord
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
 import com.kurobello.tallybook.core.data.export.LocalArtifacts
@@ -44,24 +47,24 @@ import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
 import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
+import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.sync.ACCESS_CHECK_KIND
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
+import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import com.kurobello.tallybook.core.network.google.GoogleApiTransport
 import com.kurobello.tallybook.core.network.google.createGoogleHttpClient
 import com.kurobello.tallybook.di.DispatcherQualifier
 import com.kurobello.tallybook.di.ScopeQualifier
 import com.kurobello.tallybook.di.appModulesFor
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.MockEngineConfig
-import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.headersOf
 import java.io.File
+import java.io.IOException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -128,6 +131,17 @@ internal class Gate internal constructor(val device: Int, val point: SyncCheckpo
   override fun toString(): String = "gate d$device $point#$nth"
 }
 
+/** How the simulated access verifier treats Drive. */
+internal enum class AccessCheck {
+  Skipped,
+  CreatesAndDeletes,
+
+  /**
+   * The next check cannot confirm its cleanup and answers `CleanupPending`; later ones clean up.
+   */
+  StrandsOnce,
+}
+
 /** One booted app process: its Koin graph, its drivers and its file-backed stores. */
 private class Process(val app: KoinApplication, val drivers: FileDatabaseDriverFactory) {
   val koin
@@ -167,8 +181,21 @@ internal class SimDevice(
     val clock: SimClock,
     val identity: SimIdentity = SimIdentity.of(0),
     val datasetIds: SimDatasetIds = SimDatasetIds(),
+    val accounts: SimAccounts = SimAccounts(),
 ) {
   val tuning = SimTuning()
+
+  /** Failures armed on the device's stores. */
+  val faults = SimStoreFaults()
+
+  /**
+   * What the Drive access check does. The default creates nothing, as every simulation before the
+   * erasure matrix assumed; [AccessCheck.CreatesAndDeletes] makes the verifier of linking and of
+   * the reauthentication leave and clean up its temporary `access-check` file in the account's own
+   * folder, and [AccessCheck.StrandsOnce] leaves it behind once, unconfirmed.
+   */
+  var accessCheck = AccessCheck.Skipped
+  private var accessChecks = 0
   val network = SimNetwork()
   val failures = SimFailures()
   val telemetry = RecordingSyncTelemetry()
@@ -270,6 +297,17 @@ internal class SimDevice(
     }
   }
 
+  private var failPlan: SyncCheckpoint? = null
+
+  /**
+   * The next time the device reaches [point] the work there fails with an ordinary error, once: a
+   * failure the code handles, as opposed to the process death of a [KillPlan].
+   */
+  fun failAt(point: SyncCheckpoint) {
+    failPlan = point
+    log.add("arm failure at $point")
+  }
+
   private val checkpoints = SyncCheckpoints { point ->
     holdAtGates(point)
     val plan = killPlan
@@ -278,18 +316,40 @@ internal class SimDevice(
       checkpointCounts[point] = seen
       if (seen == plan.nth) {
         killPlan = null
-        killed = true
         kills += point
-        log.add("KILL at $plan")
-        snapshot = snapshotFiles()
-        process?.drivers?.die()
-        (koin.get<ActiveDatasetController>().active.value as? ActiveDataset.Open)
-            ?.session
-            ?.jobs
-            ?.cancel()
-        throw CancellationException("simulated process death at $plan")
+        dieNow("$plan")
       }
     }
+    if (failPlan == point) {
+      failPlan = null
+      log.add("FAIL at $point")
+      throw IOException("injected failure at $point")
+    }
+  }
+
+  /**
+   * The process dies at this instant: the files are copied as they are, the databases stop
+   * answering and the open session's jobs are cancelled. The exception unwinds the work that was
+   * running, the way a death leaves none of it to finish.
+   */
+  private fun dieNow(where: String): Nothing {
+    killed = true
+    log.add("KILL at $where")
+    snapshot = snapshotFiles()
+    process?.drivers?.die()
+    (koin.get<ActiveDatasetController>().active.value as? ActiveDataset.Open)
+        ?.session
+        ?.jobs
+        ?.cancel()
+    throw CancellationException("simulated process death at $where")
+  }
+
+  /**
+   * The process dies right before the [nth] call of [op] to Drive takes effect, counted from now,
+   * as if the phone lost power with the request not yet sent.
+   */
+  fun killBeforeDriveCall(op: DriveOp, nth: Int) {
+    view.onCall(op, nth) { dieNow("Drive $op #$nth") }
   }
 
   /** Boots a process over the files and waits until startup selection has opened a dataset. */
@@ -412,9 +472,21 @@ internal class SimDevice(
     view.down = !available
   }
 
-  suspend fun linkAccount() {
-    val result = koin.get<AccountLinkRepository>().connectDrive(SIM_ACCOUNT)
+  /** The Google account the phone's credential state holds now. */
+  val currentAccount: GoogleAccount?
+    get() = accounts.current
+
+  suspend fun linkAccount(account: GoogleAccount = SIM_ACCOUNT) {
+    val result = koin.get<AccountLinkRepository>().connectDrive(account)
     check(result is GoogleAccessResult.Success) { "connectDrive failed: $result" }
+    log.add("linked ${account.email}")
+    settle()
+  }
+
+  /** Signs out as the person does: the link is cleared and the welcome screen shows. */
+  suspend fun signOut() {
+    koin.get<DatasetTransitions>().signOut().join()
+    log.add("signOut")
     settle()
   }
 
@@ -426,10 +498,14 @@ internal class SimDevice(
 
   /**
    * The Google erasure as the person runs it: the preflight, then (when [reauthenticated]) the
-   * owner's fresh authentication, then the erasure itself. `null` when a planned kill ended the
-   * process in the middle of it; the device has restarted by then, as after any kill.
+   * owner's fresh authentication, then the erasure itself. [afterReauthentication] runs between the
+   * two, for arming what must count only the erasure's own Drive calls. `null` when a planned kill
+   * ended the process in the middle of it; the device has restarted by then, as after any kill.
    */
-  suspend fun erase(reauthenticated: Boolean = true): ErasureOutcome? {
+  suspend fun erase(
+      reauthenticated: Boolean = true,
+      afterReauthentication: () -> Unit = {},
+  ): ErasureOutcome? {
     val erasure = koin.get<GoogleAccountErasure>()
     val preflight = erasure.preflight()
     check(preflight is ErasePreflight.Ready) { "The erasure was not offered: $preflight" }
@@ -437,6 +513,7 @@ internal class SimDevice(
       val confirmed = OwnerReauthentication(koin.get(), koin.get()).confirm(preflight.owner)
       check(confirmed is GoogleAccessResult.Success) { "The reauthentication failed: $confirmed" }
     }
+    afterReauthentication()
     val outcome =
         try {
           erasure.erase().await()
@@ -449,13 +526,15 @@ internal class SimDevice(
     return outcome
   }
 
-  /** The dataset the device's retained record names, `null` while it has none. */
-  suspend fun retainedDataset(): Dataset.Google? =
+  /** The retained record of [account], `null` while the phone holds none for it. */
+  suspend fun retainedRecord(account: GoogleAccount = SIM_ACCOUNT): RetainedRecord? =
       (koin.get<RetainedDatasetRepository>().state.first() as? DataOutcome.Success)
           ?.data
-          ?.records
-          ?.singleOrNull()
-          ?.dataset
+          ?.recordOf(account.subject)
+
+  /** The dataset the retained record of [account] names, `null` while it has none. */
+  suspend fun retainedDataset(account: GoogleAccount = SIM_ACCOUNT): Dataset.Google? =
+      retainedRecord(account)?.dataset
 
   /** What linking offers, asked as the app does; the placeholder owner uses up no dataset ID. */
   suspend fun inspect(): AssociationInspection = datasetIds.forInspection {
@@ -466,8 +545,8 @@ internal class SimDevice(
    * Links the account and moves the guest data into a new Google dataset (or creates one from the
    * seeds), then opens it and comes to the foreground, as onboarding does.
    */
-  suspend fun associate(moves: Boolean) {
-    linkAccount()
+  suspend fun associate(moves: Boolean, account: GoogleAccount = SIM_ACCOUNT) {
+    linkAccount(account)
     val association = association()
     val result = if (moves) association.move().await() else association.createFromSeeds().await()
     check(result != null) { "The association failed" }
@@ -536,9 +615,31 @@ internal class SimDevice(
     single<VoiceDictation> { UnavailableVoiceDictation }
     single { CategorySeedProvider { "Category" } }
     single { CuentaSeedProvider(get()) { "Cash" } }
-    single<GoogleAccessClient> { SimGoogleClient() }
-    single<DriveAccessVerifier> { DriveAccessVerifier { _, _ -> GoogleAccessResult.Success(Unit) } }
-    single { GoogleApiTransport(createGoogleHttpClient(subjectEngine())) }
+    single<GoogleAccessClient> { accounts.client() }
+    single<DriveAccessVerifier> {
+      DriveAccessVerifier { account, grant -> verifyAccess(account, grant) }
+    }
+    single { GoogleApiTransport(createGoogleHttpClient(accounts.userInfoEngine(dispatcher))) }
+    single<AccountLinkRepository> {
+      FaultyAccountLinks(
+          AccountLinkRepositoryImpl(
+              deviceDataStore = get(named(PreferencesFile.DEVICE)),
+              client = get(),
+              verifier = get(),
+              failures = get(),
+          ),
+          faults,
+      )
+    }
+    single<RetainedDatasetRepository> {
+      FaultyRetainedStore(
+          RetainedDatasetRepositoryImpl(
+              deviceDataStore = get(named(PreferencesFile.DEVICE)),
+              failures = get(),
+          ),
+          faults,
+      )
+    }
     single<SyncRemote> { view }
     single<NetworkMonitor> { network }
     single<kotlin.time.Clock> { clock }
@@ -569,19 +670,32 @@ internal class SimDevice(
     }
   }
 
-  private fun subjectEngine(): MockEngine =
-      MockEngine(
-          MockEngineConfig().apply {
-            dispatcher = this@SimDevice.dispatcher
-            addHandler {
-              respond(
-                  """{"sub":"${SIM_ACCOUNT.subject}"}""",
-                  HttpStatusCode.OK,
-                  headersOf(HttpHeaders.ContentType, "application/json"),
-              )
-            }
-          }
-      )
+  /**
+   * The production verifier writes a temporary file to the account's `appDataFolder` and deletes
+   * it; this one does the same through the fake Drive when [accessCheck] asks for it, so the
+   * erasure's oracles meet a real `access-check` file that is not a sync file.
+   */
+  private suspend fun verifyAccess(
+      account: GoogleAccount,
+      grant: DriveAccessGrant,
+  ): GoogleAccessResult<Unit> {
+    if (accessCheck == AccessCheck.Skipped) return GoogleAccessResult.Success(Unit)
+    val id = "check-${++accessChecks}"
+    val folder = drive.account(account.subject)
+    val raw = mapOf("tallybookKind" to ACCESS_CHECK_KIND)
+    if (view.createRaw(id, raw, byteArrayOf(1), folder) !is GoogleApiResult.Success) {
+      return GoogleAccessResult.Failure(GoogleAccessError.Network)
+    }
+    if (accessCheck == AccessCheck.StrandsOnce) {
+      accessCheck = AccessCheck.CreatesAndDeletes
+      return GoogleAccessResult.Failure(GoogleAccessError.CleanupPending)
+    }
+    return if (view.delete(grant, id) is GoogleApiResult.Success) {
+      GoogleAccessResult.Success(Unit)
+    } else {
+      GoogleAccessResult.Failure(GoogleAccessError.CleanupPending)
+    }
+  }
 
   private companion object {
     const val MAX_SETTLE_ROUNDS = 5_000
