@@ -16,7 +16,7 @@ import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
-import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsViewModel
@@ -40,8 +40,6 @@ import kotlinx.coroutines.withTimeout
 import org.koin.core.KoinApplication
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
-
-private const val ERASURE_STEPS = 7
 
 class SyncToolsBindingsTest {
 
@@ -137,9 +135,9 @@ class SyncToolsBindingsTest {
         assertSame(SyncCheckpoints.None, checkpoints)
 
         // Without controls nothing can arm a hold, and the production checkpoints return at once.
-        (1..ERASURE_STEPS).forEach { step ->
+        ErasureSteps.All.forEach { step ->
           runBlocking {
-            withTimeout(1.seconds) { checkpoints.reached(SyncCheckpoint.ErasureStep(step)) }
+            withTimeout(1.seconds) { checkpoints.reached(ErasureSteps.checkpoint(step)) }
           }
         }
 

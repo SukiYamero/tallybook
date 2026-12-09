@@ -10,15 +10,19 @@ import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.headersOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 private const val SHA = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -79,6 +83,8 @@ internal class ProductionDrive(private val pageSize: Int = 1000) {
     val id = path.removePrefix("/drive/v3/files/").takeIf { path.startsWith("/drive/v3/files/") }
     return when {
       path == "/oauth2/v3/userinfo" -> json("""{"sub":"${ERASE_OWNER.subject}"}""")
+      path == "/upload/drive/v3/files" -> upload(request)
+      id == "generateIds" -> json("""{"space":"appDataFolder","ids":["generated-1"]}""")
       id == null && request.method == HttpMethod.Get -> listPage(request)
       id != null && request.method == HttpMethod.Delete -> delete(id)
       id != null -> metadata(id)
@@ -98,6 +104,21 @@ internal class ProductionDrive(private val pageSize: Int = 1000) {
             }
             .toString()
     )
+  }
+
+  /** A multipart create: the metadata part names the ID and the `appProperties` it stores. */
+  private fun MockRequestHandleScope.upload(request: HttpRequestData): HttpResponseData {
+    val text = (request.body as ByteArrayContent).bytes().decodeToString()
+    val metadata =
+        Json.parseToJsonElement(text.substringAfter("\r\n\r\n").substringBefore("\r\n--"))
+    val id = metadata.jsonObject.getValue("id").jsonPrimitive.content
+    if (id in files) return respond("{}", HttpStatusCode.Conflict)
+    val properties =
+        metadata.jsonObject.getValue("appProperties").jsonObject.mapValues {
+          it.value.jsonPrimitive.content
+        }
+    files[id] = properties
+    return json(describe(id, properties).toString())
   }
 
   private fun MockRequestHandleScope.delete(id: String): HttpResponseData {
@@ -138,10 +159,33 @@ class DriveErasureProductionTest {
 
     val result = rig.erase()
 
-    assertEquals(DriveErasureResult.Erased(deleted = 12), result)
-    assertEquals(setOf(MONETA_ID), drive.files.keys)
+    assertEquals(DriveErasureResult.Erased(deleted = 12, markers = 1), result)
+    assertEquals(setOf(MONETA_ID, MARKER_ID), drive.files.keys)
     assertEquals(12, drive.deletes)
     assertTrue(drive.requests.none { it.endsWith("/$MONETA_ID") }, drive.requests.toString())
+  }
+
+  @Test
+  fun `the marker goes up through the production remote naming the plan and stays`() = runTest {
+    val drive = ProductionDrive()
+    drive.addChange("c1", "dataset-a")
+    val rig = ErasureRig(drive.remote())
+
+    rig.erase()
+
+    assertEquals(
+        mapOf(
+            "tallybookKind" to "erase-marker",
+            "format" to "tallybook.sync",
+            "formatVersion" to "1",
+            "erasedAt" to "1796720400000",
+            "idCount" to "2",
+            "i0" to "dataset-a,dataset-b",
+            "device" to "Pixel 8",
+        ),
+        drive.files.getValue(MARKER_ID),
+    )
+    assertEquals(0, drive.requests.count { it == "DELETE /drive/v3/files/$MARKER_ID" })
   }
 
   @Test
@@ -152,8 +196,8 @@ class DriveErasureProductionTest {
 
     val result = ErasureRig(drive.remote()).erase()
 
-    assertEquals(DriveErasureResult.Erased(deleted = 5), result)
-    assertEquals(setOf(MONETA_ID), drive.files.keys)
+    assertEquals(DriveErasureResult.Erased(deleted = 5, markers = 1), result)
+    assertEquals(setOf(MONETA_ID, MARKER_ID), drive.files.keys)
     assertTrue(drive.requests.count { it == "GET /drive/v3/files" } >= 3 + 1 + 1)
   }
 
@@ -178,7 +222,10 @@ class DriveErasureProductionTest {
 
     val result = ErasureRig(drive.remote()).erase()
 
-    assertEquals(DriveErasureResult.Incomplete(DriveErasureReason.PermissionDenied, 5, 0), result)
-    assertEquals(emptyMap(), drive.files)
+    assertEquals(
+        DriveErasureResult.Incomplete(DriveErasureReason.PermissionDenied, 5, 0, markers = 1),
+        result,
+    )
+    assertEquals(setOf(MARKER_ID), drive.files.keys)
   }
 }

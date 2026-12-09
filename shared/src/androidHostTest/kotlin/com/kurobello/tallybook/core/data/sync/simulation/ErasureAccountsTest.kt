@@ -10,6 +10,8 @@ import com.kurobello.tallybook.core.data.dataset.GuestEraser
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedRecord
 import com.kurobello.tallybook.core.data.sync.DriveErasureReason
+import com.kurobello.tallybook.core.data.sync.dataFileIds
+import com.kurobello.tallybook.core.data.sync.isMarker
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
@@ -122,8 +124,8 @@ class ErasureAccountsTest {
         assertEquals(bDrive, driveB.files.mapValues { it.value.toList() })
         assertEquals(bAudit, driveB.audit.size)
         assertEquals(bCalls, driveB.calls.size)
-        assertTrue(driveA.files.isEmpty())
-        assertTrue(driveA.createdSince(aAudit).isEmpty())
+        assertTrue(driveA.dataFileIds.isEmpty())
+        assertTrue(driveA.createdSince(aAudit).all { it.isMarker })
         cast.aDatasets.forEach { assertFalse(files.exists(it), "$it is left") }
         assertFalse(files.exists(cast.aOrphan), "A's proven orphan is left")
         assertTrue(files.copiesOf(a.subject).isEmpty())
@@ -138,7 +140,11 @@ class ErasureAccountsTest {
         d.insertMovimiento(6_000L, 6)
         backUpUntilIdle()
         assertTrue(driveB.syncFilesCreatedSince(bAudit).isNotEmpty(), "B could not back up")
-        assertEquals(aAudit + driveA.audit.count { it is DriveEvent.Deleted }, driveA.audit.size)
+        assertEquals(
+            aAudit + driveA.audit.count { it is DriveEvent.Deleted } + 1,
+            driveA.audit.size,
+            "the deletes and the one erase marker",
+        )
         checkNoFailures()
       }
 
@@ -160,7 +166,7 @@ class ErasureAccountsTest {
 
           assertEquals(ErasureOutcome.Erased, d.erase(), "$claim")
 
-          assertTrue(driveA.files.isEmpty(), "$claim")
+          assertTrue(driveA.dataFileIds.isEmpty(), "$claim")
           cast.aDatasets.forEach { assertFalse(files.exists(it), "$claim: $it is left") }
           assertFalse(files.exists(cast.aOrphan), "$claim: A's proven orphan is left")
           assertTrue(files.copiesOf(a.subject).isEmpty(), "$claim: a protected copy is left")
@@ -262,7 +268,7 @@ class ErasureAccountsTest {
       }
 
   private suspend fun SimPhone.assertErasedExceptGuest(record: RetainedRecord) {
-    assertTrue(driveA.files.isEmpty(), "left on Drive: ${driveA.files.keys}")
+    assertTrue(driveA.dataFileIds.isEmpty(), "left on Drive: ${driveA.dataFileIds}")
     assertFalse(files.exists(record.dataset))
     assertTrue(files.copiesOf(a.subject).isEmpty())
     assertNull(records().recordOf(a.subject))

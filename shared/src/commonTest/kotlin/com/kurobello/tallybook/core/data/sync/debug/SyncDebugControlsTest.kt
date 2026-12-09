@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.sync.debug
 
 import com.kurobello.tallybook.core.model.sync.CompactionThresholds
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCountKey
@@ -170,14 +171,16 @@ internal class SyncDebugControlsTest {
   }
 
   @Test
-  fun everyErasureStepFromOneToSevenCanBeDelayedUnderItsOwnKey() {
+  fun everyErasureStepFromOneToNineCanBeDelayedUnderItsOwnKey() {
     assertEquals(
-        (1..7).map(SyncCheckpoint::ErasureStep),
+        ErasureSteps.All.map(ErasureSteps::checkpoint),
         DelayableCheckpoints.filterIsInstance<SyncCheckpoint.ErasureStep>(),
     )
     assertEquals(
-        listOf("erasure_step_1", "erasure_step_7"),
-        listOf(1, 7).map { SyncCheckpoint.ErasureStep(it).label() },
+        listOf("erasure_step_1", "erasure_step_9"),
+        listOf(ErasureSteps.Persisted, ErasureSteps.SignedOut).map {
+          ErasureSteps.checkpoint(it).label()
+        },
     )
   }
 

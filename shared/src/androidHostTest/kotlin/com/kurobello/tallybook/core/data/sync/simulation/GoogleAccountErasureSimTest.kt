@@ -12,11 +12,12 @@ import com.kurobello.tallybook.core.data.dataset.LocalDataBed
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.StartupSelection
 import com.kurobello.tallybook.core.data.dataset.TransitionState
+import com.kurobello.tallybook.core.data.sync.dataFileIds
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
-import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.di.ScopeQualifier
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -52,7 +53,7 @@ class GoogleAccountErasureSimTest {
 
         assertEquals(ErasureOutcome.Erased, outcome)
         assertEquals(false, openAtFirstDelete, "the owner's session was still open at the delete")
-        assertTrue(drive.files.isEmpty(), "Tallybook files are left: ${drive.files.keys}")
+        assertTrue(drive.dataFileIds.isEmpty(), "Tallybook files are left: ${drive.dataFileIds}")
         assertTrue(syncFilesSince(fromSeq).isEmpty(), "a sync file was created")
         assertFalse(bed.exists(owner))
         assertTrue(bed.copiesOf(SIM_ACCOUNT.subject).isEmpty())
@@ -68,7 +69,7 @@ class GoogleAccountErasureSimTest {
         val a = devices.first()
         a.insertMovimiento(7_000L, 6)
         val fromSeq = drive.audit.size
-        val held = a.suspendAt(SyncCheckpoint.ErasureStep(1), 1)
+        val held = a.suspendAt(ErasureSteps.checkpoint(ErasureSteps.Persisted), 1)
         val outcomes = mutableListOf<ErasureOutcome?>()
         val run = launch(a) { outcomes += erase() }
 
@@ -87,18 +88,18 @@ class GoogleAccountErasureSimTest {
 
         assertEquals(listOf<ErasureOutcome?>(ErasureOutcome.Erased), outcomes)
         assertTrue(syncFilesSince(fromSeq).isEmpty(), "a sync file was created")
-        assertTrue(drive.files.isEmpty())
+        assertTrue(drive.dataFileIds.isEmpty())
         checkNoFailures()
       }
 
   @Test
   fun `a kill after the local half restarts on the welcome screen over an empty guest`() =
-      listOf(6, 7).forEach { step ->
+      listOf(ErasureSteps.RecordCleared, ErasureSteps.SignedOut).forEach { step ->
         runWorld(2) {
           associateFirst(Association.Move, guestMovimientos = 2)
           val a = devices.first()
           val fromSeq = drive.audit.size
-          val point = SyncCheckpoint.ErasureStep(step)
+          val point = ErasureSteps.checkpoint(step)
           val held = a.suspendAt(point, 1)
           a.arm(KillPlan(point, 1))
           val outcomes = mutableListOf<ErasureOutcome?>()
@@ -148,7 +149,5 @@ class GoogleAccountErasureSimTest {
   }
 
   private fun SimWorld.syncFilesSince(seq: Int) =
-      drive.audit.drop(seq).filterIsInstance<DriveEvent.Created>().filter {
-        it.properties.kind == SyncFileKind.Base || it.properties.kind == SyncFileKind.Change
-      }
+      drive.audit.drop(seq).filterIsInstance<DriveEvent.Created>().filter { it.isSyncFile }
 }

@@ -17,9 +17,18 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 internal val ERASE_OWNER =
     Dataset.Google(checkNotNull(DatasetId.parse("dataset-1")), TEST_GOOGLE_ACCOUNT.subject)
+
+internal val DATASET_A = checkNotNull(DatasetId.parse("dataset-a"))
+internal val DATASET_B = checkNotNull(DatasetId.parse("dataset-b"))
+internal const val MARKER_ID = "marker-1"
+
+/** The two datasets the erasure tests seed, and the pre-generated ID of their marker. */
+internal val ERASE_PLAN = ErasePlan(setOf(DATASET_A, DATASET_B), MARKER_ID)
+internal val ERASE_STAMP = EraseStamp("Pixel 8", Instant.parse("2026-12-08T09:00:00Z"))
 
 /** A [DriveErasure] over [remote] with its checkpoints, progress, telemetry and gaps recorded. */
 internal class ErasureRig(remote: SyncRemote, userInfoSubject: String = ERASE_OWNER.subject) {
@@ -52,9 +61,11 @@ internal class ErasureRig(remote: SyncRemote, userInfoSubject: String = ERASE_OW
           GoogleApiTransport(userInfo),
       )
 
+  val ownerDrive = OwnerDrive(ERASE_OWNER, tokens, remote, pause = {})
+
   val erasure =
       DriveErasure(
-          drive = OwnerDrive(ERASE_OWNER, tokens, remote, pause = {}),
+          drive = ownerDrive,
           telemetry = telemetry,
           checkpoints =
               SyncCheckpoints {
@@ -68,8 +79,11 @@ internal class ErasureRig(remote: SyncRemote, userInfoSubject: String = ERASE_OW
           },
       )
 
-  suspend fun erase(extraIds: Set<String> = emptySet()): DriveErasureResult =
-      erasure.erase(extraIds) { progress += it }
+  suspend fun erase(
+      extraIds: Set<String> = emptySet(),
+      plan: ErasePlan = ERASE_PLAN,
+      stamp: EraseStamp = ERASE_STAMP,
+  ): DriveErasureResult = erasure.erase(plan, extraIds, stamp) { progress += it }
 
   companion object {
     val GAP = 5.seconds

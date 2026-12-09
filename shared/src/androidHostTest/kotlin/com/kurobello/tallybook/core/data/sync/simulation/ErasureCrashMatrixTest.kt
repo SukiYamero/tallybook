@@ -3,7 +3,9 @@ package com.kurobello.tallybook.core.data.sync.simulation
 import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.dataset.GuestClaim
 import com.kurobello.tallybook.core.data.dataset.StartupSelection
+import com.kurobello.tallybook.core.data.sync.dataFileIds
 import com.kurobello.tallybook.core.model.auth.AccountLink
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,7 +25,7 @@ class ErasureCrashMatrixTest {
 
   @Test
   fun `a kill at each step before the local clear leaves the erasure pending and it finishes`() =
-      (1..LAST_PENDING_STEP).forEach { step ->
+      PENDING_STEPS.forEach { step ->
         runPhone(seed = step.toLong()) { killAndResume(ErasureKill.AtStep(step)) }
       }
 
@@ -59,7 +61,7 @@ class ErasureCrashMatrixTest {
     assertNull(killed, "$kill: the erasure was not interrupted")
     assertEquals(2, d.boots, "$kill: the process did not restart exactly once")
     d.assertErasePending(record)
-    val guestCopyGone = kill is ErasureKill.AtStep && kill.step >= FIRST_STEP_AFTER_GUEST_COPY
+    val guestCopyGone = kill is ErasureKill.AtStep && kill.step >= ErasureSteps.LocalFiles
     assertEquals(
         if (guestCopyGone) emptySet() else guestRows,
         d.openGuestMovimientos(),
@@ -87,13 +89,13 @@ class ErasureCrashMatrixTest {
 
   @Test
   fun `a kill in the last window restarts on the welcome screen and nothing more happens`() =
-      listOf(AFTER_LOCAL_CLEAR, AFTER_SIGN_OUT).forEach { step ->
+      listOf(ErasureSteps.RecordCleared, ErasureSteps.SignedOut).forEach { step ->
         runPhone(seed = 200L + step) { killInLastWindow(step, signOutFailsOnce = false) }
       }
 
   @Test
   fun `a restart whose sign-out fails keeps the flag and the next start finishes it`() =
-      runPhone(seed = 300) { killInLastWindow(AFTER_LOCAL_CLEAR, signOutFailsOnce = true) }
+      runPhone(seed = 300) { killInLastWindow(ErasureSteps.RecordCleared, signOutFailsOnce = true) }
 
   private suspend fun SimPhone.killInLastWindow(step: Int, signOutFailsOnce: Boolean) {
     openAccountWithClaimedGuest(a)
@@ -103,7 +105,7 @@ class ErasureCrashMatrixTest {
     val record = checkNotNull(d.retainedRecord(a))
     val auditBefore = driveA.audit.size
     val kill = ErasureKill.AtStep(step)
-    // Step 6 dies before the erasure's own sign-out, so the one that fails is recovery's.
+    // RecordCleared dies before the erasure's own sign-out, so the one that fails is recovery's.
     if (signOutFailsOnce) d.faults.failSignOuts = 1
 
     assertNull(d.erase(afterReauthentication = { kill.arm(d) }), "$kill")
@@ -153,7 +155,7 @@ class ErasureCrashMatrixTest {
             "a phone still linked to the erased account must be offered nothing",
         )
         assertFalse(d.isGoogleOpen)
-        assertTrue(driveA.files.isEmpty())
+        assertTrue(driveA.dataFileIds.isEmpty())
 
         d.restart()
         d.advance(10.minutes)
@@ -177,10 +179,12 @@ class ErasureCrashMatrixTest {
         val record = checkNotNull(d.retainedRecord(a))
         val auditBefore = driveA.audit.size
 
-        assertNull(d.erase(afterReauthentication = { ErasureKill.AtStep(AFTER_FILES).arm(d) }))
+        assertNull(
+            d.erase(afterReauthentication = { ErasureKill.AtStep(ErasureSteps.LocalFiles).arm(d) })
+        )
 
         assertFalse(files.exists(record.dataset), "the file was not gone at the kill")
-        assertTrue(driveA.files.isEmpty())
+        assertTrue(driveA.dataFileIds.isEmpty())
         d.assertErasePending(record)
         assertTrue(records().recordOf(a.subject)?.googleErasePending == true)
         assertTrue(files.idsOnDisk().none { it == record.dataset.id }, "an empty dataset appeared")
@@ -197,12 +201,16 @@ class ErasureCrashMatrixTest {
 
     /** The real base plus the two files seeded beside it. */
     const val SEEDED_FILES = 3
-    const val LAST_PENDING_STEP = 5
 
-    /** `ErasureStep(5)` is reached once the guest copy's file is deleted. */
-    const val FIRST_STEP_AFTER_GUEST_COPY = 5
-    const val AFTER_FILES = 5
-    const val AFTER_LOCAL_CLEAR = 6
-    const val AFTER_SIGN_OUT = 7
+    /** The steps before the local clear that the flow reaches; the guest copy has its own task. */
+    val PENDING_STEPS =
+        listOf(
+            ErasureSteps.Persisted,
+            ErasureSteps.SessionClosed,
+            ErasureSteps.DriveMarker,
+            ErasureSteps.FirstDelete,
+            ErasureSteps.DriveClean,
+            ErasureSteps.LocalFiles,
+        )
   }
 }

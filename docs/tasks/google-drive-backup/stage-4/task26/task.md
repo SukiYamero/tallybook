@@ -64,6 +64,14 @@ comes from string resources in four locales.
 - **No waiting strip.** The offline-wait completion is silent (see task25). This task draws nothing for it.
 - Profile's "Actualizando tus datos." status (task22) is approved.
 
+## Approved addition (removals)
+
+Remove the superseded Google-erase UI completely: the explain sheet, the completion sheet and the pending sheet, their
+previews and tests, and every one of their strings in all four locales. That covers the `erasure_explain_*` keys, the
+`erasure_done_*` completion keys and the `erasure_pending_*` keys. Also remove the facts strings task32 left unused:
+`erasure_explain_protected`, `erasure_explain_guest_copy*` and `erasure_final_guest_data`. Nothing that only served
+these may survive.
+
 ## Checks
 
 detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. Device (Xiaomi, Google consent by hand; the user toggles airplane mode): exit steps 2, 3 and 4.

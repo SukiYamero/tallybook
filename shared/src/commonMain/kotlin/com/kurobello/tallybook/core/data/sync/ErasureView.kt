@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.sync
 
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.ACCESS_CHECK_KIND
+import com.kurobello.tallybook.core.model.sync.ERASE_MARKER_KIND
 import com.kurobello.tallybook.core.model.sync.SyncFile
 
 /**
@@ -57,7 +58,7 @@ fun Listing.hidingErased(): Listing {
 }
 
 /** The dataset a file names, even when the file itself cannot be read. */
-private fun SyncFile.namedDataset(): DatasetId? =
+internal fun SyncFile.namedDataset(): DatasetId? =
     when (this) {
       is SyncFile.Recognized -> datasetId
       is SyncFile.Unreadable -> datasetId
@@ -65,3 +66,9 @@ private fun SyncFile.namedDataset(): DatasetId? =
       is SyncFile.EraseMarker,
       is SyncFile.UnreadableMarker -> null
     }
+
+/** Any erase marker, readable or not, of any format version: nothing ever deletes one. */
+internal fun SyncFile.isEraseMarkerFile(): Boolean =
+    this is SyncFile.EraseMarker ||
+        this is SyncFile.UnreadableMarker ||
+        (this is SyncFile.Unrecognized && kindValue == ERASE_MARKER_KIND)
