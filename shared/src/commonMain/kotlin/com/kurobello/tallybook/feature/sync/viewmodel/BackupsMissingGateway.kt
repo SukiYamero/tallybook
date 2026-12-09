@@ -7,7 +7,6 @@ import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.GoogleDataErasure
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.data.sync.SyncCoordinator
-import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -51,6 +50,6 @@ internal class SessionBackupsMissingGateway(
   override fun erase(): Deferred<Unit?> = erasure.erase()
 }
 
-// Only a Google session has a coordinator; a scope that closed meanwhile has none either.
+// Only a linked Google session has a coordinator; a scope that closed meanwhile has none either.
 private fun DatasetSession.coordinator(): SyncCoordinator? =
-    if (dataset is Dataset.Google) scope.getOrNull<SyncCoordinator>() else null
+    if (syncsToDrive) scope.getOrNull<SyncCoordinator>() else null

@@ -8,6 +8,7 @@ import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.fold
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
@@ -131,7 +132,7 @@ internal constructor(
           storage.withDatabase(owner) { it.state.create(owner.subject, AssociationState.Ready) }
           retained.retain(owner, guestPendingErase = false).orThrow()
           retainedOwner = true
-          datasets.openOrThrow(owner)
+          datasets.openOrThrow(owner, DatasetAccess.Linked)
         }
       }
 
@@ -210,7 +211,7 @@ internal constructor(
     retained.retain(owner, guestPendingErase = true).orThrow()
     retainedOwner = true
     checkpoints.reached(RETAINED)
-    datasets.openOrThrow(owner)
+    datasets.openOrThrow(owner, DatasetAccess.Linked)
     checkpoints.reached(OPENED)
   }
 
@@ -228,7 +229,7 @@ internal constructor(
       if (record.dataset.subject != account.subject) throw DataError.RetainedDatasetConflict()
       // Opening a file that is gone would create a new, empty dataset under the retained ID.
       if (!storage.exists(record.dataset)) throw DataError.RetainedDatasetFileMissing()
-      datasets.openOrThrow(record.dataset)
+      datasets.openOrThrow(record.dataset, DatasetAccess.Linked)
     }
     return record != null
   }
@@ -240,6 +241,9 @@ internal constructor(
   }
 }
 
-internal suspend fun ActiveDatasetController.openOrThrow(dataset: Dataset.Google) {
-  open(dataset).fold(onSuccess = {}, onFailure = { throw OpenFailure(dataset, it) })
+internal suspend fun ActiveDatasetController.openOrThrow(
+    dataset: Dataset.Google,
+    access: DatasetAccess,
+) {
+  open(dataset, access).fold(onSuccess = {}, onFailure = { throw OpenFailure(dataset, it) })
 }

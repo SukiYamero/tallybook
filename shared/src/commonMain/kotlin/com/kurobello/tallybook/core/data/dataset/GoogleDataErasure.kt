@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.fold
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.first
@@ -40,7 +41,7 @@ internal constructor(
           retained.clear().orThrow()
         }
         datasets
-            .ensureOpen(Dataset.Guest)
+            .ensureOpen(Dataset.Guest, DatasetAccess.Linked)
             .fold(onSuccess = {}, onFailure = { throw OpenFailure(Dataset.Guest, it) })
       }
 }

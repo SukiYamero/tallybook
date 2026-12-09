@@ -221,9 +221,10 @@ val datasetScopeModule = module {
   }
 }
 
-// The coordinator is declared in every dataset scope, so a guest scope would build an idle one.
-private fun Scope.backupSourceOrNull(): ProfileBackupSource? =
-    if (get<Dataset>() is Dataset.Google)
+// The coordinator is declared in every dataset scope, so a guest or signed-out scope would build an
+// idle one.
+internal fun Scope.backupSourceOrNull(): ProfileBackupSource? =
+    if (syncsToDrive())
         getOrNull<SyncCoordinator>()?.let {
           CoordinatorBackupSource(it, beforeBackUpNow = get<DatasetConvergenceTrigger>()::retryNow)
         }

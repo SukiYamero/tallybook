@@ -45,6 +45,7 @@ import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.first
@@ -64,11 +65,12 @@ internal val syncHooksModule = module {
 }
 
 /**
- * The publish cycle and its coordinator, bound to the open dataset. Only a Google dataset has a
- * coordinator: the lifecycle listener of a guest session does nothing, and nothing here resolves
- * for it. Bindings that need the Drive remote or Google client exist where the platform has them.
- * The verified tokens are app-level (see `datasetModule`): the association needs them while no
- * Google session is open.
+ * The publish cycle and its coordinator, bound to the open dataset. Only a Google dataset opened
+ * `Linked` has a coordinator: the lifecycle listener of a guest or signed-out session does nothing,
+ * and nothing here resolves for it (resolving builds, so every consumer checks the access first).
+ * Bindings that need the Drive remote or Google client exist where the platform has them. The
+ * verified tokens are app-level (see `datasetModule`): the association needs them while no Google
+ * session is open.
  */
 val syncScopeModule = module {
   scope(datasetScopeQualifier) {
@@ -175,11 +177,14 @@ val syncScopeModule = module {
     scoped<CycleControl> { get<SyncCoordinator>() }
     scoped { wholeCopyChoice(this) }
     scoped<SessionLifecycleListener>(syncLifecycleQualifier) {
-      if (get<Dataset>() is Dataset.Google) get<SyncCoordinator>()
-      else SessionLifecycleListener.None
+      if (syncsToDrive()) get<SyncCoordinator>() else SessionLifecycleListener.None
     }
   }
 }
+
+/** Whether this dataset scope has a sync coordinator; asking never builds one. */
+internal fun Scope.syncsToDrive(): Boolean =
+    get<Dataset>() is Dataset.Google && get<DatasetAccess>() == DatasetAccess.Linked
 
 private fun googleOwner(dataset: Dataset): Dataset.Google =
     checkNotNull(dataset as? Dataset.Google) { "Only a Google dataset syncs" }

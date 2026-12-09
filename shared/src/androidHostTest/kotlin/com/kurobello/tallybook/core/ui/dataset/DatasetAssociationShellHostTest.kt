@@ -9,6 +9,7 @@ import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -30,7 +31,7 @@ internal class DatasetAssociationShellHostTest {
     withSuite {
       fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
       val harness = AssociationHarness(fixture, transitions, scope)
-      fixture.controller.open(Dataset.Guest)
+      fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
       harness.seedGuest(GUEST_SEED_ROWS + GUEST_USER_ROWS)
       val host = attach()
 

@@ -12,7 +12,6 @@ import com.kurobello.tallybook.core.data.sync.debug.PoisonFiles
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
 import com.kurobello.tallybook.core.data.sync.debug.platformSyncDebugLog
-import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.core.network.google.GoogleApiTransport
@@ -59,7 +58,7 @@ internal val syncDebugModule = module {
     viewModel {
       SyncToolsViewModel(
           backend =
-              if (get<Dataset>() is Dataset.Google) {
+              if (syncsToDrive()) {
                 GoogleSyncToolsBackend(
                     coordinator = get(),
                     stateStore = get(),

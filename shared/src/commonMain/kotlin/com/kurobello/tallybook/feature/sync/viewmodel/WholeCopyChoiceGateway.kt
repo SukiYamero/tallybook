@@ -9,7 +9,6 @@ import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.data.sync.choice.ChoicePreviewResult
 import com.kurobello.tallybook.core.data.sync.choice.ChoiceResult
 import com.kurobello.tallybook.core.data.sync.choice.WholeCopyChoice
-import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -57,6 +56,7 @@ internal class SessionWholeCopyChoiceGateway(
       (datasets.active.value as? ActiveDataset.Open)?.session?.googleScopeOf<WholeCopyChoice>()
 }
 
-// Only a Google session binds these; a guest scope would fail to build them, not return null.
+// Only a linked Google session has these; a guest or signed-out scope would build or fail them, not
+// return null.
 private inline fun <reified T : Any> DatasetSession.googleScopeOf(): T? =
-    if (dataset is Dataset.Google) scope.getOrNull<T>() else null
+    if (syncsToDrive) scope.getOrNull<T>() else null

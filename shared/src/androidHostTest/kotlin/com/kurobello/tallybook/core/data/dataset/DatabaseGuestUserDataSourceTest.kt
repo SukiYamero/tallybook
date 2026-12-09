@@ -5,6 +5,7 @@ import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -47,7 +48,7 @@ class DatabaseGuestUserDataSourceTest {
   fun `reads the open guest session`() = runTest {
     val fixture = fixture()
     val source = source(fixture)
-    fixture.controller.open(Dataset.Guest)
+    fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
 
     assertEquals(DataOutcome.Success(false), source.hasUserData())
 
@@ -60,9 +61,9 @@ class DatabaseGuestUserDataSourceTest {
   fun `reads the guest file through a private driver while another dataset is open`() = runTest {
     val fixture = fixture()
     val source = source(fixture)
-    fixture.controller.open(Dataset.Guest)
+    fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
     fixture.factory.driversOf(Dataset.Guest).single().insertTag()
-    fixture.controller.open(TEST_GOOGLE_DATASET)
+    fixture.controller.open(TEST_GOOGLE_DATASET, DatasetAccess.Linked)
 
     assertEquals(DataOutcome.Success(true), source.hasUserData())
 
@@ -79,7 +80,7 @@ class DatabaseGuestUserDataSourceTest {
     assertEquals(DataOutcome.Success(false), source.hasUserData())
     assertFalse(fixture.factory.exists(Dataset.Guest))
 
-    fixture.controller.open(TEST_GOOGLE_DATASET)
+    fixture.controller.open(TEST_GOOGLE_DATASET, DatasetAccess.Linked)
     assertEquals(DataOutcome.Success(false), source.hasUserData())
     assertFalse(fixture.factory.exists(Dataset.Guest))
   }
@@ -88,7 +89,7 @@ class DatabaseGuestUserDataSourceTest {
   fun `a failed read is a failure and is reported`() = runTest {
     val fixture = fixture()
     val source = source(fixture)
-    fixture.controller.open(Dataset.Guest)
+    fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
     fixture.factory.driversOf(Dataset.Guest).single().close()
 
     assertTrue(source.hasUserData() is DataOutcome.Failure)

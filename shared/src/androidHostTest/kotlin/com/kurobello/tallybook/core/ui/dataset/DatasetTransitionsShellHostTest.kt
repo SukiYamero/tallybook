@@ -9,6 +9,7 @@ import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -77,7 +78,7 @@ internal class DatasetTransitionsShellHostTest {
             fixture.controller.close()
             afterClose = true
             progress.await()
-            fixture.controller.open(TEST_GOOGLE_DATASET)
+            fixture.controller.open(TEST_GOOGLE_DATASET, DatasetAccess.Linked)
           }
       settle()
 

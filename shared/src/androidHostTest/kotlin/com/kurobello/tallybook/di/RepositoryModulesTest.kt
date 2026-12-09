@@ -37,6 +37,7 @@ import com.kurobello.tallybook.core.database.InMemoryDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackViewModel
 import com.kurobello.tallybook.feature.home.HomeViewModel
@@ -92,7 +93,7 @@ class RepositoryModulesTest {
       val controller = application.koin.get<ActiveDatasetController>()
       val datasetScope =
           assertIs<DataOutcome.Success<DatasetSession>>(
-                  runBlocking { controller.open(Dataset.Guest) }
+                  runBlocking { controller.open(Dataset.Guest, DatasetAccess.Linked) }
               )
               .data
               .scope
