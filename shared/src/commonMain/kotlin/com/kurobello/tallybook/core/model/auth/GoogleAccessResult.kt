@@ -13,6 +13,7 @@ enum class GoogleAccessError {
   Unavailable,
   PermissionDenied,
   IdentityMismatch,
+  AnotherAccountRetained,
   InvalidResponse,
   Network,
   Unauthorized,

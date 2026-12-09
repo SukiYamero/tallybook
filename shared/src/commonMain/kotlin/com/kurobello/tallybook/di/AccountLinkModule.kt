@@ -17,6 +17,7 @@ val accountLinkModule = module {
         deviceDataStore = get(named(PreferencesFile.DEVICE)),
         client = get(),
         verifier = get(),
+        retainedDatasets = get(),
         failures = get(),
     )
   }
