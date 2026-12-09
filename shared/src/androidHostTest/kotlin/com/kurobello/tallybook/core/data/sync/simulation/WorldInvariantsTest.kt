@@ -1,0 +1,798 @@
+package com.kurobello.tallybook.core.data.sync.simulation
+
+import com.kurobello.tallybook.core.data.sync.SyncCodec
+import com.kurobello.tallybook.core.data.sync.SyncEncodeResult
+import com.kurobello.tallybook.core.data.sync.SyncFileFormat
+import com.kurobello.tallybook.core.data.sync.SyncFileProperties
+import com.kurobello.tallybook.core.data.sync.manifestDigest
+import com.kurobello.tallybook.core.data.sync.sha256Digest
+import com.kurobello.tallybook.core.data.sync.upsertAggregateRaw
+import com.kurobello.tallybook.core.database.TallybookDatabase
+import com.kurobello.tallybook.core.model.CATEGORIA_OTROS_ID
+import com.kurobello.tallybook.core.model.ChangeStamp
+import com.kurobello.tallybook.core.model.Cuenta
+import com.kurobello.tallybook.core.model.Moneda
+import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
+import com.kurobello.tallybook.core.model.auth.GoogleScopes
+import com.kurobello.tallybook.core.model.sync.CanonicalContent
+import com.kurobello.tallybook.core.model.sync.CategoriaRow
+import com.kurobello.tallybook.core.model.sync.CompactionThresholds
+import com.kurobello.tallybook.core.model.sync.CuentaRow
+import com.kurobello.tallybook.core.model.sync.EtiquetaRow
+import com.kurobello.tallybook.core.model.sync.MovimientoEtiquetaRow
+import com.kurobello.tallybook.core.model.sync.MovimientoRow
+import com.kurobello.tallybook.core.model.sync.PresupuestoRow
+import com.kurobello.tallybook.core.model.sync.RecurrenciaRow
+import com.kurobello.tallybook.core.model.sync.SyncAggregate
+import com.kurobello.tallybook.core.model.sync.SyncBaseInfo
+import com.kurobello.tallybook.core.model.sync.SyncEnvelope
+import com.kurobello.tallybook.core.model.sync.SyncEventKey
+import com.kurobello.tallybook.core.model.sync.SyncFileKind
+import com.kurobello.tallybook.core.model.sync.SyncReport
+import com.kurobello.tallybook.core.model.sync.TransferenciaRow
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.datetime.LocalDate
+
+private val GRANT = DriveAccessGrant("t", GoogleScopes.driveAccess)
+private val CASH_ID = Cuenta.defaultCashId(Moneda.COP)
+private const val HIGH_COUNT = 100
+private const val BYTES_OFF = 1L shl 20
+
+/** A settled two-device world every invariant accepts, to damage by hand. */
+private class Healthy(val world: SimWorld, val writes: WriteLog, val invariants: WorldInvariants)
+
+private suspend fun SimWorld.healthy(): Healthy {
+  associateFirst(Association.Move, guestMovimientos = 1)
+  join(1, guestMovimientos = 1)
+  val writes = WriteLog()
+  val invariants = WorldInvariants(this, writes)
+  devices.forEach { device ->
+    device.insertMovimiento(2_000L * (device.index + 1), device.index + 1)
+    writes.record(device)
+    advance(1.minutes)
+  }
+  invariants.check()
+  assertEquals(
+      emptyList(),
+      invariants.violations().map { it.toString() },
+      "the world starts healthy",
+  )
+  return Healthy(this, writes, invariants)
+}
+
+private fun Healthy.violated(): Set<Invariant> =
+    invariants.violations().map { it.invariant }.toSet()
+
+private fun SimDevice.write(vararg aggregates: SyncAggregate) = aggregates.forEach {
+  inSession<TallybookDatabase>().upsertAggregateRaw(it)
+}
+
+/** Forgets what is waiting to be published, so a hand-made row stays this device's secret. */
+private fun SimDevice.keepSecret() = inSession<TallybookDatabase>().syncQueries.deleteAllOutbox()
+
+private fun SimDevice.stamp(ahead: Duration = Duration.ZERO): ChangeStamp =
+    ChangeStamp.of((clock.trueNow() + ahead).toEpochMilliseconds(), 0, identity.node)
+
+private fun movimiento(
+    id: String,
+    stamp: ChangeStamp,
+    cuenta: String = CASH_ID,
+    categoria: String = CATEGORIA_OTROS_ID,
+    recurrencia: String? = null,
+    fecha: String = "2026-01-05",
+    deleted: Boolean = false,
+    etiquetas: List<String> = emptyList(),
+) =
+    SyncAggregate.of(
+        MovimientoRow(
+            id = id,
+            tipo = "GASTO",
+            montoMinor = 1_000,
+            fecha = fecha,
+            descripcion = null,
+            createdAt = "2026-01-05T00:00:00Z",
+            titulo = "t-$id",
+            categoriaId = categoria,
+            cuentaId = cuenta,
+            medioPago = "EFECTIVO",
+            recurrenciaId = recurrencia,
+            updatedAt = stamp.value,
+            deletedAt = stamp.value.takeIf { deleted },
+        ),
+        etiquetas.mapIndexed { index, etiqueta ->
+          MovimientoEtiquetaRow(id, etiqueta, index.toLong())
+        },
+    )
+
+private fun cuenta(
+    id: String,
+    stamp: ChangeStamp,
+    archived: Boolean = false,
+    deleted: Boolean = false,
+) =
+    SyncAggregate.of(
+        CuentaRow(
+            id = id,
+            nombre = "n-$id",
+            tipo = "EFECTIVO",
+            moneda = "COP",
+            saldoInicialMinor = 0,
+            diaCorte = null,
+            color = "EMERALD",
+            archivada = if (archived) 1 else 0,
+            createdAt = "2026-01-05T00:00:00Z",
+            updatedAt = stamp.value,
+            deletedAt = stamp.value.takeIf { deleted },
+        )
+    )
+
+private fun categoria(id: String, stamp: ChangeStamp, deleted: Boolean) =
+    SyncAggregate.of(
+        CategoriaRow(
+            id = id,
+            nombre = "c-$id",
+            padreId = null,
+            icono = "HOME",
+            color = "BLUE",
+            descripcion = null,
+            origen = "usuario",
+            oculta = 0,
+            updatedAt = stamp.value,
+            deletedAt = stamp.value.takeIf { deleted },
+        )
+    )
+
+private fun etiqueta(id: String, stamp: ChangeStamp, deleted: Boolean) =
+    SyncAggregate.of(
+        EtiquetaRow(
+            id,
+            "e-$id",
+            null,
+            "2026-01-05T00:00:00Z",
+            stamp.value,
+            stamp.value.takeIf { deleted },
+        )
+    )
+
+private fun presupuesto(id: String, categoria: String, stamp: ChangeStamp) =
+    SyncAggregate.of(
+        PresupuestoRow(id, categoria, "COP", 1_000, "2026-01-05T00:00:00Z", stamp.value, null)
+    )
+
+private fun transferencia(id: String, from: String, to: String, stamp: ChangeStamp) =
+    SyncAggregate.of(
+        TransferenciaRow(
+            id,
+            from,
+            to,
+            1_000,
+            1_000,
+            "2026-01-05",
+            null,
+            "2026-01-05T00:00:00Z",
+            stamp.value,
+            null,
+        )
+    )
+
+private fun recurrencia(id: String, stamp: ChangeStamp, anchor: String, next: String) =
+    SyncAggregate.of(
+        RecurrenciaRow(
+            id = id,
+            tipo = "GASTO",
+            montoMinor = 5_000,
+            titulo = "r-$id",
+            descripcion = null,
+            categoriaId = CATEGORIA_OTROS_ID,
+            cuentaId = CASH_ID,
+            medioPago = "EFECTIVO",
+            frecuencia = "MENSUAL",
+            fechaAncla = anchor,
+            proximaFecha = next,
+            createdAt = "2026-01-05T00:00:00Z",
+            updatedAt = stamp.value,
+            deletedAt = null,
+        )
+    )
+
+/** Uploads [envelope] through the production codec as a foreign writer would, via device [as]. */
+private suspend fun SimWorld.upload(
+    fileId: String,
+    envelope: SyncEnvelope,
+    corruptManifestDigest: Boolean = false,
+    asDevice: Int = 1,
+) {
+  val encoded = assertIs<SyncEncodeResult.Encoded>(SyncCodec().encode(envelope))
+  val base = envelope.base
+  val properties =
+      SyncFileProperties(
+          kind = envelope.kind,
+          datasetId = envelope.datasetId,
+          node = envelope.node,
+          formatVersion = SyncFileFormat.VERSION,
+          sha256 = encoded.digests.sha256,
+          contentHash = base?.contentHash,
+          manifestSha256 =
+              base?.let {
+                manifestDigest(it.manifest + listOfNotNull("x".takeIf { corruptManifestDigest }))
+              },
+          supersedes = base?.supersedes.orEmpty(),
+      )
+  drive.view(asDevice).create(GRANT, fileId, properties, encoded.bytes)
+}
+
+private fun SimWorld.envelope(
+    device: Int,
+    aggregates: List<SyncAggregate>,
+    base: SyncBaseInfo? = null,
+) =
+    SyncEnvelope(
+        schemaVersion = SyncCodec.CURRENT_SCHEMA_VERSION,
+        datasetId = this[device].session.dataset.id,
+        ownerSubject = SIM_ACCOUNT.subject,
+        node = this[device].identity.node,
+        createdAt = this[device].clock.trueNow(),
+        aggregates = aggregates.sortedBy { it.key },
+        base = base,
+    )
+
+private fun baseInfo(
+    aggregates: List<SyncAggregate>,
+    manifest: List<String>,
+    supersedes: List<String> = emptyList(),
+) =
+    SyncBaseInfo(
+        manifest,
+        supersedes,
+        CanonicalContent.hash(aggregates.sortedBy { it.key }.asSequence()),
+    )
+
+class WorldInvariantsTest {
+  @Test
+  fun `a healthy world, edited and compacted on every device, violates nothing`() =
+      runWorld(3) {
+        associateFirst(Association.Seeds)
+        join(1)
+        join(2, guestMovimientos = 1)
+        val writes = WriteLog()
+        val invariants = WorldInvariants(this, writes)
+        val ids = devices.map { it.insertMovimiento(1_000L * (it.index + 1), it.index + 1) }
+        devices.forEach(writes::record)
+        advance(2.minutes)
+        settleToIdle("an edit on every device")
+        devices[1].deleteMovimiento(ids[0])
+        devices[2].editMovimiento(ids[1], 9_999, 2)
+        devices.forEach(writes::record)
+        advance(2.minutes)
+
+        invariants.check()
+
+        assertTrue(writes.entries.isNotEmpty())
+        assertEquals(1, localHashes().toSet().size)
+      }
+
+  @Test
+  fun `a world that raced to create holds every invariant when device 0 has the lower dataset`() =
+      racedWorldHoldsEveryInvariant(listOf(listOf("a0a0a0a0-0000"), listOf("b0b0b0b0-0000")))
+
+  @Test
+  fun `a world that raced to create holds every invariant when device 1 has the lower dataset`() =
+      racedWorldHoldsEveryInvariant(listOf(listOf("b0b0b0b0-0000"), listOf("a0a0a0a0-0000")))
+
+  private fun racedWorldHoldsEveryInvariant(datasetIds: List<List<String>>) =
+      runWorld(2, datasetIds = datasetIds) {
+        val writes = WriteLog()
+        associateBoth(guestMovimientos = 1)
+        foregroundAll()
+        advance(2.minutes)
+        foregroundAll()
+        writes.recordAll(this)
+
+        WorldInvariants(this, writes).check()
+
+        assertEquals(1, datasetIdsOpen().values.toSet().size)
+      }
+
+  @Test
+  fun `a lost write is detected when a device keeps a row nobody else ever received`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val second = this[1]
+        second.write(movimiento("m-secret", second.stamp()))
+        second.keepSecret()
+        healthy.writes.record(second)
+
+        assertTrue(Invariant.NoLostWrite in healthy.violated())
+        assertTrue(Invariant.Convergence in healthy.violated())
+      }
+
+  @Test
+  fun `a diverged device is detected even though no write was logged`() =
+      runWorld(2) {
+        val healthy = healthy()
+        this[1].write(movimiento("m-secret", this[1].stamp()))
+        this[1].keepSecret()
+
+        assertEquals(setOf(Invariant.Convergence), healthy.violated())
+      }
+
+  @Test
+  fun `a log entry above everything the world holds is a lost write`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val ahead = movimiento("m-never-arrived", this[0].stamp(ahead = 1.minutes))
+        healthy.writes.log(0, listOf(ahead))
+
+        assertEquals(setOf(Invariant.NoLostWrite), healthy.violated())
+      }
+
+  @Test
+  fun `the same stamp with other content is a lost write`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val own = this[0].liveMovimientos().keys.first()
+        val held = aggregates(0).first { it.key.id == own }
+        val other = (held.root as MovimientoRow).copy(montoMinor = 42)
+        healthy.writes.log(0, listOf(SyncAggregate.of(other, held.children)))
+
+        assertTrue(Invariant.NoLostWrite in healthy.violated())
+      }
+
+  @Test
+  fun `a file deleted outside every manifest is an unproven delete`() =
+      runWorld(2) {
+        val healthy = healthy()
+        devices.forEach { it.tuning.thresholds = CompactionThresholds(HIGH_COUNT, BYTES_OFF) }
+        this[1].insertMovimiento(5_000, 9)
+        this[1].backUpNow()
+        val change = drive.audit.filterIsInstance<DriveEvent.Created>().last { it.device == 1 }.id
+
+        drive.view(0).delete(GRANT, change)
+
+        assertTrue(Invariant.DeleteProvenance in healthy.violated())
+      }
+
+  @Test
+  fun `a manifest naming a file the base lacks passes provenance and fails the content check`() =
+      runWorld(2) {
+        val healthy = healthy()
+        devices.forEach { it.tuning.thresholds = CompactionThresholds(HIGH_COUNT, BYTES_OFF) }
+        this[1].insertMovimiento(5_000, 9)
+        this[1].backUpNow()
+        val change = drive.audit.filterIsInstance<DriveEvent.Created>().last { it.device == 1 }.id
+        val content = aggregates(0).filter { it.stamp != ChangeStamp.SEED }
+        upload(
+            "forged-base",
+            envelope(0, content, baseInfo(content, manifest = listOf(change))),
+            asDevice = 0,
+        )
+        drive.view(0).deleteProbe = { DeleteEvidence(null, "forged-base", setOf(change)) }
+
+        drive.view(0).delete(GRANT, change)
+
+        val violated = healthy.violated()
+        assertTrue(Invariant.DeleteContent in violated, "$violated")
+        assertTrue(
+            Invariant.DeleteProvenance !in violated,
+            "provenance alone is satisfied: $violated",
+        )
+      }
+
+  @Test
+  fun `a manifest whose digest on Drive does not match is an unproven delete`() =
+      runWorld(2) {
+        val healthy = healthy()
+        devices.forEach { it.tuning.thresholds = CompactionThresholds(HIGH_COUNT, BYTES_OFF) }
+        this[1].insertMovimiento(5_000, 9)
+        this[1].backUpNow()
+        val change = drive.audit.filterIsInstance<DriveEvent.Created>().last { it.device == 1 }.id
+        val content = aggregates(0).filter { it.stamp != ChangeStamp.SEED }
+        upload(
+            "forged-base",
+            envelope(0, content, baseInfo(content, manifest = listOf(change))),
+            corruptManifestDigest = true,
+            asDevice = 0,
+        )
+        drive.view(0).deleteProbe = { DeleteEvidence(null, "forged-base", setOf(change)) }
+
+        drive.view(0).delete(GRANT, change)
+
+        assertTrue(Invariant.DeleteProvenance in healthy.violated())
+      }
+
+  @Test
+  fun `a delete of a file a base only superseded is an unproven delete`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val oldBase = drive.propertiesById.entries.first { it.value.kind == SyncFileKind.Base }.key
+        val content = aggregates(0).filter { it.stamp != ChangeStamp.SEED }
+        upload(
+            "newer-base",
+            envelope(
+                0,
+                content,
+                baseInfo(content, manifest = listOf(oldBase), supersedes = listOf(oldBase)),
+            ),
+            asDevice = 0,
+        )
+        drive.view(0).deleteProbe = { DeleteEvidence(null, "newer-base", setOf(oldBase)) }
+
+        drive.view(0).delete(GRANT, oldBase)
+
+        assertTrue(Invariant.DeleteProvenance in healthy.violated())
+      }
+
+  @Test
+  fun `a foreign change inside a compaction's manifest and deletes is detected`() =
+      runWorld(2) {
+        val healthy = healthy()
+        devices.forEach { it.tuning.thresholds = CompactionThresholds(HIGH_COUNT, BYTES_OFF) }
+        val fromSeq = drive.audit.size
+        this[1].insertMovimiento(5_000, 9)
+        this[1].backUpNow()
+        val change = drive.audit.filterIsInstance<DriveEvent.Created>().last { it.device == 1 }.id
+        val content = aggregates(0).filter { it.stamp != ChangeStamp.SEED }
+        upload(
+            "forged-base",
+            envelope(0, content, baseInfo(content, manifest = listOf(change))),
+            asDevice = 0,
+        )
+        drive.view(0).deleteProbe = { DeleteEvidence(null, "forged-base", setOf(change)) }
+        drive.view(0).delete(GRANT, change)
+        healthy.invariants.watchForeignChange(change, compactor = 0, fromSeq = fromSeq)
+
+        assertTrue(Invariant.ForeignChangeSurvives in healthy.violated())
+      }
+
+  @Test
+  fun `a foreign change that survives its compaction passes`() =
+      runWorld(2) {
+        val healthy = healthy()
+        devices.forEach { it.tuning.thresholds = CompactionThresholds(HIGH_COUNT, BYTES_OFF) }
+        val fromSeq = drive.audit.size
+        this[0].tuning.thresholds = CompactionThresholds(1, BYTES_OFF)
+        this[0].insertMovimiento(1_234, 3)
+        this[0].backUpNow()
+        this[1].insertMovimiento(5_000, 9)
+        this[1].backUpNow()
+        val change = drive.audit.filterIsInstance<DriveEvent.Created>().last { it.device == 1 }.id
+        healthy.invariants.watchForeignChange(change, compactor = 0, fromSeq = fromSeq)
+
+        assertTrue(
+            Invariant.ForeignChangeSurvives !in healthy.violated(),
+            "${healthy.invariants.violations()}",
+        )
+      }
+
+  @Test
+  fun `a watched compaction that never made a base is reported`() =
+      runWorld(2) {
+        val healthy = healthy()
+        healthy.invariants.watchForeignChange("f-0001", compactor = 0, fromSeq = drive.audit.size)
+
+        assertEquals(setOf(Invariant.ForeignChangeSurvives), healthy.violated())
+      }
+
+  @Test
+  fun `a second current base is a bound violation`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val content = aggregates(1).filter { it.stamp != ChangeStamp.SEED }
+        upload("second-base", envelope(1, content, baseInfo(content, manifest = emptyList())))
+
+        assertTrue(Invariant.Bounds in healthy.violated())
+      }
+
+  @Test
+  fun `a file that is neither the base nor its protection is a bound violation`() =
+      runWorld(2) {
+        val healthy = healthy()
+        devices.forEach { it.tuning.thresholds = CompactionThresholds(HIGH_COUNT, BYTES_OFF) }
+        this[1].insertMovimiento(5_000, 9)
+        this[1].backUpNow()
+
+        assertTrue(Invariant.Bounds in healthy.violated())
+      }
+
+  @Test
+  fun `changes left at rest beyond the threshold are a bound violation`() =
+      runWorld(2) {
+        val healthy = healthy()
+        devices.forEach { it.tuning.thresholds = CompactionThresholds(HIGH_COUNT, BYTES_OFF) }
+        repeat(3) {
+          this[1].insertMovimiento(1_000L + it, 10 + it)
+          this[1].backUpNow()
+        }
+        devices.forEach { it.tuning.thresholds = CompactionThresholds(3, BYTES_OFF) }
+
+        assertTrue(
+            healthy.invariants.violations().any {
+              it.invariant == Invariant.Bounds && "change files are listed" in it.detail
+            }
+        )
+      }
+
+  @Test
+  fun `a stamp more than ten minutes ahead of Google's time is a bound violation unless poison`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val ahead = movimiento("m-ahead", this[1].stamp(ahead = 12.minutes))
+        upload("ahead-change", envelope(1, listOf(ahead)))
+
+        assertTrue(
+            healthy.invariants.violations().any {
+              it.invariant == Invariant.Bounds && "ahead of Google" in it.detail
+            }
+        )
+        healthy.invariants.markPoison("ahead-change")
+        assertTrue(
+            healthy.invariants.violations().none {
+              it.invariant == Invariant.Bounds && "ahead of Google" in it.detail
+            }
+        )
+      }
+
+  @Test
+  fun `a quarantined poison file is in Drive but in no merge and no bound`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val poison = movimiento("m-poison", this[1].stamp(ahead = 30.minutes))
+        upload("poison-change", envelope(1, listOf(poison)))
+        devices.forEach {
+          it.foreground()
+          it.backUpNow()
+        }
+        advance(1.minutes)
+
+        val unmarked = healthy.invariants.violations()
+        assertTrue(unmarked.any { "quarantined" in it.detail }, "$unmarked")
+        healthy.invariants.markPoison("poison-change")
+        assertEquals(emptyList(), healthy.invariants.violations().map { it.toString() })
+
+        healthy.invariants.check()
+        assertTrue(drive.hasFile("poison-change"), "nothing deletes a quarantined file")
+      }
+
+  @Test
+  fun `a declined unreadable file is left out of every merge without being named poison`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val bytes = "not a sync file".encodeToByteArray()
+        drive
+            .view(1)
+            .create(
+                GRANT,
+                "unreadable-change",
+                SyncFileProperties(
+                    kind = SyncFileKind.Change,
+                    datasetId = this[1].session.dataset.id,
+                    node = this[1].identity.node,
+                    formatVersion = SyncFileFormat.VERSION,
+                    sha256 = sha256Digest().also { it.update(bytes) }.hex(),
+                    contentHash = null,
+                    manifestSha256 = null,
+                    supersedes = emptyList(),
+                ),
+                bytes,
+            )
+        devices.forEach {
+          it.foreground()
+          it.backUpNow()
+        }
+        advance(1.minutes)
+        assertTrue(
+            healthy.invariants.violations().any { "unreadable-change" in it.detail },
+            "quarantined as unreadable, nobody said why: ${healthy.invariants.violations()}",
+        )
+
+        devices.forEach { it.stateStore().declineAndResume(listOf("unreadable-change")) }
+
+        assertEquals(emptyList(), healthy.invariants.violations().map { it.toString() })
+      }
+
+  @Test
+  fun `a restamped row is re-logged and raises no false alarm`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val first = this[0]
+        val stale = WriteLog()
+        first.clock.skew = 30.minutes
+        val id = first.insertMovimiento(7_000, 4)
+        healthy.writes.record(first)
+        stale.record(first)
+        val loggedAhead = healthy.writes.entries.single { it.key.id == id }.stamp
+
+        first.clock.skew = Duration.ZERO
+        advance(30.seconds)
+        first.backUpNow()
+        healthy.writes.record(first)
+        settleToIdle("the clock is right again")
+
+        val restamped = aggregates(0).single { it.key.id == id }.stamp
+        assertTrue(restamped < loggedAhead, "the clock guard lowered the stamp: $restamped")
+        assertEquals(restamped, healthy.writes.entries.single { it.key.id == id }.stamp)
+        assertTrue(
+            Invariant.NoLostWrite !in healthy.violated(),
+            "${healthy.invariants.violations()}",
+        )
+        assertTrue(
+            Invariant.NoLostWrite in WorldInvariants(this, stale).violations().map { it.invariant },
+            "a log that never re-logged the row would call it lost",
+        )
+      }
+
+  @Test
+  fun `an occurrence confirmed into two rows is detected`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val first = this[0]
+        val anchor = LocalDate(2026, 1, 31)
+        val occurrence = LocalDate(2026, 2, 28)
+        val derived = ConfirmedOccurrence("rec-1", anchor, occurrence).movimientoId
+        first.write(
+            recurrencia("rec-1", first.stamp(), "2026-01-31", "2026-03-31"),
+            movimiento(derived, first.stamp(), recurrencia = "rec-1", fecha = "2026-02-28"),
+            movimiento("m-second-copy", first.stamp(), recurrencia = "rec-1", fecha = "2026-02-28"),
+        )
+        healthy.writes.confirmed("rec-1", anchor, occurrence)
+
+        assertTrue(
+            healthy.invariants.violations().any {
+              it.invariant == Invariant.Occurrences && "2 live movimientos" in it.detail
+            }
+        )
+      }
+
+  @Test
+  fun `a confirmed occurrence that exists once with an advanced template is accepted`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val first = this[0]
+        val anchor = LocalDate(2026, 1, 31)
+        val occurrence = LocalDate(2026, 2, 28)
+        val derived = ConfirmedOccurrence("rec-1", anchor, occurrence).movimientoId
+        first.write(
+            recurrencia("rec-1", first.stamp(), "2026-01-31", "2026-03-31"),
+            movimiento(derived, first.stamp(), recurrencia = "rec-1", fecha = "2026-02-28"),
+        )
+        healthy.writes.confirmed("rec-1", anchor, occurrence)
+        first.backUpNow()
+        settleToIdle("the occurrence")
+
+        assertEquals(emptyList(), healthy.invariants.violations().map { it.toString() })
+      }
+
+  @Test
+  fun `a template that was not advanced and a confirmation that vanished are detected`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val first = this[0]
+        val anchor = LocalDate(2026, 1, 31)
+        val occurrence = LocalDate(2026, 2, 28)
+        first.write(recurrencia("rec-1", first.stamp(), "2026-01-31", "2026-02-28"))
+        healthy.writes.confirmed("rec-1", anchor, occurrence)
+
+        val messages =
+            healthy.invariants.violations().filter { it.invariant == Invariant.Occurrences }
+        assertTrue(messages.any { "did not advance" in it.detail }, "$messages")
+        assertTrue(messages.any { "lost the movimiento" in it.detail }, "$messages")
+      }
+
+  @Test
+  fun `a live movimiento on a tombstoned cuenta is a missing repair`() = missingRepair { device ->
+    device.write(
+        cuenta("c-dead", device.stamp(), deleted = true),
+        movimiento("m-on-dead", device.stamp(), cuenta = "c-dead"),
+    )
+  }
+
+  @Test
+  fun `a live movimiento on a missing cuenta is a missing repair`() = missingRepair { device ->
+    device.write(movimiento("m-on-missing", device.stamp(), cuenta = "c-nowhere"))
+  }
+
+  @Test
+  fun `a live transferencia on a tombstoned cuenta is a missing repair`() =
+      missingRepair { device ->
+        device.write(
+            cuenta("c-dead", device.stamp(), deleted = true),
+            transferencia("t-1", CASH_ID, "c-dead", device.stamp()),
+        )
+      }
+
+  @Test
+  fun `no live non-archived cuenta is a missing repair`() = missingRepair { device ->
+    device.write(
+        *aggregates(device.index)
+            .filter { it.root is CuentaRow }
+            .map { cuenta(it.key.id, device.stamp(), archived = true) }
+            .toTypedArray()
+    )
+  }
+
+  @Test
+  fun `a live movimiento on a tombstoned custom categoria is a missing repair`() =
+      missingRepair { device ->
+        device.write(
+            categoria("k-dead", device.stamp(), deleted = true),
+            movimiento("m-on-dead", device.stamp(), categoria = "k-dead"),
+        )
+      }
+
+  @Test
+  fun `a live presupuesto on a tombstoned custom categoria is a missing repair`() =
+      missingRepair { device ->
+        device.write(
+            categoria("k-dead", device.stamp(), deleted = true),
+            presupuesto("p-1", "k-dead", device.stamp()),
+        )
+      }
+
+  @Test
+  fun `a live movimiento linked to a tombstoned etiqueta is a missing repair`() =
+      missingRepair { device ->
+        device.write(
+            etiqueta("e-dead", device.stamp(), deleted = true),
+            movimiento("m-tagged", device.stamp(), etiquetas = listOf("e-dead")),
+        )
+      }
+
+  @Test
+  fun `two live presupuestos for one categoria and moneda are a missing repair`() =
+      missingRepair { device ->
+        device.write(
+            presupuesto("p-1", CATEGORIA_OTROS_ID, device.stamp()),
+            presupuesto("p-2", CATEGORIA_OTROS_ID, device.stamp()),
+        )
+      }
+
+  private fun missingRepair(damage: SimWorld.(SimDevice) -> Unit) =
+      runWorld(2) {
+        val healthy = healthy()
+        assertTrue(Invariant.Repairs !in healthy.violated())
+
+        damage(this[0])
+
+        assertTrue(Invariant.Repairs in healthy.violated(), "${healthy.invariants.violations()}")
+      }
+
+  @Test
+  fun `a data layer failure and a merge invariant event are detected, a hash mismatch only without lag`() =
+      runWorld(2) {
+        val healthy = healthy()
+        this[0].failures.failures += "SYNC_APPLY: IllegalStateException"
+        assertTrue(Invariant.CleanDataLayer in healthy.violated())
+        this[0].failures.failures.clear()
+        assertEquals(emptySet(), healthy.violated())
+
+        this[1].telemetry.event(SyncReport(SyncEventKey.MERGE_INVARIANT))
+        assertTrue(Invariant.CleanDataLayer in healthy.violated())
+        this[1].telemetry.events.clear()
+
+        this[1].telemetry.event(SyncReport(SyncEventKey.HASH_MISMATCH))
+        assertTrue(Invariant.CleanDataLayer in healthy.violated())
+        healthy.invariants.listingLagInjected = true
+        assertEquals(emptySet(), healthy.violated())
+      }
+
+  @Test
+  fun `a failed check prints the seed, the devices, Drive's history and the log`() =
+      runWorld(2, seed = 77) {
+        val healthy = healthy()
+        this[1].write(movimiento("m-secret", this[1].stamp()))
+        this[1].keepSecret()
+
+        val failure = assertFailsWith<AssertionError> { healthy.invariants.assertHolds() }
+
+        val text = failure.message.orEmpty()
+        assertTrue("seed=77" in text && "per-device state" in text, text)
+        assertTrue("Drive history" in text && "log:" in text, text)
+      }
+}
