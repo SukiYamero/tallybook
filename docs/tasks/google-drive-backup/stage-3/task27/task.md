@@ -89,3 +89,30 @@ device reaches the checkpoint **after the gate is armed** (task24).
 
 Full host suite (this class runs in under a minute), detekt, ktfmtCheck, `:androidApp:assembleDebug`,
 `:shared:compileKotlinIosArm64`. No device; the device equivalents are the stage exit.
+
+## As built
+
+- Files (`androidHostTest/.../sync/simulation/`): `Directed*Test.kt` per theme (`World` = scenario 1, `Compaction` =
+  2 and the superseded verified base, `Race` = 3, `Devices` = 4, 5, 7 and 9, `Repair` = 8, `Choice` = 10 and 11,
+  `Poison` = 6, `KillMatrix` = 12, `Guest` = 13) over `Directed*Scenarios.kt` fixtures (`Scene`: every edit goes
+  through the `WriteLog`, `check()` runs `WorldInvariants`). Scenario 1 also has a replay test (log, Drive
+  history and hashes repeat).
+- `nth` is 1-based and counts hits after arming, in any process incarnation; a scenario arms right before the
+  cycle under test. Compaction windows start from a device holding three own uploads that lowers its thresholds
+  at the start of the cycle: with nothing to publish the 1st `AfterAcknowledge` is the compaction base's, with an
+  edit waiting it is the publish that precedes it. Every hold asserts where the cycle is (what Drive holds).
+  A change uploaded after that publish is in the compaction's re-listing unapplied, so the compaction waits one
+  cycle; it is then not watched as a window, and the next compaction names it legitimately.
+- The compaction thresholds of the scenarios use a large `minBytes`: the bytes rule (`minBytes` 1) would make any
+  change due and hide the count rule.
+- Poison files: the debug `PoisonFiles` runs over the device's own drive access (a seeded `Random`, new optional
+  constructor parameter) and the fake Drive gained `View.createRaw` plus the production classification of files
+  it cannot read as typed (a newer format or a missing property listed as unrecognized or unreadable). The
+  harness binds a file-backed `ProtectedCopyStore` per device. "Delete poison files" is a delete no manifest
+  covers, so the scenarios run `check()` first and then assert that the only violations left are those removals.
+- A compaction that folds a released future-stamped file at the instant of release puts a stamp 15 minutes ahead
+  in a base, which the 10-minute stamp invariant of task25 reads as a bad stamp (a copied row is not one a device
+  stamped); the scenarios keep compaction off until the time has passed. Candidate refinement of the invariant:
+  allow a stamp copied from a marked poison file while it is within the receive bound.
+- "The unreadable base was the only base" is a dataset that has not published its first base yet; the case of a
+  base lost on Drive after it was published is not simulated.

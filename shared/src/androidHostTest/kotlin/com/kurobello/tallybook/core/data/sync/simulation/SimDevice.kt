@@ -30,6 +30,9 @@ import com.kurobello.tallybook.core.data.sync.RecordingSyncTelemetry
 import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.data.sync.SyncRemote
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
+import com.kurobello.tallybook.core.data.sync.choice.AndroidProtectedCopyStore
+import com.kurobello.tallybook.core.data.sync.choice.ProtectedCopyName
+import com.kurobello.tallybook.core.data.sync.choice.ProtectedCopyStore
 import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
 import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
@@ -506,6 +509,9 @@ internal class SimDevice(
     single<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)) { dispatcher }
     single<CoroutineDispatcher>(named(DispatcherQualifier.MAIN)) { dispatcher }
     single<SyncCheckpoints> { checkpoints }
+    single<ProtectedCopyStore> {
+      AndroidProtectedCopyStore(files.resolve(ProtectedCopyName.DIRECTORY), dispatcher)
+    }
     single<CompactionTuning> { tuning }
     single<SyncTelemetry> { telemetry }
     single<DataFailureReporter> { failures }

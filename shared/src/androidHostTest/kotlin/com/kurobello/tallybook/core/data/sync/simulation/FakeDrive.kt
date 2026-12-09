@@ -5,10 +5,15 @@ import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.data.sync.SyncRemote
 import com.kurobello.tallybook.core.data.sync.cycleDigestsOf
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
+import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
+import com.kurobello.tallybook.core.network.google.DriveFileDto
 import com.kurobello.tallybook.core.network.google.GoogleApiError
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
+import com.kurobello.tallybook.core.network.google.toDriveProperties
+import com.kurobello.tallybook.core.network.google.toSyncFile
 import kotlin.random.Random
 import kotlin.time.Instant
 
@@ -81,11 +86,16 @@ internal sealed interface DriveEvent {
   ) : DriveEvent
 }
 
-/** [hiddenListings] counts, per device, the listings that still omit this file. */
+/**
+ * [hiddenListings] counts, per device, the listings that still omit this file. [raw] is the exact
+ * `appProperties` of a file no typed create could express (a missing key); [properties] then holds
+ * what could be read of it.
+ */
 private class Stored(
     val properties: SyncFileProperties,
     val bytes: ByteArray,
     val hiddenListings: MutableMap<Int, Int>,
+    val raw: Map<String, String>? = null,
 )
 
 /**
@@ -96,7 +106,7 @@ private class CallHook(val op: DriveOp, val nth: Int, val action: suspend () -> 
 }
 
 /** A file Drive deleted that one device's listings keep showing for a few more calls. */
-private class Ghost(val file: SyncFile.Recognized, var remaining: Int)
+private class Ghost(val file: SyncFile, var remaining: Int)
 
 /**
  * An in-memory Drive `appDataFolder` for the simulation. Files are immutable and keep real bytes;
@@ -200,6 +210,26 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
   fun serverTime(): Instant = Instant.fromEpochSeconds(serverNow().epochSeconds)
 
   private fun date(): Instant? = if (sendsDate) serverTime() else null
+
+  /**
+   * What a real listing says of [file]: a file this app cannot read as a typed one (a missing
+   * property, or a newer format) comes back as the production mapping of its properties would
+   * classify it, not as a recognized file.
+   */
+  private fun classify(id: String, file: Stored): SyncFile {
+    val readable = file.raw == null && file.properties.formatVersion <= SYNC_FILE_FORMAT_VERSION
+    if (readable) return describe(id, file)
+    val digests = cycleDigestsOf(file.bytes)
+    val dto =
+        DriveFileDto(
+            id = id,
+            appProperties = file.raw ?: file.properties.toDriveProperties(),
+            size = digests.size.toString(),
+            md5Checksum = digests.md5.takeIf { checksums == ChecksumMode.Md5AndSize },
+            sha256Checksum = digests.sha256.takeIf { checksums == ChecksumMode.Sha256AndSize },
+        )
+    return checkNotNull(dto.toSyncFile(SYNC_FILE_FORMAT_VERSION))
+  }
 
   private fun describe(id: String, file: Stored): SyncFile.Recognized {
     val digests = cycleDigestsOf(file.bytes)
@@ -325,7 +355,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
       val visible =
           stored
               .filterValues { (it.hiddenListings[device] ?: 0) == 0 }
-              .map { (id, file) -> describe(id, file) } +
+              .map { (id, file) -> classify(id, file) } +
               ghosts.filter { it.remaining > 0 }.map { it.file }
       stored.values.forEach { file ->
         file.hiddenListings.computeIfPresent(device) { _, left -> maxOf(left - 1, 0) }
@@ -374,6 +404,29 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
       }
     }
 
+    /**
+     * Creates a file with exactly [properties] as its `appProperties`, the way the debug poison
+     * tool plants a file no production writer can produce. It is attributed and audited like a
+     * create; [DriveEvent.Created.properties] holds what could be read of the map, with an empty
+     * `sha256` when the map has none, so no decoder will accept the bytes.
+     */
+    suspend fun createRaw(
+        id: String,
+        properties: Map<String, String>,
+        bytes: ByteArray,
+    ): GoogleApiResult<Unit> {
+      hooksBefore(DriveOp.Create)
+      calls += "create:$id:raw"
+      val fault = faultFor(DriveOp.Create)
+      if (fault is DriveFault.Fail) return GoogleApiResult.Failure(fault.error)
+      if (id in stored) return GoogleApiResult.Failure(GoogleApiError.Conflict)
+      val read = readableProperties(properties)
+      val lags = views.mapValuesTo(mutableMapOf()) { it.value.createLag }
+      stored[id] = Stored(read, bytes, lags, raw = properties)
+      audit += DriveEvent.Created(audit.size, id, read, bytes, false, serverNow(), device)
+      return GoogleApiResult.Success(Unit, date())
+    }
+
     override suspend fun metadata(
         grant: DriveAccessGrant,
         id: String,
@@ -383,7 +436,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
       (faultFor(DriveOp.Metadata) as? DriveFault.Fail)?.let {
         return GoogleApiResult.Failure(it.error)
       }
-      return GoogleApiResult.Success(stored[id]?.let { describe(id, it) }, date())
+      return GoogleApiResult.Success(stored[id]?.let { classify(id, it) }, date())
     }
 
     override suspend fun download(
@@ -413,7 +466,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
       if (file != null) {
         audit += DriveEvent.Deleted(audit.size, id, deleteProbe(), device)
         views.values.forEach { view ->
-          if (view.deleteLag > 0) view.ghosts += Ghost(describe(id, file), view.deleteLag)
+          if (view.deleteLag > 0) view.ghosts += Ghost(classify(id, file), view.deleteLag)
         }
         stored.remove(id)
       }
@@ -425,7 +478,29 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
     }
   }
 
+  private fun readableProperties(raw: Map<String, String>): SyncFileProperties =
+      SyncFileProperties(
+          kind = raw[KIND_KEY]?.let(SyncFileKind::fromWireName) ?: SyncFileKind.Change,
+          datasetId = raw[DATASET_KEY]?.let(DatasetId::parse) ?: UNKNOWN_DATASET,
+          node = raw[NODE_KEY].orEmpty(),
+          formatVersion = raw[FORMAT_KEY]?.toIntOrNull() ?: SYNC_FILE_FORMAT_VERSION,
+          sha256 = raw[SHA256_KEY].orEmpty(),
+          contentHash = raw[CONTENT_HASH_KEY],
+          manifestSha256 = raw[MANIFEST_KEY],
+          supersedes = (0 until MAX_SUPERSEDES).mapNotNull { raw["sup$it"] },
+      )
+
   private companion object {
+    const val KIND_KEY = "tallybookKind"
+    const val DATASET_KEY = "datasetId"
+    const val NODE_KEY = "node"
+    const val FORMAT_KEY = "formatVersion"
+    const val SHA256_KEY = "sha256"
+    const val CONTENT_HASH_KEY = "contentHash"
+    const val MANIFEST_KEY = "manifestSha256"
+    const val MAX_SUPERSEDES = 8
+    val UNKNOWN_DATASET = checkNotNull(DatasetId.parse("raw-file"))
+
     val transient = DriveFault.Fail(GoogleApiError.Transient)
     val unauthorized = DriveFault.Fail(GoogleApiError.Unauthorized)
     val network = DriveFault.Fail(GoogleApiError.Network)
