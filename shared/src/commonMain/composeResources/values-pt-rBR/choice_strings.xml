@@ -1,5 +1,5 @@
 <resources>
-    <string name="choice_title">Seus dados não coincidem com os do Drive</string>
+    <string name="choice_title">Não foi possível ler uma cópia no Drive</string>
     <string name="choice_body">Uma cópia no Drive não pode ser lida. Escolha qual manter.</string>
     <string name="choice_loading">Comparando suas cópias</string>
     <string name="choice_card_this_phone">Este telefone</string>

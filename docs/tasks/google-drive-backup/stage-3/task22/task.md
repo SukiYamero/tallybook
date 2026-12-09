@@ -32,7 +32,7 @@ replaced, and ends with a verified state.
   once per foreground (and from Profile); any other status clears it. Steps: `Loading` (preview) →
   `Compare` → `ConfirmDrive` → progress (the transition host's `WholeCopyReplace` copy) →
   closed.
-  - `Compare`: title "Tus datos no coinciden con los de Drive"; body "Una copia en Drive no se puede leer.
+  - `Compare`: title "No pudimos leer una copia en Drive"; body "Una copia en Drive no se puede leer.
     Elige cuál conservar." Two cards, "Este teléfono" and "Drive": captured date (relative), counts
     (movimientos, cuentas, categorías), currencies, "Dispositivo ····ab12" for Drive; Drive's card is
     replaced by "No se puede leer ninguna copia de Drive" when `drive == null` (then only "Conservar este

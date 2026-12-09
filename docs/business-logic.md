@@ -1167,7 +1167,7 @@ Drive persistence; a second device linked to the same account merges the same da
   its data into it with the same merge, and its own copy in Drive is deleted only after the winner's
   next verified backup holds that data.
 - **Exceptional whole-copy choice.** Only for unreadable files or files of another owner in the
-  account: the sheet "Tus datos no coinciden con los de Drive" shows both complete copies (when each
+  account: the sheet "No pudimos leer una copia en Drive" shows both complete copies (when each
   was updated, how many movimientos, cuentas and categorías, its currencies and, for Drive's, the
   last four characters of the writing phone's installation ID, "····ab12") and the user picks the
   one to keep; nothing is merged additively across the unreadable boundary. "Conservar este

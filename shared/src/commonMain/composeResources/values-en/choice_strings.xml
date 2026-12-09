@@ -1,5 +1,5 @@
 <resources>
-    <string name="choice_title">Your data doesn’t match what’s in Drive</string>
+    <string name="choice_title">We couldn’t read a copy in Drive</string>
     <string name="choice_body">One copy in Drive can’t be read. Choose which one to keep.</string>
     <string name="choice_loading">Comparing your copies</string>
     <string name="choice_card_this_phone">This phone</string>
