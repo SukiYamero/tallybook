@@ -50,7 +50,7 @@
     <string name="profile_backup_pending">Há alterações aguardando backup no seu Drive.</string>
     <string name="profile_backup_backing_up">Fazendo backup no seu Drive…</string>
     <string name="profile_backup_converging">Unindo seus dados aos da sua conta…</string>
-    <string name="profile_backup_convergence_blocked">Não conseguimos unir seus dados aos da sua conta. Seus dados continuam com backup.</string>
+    <string name="profile_backup_convergence_blocked">Não conseguimos unir seus dados aos da sua conta. Os dados deste telefone continuam com backup no seu Drive.</string>
     <string name="profile_backup_consent_required">Para continuar o backup dos seus dados, o Drive precisa da sua permissão de novo.</string>
     <string name="profile_backup_failed">Não foi possível fazer o backup. Seus dados continuam salvos neste telefone.</string>
     <string name="profile_backup_offline">Sem conexão. Seus dados terão backup quando você voltar a ficar online.</string>
@@ -61,8 +61,8 @@
     <string name="profile_backup_too_large">Seus dados são grandes demais para o backup por enquanto. Eles continuam salvos neste telefone.</string>
     <string name="profile_backup_could_not_verify">Não foi possível verificar seu último backup. Seus dados continuam salvos neste telefone.</string>
     <plurals name="profile_backup_some_files_unreadable">
-        <item quantity="one">Não foi possível ler %1$d arquivo de outro telefone. Seus dados continuam com backup.</item>
-        <item quantity="other">Não foi possível ler %1$d arquivos de outro telefone. Seus dados continuam com backup.</item>
+        <item quantity="one">Não foi possível ler %1$d arquivo de outro telefone. Os dados deste telefone continuam com backup no seu Drive.</item>
+        <item quantity="other">Não foi possível ler %1$d arquivos de outro telefone. Os dados deste telefone continuam com backup no seu Drive.</item>
     </plurals>
     <string name="profile_backup_check_date">Para fazer o backup, confira a data e a hora deste telefone. Seus dados continuam salvos nele.</string>
     <string name="profile_backup_drive_full">Seu Google Drive está sem espaço. Seus dados continuam salvos neste telefone.</string>
