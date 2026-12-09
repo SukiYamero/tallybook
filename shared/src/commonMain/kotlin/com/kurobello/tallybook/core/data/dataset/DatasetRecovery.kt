@@ -53,6 +53,8 @@ internal class DatasetRecovery(
     val outcome = retained.record.first()
     // A failed read of the record means no file can be called unrecorded, so nothing is deleted.
     if (outcome !is DataOutcome.Success) return
+    val record = outcome.data
+    finishConvergence(record)
     val ids =
         try {
           storage.googleDatasetIds()
@@ -61,7 +63,9 @@ internal class DatasetRecovery(
         } catch (_: Exception) {
           return
         }
-    ids.forEach { discardIfAbandonedBuild(it, outcome.data) }
+    // The former file of a convergence is never an orphan: it is deleted above or retried next
+    // start.
+    ids.filter { it != record?.convergedFrom }.forEach { discardIfAbandonedBuild(it, record) }
     forgetDeletedOrphans()
     eraser.eraseIfBackedUp()
   }
@@ -75,7 +79,8 @@ internal class DatasetRecovery(
    * 3. The file is readable and has a `sync_state` row whose association is `building`.
    * 4. It has no verified base and nothing staged. Applied files do not count: a join applies
    *    Drive's files before its record exists, so such a file holds only a copy of Drive plus rows
-   *    the guest still has.
+   *    the guest still has. That holds because a `building` dataset is never opened as a session
+   *    ([ActiveDatasetController] refuses it), so nothing the person did is ever written to it.
    *
    * A `ready` marker, a missing `sync_state` row and an unreadable file are always kept. A kept
    * orphan is reported once per reason (see [keep]) and the report never names the file.
@@ -101,6 +106,27 @@ internal class DatasetRecovery(
       throw error
     } catch (_: Exception) {
       keep(id, OrphanKeepReason.Unreadable)
+    }
+  }
+
+  /**
+   * Finishes a convergence that crashed before its former local file was deleted: deletes the file
+   * of `convergedFrom`, sidecars first, then clears the flag. The flag is cleared only once the
+   * file is confirmed gone, so any failure leaves both for the next start. The record read already
+   * succeeded, and the file named is never the record's own dataset.
+   */
+  @Suppress("TooGenericExceptionCaught")
+  private suspend fun finishConvergence(record: RetainedDatasetRecord?) {
+    val formerId = record?.convergedFrom ?: return
+    if (formerId == record.dataset.id) return
+    val former = Dataset.Google(formerId, record.dataset.subject)
+    try {
+      if (storage.exists(former)) storage.delete(former)
+      if (!storage.exists(former)) retained.clearConvergedFrom(record.dataset.subject)
+    } catch (error: CancellationException) {
+      throw error
+    } catch (_: Exception) {
+      // Left for the next start.
     }
   }
 

@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import app.cash.sqldelight.db.SqlDriver
+import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.database.ClosableSqlDriver
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
@@ -9,6 +10,7 @@ import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.AssociationState
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -26,6 +28,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -678,6 +681,90 @@ class ActiveDatasetControllerTest {
 
     assertFalse(jobs.isActive)
     assertNull(fixture.controller.openEpoch(session.scope))
+  }
+
+  @Test
+  fun `a building google dataset is refused before the bootstrap and leaves nothing open`() =
+      runTest {
+        writeSyncState(AssociationState.Building)
+        var bootstrapped = false
+        val fixture =
+            fixture(
+                bootstrap = {
+                  bootstrapped = true
+                  DataOutcome.Success(Unit)
+                }
+            )
+
+        val outcome = fixture.controller.open(google)
+
+        assertIs<DataError.DatasetBuilding>(assertIs<DataOutcome.Failure>(outcome).error)
+        assertFalse(bootstrapped)
+        assertEquals(ActiveDataset.None, fixture.controller.active.value)
+        assertEquals(emptyList(), fixture.listenerEvents)
+        assertTrue(fixture.factory.drivers.all(ClosableSqlDriver::isClosed))
+        assertEquals(AssociationState.Building, readAssociation())
+      }
+
+  @Test
+  fun `ensureOpen refuses a building google dataset and closes the open guest`() = runTest {
+    writeSyncState(AssociationState.Building)
+    val fixture = fixture()
+    fixture.openSession(Dataset.Guest)
+
+    val outcome = fixture.controller.ensureOpen(google)
+
+    assertIs<DataError.DatasetBuilding>(assertIs<DataOutcome.Failure>(outcome).error)
+    assertEquals(ActiveDataset.None, fixture.controller.active.value)
+  }
+
+  @Test
+  fun `a ready google dataset opens`() = runTest {
+    writeSyncState(AssociationState.Ready)
+    val fixture = fixture()
+
+    val session = fixture.openSession(google)
+
+    assertEquals(google, session.dataset)
+    assertIs<ActiveDataset.Open>(fixture.controller.active.value)
+  }
+
+  @Test
+  fun `a google dataset without a sync state row opens`() = runTest {
+    val fixture = fixture()
+
+    val session = fixture.openSession(google)
+
+    assertEquals(google, session.dataset)
+  }
+
+  @Test
+  fun `the guest dataset opens whatever the sync state says`() = runTest {
+    val fixture = fixture()
+
+    assertIs<DataOutcome.Success<DatasetSession>>(fixture.controller.open(Dataset.Guest))
+  }
+
+  private fun writeSyncState(association: AssociationState) {
+    val driver = FileDatabaseDriverFactory(directory).createDriver(google)
+    try {
+      val database = TallybookDatabase(driver)
+      val store = SyncStateStore(database, Dispatchers.Unconfined)
+      database.transaction { with(store) { this@transaction.create("subject", association) } }
+    } finally {
+      driver.close()
+    }
+  }
+
+  private fun readAssociation(): AssociationState? {
+    val driver = FileDatabaseDriverFactory(directory).createDriver(google)
+    try {
+      return SyncStateStore(TallybookDatabase(driver), Dispatchers.Unconfined)
+          .current()
+          ?.association
+    } finally {
+      driver.close()
+    }
   }
 
   private fun TestScope.fixture(
