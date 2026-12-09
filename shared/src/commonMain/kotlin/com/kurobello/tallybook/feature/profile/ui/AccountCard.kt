@@ -163,6 +163,7 @@ private fun BackupActionButton(
         BackupAction.RETRY -> actions::onBackUpNow
         BackupAction.RECONNECT -> actions::onReconnect
         BackupAction.FREE_UP_SPACE -> actions::onFreeUpSpace
+        BackupAction.OPEN_STORE -> actions::onOpenStore
         BackupAction.SHOW_BACKUPS_MISSING -> entries.backupsMissing ?: return
       }
   val label =

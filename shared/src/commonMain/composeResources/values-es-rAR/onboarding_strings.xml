@@ -53,6 +53,7 @@
     <string name="profile_backup_failed">No se pudo respaldar. Tus datos siguen guardados en este teléfono.</string>
     <string name="profile_backup_offline">Sin conexión. Tus datos se respaldarán cuando vuelvas a conectarte.</string>
     <string name="profile_backup_update_required">Para seguir respaldando, actualizá Tallybook. Tus datos siguen guardados en este teléfono.</string>
+    <string name="profile_backup_update_action">Actualizar la app</string>
     <string name="profile_backup_choice_required">Tus respaldos en Drive necesitan una decisión tuya. Tus datos siguen guardados en este teléfono.</string>
     <string name="profile_backup_backups_missing">Tus respaldos ya no están en Drive. Tus datos siguen guardados en este teléfono.</string>
     <string name="profile_backup_too_large">Tus datos son demasiado grandes para respaldarlos por ahora. Siguen guardados en este teléfono.</string>

@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.ProblemReportRepository
+import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
@@ -102,6 +103,7 @@ internal class ProfileViewModel(
     private val accountLinks: AccountLinkRepository,
     private val computationDispatcher: CoroutineDispatcher,
     private val backupSource: ProfileBackupSource? = null,
+    private val storeLink: StoreLink? = null,
     scope: CoroutineScope? = null,
 ) : ViewModel(), ProfileActions {
 
@@ -119,6 +121,7 @@ internal class ProfileViewModel(
             ProfileUiState(
                 appVersion = appInfo.versionName(),
                 canReportProblem = problemReport.canSend,
+                backup = ProfileBackup(canOpenStore = storeUri() != null),
             )
         )
 
@@ -320,6 +323,14 @@ internal class ProfileViewModel(
   override fun onFreeUpSpace() {
     effectChannel.trySend(ProfileEffect.OpenUri(GOOGLE_STORAGE_URL))
   }
+
+  override fun onOpenStore() {
+    val uri = storeUri() ?: return
+    val fallback = storeLink?.webUri()?.takeIf { it != uri }
+    effectChannel.trySend(ProfileEffect.OpenUri(uri, fallback))
+  }
+
+  private fun storeUri(): String? = storeLink?.let { it.detailsUri() ?: it.webUri() }
 
   private fun updateBackup(change: (ProfileBackup) -> ProfileBackup) {
     uiState.update { it.copy(backup = change(it.backup)) }

@@ -126,4 +126,6 @@ internal object PreviewProfileActions : ProfileActions {
   override fun onReconnect() = Unit
 
   override fun onFreeUpSpace() = Unit
+
+  override fun onOpenStore() = Unit
 }

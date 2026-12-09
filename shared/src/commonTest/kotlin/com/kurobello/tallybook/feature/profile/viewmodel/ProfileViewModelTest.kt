@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.data.FakeTransferenciaRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.ProblemReportRepository
+import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
@@ -781,6 +782,75 @@ class ProfileViewModelTest {
   }
 
   @Test
+  fun updateRequiredOffersTheStoreOnlyWhenThereIsAStorePage() = runTest {
+    val source = FakeBackupSource(SyncStatus.UpdateRequired)
+    val withStore =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            backupSource = source,
+            storeLink = FakeStoreLink(details = "market://details?id=app"),
+        )
+    val withoutStore =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            backupSource = source,
+            storeLink = FakeStoreLink(details = null),
+        )
+    runCurrent()
+
+    assertEquals(
+        BackupLine(BackupMessage.UPDATE_REQUIRED, listOf(BackupAction.OPEN_STORE)),
+        withStore.uiState.value.backup.line,
+    )
+    assertEquals(
+        BackupLine(BackupMessage.UPDATE_REQUIRED, emptyList()),
+        withoutStore.uiState.value.backup.line,
+    )
+    assertTrue(withStore.uiState.value.backup.isEnabled(BackupAction.OPEN_STORE))
+  }
+
+  @Test
+  fun openStoreTriesTheStoreAppOnceAndTheWebPageOnlyAfterItFails() = runTest {
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            backupSource = FakeBackupSource(SyncStatus.UpdateRequired),
+            storeLink = FakeStoreLink(details = "market://details?id=app", web = "https://web/app"),
+        )
+    runCurrent()
+
+    val opened = mutableListOf<String>()
+    vm.onOpenStore()
+    vm.effects.take(1).collectProfileEffects(RecordingUriHandler(opened)) {}
+    assertEquals(listOf("market://details?id=app"), opened)
+
+    opened.clear()
+    vm.onOpenStore()
+    vm.effects.take(1).collectProfileEffects(
+        RecordingUriHandler(opened, failing = setOf("market://details?id=app"))
+    ) {}
+    assertEquals(listOf("market://details?id=app", "https://web/app"), opened)
+  }
+
+  @Test
+  fun openStoreWithNoStorePageDoesNothing() = runTest {
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            backupSource = FakeBackupSource(SyncStatus.UpdateRequired),
+            storeLink = FakeStoreLink(details = null),
+        )
+    runCurrent()
+    val opened = mutableListOf<String>()
+
+    vm.onOpenStore()
+    vm.onFreeUpSpace()
+    vm.effects.take(1).collectProfileEffects(RecordingUriHandler(opened)) {}
+
+    assertEquals(listOf(GOOGLE_STORAGE_URL), opened)
+  }
+
+  @Test
   fun backUpNowFiresOncePerTapAndStaysDisabledWhileItRuns() = runTest {
     val source = FakeBackupSource(SyncStatus.Pending)
     val vm = profileViewModel(FakePreferences(AppPreferences()), backupSource = source)
@@ -969,6 +1039,7 @@ private fun TestScope.profileViewModel(
     accountLinks: FakeAccountLinkRepository = FakeAccountLinkRepository(),
     monedaPrincipal: MonedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
     backupSource: ProfileBackupSource? = null,
+    storeLink: StoreLink? = null,
 ): ProfileViewModel {
   val clock =
       object : Clock {
@@ -1002,8 +1073,26 @@ private fun TestScope.profileViewModel(
       accountLinks = accountLinks,
       computationDispatcher = StandardTestDispatcher(testScheduler),
       backupSource = backupSource,
+      storeLink = storeLink,
       scope = backgroundScope,
   )
+}
+
+private class FakeStoreLink(private val details: String?, private val web: String? = null) :
+    StoreLink {
+  override fun detailsUri() = details
+
+  override fun webUri() = web
+}
+
+private class RecordingUriHandler(
+    private val opened: MutableList<String>,
+    private val failing: Set<String> = emptySet(),
+) : UriHandler {
+  override fun openUri(uri: String) {
+    opened += uri
+    require(uri !in failing) { "Can't open $uri" }
+  }
 }
 
 private class FakeProblemSender {

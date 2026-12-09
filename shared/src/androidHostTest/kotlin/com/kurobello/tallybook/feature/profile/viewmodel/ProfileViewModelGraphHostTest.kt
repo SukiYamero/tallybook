@@ -20,6 +20,7 @@ import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
 import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.ProblemReportRepositoryImpl
+import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.TestChangeClock
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
@@ -125,6 +126,11 @@ internal class ProfileViewModelGraphHostTest {
             }
             single<TimeZoneProvider> { TimeZoneProvider { TimeZone.UTC } }
             single<AppInfo> { AppInfo { "1.0" } }
+            single<StoreLink> {
+              object : StoreLink {
+                override fun detailsUri(): String? = null
+              }
+            }
             single<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)) { dispatcher }
             single<AccountLinkRepository> { FakeAccountLinkRepository() }
           },

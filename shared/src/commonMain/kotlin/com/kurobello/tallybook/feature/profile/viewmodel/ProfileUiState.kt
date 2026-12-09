@@ -57,7 +57,7 @@ internal enum class ProfileSheetKind {
 internal sealed interface ProfileEffect {
   data class Feedback(val outcome: ManagementOutcome) : ProfileEffect
 
-  data class OpenUri(val uri: String) : ProfileEffect
+  data class OpenUri(val uri: String, val fallbackUri: String? = null) : ProfileEffect
 }
 
 /**

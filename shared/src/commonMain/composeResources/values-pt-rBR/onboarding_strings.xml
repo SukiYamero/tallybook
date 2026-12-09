@@ -53,6 +53,7 @@
     <string name="profile_backup_failed">Não foi possível fazer o backup. Seus dados continuam salvos neste telefone.</string>
     <string name="profile_backup_offline">Sem conexão. Seus dados terão backup quando você voltar a ficar online.</string>
     <string name="profile_backup_update_required">Para continuar o backup, atualize o Tallybook. Seus dados continuam salvos neste telefone.</string>
+    <string name="profile_backup_update_action">Atualizar o app</string>
     <string name="profile_backup_choice_required">Seus backups no Drive precisam de uma decisão sua. Seus dados continuam salvos neste telefone.</string>
     <string name="profile_backup_backups_missing">Seus backups não estão mais no Drive. Seus dados continuam salvos neste telefone.</string>
     <string name="profile_backup_too_large">Seus dados são grandes demais para o backup por enquanto. Eles continuam salvos neste telefone.</string>

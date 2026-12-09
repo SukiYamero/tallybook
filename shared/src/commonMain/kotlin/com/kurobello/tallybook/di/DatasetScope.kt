@@ -158,6 +158,7 @@ val datasetScopeModule = module {
           accountLinks = get(),
           computationDispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)),
           backupSource = backupSourceOrNull(),
+          storeLink = get(),
       )
     }
     viewModel {
