@@ -124,6 +124,9 @@ internal class AuditedRemote : SyncRemote {
   var serverTime: Instant? = CYCLE_NOW
   var onCreate: suspend () -> Unit = {}
 
+  /** Runs when a listing starts, before Drive answers; the listing then shows what it added. */
+  var onList: suspend () -> Unit = {}
+
   /** Runs when a download starts, before Drive answers for the ID. */
   var onDownload: suspend (String) -> Unit = {}
 
@@ -177,6 +180,7 @@ internal class AuditedRemote : SyncRemote {
 
   override suspend fun list(grant: DriveAccessGrant): GoogleApiResult<Listing> {
     log += "list"
+    onList()
     failure("list")?.let {
       return it
     }
@@ -294,6 +298,9 @@ internal class CycleHarness(
 
   /** Wires the real [SyncCompactor] in place of [compaction]. */
   var realCompaction = false
+
+  /** The compactor the last [cycle] built when [realCompaction] is on. */
+  var compactor: SyncCompactor? = null
   val relistDelays = mutableListOf<Duration>()
   var beforeRelist: () -> Unit = {}
   var atCheckpoint: suspend (SyncCheckpoint) -> Unit = {}
@@ -383,7 +390,7 @@ internal class CycleHarness(
         )
     val publisher = CyclePublisher(drive, preparer, verifier, context)
     if (realCompaction) {
-      context.compaction =
+      val real =
           SyncCompactor(
               drive,
               inspector,
@@ -395,6 +402,8 @@ internal class CycleHarness(
                 beforeRelist()
               },
           )
+      compactor = real
+      context.compaction = real
     }
     return SyncCycle(
         checks =

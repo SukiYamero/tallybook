@@ -755,6 +755,55 @@ class ListingAnalysisTest {
   }
 
   @Test
+  fun aBaseTheSupersederManifestDoesNotNameIsAppliedNotProtection() {
+    val files = listOf(base("b1"), base("b2", "b1"))
+    val known = mapOf("b2" to setOf("c0"))
+
+    val decision = ready(input(files, applied = setOf("b2"), knownManifests = known))
+
+    assertEquals(listOf("b2"), decision.currentBases)
+    assertEquals(emptyList(), decision.protectionBases)
+    assertEquals(listOf("b1"), ids(decision.toApply))
+    assertNull(plan(decision))
+  }
+
+  @Test
+  fun aBaseTheSupersederManifestNamesIsProtectionAndNeverApplied() {
+    val files = listOf(base("b1"), base("b2", "b1"))
+    val known = mapOf("b2" to setOf("b1"))
+
+    val decision = ready(input(files, applied = setOf("b1", "b2"), knownManifests = known))
+
+    assertEquals(listOf("b1"), decision.protectionBases)
+    assertEquals(emptyList(), decision.toApply)
+  }
+
+  @Test
+  fun aSupersededBaseWaitsForItsSupersedersManifestBeforeItIsJudged() {
+    val files = listOf(base("b1"), base("b2", "b1"))
+
+    val decision = ready(input(files))
+
+    assertEquals(listOf("b2"), ids(decision.toApply))
+    assertEquals(listOf("b1"), decision.protectionBases)
+  }
+
+  @Test
+  fun anUnnamedBaseOnceAppliedJoinsTheManifestAndTheCleanup() {
+    val files = listOf(base("b1"), base("b2", "b1"), change("c1"))
+    val known = mapOf("b2" to setOf("c0"))
+
+    val plan =
+        assertIs<CompactionPlan>(
+            plan(ready(input(files, applied = setOf("b1", "b2", "c1"), knownManifests = known)))
+        )
+
+    assertEquals(listOf("b1", "b2", "c1"), plan.manifest)
+    assertEquals(listOf("b2", "c1"), plan.download)
+    assertEquals(listOf("b1", "c1"), plan.cleanup)
+  }
+
+  @Test
   fun aDeclinedUnreadableEntryLeavesTheInput() {
     val files =
         listOf(

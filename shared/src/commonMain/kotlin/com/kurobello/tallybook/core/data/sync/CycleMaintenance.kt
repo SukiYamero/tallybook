@@ -11,7 +11,15 @@ import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.model.sync.SyncStep
 import com.kurobello.tallybook.core.model.sync.compactionDue
 
-/** Step 8 of the cycle: cleanup of an earlier compaction, then a compaction when one is due. */
+/**
+ * Step 8 of the cycle: cleanup of an earlier compaction, then a compaction when one is due. It runs
+ * on the analysis the apply step left, so a *dataset file* (a listed file of this dataset, whatever
+ * installation wrote it) written by another device is already applied, counted among the uncovered
+ * changes unless a known base covers it, and part of the manifest of the base this compaction
+ * writes. A *foreign file* that reaches the listing after that analysis is outside the plan: it is
+ * not downloaded, superseded or deleted, and the next cycle applies it. One that is in the listing
+ * but not yet applied makes the plan `null`, so the cycle that sees it applies it first.
+ */
 internal class CycleMaintenance(
     private val drive: OwnerDrive,
     private val inspector: ListingInspector,
