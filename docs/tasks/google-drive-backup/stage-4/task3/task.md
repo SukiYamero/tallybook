@@ -17,8 +17,7 @@ account's data.
 - What one account's data leaves on the phone, as of stage 3:
   1. its dataset `tallybook-<id>.db` (+ sidecars) in `noBackupFilesDir`;
   2. a former dataset left by a convergence (`record.convergedFrom`);
-  3. **protected copies** written by the whole-copy choice (stage-3 task18, `ProtectedCopyStore { save; list;
-     deleteAll }`): a full encoded copy of that dataset's rows, under `noBackupFilesDir/protected-copies/`;
+  3. **protected copies** written by the whole-copy choice (stage-3 task18, `ProtectedCopyStore { save; list }`): a full encoded copy of that dataset's rows, under `noBackupFilesDir/protected-copies/`;
   4. kept orphan databases (a `ready` Google file no record names, reported by recovery);
   5. the newest CSV export (Android `cacheDir/exports/`, iOS `NSTemporaryDirectory()/tallybook-<date>.csv`),
      not tagged by dataset or account.
@@ -27,7 +26,7 @@ account's data.
   - **protected copies**: attributed by an **owner tag in the file name**, not by the record, so a copy stays
     attributable after a convergence (`X`→`W`, `convergedFrom` cleared) or after a record was forgotten. This needs a
     change to the stage-3 naming (stage-3 task18 is not implemented yet; the exact name is below and is to be folded
-    into that spec). `deleteAll()` deletes every account's copies and **must not be used** by any stage-4 code;
+    into that spec). the store has no bulk delete (stage 3 removed `deleteAll`), so every removal names one owner;
   - **unrecorded orphans**: a `tallybook-<id>.db` that no record of any subject names is attributed to an
     account only on proof: it is opened through a private driver and its `sync_state.ownerSubject` equals the
     account's subject. A file that cannot be read, has no `sync_state` row or names another subject is **kept**
