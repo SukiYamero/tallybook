@@ -203,8 +203,10 @@ while another account holds the claim), and the behavior stays silent: task7 add
     A second phone/tablet already holding B's Drive dataset: signing in as B on a fresh install joins it.
   - **Guest claim**: A links, moves its guest data (do not wait for the first base: use the debug delay), sign in with
     B before it verifies → B is not offered the guest data and is told nothing; sign in as A again → its base verifies and the guest copy is erased.
-  - Guest erase: fresh guest data and a CSV export; erase in airplane mode → empty guest, `databases/` holds one clean
-    `tallybook.db`, `cache/exports` empty; both accounts' files in `no_backup` untouched.
+  - Guest erase: fresh guest data and a CSV export; erase in airplane mode → the welcome screen (the link is cleared),
+    and "Continuar como invitado" opens an empty guest; `databases/` holds one clean `tallybook.db`, `cache/exports`
+    empty; both accounts' files in `no_backup` untouched; a force-stop during the erase restarts on the welcome screen
+    with the guest already erased.
   - Google erasure of A while B's data is on the phone: refused offline; the wrong account in the picker is refused and
     nothing changed; with the right account, the inspector reads zero Tallybook files for A, A's database is gone from
     `no_backup`, **B's database and record are untouched**, the app is on the welcome screen (with an empty guest behind
@@ -215,7 +217,7 @@ while another account holds the claim), and the behavior stays silent: task7 add
   - With the Android tablet linked to the same account first: after the Xiaomi erases, two foreground cycles on the
     tablet show the D3 sheet (not a permission prompt) and it never uploads on its own.
   - iPhone (task4/task14): **deferred by the user's decision (2026-12-09, "Sí, para después")** to the backlog item
-    "iOS physical end-to-end" — the guest erase with the Download Container check, the relaunch to an empty guest,
+    "iOS physical end-to-end" — the guest erase with the Download Container check, the relaunch to the welcome screen,
     and the `NativeDatabasePathTest` run. The stage-4 exit runs on the Xiaomi and the tablet only; every stage-4
     check still includes `:shared:compileKotlinIosArm64` and the iOS test-source compile.
 - Final independent review of the whole increment B (stages 1–4, branch diff against `main`): Sonnet, high effort,

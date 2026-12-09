@@ -75,10 +75,8 @@ private fun choose(
     guestHasUserData: Boolean,
     googleFileExists: (Dataset.Google) -> Boolean,
 ): StartupSelection =
-    when {
-      link is AccountLink.Google && link.account.subject == signOutPending ->
-          StartupSelection.OpenGuest(offerAssociation = false)
-      link is AccountLink.Google -> linked(link, state, guestHasUserData, googleFileExists)
+    when (val effective = link.unlessSignOutOwed(signOutPending)) {
+      is AccountLink.Google -> linked(effective, state, guestHasUserData, googleFileExists)
       else -> StartupSelection.OpenGuest(offerAssociation = false)
     }
 

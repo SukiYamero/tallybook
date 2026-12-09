@@ -33,6 +33,9 @@ import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import com.kurobello.tallybook.feature.association.ui.AssociationSheetHost
 import com.kurobello.tallybook.feature.association.ui.LocalAssociationOfferEntry
 import com.kurobello.tallybook.feature.association.viewmodel.AssociationViewModel
+import com.kurobello.tallybook.feature.guesterase.ui.GuestEraseDialogHost
+import com.kurobello.tallybook.feature.guesterase.ui.LocalGuestEraseEntry
+import com.kurobello.tallybook.feature.guesterase.viewmodel.GuestEraseViewModel
 import com.kurobello.tallybook.feature.onboarding.ui.OnboardingRoute
 import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingEntry
 import com.kurobello.tallybook.feature.sync.ui.BackupsMissingSheetHost
@@ -75,6 +78,7 @@ fun App(
         val association: AssociationViewModel = koinViewModel()
         val backupsMissing: BackupsMissingViewModel = koinViewModel()
         val wholeCopyChoice: WholeCopyChoiceViewModel = koinViewModel()
+        val guestErase: GuestEraseViewModel = koinViewModel()
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         // Not lifecycle-aware: the first frame after a restart must already show the latest state.
         val transitionState by transitions.state.collectAsState()
@@ -86,6 +90,7 @@ fun App(
               LocalAssociationOfferEntry provides association,
               LocalBackupsMissingEntry provides backupsMissing,
               LocalWholeCopyChoiceEntry provides wholeCopyChoice,
+              LocalGuestEraseEntry provides guestErase,
           ) {
             AppStartupContent(
                 uiState = uiState,
@@ -97,6 +102,7 @@ fun App(
           AssociationSheetHost(association)
           BackupsMissingSheetHost(backupsMissing)
           WholeCopyChoiceSheetHost(wholeCopyChoice)
+          GuestEraseDialogHost(guestErase)
         }
         TallybookRotateNotice()
       }

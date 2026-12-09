@@ -70,9 +70,9 @@
     <string name="profile_backup_action_reconnecting">Reconectando o Drive</string>
     <string name="profile_backup_action_free_up_space">Liberar espaço</string>
     <string name="profile_backup_action_show_options">Ver opções</string>
-    <string name="profile_guest_erase_action">Apagar os dados do modo convidado</string>
-    <string name="profile_guest_erase_title">Apagar os dados do modo convidado?</string>
-    <string name="profile_guest_erase_body">Os movimentos, contas e categorias do modo convidado são apagadas e isso não pode ser desfeito. Os arquivos que você já compartilhou e as cópias do sistema não são apagados.</string>
-    <string name="profile_guest_erase_accounts_note">Os dados das contas do Google salvas neste telefone não são apagados.</string>
+    <string name="profile_guest_erase_action">Apagar dados de convidado</string>
+    <string name="profile_guest_erase_title">Apagar dados de convidado</string>
+    <string name="profile_guest_erase_body">Tudo o que você registrou como convidado será apagado. Isso não pode ser desfeito.</string>
+    <string name="profile_guest_erase_busy">Apagando dados de convidado</string>
     <string name="profile_guest_erase_confirm">Apagar</string>
 </resources>

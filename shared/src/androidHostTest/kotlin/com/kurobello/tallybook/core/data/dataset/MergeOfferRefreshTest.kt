@@ -134,7 +134,12 @@ class MergeOfferRefreshTest {
         GuestEraser(fixture.retained, fixture.controller, storage, DataFailureReporter.None)
     val cycles = GuestEraseTrigger(transitions, eraser, backgroundScope)
     val erasure =
-        GuestErasure(transitions, fixture.controller, storage, fixture.retained, NoArtifacts)
+        GuestErasure(
+            transitions,
+            fixture.controller,
+            fixture.retained,
+            GuestDataWipe(storage, fixture.retained, { NoArtifacts }, fixture.links),
+        )
     val viewModel =
         AssociationViewModel(
             TransitionsOnlyGateway(transitions.state),
@@ -180,7 +185,7 @@ class MergeOfferRefreshTest {
   }
 
   @Test
-  fun `an offline guest erase with the Google session open withdraws the merge offer`() = runTest {
+  fun `a guest erase with the Google session open ends the merge offer by signing out`() = runTest {
     val world = world(record(GuestClaim.None))
     world.transitions.retrySelection()
     runCurrent()
@@ -189,8 +194,8 @@ class MergeOfferRefreshTest {
 
     assertNotNull(world.erasure.erase().also { runCurrent() }.await())
 
-    assertEquals(google, world.fixture.openDataset())
-    assertEquals(StartupSelection.OpenGoogle(google, offerMergeGuest = false), world.selection)
+    assertEquals(Dataset.Guest, world.fixture.openDataset())
+    assertEquals(StartupSelection.OpenGuest(offerAssociation = false), world.selection)
     assertFalse(world.viewModel.offerAvailable.value)
   }
 

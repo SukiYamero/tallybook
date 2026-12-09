@@ -39,7 +39,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -57,7 +56,7 @@ internal interface ProblemReportActions {
   fun onSendProblemReport()
 }
 
-internal interface ProfileActions : ProblemReportActions, BackupActions, GuestEraseActions {
+internal interface ProfileActions : ProblemReportActions, BackupActions {
   fun onOpenSheet(kind: ProfileSheetKind): Boolean
 
   fun onDismissSheet()
@@ -105,7 +104,7 @@ internal class ProfileViewModel(
     private val computationDispatcher: CoroutineDispatcher,
     private val backupSource: ProfileBackupSource? = null,
     private val storeLink: StoreLink? = null,
-    private val guestErase: ProfileGuestEraseDependencies? = null,
+    offersGuestErase: Boolean = false,
     scope: CoroutineScope? = null,
 ) : ViewModel(), ProfileActions {
 
@@ -124,7 +123,7 @@ internal class ProfileViewModel(
                 appVersion = appInfo.versionName(),
                 canReportProblem = problemReport.canSend,
                 backup = ProfileBackup(canOpenStore = storeUri() != null),
-                guestErase = ProfileGuestErase(isOffered = guestErase != null),
+                guestErase = ProfileGuestErase(isOffered = offersGuestErase),
             )
         )
 
@@ -133,13 +132,6 @@ internal class ProfileViewModel(
       accountLinks.link.collect { link ->
         linkedAccount = ((link as? DataOutcome.Success)?.data as? AccountLink.Google)?.account
         uiState.update { it.copy(account = link.toProfileAccount(accountLinks.googleAvailable)) }
-      }
-    }
-    guestErase?.let { dependencies ->
-      coroutineScope.launch {
-        dependencies.phoneHoldsAccounts.collect { holds ->
-          updateGuestErase { it.copy(phoneHoldsAccounts = holds) }
-        }
       }
     }
     backupSource?.let { source ->
@@ -295,37 +287,6 @@ internal class ProfileViewModel(
     }
   }
 
-  override fun onGuestEraseRequested() {
-    updateGuestErase { if (it.isOffered && !it.isErasing) it.copy(isConfirming = true) else it }
-  }
-
-  override fun onGuestEraseDismissed() {
-    updateGuestErase { if (it.isErasing) it else it.copy(isConfirming = false) }
-  }
-
-  override fun onGuestEraseConfirmed() {
-    val dependencies = guestErase ?: return
-    val previous = uiState.getAndUpdate {
-      val current = it.guestErase
-      if (current.isConfirming && !current.isErasing) {
-        it.copy(guestErase = current.copy(isConfirming = false, isErasing = true))
-      } else {
-        it
-      }
-    }
-    if (!previous.guestErase.isConfirming || previous.guestErase.isErasing) return
-    // Runs on the app scope: closing the guest session, which clears this view model, must not
-    // cancel it.
-    val erasure = dependencies.erase()
-    coroutineScope.launch {
-      try {
-        erasure.await()
-      } finally {
-        updateGuestErase { it.copy(isErasing = false) }
-      }
-    }
-  }
-
   override fun onBackUpNow() {
     val source = backupSource ?: return
     if (uiState.value.backup.isBusy) return
@@ -372,10 +333,6 @@ internal class ProfileViewModel(
   }
 
   private fun storeUri(): String? = storeLink?.let { it.detailsUri() ?: it.webUri() }
-
-  private fun updateGuestErase(change: (ProfileGuestErase) -> ProfileGuestErase) {
-    uiState.update { it.copy(guestErase = change(it.guestErase)) }
-  }
 
   private fun updateBackup(change: (ProfileBackup) -> ProfileBackup) {
     uiState.update { it.copy(backup = change(it.backup)) }

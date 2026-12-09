@@ -61,6 +61,24 @@ class RetainedDatasetRepositoryImpl(
             }
           }
 
+  override val guestEraseOwed: Flow<DataOutcome<Boolean>> =
+      deviceDataStore.data
+          .map { RetainedDocument.readGuestEraseOwed(it) }
+          .distinctUntilChanged()
+          .asLocalDataOutcome(failures, DataOperation.RETAINED_DATASET_GUEST_ERASE_OWED_OBSERVE)
+          .map { outcome ->
+            outcome.andThen { parsed ->
+              parsed.also {
+                if (it is DataOutcome.Failure) {
+                  failures.onFailure(
+                      DataOperation.RETAINED_DATASET_GUEST_ERASE_OWED_OBSERVE,
+                      it.error,
+                  )
+                }
+              }
+            }
+          }
+
   override fun record(subject: String): Flow<DataOutcome<RetainedRecord?>> =
       state.map { outcome -> outcome.map { it.recordOf(subject) } }.distinctUntilChanged()
 
@@ -114,6 +132,16 @@ class RetainedDatasetRepositoryImpl(
   override suspend fun clearSignOutPending(): DataOutcome<Unit> =
       writePreferences(DataOperation.RETAINED_DATASET_CLEAR_SIGN_OUT_PENDING) { preferences ->
         preferences.remove(RetainedDocument.SIGN_OUT_PENDING_KEY)
+        DataOutcome.Success(Unit)
+      }
+
+  override suspend fun setGuestEraseOwed(owed: Boolean): DataOutcome<Unit> =
+      writePreferences(DataOperation.RETAINED_DATASET_SET_GUEST_ERASE_OWED) { preferences ->
+        if (owed) {
+          preferences[RetainedDocument.GUEST_ERASE_OWED_KEY] = true
+        } else {
+          preferences.remove(RetainedDocument.GUEST_ERASE_OWED_KEY)
+        }
         DataOutcome.Success(Unit)
       }
 

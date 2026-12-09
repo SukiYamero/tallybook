@@ -39,7 +39,9 @@ internal class AssociationInspector(
 
   private suspend fun decide(): AssociationInspection {
     val account =
-        ((accountLinks.link.first() as? DataOutcome.Success)?.data as? AccountLink.Google)?.account
+        ((effectiveLink(accountLinks.link, retained.signOutPending).first() as? DataOutcome.Success)
+                ?.data as? AccountLink.Google)
+            ?.account
     val store = retained.state.first()
     return if (account == null || store !is DataOutcome.Success) {
       AssociationInspection.Retry

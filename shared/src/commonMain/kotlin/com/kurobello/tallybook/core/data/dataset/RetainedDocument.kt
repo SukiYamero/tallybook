@@ -55,6 +55,9 @@ internal object RetainedDocument {
   // a document that cannot be read must not hide that a sign-out is owed.
   val SIGN_OUT_PENDING_KEY = stringPreferencesKey("retained_sign_out_pending")
 
+  // The same reason: the guest erase starts by setting it, before anything is deleted.
+  val GUEST_ERASE_OWED_KEY = booleanPreferencesKey("retained_guest_erase_owed")
+
   // Unknown keys are a failure on purpose: a newer build's field must not be silently dropped by
   // the next write of this one.
   private val json = Json {
@@ -94,6 +97,19 @@ internal object RetainedDocument {
         }
       } catch (error: InvalidRetainedStoreException) {
         DataOutcome.Failure(DataError.Local(error))
+      }
+
+  /** Whether a guest erase is owed; a value that is not a boolean is a failure. */
+  fun readGuestEraseOwed(preferences: Preferences): DataOutcome<Boolean> =
+      when (val value = preferences.asMap()[GUEST_ERASE_OWED_KEY]) {
+        null -> DataOutcome.Success(false)
+        is Boolean -> DataOutcome.Success(value)
+        else ->
+            DataOutcome.Failure(
+                DataError.Local(
+                    InvalidRetainedStoreException("The owed guest erase is not a boolean")
+                )
+            )
       }
 
   /** The subject whose sign-out is owed; a value that is not a non-blank string is a failure. */

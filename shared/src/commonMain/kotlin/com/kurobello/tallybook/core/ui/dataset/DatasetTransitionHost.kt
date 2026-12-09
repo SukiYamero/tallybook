@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import com.kurobello.tallybook.core.data.dataset.StartupSelection
 import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
+import com.kurobello.tallybook.core.data.dataset.ownsItsProgress
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.ui.component.TallybookButton
 import com.kurobello.tallybook.core.ui.component.TallybookConfirmationDialog
@@ -59,9 +60,6 @@ import tallybook.shared.generated.resources.dataset_working_whole_copy
 import tallybook.shared.generated.resources.erasure_google_failed_body
 import tallybook.shared.generated.resources.erasure_google_failed_title
 import tallybook.shared.generated.resources.erasure_google_working
-import tallybook.shared.generated.resources.erasure_guest_failed_body
-import tallybook.shared.generated.resources.erasure_guest_failed_title
-import tallybook.shared.generated.resources.erasure_guest_working
 import tallybook.shared.generated.resources.loading
 import tallybook.shared.generated.resources.retry
 import tallybook.shared.generated.resources.startup_error_body
@@ -86,20 +84,27 @@ internal fun DatasetTransitionHost(
     content()
     when (state) {
       is TransitionState.Working ->
-          BlockingScreen {
-            TallybookLoadingState(
-                contentDescription = stringResource(Res.string.loading),
-                supportingText = workingMessage(state.kind)?.let { stringResource(it) },
-            )
+          if (!state.kind.ownsItsProgress) {
+            BlockingScreen {
+              TallybookLoadingState(
+                  contentDescription = stringResource(Res.string.loading),
+                  supportingText = workingMessage(state.kind)?.let { stringResource(it) },
+              )
+            }
           }
-      is TransitionState.Failed ->
+      is TransitionState.Failed -> {
+        val title = failedTitle(state.kind)
+        val body = failedBody(state.kind)
+        if (title != null && body != null) {
           BlockingScreen {
             FailureMessage(
-                title = stringResource(failedTitle(state.kind)),
-                body = stringResource(failedBody(state.kind)),
+                title = stringResource(title),
+                body = stringResource(body),
                 onRetry = state.retry,
             )
           }
+        }
+      }
       is TransitionState.Idle ->
           when (val selection = state.selection) {
             is StartupSelection.GuestWithError -> GuestErrorDialog(selection, onRetrySelection)
@@ -126,11 +131,12 @@ internal fun workingMessage(kind: TransitionKind): StringResource? =
       TransitionKind.AssociationJoin -> Res.string.dataset_working_join
       TransitionKind.Converge -> Res.string.dataset_working_converge
       TransitionKind.WholeCopyReplace -> Res.string.dataset_working_whole_copy
-      TransitionKind.EraseGuest -> Res.string.erasure_guest_working
+      TransitionKind.EraseGuest -> null
       TransitionKind.EraseGoogleAccount -> Res.string.erasure_google_working
     }
 
-internal fun failedTitle(kind: TransitionKind): StringResource =
+// `null`: the caller of that kind shows its own failure.
+internal fun failedTitle(kind: TransitionKind): StringResource? =
     when (kind) {
       TransitionKind.Startup -> Res.string.startup_error_title
       TransitionKind.Switch -> Res.string.dataset_failed_title
@@ -143,11 +149,11 @@ internal fun failedTitle(kind: TransitionKind): StringResource =
       TransitionKind.AssociationJoin -> Res.string.dataset_failed_join_title
       TransitionKind.Converge -> Res.string.dataset_failed_converge_title
       TransitionKind.WholeCopyReplace -> Res.string.dataset_failed_whole_copy_title
-      TransitionKind.EraseGuest -> Res.string.erasure_guest_failed_title
+      TransitionKind.EraseGuest -> null
       TransitionKind.EraseGoogleAccount -> Res.string.erasure_google_failed_title
     }
 
-internal fun failedBody(kind: TransitionKind): StringResource =
+internal fun failedBody(kind: TransitionKind): StringResource? =
     when (kind) {
       TransitionKind.Startup -> Res.string.startup_error_body
       TransitionKind.Switch,
@@ -160,7 +166,7 @@ internal fun failedBody(kind: TransitionKind): StringResource =
       TransitionKind.AssociationMove,
       TransitionKind.AssociationMerge -> Res.string.association_failed_body
       TransitionKind.EraseGoogleData -> Res.string.sync_erase_failed_body
-      TransitionKind.EraseGuest -> Res.string.erasure_guest_failed_body
+      TransitionKind.EraseGuest -> null
       TransitionKind.EraseGoogleAccount -> Res.string.erasure_google_failed_body
     }
 

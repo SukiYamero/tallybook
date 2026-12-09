@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import com.kurobello.tallybook.core.data.AppInfo
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.StoreLink
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.dataset.ActiveDataset
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
@@ -16,13 +17,15 @@ import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.di.datasetApplication
+import com.kurobello.tallybook.feature.guesterase.viewmodel.GuestEraseUiState
+import com.kurobello.tallybook.feature.guesterase.viewmodel.GuestEraseViewModel
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -51,11 +54,13 @@ private class TestOwner : ViewModelStoreOwner {
 @RunWith(RobolectricTestRunner::class)
 internal class ProfileGuestEraseGraphHostTest {
   @Test
-  fun `a Profile confirmation erases the file backed guest and the reopened session is empty`() =
+  fun `a confirmation erases the file backed guest, clears the link and reopens an empty guest`() =
       withApplication { application ->
         val controller = application.koin.get<ActiveDatasetController>()
         val files = application.koin.get<DatabaseDriverFactory>()
         val retained = application.koin.get<RetainedDatasetRepository>()
+        val links = application.koin.get<AccountLinkRepository>()
+        runBlocking { links.continueAsGuest() }
         val other = Dataset.Google(DatasetId.random(), "subject-other")
         assertEquals(DataOutcome.Success(Unit), runBlocking { retained.retain(other, false) })
         application.open(other)
@@ -65,51 +70,44 @@ internal class ProfileGuestEraseGraphHostTest {
         )
         assertEquals(DataOutcome.Success(true), runBlocking { first.hasUserData() })
         val owner = TestOwner()
-        val vm = owner.profileViewModel(first.scope)
-        assertTrue(vm.uiState.value.guestErase.isOffered)
+        assertTrue(owner.profileViewModel(first.scope).uiState.value.guestErase.isOffered)
+        val erase = owner.guestEraseViewModel(application)
 
-        vm.onGuestEraseRequested()
-        vm.onGuestEraseConfirmed()
+        erase.onOpenGuestErase()
+        erase.onConfirm()
 
         val second = runBlocking { controller.awaitSessionAfter(first) }
         assertEquals(Dataset.Guest, second.dataset)
         assertEquals(DataOutcome.Success(false), runBlocking { second.hasUserData() })
+        assertEquals(DataOutcome.Success(AccountLink.Undecided), runBlocking { links.link.first() })
         assertTrue(files.exists(other), "Another account's database stays on the phone")
         val records = (runBlocking { retained.state.first() } as DataOutcome.Success).data.records
         assertEquals(listOf(other), records.map { it.dataset })
+        runBlocking { withTimeout(WAIT_MS) { erase.uiState.first { !it.isErasing } } }
+        assertEquals(GuestEraseUiState(), erase.uiState.value)
         owner.viewModelStore.clear()
       }
 
   @Test
-  fun `with no account on the phone the confirmation does not mention accounts`() =
-      withApplication { application ->
-        val owner = TestOwner()
-        val vm = owner.profileViewModel(application.open(Dataset.Guest).scope)
+  fun `a Google session is never offered the entry`() = withApplication { application ->
+    val google = application.open(Dataset.Google(DatasetId.random(), "subject-a"))
+    val owner = TestOwner()
 
-        runBlocking {
-          withTimeout(WAIT_MS) { vm.uiState.first { !it.guestErase.phoneHoldsAccounts } }
-        }
+    val vm = owner.profileViewModel(google.scope)
 
-        owner.viewModelStore.clear()
-      }
+    assertEquals(ProfileGuestErase(), vm.uiState.value.guestErase)
+    owner.viewModelStore.clear()
+  }
 
-  @Test
-  fun `a Google session never sees the entry and a confirmation does nothing`() =
-      withApplication { application ->
-        val files = application.koin.get<DatabaseDriverFactory>()
-        val google = application.open(Dataset.Google(DatasetId.random(), "subject-a"))
-        val owner = TestOwner()
-        val vm = owner.profileViewModel(google.scope)
-
-        vm.onGuestEraseRequested()
-        vm.onGuestEraseConfirmed()
-
-        assertEquals(ProfileGuestErase(), vm.uiState.value.guestErase)
-        val active = application.koin.get<ActiveDatasetController>().active.value
-        assertEquals(google, assertIs<ActiveDataset.Open>(active).session)
-        assertFalse(files.exists(Dataset.Guest))
-        owner.viewModelStore.clear()
-      }
+  private fun ViewModelStoreOwner.guestEraseViewModel(
+      application: KoinApplication
+  ): GuestEraseViewModel =
+      resolveViewModel(
+          vmClass = GuestEraseViewModel::class,
+          viewModelStore = viewModelStore,
+          extras = defaultExtras(this),
+          scope = application.koin.scopeRegistry.rootScope,
+      )
 
   private fun ViewModelStoreOwner.profileViewModel(scope: Scope): ProfileViewModel =
       resolveViewModel(

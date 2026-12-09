@@ -37,6 +37,14 @@ enum class TransitionKind {
   EraseGoogleAccount,
 }
 
+/**
+ * Whether the caller draws all of the kind's progress and failure, so the host shows no blocking
+ * screen for it and a failure leaves the state idle: the guest erase runs from a dialog that stays
+ * open.
+ */
+internal val TransitionKind.ownsItsProgress: Boolean
+  get() = this == TransitionKind.EraseGuest
+
 sealed interface TransitionState {
   /** Nothing is switching; [selection] is the last startup selection, `null` before the first. */
   data class Idle(val selection: StartupSelection?) : TransitionState

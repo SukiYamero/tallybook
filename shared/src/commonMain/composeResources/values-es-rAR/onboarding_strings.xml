@@ -70,9 +70,9 @@
     <string name="profile_backup_action_reconnecting">Reconectando Drive</string>
     <string name="profile_backup_action_free_up_space">Liberar espacio</string>
     <string name="profile_backup_action_show_options">Ver opciones</string>
-    <string name="profile_guest_erase_action">Borrar los datos del modo invitado</string>
-    <string name="profile_guest_erase_title">¿Borrar los datos del modo invitado?</string>
-    <string name="profile_guest_erase_body">Se borran los movimientos, cuentas y categorías del modo invitado y no se puede deshacer. Los archivos que ya compartiste y las copias del sistema no se borran.</string>
-    <string name="profile_guest_erase_accounts_note">Los datos de las cuentas de Google guardadas en este teléfono no se borran.</string>
+    <string name="profile_guest_erase_action">Borrar datos de invitado</string>
+    <string name="profile_guest_erase_title">Borrar datos de invitado</string>
+    <string name="profile_guest_erase_body">Se borrará todo lo que registraste como invitado. No se puede deshacer.</string>
+    <string name="profile_guest_erase_busy">Borrando datos de invitado</string>
     <string name="profile_guest_erase_confirm">Borrar</string>
 </resources>

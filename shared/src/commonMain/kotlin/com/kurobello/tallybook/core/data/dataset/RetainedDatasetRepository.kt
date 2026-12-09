@@ -86,6 +86,12 @@ interface RetainedDatasetRepository {
    */
   val signOutPending: Flow<DataOutcome<String?>>
 
+  /**
+   * Whether a guest erase was started and has not finished, so the next start must finish it. Like
+   * [signOutPending] it is outside [state]: a failed read is a failure, never "not owed".
+   */
+  val guestEraseOwed: Flow<DataOutcome<Boolean>>
+
   /** The record of [subject], derived from [state]. */
   fun record(subject: String): Flow<DataOutcome<RetainedRecord?>>
 
@@ -151,6 +157,9 @@ interface RetainedDatasetRepository {
 
   /** Forgets that a sign-out is owed; succeeds when none is. */
   suspend fun clearSignOutPending(): DataOutcome<Unit>
+
+  /** Records that a guest erase is owed (or, with `false`, that none is); idempotent. */
+  suspend fun setGuestEraseOwed(owed: Boolean): DataOutcome<Unit>
 }
 
 /**

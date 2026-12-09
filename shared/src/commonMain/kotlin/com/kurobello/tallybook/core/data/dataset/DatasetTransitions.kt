@@ -94,7 +94,10 @@ class DatasetTransitions(
         combine(
             accountLinks.link.distinctUntilChanged(),
             sources.retained.state.distinctUntilChanged(),
-        ) { _, _ ->
+            // A new sign-in clears the owed flag without changing the link when it is the same
+            // account's, and that alone ends the window.
+            sources.retained.signOutPending.distinctUntilChanged(),
+        ) { _, _, _ ->
         }
     merge(changes, reselections.receiveAsFlow()).conflate().collect { applyInForeground() }
   }

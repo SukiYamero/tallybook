@@ -132,6 +132,11 @@ enum class DataOperation(
       "retainedDataset.clearSignOutPending",
       OperationKind.WRITE,
   ),
+  RETAINED_DATASET_GUEST_ERASE_OWED_OBSERVE(
+      "retainedDataset.guestEraseOwedObserve",
+      OperationKind.READ,
+  ),
+  RETAINED_DATASET_SET_GUEST_ERASE_OWED("retainedDataset.setGuestEraseOwed", OperationKind.WRITE),
   DATASET_HAS_USER_DATA("dataset.hasUserData", OperationKind.READ),
   DATASET_ASSOCIATION_CAPTURE("dataset.associationCapture", OperationKind.READ),
   DATASET_RECOVER_ORPHAN("dataset.recoverOrphan", OperationKind.WRITE),

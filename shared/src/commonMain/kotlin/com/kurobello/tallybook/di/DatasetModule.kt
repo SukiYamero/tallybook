@@ -21,12 +21,14 @@ import com.kurobello.tallybook.core.data.dataset.ErasureGate
 import com.kurobello.tallybook.core.data.dataset.ErasureOpenPolicy
 import com.kurobello.tallybook.core.data.dataset.GoogleAccountErasure
 import com.kurobello.tallybook.core.data.dataset.GoogleDataErasure
+import com.kurobello.tallybook.core.data.dataset.GuestDataWipe
 import com.kurobello.tallybook.core.data.dataset.GuestEraseCheck
 import com.kurobello.tallybook.core.data.dataset.GuestEraseTrigger
 import com.kurobello.tallybook.core.data.dataset.GuestEraser
 import com.kurobello.tallybook.core.data.dataset.GuestErasure
 import com.kurobello.tallybook.core.data.dataset.GuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.OrphanReportLedger
+import com.kurobello.tallybook.core.data.dataset.OwedGuestErase
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetEraser
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
@@ -87,15 +89,29 @@ val datasetModule = module {
     DeviceOrphanReportLedger(deviceDataStore = get(named(PreferencesFile.DEVICE)), failures = get())
   }
   single<OrphanReporter> { get<ErrorReporting>() }
-  single<StartupRecovery> {
-    DatasetRecovery(
-        retained = get(),
+  single {
+    GuestDataWipe(
         storage = get(),
-        eraser = get(),
-        ledger = get(),
-        reporter = get(),
+        retained = get(),
+        artifacts = { get() },
         accountLinks = get(),
+    )
+  }
+  single<StartupRecovery> {
+    OwedGuestErase(
+        retained = get(),
+        wipe = get(),
         failures = get(),
+        next =
+            DatasetRecovery(
+                retained = get(),
+                storage = get(),
+                eraser = get(),
+                ledger = get(),
+                reporter = get(),
+                accountLinks = get(),
+                failures = get(),
+            ),
     )
   }
   single {
@@ -221,15 +237,7 @@ val datasetModule = module {
         erasureFor = { drive -> DriveErasure(drive, telemetry = get(), checkpoints = get()) },
     )
   }
-  single {
-    GuestErasure(
-        transitions = get(),
-        datasets = get(),
-        storage = get(),
-        retained = get(),
-        artifacts = get(),
-    )
-  }
+  single { GuestErasure(transitions = get(), datasets = get(), retained = get(), wipe = get()) }
 }
 
 // Resolved per call: iOS has no Drive remote and never reaches a Google owner.

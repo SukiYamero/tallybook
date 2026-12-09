@@ -53,6 +53,40 @@ class AccountLinkRepositoryTest {
   }
 
   @Test
+  fun `linking an account ends the sign-out an erasure owed, in the same write`() = runTest {
+    withDeviceStore { store ->
+      repository(store).connectDrive(account)
+      store.edit { it[stringPreferencesKey("retained_sign_out_pending")] = account.subject }
+      val another = GoogleAccount("subject-B", "b@example.com", null)
+
+      listOf(account, another).forEach { target ->
+        store.edit { it[stringPreferencesKey("retained_sign_out_pending")] = account.subject }
+
+        assertEquals(GoogleAccessResult.Success(target), repository(store).connectDrive(target))
+
+        assertEquals(DataOutcome.Success(null), retained(store).signOutPending.first())
+        assertEquals(
+            DataOutcome.Success(AccountLink.Google(target)),
+            repository(store).link.first(),
+        )
+      }
+    }
+  }
+
+  @Test
+  fun `a failed link keeps the owed sign-out`() = runTest {
+    withDeviceStore { store ->
+      store.edit { it[stringPreferencesKey("retained_sign_out_pending")] = account.subject }
+      val repository =
+          repository(store) { _, _ -> GoogleAccessResult.Failure(GoogleAccessError.Network) }
+
+      repository.connectDrive(account)
+
+      assertEquals(DataOutcome.Success(account.subject), retained(store).signOutPending.first())
+    }
+  }
+
+  @Test
   fun `a failed verification links nothing`() = runTest {
     withDeviceStore { store ->
       val repository =

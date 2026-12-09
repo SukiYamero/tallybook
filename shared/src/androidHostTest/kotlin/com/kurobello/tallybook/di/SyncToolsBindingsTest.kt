@@ -16,6 +16,7 @@ import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsViewModel
@@ -28,15 +29,19 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import org.koin.core.KoinApplication
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
+
+private const val ERASURE_STEPS = 7
 
 class SyncToolsBindingsTest {
 
@@ -121,6 +126,28 @@ class SyncToolsBindingsTest {
       }
     }
   }
+
+  @Test
+  fun `a release build has no account store reset and its erasure steps never hold`() =
+      withApplication(developmentToolsEnabled = false) { application ->
+        val koin = application.koin
+        assertNull(koin.getOrNull<DeviceAccountStoreReset>())
+        assertNull(koin.getOrNull<SyncDebugControls>())
+        val checkpoints = koin.get<SyncCheckpoints>()
+        assertSame(SyncCheckpoints.None, checkpoints)
+
+        // Without controls nothing can arm a hold, and the production checkpoints return at once.
+        (1..ERASURE_STEPS).forEach { step ->
+          runBlocking {
+            withTimeout(1.seconds) { checkpoints.reached(SyncCheckpoint.ErasureStep(step)) }
+          }
+        }
+
+        listOf(Dataset.Guest, Dataset.Google(DatasetId.random(), "subject-1")).forEach {
+          val session = application.open(it)
+          assertNull(session.scope.getOrNull<SyncToolsViewModel>(), "$it")
+        }
+      }
 
   @Test
   fun `a later module overrides an earlier binding without extra configuration`() {

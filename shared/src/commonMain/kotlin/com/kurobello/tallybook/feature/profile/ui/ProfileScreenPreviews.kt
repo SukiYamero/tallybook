@@ -1,10 +1,7 @@
 package com.kurobello.tallybook.feature.profile.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Density
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.AppPreferences
@@ -56,49 +53,6 @@ internal fun ProfileGuestEraseEntryPreview() =
         ),
         dark = false,
     )
-
-@Preview
-@Composable
-internal fun GuestEraseDialogLightPreview() =
-    ProfilePreview(
-        ProfileUiState(
-            previewPreferences,
-            appVersion = "1.0",
-            account = ProfileAccount.Guest(canLink = true),
-            guestErase = guestEraseOffered.copy(isConfirming = true),
-        ),
-        dark = false,
-    )
-
-@Preview
-@Composable
-internal fun GuestEraseDialogDarkNoAccountsPreview() =
-    ProfilePreview(
-        ProfileUiState(
-            previewPreferences,
-            appVersion = "1.0",
-            account = ProfileAccount.Guest(canLink = true),
-            guestErase = guestEraseOffered.copy(isConfirming = true, phoneHoldsAccounts = false),
-        ),
-        dark = true,
-    )
-
-@Preview
-@Composable
-internal fun GuestEraseDialogLargeTextPreview() {
-  val density = LocalDensity.current
-  CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
-    ProfilePreview(
-        ProfileUiState(
-            previewPreferences,
-            appVersion = "1.0",
-            account = ProfileAccount.Guest(canLink = true),
-            guestErase = guestEraseOffered.copy(isConfirming = true),
-        ),
-        dark = false,
-    )
-  }
-}
 
 @Preview
 @Composable
@@ -182,12 +136,6 @@ internal object PreviewProfileActions : ProfileActions {
   override fun onRetry() = Unit
 
   override fun onSignOut() = Unit
-
-  override fun onGuestEraseRequested() = Unit
-
-  override fun onGuestEraseConfirmed() = Unit
-
-  override fun onGuestEraseDismissed() = Unit
 
   override fun onBackUpNow() = Unit
 

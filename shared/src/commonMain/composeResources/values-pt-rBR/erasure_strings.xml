@@ -1,7 +1,5 @@
 <resources>
-    <string name="erasure_guest_working">Apagando os dados deste telefone.</string>
-    <string name="erasure_guest_failed_title">Não foi possível apagar os dados deste telefone</string>
-    <string name="erasure_guest_failed_body">Tente novamente.</string>
+    <string name="erasure_guest_failed">Não foi possível apagar os dados de convidado. Tente novamente.</string>
     <string name="erasure_google_working">Apagando seus dados do Google. Pode levar um momento.</string>
     <string name="erasure_google_failed_title">Não foi possível terminar de apagar seus dados</string>
     <string name="erasure_google_failed_body">O que falta continua pendente e nada é salvo em backup enquanto isso. Tente novamente.</string>

@@ -13,6 +13,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+// The guest erase draws its own progress and failure in its dialog.
+private val OWN_PROGRESS = setOf(TransitionKind.EraseGuest)
 private val LOADING_ONLY = setOf(TransitionKind.Startup, TransitionKind.AssociationInspect)
 
 @RunWith(RobolectricTestRunner::class)
@@ -25,8 +27,14 @@ class TransitionCopyHostTest {
       listOf("es-CO", "es-AR", "en-US", "pt-BR").forEach { tag ->
         Locale.setDefault(Locale.forLanguageTag(tag))
         TransitionKind.entries.forEach { kind ->
-          assertTrue(getString(failedTitle(kind)).isNotBlank(), "$tag $kind title")
-          assertTrue(getString(failedBody(kind)).isNotBlank(), "$tag $kind body")
+          if (kind in OWN_PROGRESS) {
+            assertNull(failedTitle(kind), "$tag $kind")
+            assertNull(failedBody(kind), "$tag $kind")
+            assertNull(workingMessage(kind), "$tag $kind")
+            return@forEach
+          }
+          assertTrue(getString(checkNotNull(failedTitle(kind))).isNotBlank(), "$tag $kind title")
+          assertTrue(getString(checkNotNull(failedBody(kind))).isNotBlank(), "$tag $kind body")
           val working = workingMessage(kind)
           if (kind in LOADING_ONLY) {
             assertNull(working, "$tag $kind")
@@ -47,7 +55,7 @@ class TransitionCopyHostTest {
       val byLocale =
           listOf("es-CO", "es-AR", "en-US", "pt-BR").associateWith { tag ->
             Locale.setDefault(Locale.forLanguageTag(tag))
-            listOf(TransitionKind.EraseGuest, TransitionKind.EraseGoogleAccount).flatMap {
+            listOf(TransitionKind.EraseGoogleAccount).flatMap {
               listOfNotNull(workingMessage(it), failedTitle(it), failedBody(it)).map { copy ->
                 getString(copy)
               }
