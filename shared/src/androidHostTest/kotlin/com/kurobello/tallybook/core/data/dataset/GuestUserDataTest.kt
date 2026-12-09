@@ -32,12 +32,45 @@ class GuestUserDataTest {
   }
 
   @Test
-  fun `editing a seeded category or a default cash cuenta is not user data`() = runTest {
+  fun `rows still stamped SEED are not user data whichever predefined row they are`() = runTest {
     withDatabase { driver, database ->
-      driver.exec("UPDATE categoria SET updated_at = '$stamp', oculta = 1")
-      driver.exec("UPDATE cuenta SET updated_at = '$stamp', archivada = 1")
+      driver.exec(
+          "INSERT INTO dataset_preference(id, moneda_principal, updated_at) VALUES (1, 'COP', '$seed')"
+      )
 
       assertEquals(DataOutcome.Success(false), hasData(database))
+    }
+  }
+
+  @Test
+  fun `editing a seeded categoria counts`() = runTest {
+    withDatabase { driver, database ->
+      driver.exec("UPDATE categoria SET updated_at = '$stamp', oculta = 1 WHERE origen = 'sistema'")
+
+      assertEquals(DataOutcome.Success(true), hasData(database))
+    }
+  }
+
+  @Test
+  fun `editing the default cash cuenta counts`() = runTest {
+    withDatabase { driver, database ->
+      driver.exec(
+          "UPDATE cuenta SET updated_at = '$stamp', nombre = 'Wallet' " +
+              "WHERE id = 'cuenta_efectivo_cop'"
+      )
+
+      assertEquals(DataOutcome.Success(true), hasData(database))
+    }
+  }
+
+  @Test
+  fun `changing the primary currency counts`() = runTest {
+    withDatabase { driver, database ->
+      driver.exec(
+          "INSERT INTO dataset_preference(id, moneda_principal, updated_at) VALUES (1, 'USD', '$stamp')"
+      )
+
+      assertEquals(DataOutcome.Success(true), hasData(database))
     }
   }
 
