@@ -78,6 +78,9 @@ private class Device(test: TestScope, files: File, record: RetainedDatasetRecord
   init {
     fixture.retained.state.value = DataOutcome.Success(record)
     fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
+    val guestSource =
+        DatabaseGuestUserDataSource(fixture.controller, fixture.factory, dispatcher, failures)
+    fixture.guestHasUserData = { guestSource.hasUserData() }
   }
 
   val record: RetainedDatasetRecord?

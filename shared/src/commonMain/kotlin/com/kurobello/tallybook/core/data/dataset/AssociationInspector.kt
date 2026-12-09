@@ -57,7 +57,7 @@ internal class AssociationInspector(
 
   private suspend fun offer(owner: Dataset.Google, email: String): AssociationInspection =
       storage
-          .withGuest { storage.capture(it) }
+          .captureGuest()
           .fold(
               onSuccess = { aggregates ->
                 sizeCheck
