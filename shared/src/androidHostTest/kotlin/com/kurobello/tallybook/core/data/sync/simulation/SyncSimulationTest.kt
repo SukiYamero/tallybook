@@ -1,7 +1,6 @@
 package com.kurobello.tallybook.core.data.sync.simulation
 
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -82,13 +81,11 @@ class SyncSimulationTest {
 
   /**
    * Seed 501 of the 1500-seed run, minimized. A row published while the clock ran 9 minutes ahead
-   * (inside the tolerance) and edited again while it ran 25 minutes ahead (blocked) is restamped to
-   * Google's time once the clock is right. That stamp is lower than the published one, so the newer
-   * edit loses to the older version in the merge: Drive restores the stale value and every
-   * compaction ends in "Couldn't verify the backup". Open until the restamp floor accounts for
-   * stamps already published; remove the `@Ignore` with the fix.
+   * (inside the tolerance) and edited again while it ran 25 minutes ahead (blocked) is restamped
+   * once the clock is right. The restamp must land above the published stamp; below it, the newer
+   * edit loses the merge, Drive restores the stale value and every compaction ends in "Couldn't
+   * verify the backup".
    */
-  @Ignore("Known bug: the clock-repair restamp can fall below an already published stamp")
   @Test
   fun `an edit made while the clock was far ahead still beats the version published at nine minutes`() {
     val steps =

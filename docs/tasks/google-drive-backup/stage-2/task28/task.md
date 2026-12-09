@@ -33,3 +33,21 @@ asserts the invariants unit tests cannot enumerate. Stage 3 adds devices to the 
 ## Checks
 
 Full host suite, detekt, ktfmtCheck; the 200-seed run at the stage exit.
+
+## As built
+
+- `shared/src/androidHostTest/.../sync/simulation/`: `FakeDrive`, `SimDevice` (the production Koin
+  graph over files; a kill is the `SyncCheckpoints` hook cancelling the session and reopening every
+  store from the files), `Scenario`/`ScenarioRunner`, `SimInvariants`, `SyncSimulationTest`. Seeds come
+  from `-Ptallybook.simSeeds` (20 by default); `-Ptallybook.simSeed=N` replays one seed and a failure
+  prints the command. Extra checks beyond the four invariants: the device reaches idle after the
+  world turns normal, the data layer reports no failure, and the scenario's own model of live rows
+  equals both the device's rows and the rows Drive restores.
+- Fixed by this task: the clock-repair restamp could land below a stamp the device had already
+  published (seed 501 of a 1500-seed run). The repair now resets the clock to Google's time plus the
+  tolerance (`ClockGuard`, README "Clock limits"), above every stamp the device ever published.
+- Open, for the stage review: under listing lag a base uploaded while the previous first base is not
+  yet listed is a second first base (two current bases, folded safely by the next compaction).
+- Open, for the stage review: a staged upload that failed verification and was deleted still shows
+  in a lagging listing, and the unapplied file pauses the device with Choice required until Back up
+  now or the next foreground.
