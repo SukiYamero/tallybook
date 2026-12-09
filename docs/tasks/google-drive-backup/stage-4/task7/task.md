@@ -35,6 +35,23 @@ and nothing can upload; the only way forward is finishing the erasure or the exp
   and must preserve `googleErasePending` (tested); `convergeTo` and `retain` of a record that carries the
   marker are refused with `ErasePendingException` (a convergence cannot start without an open Linked
   session, which the choke point forbids; this is the second lock).
+- **Sign-out pending** (closes the window between the erasure's record clear and the sign-out): the device
+  DataStore gains `retained_dataset_sign_out_pending` (boolean) and `RetainedDatasetRepository` gains
+  `signOutPending: Flow<DataOutcome<Boolean>>` and `suspend fun clearSignOutPending()`. `clear(ErasureCompleted)`
+  sets it **in the same DataStore edit** that removes the record and the marker, so there is no instant at which
+  the record is gone and the sign-out is not recorded as owed (other authorities never set it). A failed read is
+  a failure, never `false`. Why a flag and not "clear the marker after the sign-out": the marker means "Drive may
+  still hold data, resume the Drive part", and resuming that after a sign-out would need the owner's token; the
+  flag says only "finish the sign-out" and is crash-safe because it is written atomically with the clear.
+  - `selectStartup(...)` takes it: **`signOutPending == true` → `OpenGuest(offerAssociation = false)` before any
+    link-based branch** (a read failure still gives `GuestWithError`), so a phone whose link is still `Google` with
+    no record never offers an association and never creates anything while the sign-out is owed.
+  - `DatasetRecovery` (it runs first inside the startup transition, before selection) finishes it: when the flag is
+    set it calls `accountLinks.signOut()` if the link is still `Google`, then `clearSignOutPending()`; a link that
+    is already `guest` just clears the flag; a failing sign-out is reported, keeps the flag (selection keeps
+    offering nothing) and is retried at the next start. It never throws.
+  - `GoogleAccountErasure` (task11) does the same inline right after the clear, so the normal path ends with the
+    flag cleared.
 - **Clear authority** (introduced here; task3 calls `clear()` without it): `enum class ClearAuthority
   { LocalErase, Replacement, ErasureCompleted, ExplicitDiscard }` and `RetainedDatasetRepository.clear(authority)`.
   On a record that carries the marker it succeeds only for `ErasureCompleted` (task11) and `ExplicitDiscard`
@@ -106,6 +123,11 @@ and nothing can upload; the only way forward is finishing the erasure or the exp
 
 ## Tests
 
+- Sign-out pending: `clear(ErasureCompleted)` sets the flag atomically with the clear (a simulated DataStore
+  failure leaves both unchanged); other authorities never set it; `selectStartup` with the flag and a `Google` link
+  and no record → `OpenGuest(false)`, no association; recovery with the flag and a `Google` link calls `signOut`
+  once, clears the flag; with a `guest` link only clears it; a failing `signOut` keeps the flag and the next
+  start retries; a flag read failure → `GuestWithError`.
 - Repository: default false for a stage-2 and a stage-3 record; mark then read; mark without a record fails;
   `clear` with each authority with and without the marker; `retain`/`convergeTo` refused while marked;
   `convergeTo` and `clearConvergedFrom` preserve the marker; wrong type invalid; unrelated device keys do not

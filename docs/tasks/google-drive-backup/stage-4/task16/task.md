@@ -28,7 +28,10 @@ exist as tested app-level view models with no screen attached, so the UI task on
       `IdentityMismatch` → `Explain` with `WrongAccount` and **nothing changed**; `CleanupPending` and `Network`
       → retryable error; other errors → the existing Google access error mapping.
     - `Running` is `GoogleAccountErasure.erase()`; the host's blocking `Working` screen shows the progress; the
-      outcome maps: `Erased` → `Done(Erased)` and a one-time message "Tus datos de Google se borraron." plus the
+      outcome maps: `Erased` → `Done(Erased)` and a one-time message "Tus datos de Google se borraron de este teléfono y de tu Drive. Tus otros teléfonos con
+      esta cuenta siguen teniendo sus datos; allí verán “Tus respaldos ya no están en Drive” y elegirán qué hacer."
+      (one erase does not wipe every phone; the `Explain` state carries the same fact so the confirmation says it
+      before, task17) plus the
       permission note (Tallybook keeps its Drive permission; where to remove it and that removing it asks for
       permission again on the other devices); `Refused` → the matching message; `Incomplete` → `Idle` with the
       pending state below.

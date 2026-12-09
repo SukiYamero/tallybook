@@ -28,8 +28,10 @@ reference for rules.
     Google database, protected copies and the flagged guest copy, sign-out), the persisted pending state, no
     automatic re-upload while pending, other devices' D3 choice, **the Drive grant is not revoked** (account-wide;
     other devices would get a permission prompt instead of D3; where the person can remove it by hand), the limit
-    that a concurrent upload can leave a file and a repeat removes it, and the accepted gap (a crash between the
-    record clear and the sign-out leaves a linked guest).
+    that a concurrent upload can leave a file and a repeat removes it, that the sign-out after an erase is crash-safe (a persisted sign-out-pending flag written with the record
+    clear, finished by startup before any association offer), that other phones linked to the account keep their
+    own copy and show the D3 choice (one erase does not wipe every phone), and that the erasure verifies zero
+    Tallybook-tagged files (check files included; files without `tallybookKind` are never touched).
 - `docs/features/profile.md`: the new rows, cards and entries; `docs/features/error-reporting.md`: the new event
   and the new steps and reason code (counts and enums only).
 - `docs/wording.md`: nothing unless a new rule emerged from the copy; strings stay the source.

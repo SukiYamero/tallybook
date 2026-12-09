@@ -90,11 +90,17 @@ card), E (`SimDevice` graph and test files · onboarding, `feature/replacement`,
 
 ## Oracle vocabulary
 
-A **sync file** is a created or listed Drive file whose `tallybookKind` is `base` or `change`. The access
-verifier's temporary check file carries `tallybookKind: access-check`, is listed as an unrecognized file for
-its short life, and is not a sync file; "no upload while pending" and "no create" assertions in tasks 7, 11, 12
-and 18 are about sync files, and `DriveErasure` counts access-check files apart. See the open issue recorded in
-[task9](task9/task.md).
+- A **Tallybook file** is a Drive file with a `tallybookKind` property, whatever its value (`base`, `change`,
+  `access-check`, an unknown kind). `DriveSyncRemote` drops files without one (Moneta's, anything else), so they
+  are never listed, never touched and never counted.
+- A **sync file** is a created or listed Tallybook file whose kind is `base` or `change`. "No upload while an
+  erasure is pending" and "no create" assertions in tasks 7, 11, 12 and 18 are about sync files: the access
+  verifier's temporary check file (`access-check`, listed as an unrecognized file; no longer a false update
+  pause, see [task9](task9/task.md)) may be created by the reauthentication.
+- The **erasure oracle** is wider: after an erasure the listing holds **zero Tallybook files** — stranded check
+  files and unknown kinds included, tolerating only a check file created by the same run's reauthentication
+  while its own delete is in flight. A literal "zero files in `appDataFolder`" is not claimed (files without a
+  `tallybookKind` are outside the boundary). `DriveErasure` counts check files apart.
 
 ## Decisions for the user (recorded here, none edits the README)
 

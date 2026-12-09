@@ -29,12 +29,12 @@ data's owner account; it stores no token and does not change the link.
   retryable ("Inténtalo de nuevo"), never as success and never as wrong account; (d) `DriveErasure` (task10)
   counts access-check files apart from the files it erases and deletes them with the rest, since they are
   listed Tallybook-tagged files.
-- **Open issue found while checking stage-2 code, reported to the orchestrator and not specified around**:
-  `ListingRules.updateRequired()` treats every `SyncFile.Unrecognized` as "requires a newer app", so any
-  listing that sees the check file (another device's cycle or this one's, during the check's lifetime; or
-  indefinitely if its delete stays unconfirmed) pauses the device with `UpdateRequired` and raises the
-  `NEWER_FORMAT` event. Foreground re-evaluates `UpdateRequired`, so a transient file clears itself; a stuck
-  one does not. Stage 4 does not change or work around it.
+- **Stage-2 interaction, fixed on the branch**: `ListingRules.requiresNewerApp` used to treat every
+  `SyncFile.Unrecognized` as "requires a newer app", which would have paused devices with `UpdateRequired` (and
+  raised `NEWER_FORMAT`) whenever a listing saw the check file. The fix makes it false for the access-check kind,
+  identified through the shared access-check kind constant in `core.model.sync` (reference that constant, never the
+  string); access-check files stay listed as `Unrecognized` and are not treated as a newer format. Stage 4 relies on
+  that behavior and adds nothing for it.
 - Security: tokens stay in memory (`DriveAccessGrant.toString` is redacted); nothing here writes a token, an
   email or a subject to DataStore, SQL, logs or reports.
 - **Revocation is not part of this stage.** `AuthorizationClient.revokeAccess` revokes Tallybook's grant for

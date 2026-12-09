@@ -29,8 +29,9 @@ warning.
   - guest with `ErasePending`: the status "El borrado de tus datos de Google no terminó." with "Reintentar".
 - Full erase flow:
   1. Sheet "¿Borrar tus datos de Google?" with the preflight's facts: "Se borran tus datos de este teléfono y
-     todos los respaldos de Tallybook en el Drive de {email}." / "En tus otros dispositivos verás que los
-     respaldos ya no están y podrás decidir qué hacer allí." / "No se borra tu cuenta de Google ni otros
+     todos los respaldos de Tallybook en el Drive de {email}." / **the other-phones line, plain and always
+     shown**: "Los otros teléfonos con esta cuenta conservan su propia copia de los datos. Allí cada uno verá
+     “Tus respaldos ya no están en Drive” y elegirá qué hacer; borrar aquí no los borra." / "No se borra tu cuenta de Google ni otros
      archivos de tu Drive." / when `hasProtectedCopy`: "También se borran las copias de seguridad guardadas
      solo en este teléfono." / when `guestCopy != NotPending`: "También se borra la copia del modo invitado que
      quedaba de estos datos" (`Diverged`: "…, con los datos que agregaste después de pasarlos a tu cuenta.") /
@@ -41,7 +42,8 @@ warning.
      la cuenta de estos datos. Elige la misma cuenta."; `CleanupPending` → "No pudimos terminar la
      comprobación. Inténtalo de nuevo."; other failures by the existing Google access error copy.
   4. Running: the host's blocking progress. `Erased` → an empty guest and the one-time message "Tus datos de
-     Google se borraron." with the note "Tallybook sigue teniendo permiso en tu cuenta de Google. Puedes quitarlo
+     Google se borraron de este teléfono y de tu Drive. Tus otros teléfonos con esta cuenta siguen teniendo sus
+     datos; allí verán “Tus respaldos ya no están en Drive” y elegirán qué hacer." and the note "Tallybook sigue teniendo permiso en tu cuenta de Google. Puedes quitarlo
      en la página de permisos de tu cuenta; si lo haces, tus otros dispositivos te pedirán permiso otra vez."
      and an action opening Google's account permissions page through `LocalUriHandler` (URL confirmed at
      implementation, as "Liberar espacio" does). `Refused` → the matching message, nothing changed.
@@ -67,6 +69,8 @@ warning.
 
 ## Tests
 
+- The confirmation sheet and the completion message both carry the other-phones sentence in every locale and
+  reuse the D3 sheet's title text (`sync_backups_missing_title`) rather than retyping it.
 - Typed mappings: every `ErasureOutcome`, refusal, protection variant, wrong-account and `CleanupPending` state
   has a string in four locales; the confirmations show exactly the lines the facts flag (preflight for the erasure, `RetainedFactsReader` for the
   removals), including a Diverged guest copy and protected copies.

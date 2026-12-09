@@ -17,6 +17,14 @@ and reports counts only; it is the Drive half of the Google erasure.
   leaves some Tallybook data in the account cannot be called complete. Files without a `tallybookKind`
   property (Moneta's, anything else) are never listed by the remote and never touched; the Google account
   itself and other Drive data are outside the boundary.
+- **Oracle**: after the erasure there must be **zero files carrying any `tallybookKind`** — base, change,
+  `access-check` and unknown kinds alike. "Verifies the listing is empty" means exactly that, because
+  `DriveSyncRemote` already drops files that have no `tallybookKind` (Moneta's, anything else) before the
+  erasure ever sees them. A literal "zero files in `appDataFolder`" is therefore **not** claimed and would
+  contradict the rule that such files are never touched. The only file with a `tallybookKind` the verification
+  may tolerate is a check file created by this same flow's reauthentication (task9), and only between its
+  create and its own confirmed delete; the erasure starts after `verify` returned, so in production none is in
+  flight, and any other check file (a stranded one, `CleanupPending` left it behind) is deleted like the rest.
 - `SyncRemote.list` already returns, across all pages, every file that has `tallybookKind` as
   `Recognized`, `Unrecognized` or `Unreadable`; `SyncRemote.delete` treats an absent file as deleted;
   `SyncRemote.metadata` returns `null` for a missing or trashed file (stage-2 review finding 9).
@@ -37,7 +45,7 @@ and reports counts only; it is the Drive half of the Google erasure.
   after the session was cancelled is still known by ID). Algorithm:
   1. list; every file in it is the target set (all `SyncFile` variants, including `Unrecognized` files of
      kind `access-check`, which the access verifier (task9) leaves behind when its own delete is unconfirmed;
-     they are deleted like the rest but **counted apart**: `DriveErasureResult` and the telemetry counts keep
+     they are **deleted like the rest and required to be gone for the verification**, but **counted apart**: `DriveErasureResult` and the telemetry counts keep
      `accessChecks` separate from `deleted`, so they never read as the account's data);
   2. delete the targets in this order: **bases first (current, then protection), then changes, then
      everything else (unrecognized, unreadable)**, so an interrupted erasure leaves other devices a dataset
@@ -71,7 +79,11 @@ and reports counts only; it is the Drive half of the Google erasure.
 
 ## Tests (commonTest / androidHostTest with MockEngine-backed `DriveSyncRemote` and the stage-2 `FakeDrive`)
 
-- A listing holding an `access-check` file: it is deleted, counted in `accessChecks` and not in `deleted`.
+- A listing holding a stranded `access-check` file (and one of an unknown kind): both are deleted, counted
+  (`accessChecks` / `deleted`), and the verification fails (`StillListed`) if either survives; a Moneta-style file
+  with no `tallybookKind` is never listed, never touched and does not count against "empty". A test-only
+  tolerance exists for a check file created by the reauthentication of the same run while its own delete is in
+  flight.
 - Order: the audit log shows every base deleted before the first change and every change before the rest.
 - Staged ID: an `extraIds` entry that is not listed is deleted by ID; a create that lands **after** the pass
   (FakeDrive accepting a suspended upload after the cancel) is found by the post-gap probe and deleted,

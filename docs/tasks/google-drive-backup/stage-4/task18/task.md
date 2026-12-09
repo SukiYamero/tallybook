@@ -22,7 +22,7 @@ and no sync file is created while an erasure is unfinished.
   rollback and prove nothing.
 - The reauthentication's access-check file (task9) carries `tallybookKind: access-check` and is listed, but
   is not a sync file: in this task a **sync file** is a created file whose `tallybookKind` is `base` or `change`,
-  and "no create" assertions are about sync files only. There is no revoke operation in this stage (the grant is kept so other devices see D3);
+  and "no upload" assertions are about sync files only; the erasure's own oracle is zero files with any `tallybookKind` (a stranded check file included; files without one are never touched). There is no revoke operation in this stage (the grant is kept so other devices see D3);
   the fake client implements only `signOut`.
 
 ## Behavior (named scenarios in a new `ErasureWorldScenarios.kt`, driven by `WorldRunner`; world seeds in the exit)
@@ -34,8 +34,8 @@ and no sync file is created while an erasure is unfinished.
    of the dataset because it never erased or replaced anything); erasing on B afterward leaves Drive empty again.
 2. `EraseWithUnsentEdits`: C has unsent edits when A erases and syncs after: it pauses, keeps its edits locally,
    uploads nothing until the D3 choice.
-3. `EraseInterrupted`: A is killed (`KillPlan` + `restart`) at each `ErasureStep(1..6)` and at each delete;
-   after restart `erase()` completes; Drive ends empty, A holds no dataset, protected copy or leftover, A made
+3. `EraseInterrupted`: A is killed (`KillPlan` + `restart`) at each `ErasureStep(1..7)` and at each delete;
+   after restart `erase()` completes; Drive ends with zero `tallybookKind` files, A holds no dataset, protected copy or leftover, A made
    zero sync-file creates at any point, A's guest data is unchanged, B and C reach `BackupsMissing`.
 4. `EraseRaceUpload`: B publishes a change during A's erasure (before and between the two verification
    listings) and, separately, a publish of A itself is suspended after its create was sent and accepted only

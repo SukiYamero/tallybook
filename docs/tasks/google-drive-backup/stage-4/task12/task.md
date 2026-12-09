@@ -22,11 +22,16 @@ restart), and proven unable to upload while unfinished, before any UI can reach 
 - Bind the erasure pieces into `SimDevice`'s graph (this task is the only owner of that binding) and add a
   helper `device.erase(reauthenticated = true)` that runs `preflight` then `erase()`.
 - Tests (named, deterministic, readable; each failure prints the audit log):
-  1. **Crash at each of `ErasureStep(1..6)`, and at each Drive delete** (`KillPlan` then `restart()`): after the
+  1. **Crash at each of `ErasureStep(1..7)`, and at each Drive delete** (`KillPlan` then `restart()`): after the
      restart the selection is `ErasePending` while the marker holds; no Google session is opened; `erase()`
      again completes; across every kill the fake Drive saw **zero sync-file creates** (a sync file is a created file whose `tallybookKind` is `base` or `change`; the reauthentication's `access-check` file is listed but is not one), the guest data was
-     untouched (except the flagged guest copy at step 4), and the final state is exactly: Drive empty, no
-     Google database or protected copy or `convergedFrom` leftover, record and marker gone, link signed out.
+     untouched (except the flagged guest copy at step 4), and the final state is exactly: zero Drive files with any `tallybookKind` (files without one untouched), no
+     Google database or protected copy or `convergedFrom` leftover, record and marker gone, link signed out, `signOutPending` cleared.
+  1b. **The last window** (kills at `ErasureStep(6)` and `(7)`): the restart must end with link `guest`, the flag
+     cleared, an empty guest open, the selection `OpenGuest(offerAssociation = false)` (no association sheet, no
+     `inspect`, no `createFromSeeds`), zero sync-file creates and zero Drive calls of any kind (recovery's
+     sign-out needs none); a second restart changes nothing. Also with `signOut` failing once: the flag stays,
+     the next start finishes it.
   2. **Background between steps 1 and 2**: hold `ErasureStep(1)` with a suspended gate, send `onBackground`
      (ON_STOP flush) and a foreground and a connectivity event to the open linked session of a dirty dataset,
      release → no sync-file `create`, no compaction create; the dirty rows are still local at the end.
