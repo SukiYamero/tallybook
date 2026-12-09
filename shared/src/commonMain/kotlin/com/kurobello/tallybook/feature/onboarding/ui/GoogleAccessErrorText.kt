@@ -10,6 +10,7 @@ import tallybook.shared.generated.resources.google_access_error_busy
 import tallybook.shared.generated.resources.google_access_error_cancelled
 import tallybook.shared.generated.resources.google_access_error_cleanup_pending
 import tallybook.shared.generated.resources.google_access_error_config_missing
+import tallybook.shared.generated.resources.google_access_error_consent_required
 import tallybook.shared.generated.resources.google_access_error_identity_mismatch
 import tallybook.shared.generated.resources.google_access_error_invalid_response
 import tallybook.shared.generated.resources.google_access_error_local_storage
@@ -41,4 +42,5 @@ internal val googleAccessErrorStrings: Map<GoogleAccessError, StringResource> =
         GoogleAccessError.RemoteFailure to Res.string.google_access_error_remote_failure,
         GoogleAccessError.CleanupPending to Res.string.google_access_error_cleanup_pending,
         GoogleAccessError.LocalStorage to Res.string.google_access_error_local_storage,
+        GoogleAccessError.ConsentRequired to Res.string.google_access_error_consent_required,
     )

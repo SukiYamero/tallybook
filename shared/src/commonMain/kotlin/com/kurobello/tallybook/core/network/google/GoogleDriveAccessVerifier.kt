@@ -85,11 +85,12 @@ class GoogleDriveAccessVerifier internal constructor(client: HttpClient) :
   }
 
   private suspend fun verifySubject(account: GoogleAccount, grant: DriveAccessGrant) {
-    val response = request(HttpMethod.Get, "/oauth2/v3/userinfo", grant).orThrow()
-    val identity = driveJson.decodeFromString<GoogleUserInfo>(response)
-    if (identity.sub.isBlank()) throw DriveCheckException(GoogleAccessError.InvalidResponse)
-    if (identity.sub != account.subject) {
-      throw DriveCheckException(GoogleAccessError.IdentityMismatch)
+    when (val subject = transport.userInfoSubject(grant)) {
+      is GoogleAccessResult.Failure -> throw DriveCheckException(subject.error)
+      is GoogleAccessResult.Success ->
+          if (subject.value != account.subject) {
+            throw DriveCheckException(GoogleAccessError.IdentityMismatch)
+          }
     }
   }
 
@@ -202,26 +203,13 @@ private data class PendingCheck(val fileId: String, val confirmedCreated: Boolea
 private val definitiveRejections =
     setOf(GoogleApiError.Unauthorized, GoogleApiError.PermissionDenied, GoogleApiError.StorageFull)
 
-private val accessErrors =
-    mapOf(
-        GoogleApiError.Unauthorized to GoogleAccessError.Unauthorized,
-        GoogleApiError.PermissionDenied to GoogleAccessError.PermissionDenied,
-        GoogleApiError.StorageFull to GoogleAccessError.PermissionDenied,
-        GoogleApiError.RateLimited to GoogleAccessError.RateLimited,
-        GoogleApiError.InvalidResponse to GoogleAccessError.InvalidResponse,
-        GoogleApiError.Network to GoogleAccessError.Network,
-    )
-
 private fun GoogleApiResult<ByteArray>.orThrow(): String =
     when (this) {
       is GoogleApiResult.Success -> value.decodeToString()
-      is GoogleApiResult.Failure ->
-          throw DriveCheckException(accessErrors[error] ?: GoogleAccessError.RemoteFailure)
+      is GoogleApiResult.Failure -> throw DriveCheckException(error.toAccessError())
     }
 
 private class DriveCheckException(val error: GoogleAccessError) : Exception()
-
-@Serializable private data class GoogleUserInfo(val sub: String)
 
 @Serializable private data class GeneratedIds(val ids: List<String>, val space: String)
 
