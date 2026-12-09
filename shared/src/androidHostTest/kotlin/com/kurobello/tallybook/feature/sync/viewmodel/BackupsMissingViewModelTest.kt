@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.feature.sync.viewmodel
 
 import com.kurobello.tallybook.core.data.dataset.AppForeground
+import com.kurobello.tallybook.core.data.dataset.LocalEraseResult
 import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.sync.SyncStatus
@@ -28,9 +29,9 @@ private class FakeBackupsMissingGateway : BackupsMissingGateway {
     backUpAgainCalls++
   }
 
-  override fun erase(): Deferred<Unit?> {
+  override fun erase(): Deferred<LocalEraseResult?> {
     eraseCalls++
-    return CompletableDeferred(Unit)
+    return CompletableDeferred(LocalEraseResult.Erased)
   }
 }
 

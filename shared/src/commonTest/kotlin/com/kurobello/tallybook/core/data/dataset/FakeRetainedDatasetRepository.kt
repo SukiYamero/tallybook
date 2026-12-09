@@ -21,7 +21,22 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
   var setLastActiveCalls = 0
     private set
 
+  private val owedSignOut = MutableStateFlow<DataOutcome<String?>>(DataOutcome.Success(null))
+
   override val state: Flow<DataOutcome<RetainedState>> = store
+
+  override val signOutPending: Flow<DataOutcome<String?>> = owedSignOut
+
+  /** The subject whose sign-out is owed. */
+  var signOutOwed: String?
+    get() = (owedSignOut.value as DataOutcome.Success).data
+    set(value) {
+      owedSignOut.value = DataOutcome.Success(value)
+    }
+
+  fun failSignOutPendingReads(error: DataError) {
+    owedSignOut.value = DataOutcome.Failure(error)
+  }
 
   /** The only record, for tests of one account. */
   val only: RetainedRecord?
@@ -82,7 +97,22 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
     return edit { it.activating(subject) }
   }
 
-  override suspend fun clear(subject: String): DataOutcome<Unit> = edit { it.removing(subject) }
+  override suspend fun markGoogleErasePending(subject: String): DataOutcome<Unit> = edit {
+    it.markingGoogleErasePending(subject)
+  }
+
+  override suspend fun clear(subject: String, authority: ClearAuthority): DataOutcome<Unit> =
+      edit { it.removing(subject, authority) }
+          .also {
+            if (it is DataOutcome.Success && authority == ClearAuthority.ErasureCompleted) {
+              signOutOwed = subject
+            }
+          }
+
+  override suspend fun clearSignOutPending(): DataOutcome<Unit> {
+    signOutOwed = null
+    return DataOutcome.Success(Unit)
+  }
 
   private fun edit(change: (RetainedState) -> DataOutcome<RetainedState>): DataOutcome<Unit> =
       when (val before = store.value) {

@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.kurobello.tallybook.core.data.DataFailureReporter
@@ -20,6 +21,7 @@ import okio.IOException
  * The store lives in the device DataStore file, which carries the migration of the single-record
  * keys (see [RetainedDatasetMigration]); a store opened without it reads an old record as invalid.
  */
+@Suppress("TooManyFunctions")
 class RetainedDatasetRepositoryImpl(
     private val deviceDataStore: DataStore<Preferences>,
     private val failures: DataFailureReporter = DataFailureReporter.None,
@@ -36,6 +38,24 @@ class RetainedDatasetRepositoryImpl(
               parsed.also {
                 if (it is DataOutcome.Failure) {
                   failures.onFailure(DataOperation.RETAINED_DATASET_OBSERVE, it.error)
+                }
+              }
+            }
+          }
+
+  override val signOutPending: Flow<DataOutcome<String?>> =
+      deviceDataStore.data
+          .map { RetainedDocument.readSignOutPending(it) }
+          .distinctUntilChanged()
+          .asLocalDataOutcome(failures, DataOperation.RETAINED_DATASET_SIGN_OUT_PENDING_OBSERVE)
+          .map { outcome ->
+            outcome.andThen { parsed ->
+              parsed.also {
+                if (it is DataOutcome.Failure) {
+                  failures.onFailure(
+                      DataOperation.RETAINED_DATASET_SIGN_OUT_PENDING_OBSERVE,
+                      it.error,
+                  )
                 }
               }
             }
@@ -79,18 +99,41 @@ class RetainedDatasetRepositoryImpl(
   override suspend fun setLastActive(subject: String?): DataOutcome<Unit> =
       write(DataOperation.RETAINED_DATASET_SET_LAST_ACTIVE) { it.activating(subject) }
 
-  override suspend fun clear(subject: String): DataOutcome<Unit> =
-      write(DataOperation.RETAINED_DATASET_CLEAR) { it.removing(subject) }
+  override suspend fun markGoogleErasePending(subject: String): DataOutcome<Unit> =
+      write(DataOperation.RETAINED_DATASET_MARK_GOOGLE_ERASE_PENDING) {
+        it.markingGoogleErasePending(subject)
+      }
+
+  override suspend fun clear(subject: String, authority: ClearAuthority): DataOutcome<Unit> =
+      writePreferences(DataOperation.RETAINED_DATASET_CLEAR) { preferences ->
+        RetainedDocument.edit(preferences) { it.removing(subject, authority) }
+            .also { outcome ->
+              if (outcome is DataOutcome.Success && authority == ClearAuthority.ErasureCompleted) {
+                preferences[RetainedDocument.SIGN_OUT_PENDING_KEY] = subject
+              }
+            }
+      }
+
+  override suspend fun clearSignOutPending(): DataOutcome<Unit> =
+      writePreferences(DataOperation.RETAINED_DATASET_CLEAR_SIGN_OUT_PENDING) { preferences ->
+        preferences.remove(RetainedDocument.SIGN_OUT_PENDING_KEY)
+        DataOutcome.Success(Unit)
+      }
 
   /** One `edit`: see [RetainedDocument.edit]. */
   private suspend fun write(
       operation: DataOperation,
       change: (RetainedState) -> DataOutcome<RetainedState>,
+  ): DataOutcome<Unit> = writePreferences(operation) { RetainedDocument.edit(it, change) }
+
+  private suspend fun writePreferences(
+      operation: DataOperation,
+      change: (MutablePreferences) -> DataOutcome<Unit>,
   ): DataOutcome<Unit> {
     var outcome: DataOutcome<Unit> = DataOutcome.Success(Unit)
     try {
       failures.onWrite(operation)
-      deviceDataStore.edit { preferences -> outcome = RetainedDocument.edit(preferences, change) }
+      deviceDataStore.edit { preferences -> outcome = change(preferences) }
     } catch (error: IOException) {
       failures.onFailure(operation, error)
       return DataOutcome.Failure(DataError.Local(error))

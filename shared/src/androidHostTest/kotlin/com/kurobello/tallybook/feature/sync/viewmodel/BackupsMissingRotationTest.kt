@@ -2,6 +2,7 @@ package com.kurobello.tallybook.feature.sync.viewmodel
 
 import androidx.activity.ComponentActivity
 import com.kurobello.tallybook.core.data.dataset.AppForeground
+import com.kurobello.tallybook.core.data.dataset.LocalEraseResult
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.data.dataset.attachProcessLifecycle
 import com.kurobello.tallybook.core.data.dataset.followProcess
@@ -65,5 +66,5 @@ private class RotationGateway : BackupsMissingGateway {
 
   override suspend fun backUpAgain() = Unit
 
-  override fun erase(): Deferred<Unit?> = CompletableDeferred(Unit)
+  override fun erase(): Deferred<LocalEraseResult?> = CompletableDeferred(LocalEraseResult.Erased)
 }

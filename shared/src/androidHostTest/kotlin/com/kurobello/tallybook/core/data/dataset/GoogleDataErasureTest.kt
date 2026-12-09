@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.dataset
 
+import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
@@ -47,9 +48,9 @@ private class FailingClear(private val delegate: FakeRetainedDatasetRepository) 
     RetainedDatasetRepository by delegate {
   var failing = true
 
-  override suspend fun clear(subject: String): DataOutcome<Unit> =
+  override suspend fun clear(subject: String, authority: ClearAuthority): DataOutcome<Unit> =
       if (failing) DataOutcome.Failure(DataError.Local(IOException("DataStore")))
-      else delegate.clear(subject)
+      else delegate.clear(subject, authority)
 }
 
 /** One app process over [files]: a real controller and transitions with the erasure on top. */
@@ -64,8 +65,16 @@ private class Phone(test: TestScope, files: File, record: RetainedRecord?) {
   val bed = LocalDataBed(files)
   val artifacts = FakeLocalArtifacts()
   private val eraser =
-      RetainedDatasetEraser(fixture.controller, retained, storage, artifacts, bed.protectedCopies)
-  val erasure = GoogleDataErasure(transitions, fixture.controller, eraser)
+      RetainedDatasetEraser(
+          fixture.controller,
+          retained,
+          storage,
+          artifacts,
+          bed.protectedCopies,
+          ErasureGate(),
+      )
+  val guestEraser = GuestEraser(retained, fixture.controller, storage, DataFailureReporter.None)
+  val erasure = GoogleDataErasure(transitions, fixture.controller, eraser, retained, guestEraser)
 
   init {
     fixture.retained.set(record)
@@ -287,6 +296,147 @@ class GoogleDataErasureTest {
         assertNull(phone.record)
         assertTrue(phone.bed.copiesOf(TEST_GOOGLE_DATASET.subject).isEmpty())
       }
+
+  // ---- the flagged guest copy --------------------------------------------------------------
+
+  @Test
+  fun `a moved guest copy that the dataset holds goes with the account's data`() = runTest {
+    seed(Dataset.Guest, GUEST_ROW)
+    seed(TEST_GOOGLE_DATASET, GUEST_ROW)
+    val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Moved))
+
+    val result = phone.erasure.erase().also { runCurrent() }.await()
+
+    assertEquals(LocalEraseResult.Erased, result)
+    assertTrue(Dataset.Guest in phone.fixture.factory.deleted)
+    assertFalse(phone.fixture.factory.fileOf(TEST_GOOGLE_DATASET).exists())
+    assertNull(phone.record)
+    assertEquals(Dataset.Guest, phone.fixture.openDataset())
+    assertTrue(rowsOf(Dataset.Guest).none { it.key == GUEST_ROW.key })
+  }
+
+  @Test
+  fun `a diverged claim refuses the erase and changes nothing`() = runTest {
+    seed(Dataset.Guest, GUEST_ROW)
+    seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
+    val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Diverged)
+    val phone = start(record)
+
+    assertRefusedUnchanged(phone, record)
+  }
+
+  @Test
+  fun `a guest that holds more than the dataset refuses the erase even before the claim says so`() =
+      runTest {
+        seed(Dataset.Guest, GUEST_ROW)
+        seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
+        val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Moved)
+        val phone = start(record)
+
+        assertRefusedUnchanged(phone, record)
+      }
+
+  @Test
+  fun `an unreadable guest copy refuses the erase and changes nothing`() = runTest {
+    seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
+    File(directory, "tallybook-${Dataset.Guest.id}.db").writeText("this is not a database")
+    val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Moved)
+    val phone = start(record)
+
+    assertRefusedUnchanged(phone, record, readableGuest = false)
+  }
+
+  @Test
+  fun `an account without a claim leaves the guest alone`() = runTest {
+    seed(Dataset.Guest, GUEST_ROW)
+    seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
+    val guestBefore = rowsOf(Dataset.Guest)
+    val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None))
+
+    assertEquals(LocalEraseResult.Erased, phone.erasure.erase().also { runCurrent() }.await())
+
+    assertTrue(Dataset.Guest !in phone.fixture.factory.deleted)
+    assertEquals(guestBefore, rowsOf(Dataset.Guest))
+  }
+
+  @Test
+  fun `a claim of another account is not this account's guest copy`() = runTest {
+    seed(Dataset.Guest, GUEST_ROW)
+    seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
+    val other = Dataset.Google(DatasetId.parse("bbbb0001-bbbb")!!, "subject-b")
+    seed(other, GUEST_ROW)
+    val guestBefore = rowsOf(Dataset.Guest)
+    val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None))
+    phone.fixture.retained.set(
+        RetainedState(
+            listOf(
+                RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None),
+                RetainedRecord(other, GuestClaim.Diverged),
+            ),
+            TEST_GOOGLE_DATASET.subject,
+        )
+    )
+
+    assertEquals(LocalEraseResult.Erased, phone.erasure.erase().also { runCurrent() }.await())
+
+    assertEquals(guestBefore, rowsOf(Dataset.Guest))
+  }
+
+  @Test
+  fun `a retry finishes with the guest copy decision the confirmation was given under`() = runTest {
+    seed(Dataset.Guest, GUEST_ROW)
+    seed(TEST_GOOGLE_DATASET, GUEST_ROW)
+    val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Moved))
+    phone.fixture.factory.failDeletesOf = Dataset.Guest
+
+    assertNull(phone.erasure.erase().also { runCurrent() }.await())
+    val failed = assertIs<TransitionState.Failed>(phone.transitions.state.value)
+    // The dataset is already gone, so the copy can no longer be compared with it.
+    assertFalse(phone.fixture.factory.fileOf(TEST_GOOGLE_DATASET).exists())
+    assertNotNull(phone.record)
+
+    phone.fixture.factory.failDeletesOf = null
+    failed.retry()
+    runCurrent()
+
+    assertNull(phone.record)
+    assertTrue(Dataset.Guest in phone.fixture.factory.deleted)
+    assertEquals(Dataset.Guest, phone.fixture.openDataset())
+  }
+
+  @Test
+  fun `a marked record is never erased locally`() = runTest {
+    seed(Dataset.Guest, GUEST_ROW)
+    seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
+    val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None))
+    val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None, googleErasePending = true)
+    phone.fixture.retained.set(record)
+
+    assertNull(phone.erasure.erase().also { runCurrent() }.await())
+
+    assertTrue(phone.fixture.factory.fileOf(TEST_GOOGLE_DATASET).exists())
+    assertEquals(record, phone.record)
+  }
+
+  private suspend fun TestScope.assertRefusedUnchanged(
+      phone: Phone,
+      record: RetainedRecord,
+      readableGuest: Boolean = true,
+  ) {
+    val guestBefore = if (readableGuest) rowsOf(Dataset.Guest) else emptyList()
+    val googleBefore = rowsOf(TEST_GOOGLE_DATASET)
+
+    val result = phone.erasure.erase().also { runCurrent() }.await()
+
+    assertEquals(LocalEraseResult.Refused(LocalEraseRefusal.GuestCopyDiverged), result)
+    assertTrue(phone.fixture.factory.deleted.isEmpty())
+    assertEquals(record, phone.record)
+    if (readableGuest) assertEquals(guestBefore, rowsOf(Dataset.Guest))
+    assertEquals(googleBefore, rowsOf(TEST_GOOGLE_DATASET))
+    assertEquals(TEST_GOOGLE_DATASET, phone.fixture.openDataset())
+    assertIs<TransitionState.Idle>(phone.transitions.state.value)
+    assertEquals(0, phone.artifacts.clears)
+  }
 
   private fun TestScope.start(record: RetainedRecord?): Phone {
     val phone = Phone(this, directory, record)

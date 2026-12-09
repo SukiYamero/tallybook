@@ -32,6 +32,7 @@ import tallybook.shared.generated.resources.sync_backups_missing_erase
 import tallybook.shared.generated.resources.sync_backups_missing_erase_confirm_action
 import tallybook.shared.generated.resources.sync_backups_missing_erase_confirm_body
 import tallybook.shared.generated.resources.sync_backups_missing_erase_confirm_title
+import tallybook.shared.generated.resources.sync_backups_missing_erase_refused
 import tallybook.shared.generated.resources.sync_backups_missing_not_now
 import tallybook.shared.generated.resources.sync_backups_missing_title
 
@@ -52,7 +53,7 @@ internal fun BackupsMissingSheetHost(state: BackupsMissingUiState, actions: Back
       paneTitle = stringResource(Res.string.sync_backups_missing_title),
       onDismiss = actions::onNotNow,
   ) {
-    BackupsMissingSheetContent(actions = actions)
+    BackupsMissingSheetContent(actions = actions, eraseRefused = state.eraseRefused)
   }
   TallybookConfirmationDialog(
       visible = state.isConfirmingErase,
@@ -73,6 +74,7 @@ internal fun BackupsMissingSheetHost(state: BackupsMissingUiState, actions: Back
 internal fun BackupsMissingSheetContent(
     actions: BackupsMissingActions,
     modifier: Modifier = Modifier,
+    eraseRefused: Boolean = false,
 ) {
   Column(
       modifier =
@@ -91,6 +93,13 @@ internal fun BackupsMissingSheetContent(
         color = TallybookTheme.colors.foreground.secondary,
         style = TallybookTheme.typography.body,
     )
+    if (eraseRefused) {
+      TallybookText(
+          text = stringResource(Res.string.sync_backups_missing_erase_refused),
+          color = TallybookTheme.colors.status.danger.base,
+          style = TallybookTheme.typography.body,
+      )
+    }
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = TallybookTheme.spacing.space8),
         verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space4),

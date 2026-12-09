@@ -84,7 +84,16 @@ private class Device(test: TestScope, files: File, record: RetainedRecord?) {
   val recordReads = CountingRetained(fixture.retained)
   val eraser = GuestEraser(recordReads, fixture.controller, storage, failures)
   val orphanReporter = RecordingOrphanReporter()
-  val recovery = DatasetRecovery(fixture.retained, storage, eraser, NoOrphanLedger, orphanReporter)
+  val recovery =
+      DatasetRecovery(
+          fixture.retained,
+          storage,
+          eraser,
+          NoOrphanLedger,
+          orphanReporter,
+          fixture.links,
+          failures,
+      )
   val transitions = fixture.transitions(test.backgroundScope, recovery)
   val trigger = GuestEraseTrigger(transitions, eraser, test.backgroundScope)
 

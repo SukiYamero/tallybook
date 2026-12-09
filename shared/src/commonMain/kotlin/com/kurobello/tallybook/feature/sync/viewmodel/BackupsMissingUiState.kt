@@ -9,10 +9,14 @@ internal enum class BackupsMissingStep {
   ConfirmErase,
 }
 
-/** [isWorking]: a dataset transition is running, so its own screen covers the sheet. */
+/**
+ * [isWorking]: a dataset transition is running, so its own screen covers the sheet. [eraseRefused]:
+ * the last erase changed nothing because guest data has not passed to the account.
+ */
 internal data class BackupsMissingUiState(
     val step: BackupsMissingStep? = null,
     val isWorking: Boolean = false,
+    val eraseRefused: Boolean = false,
 ) {
   val isSheetVisible: Boolean
     get() = step != null && !isWorking

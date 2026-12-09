@@ -156,6 +156,8 @@ val syncScopeModule = module {
       val scope = this
       SyncSession(
           jobs = get(sessionJobsQualifier),
+          subject = googleOwner(get()).subject,
+          gate = get(),
           openEpoch = { controller.openEpoch(scope) },
       )
     }

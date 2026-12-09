@@ -119,7 +119,16 @@ internal class JoinTestBed(
   private val storage =
       AssociationStorage(fixture.controller, fixture.factory, JoinNode, dispatcher)
   val eraser = GuestEraser(fixture.retained, fixture.controller, storage, failures)
-  private val recovery = DatasetRecovery(fixture.retained, storage, eraser, ledger, orphanReports)
+  private val recovery =
+      DatasetRecovery(
+          fixture.retained,
+          storage,
+          eraser,
+          ledger,
+          orphanReports,
+          fixture.links,
+          failures,
+      )
   val transitions = fixture.transitions(test.backgroundScope, recovery)
   val harness =
       AssociationHarness(

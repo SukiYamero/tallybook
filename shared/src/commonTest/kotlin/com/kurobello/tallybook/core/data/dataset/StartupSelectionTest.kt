@@ -18,6 +18,8 @@ class StartupSelectionTest {
   private val googleA = AccountLink.Google(GoogleAccount("subject-A", "a@example.com", null))
   private val localAccessOn = DataOutcome.Success(true)
   private val localAccessOff = DataOutcome.Success(false)
+  private val noSignOut = DataOutcome.Success(null)
+  private val googleB = AccountLink.Google(GoogleAccount("subject-B", "b@example.com", null))
 
   private fun recordOf(dataset: Dataset.Google, claim: GuestClaim = GuestClaim.None) =
       RetainedRecord(dataset, claim)
@@ -30,8 +32,17 @@ class StartupSelectionTest {
       store: DataOutcome<RetainedState>,
       guestHasUserData: Boolean = false,
       localAccess: DataOutcome<Boolean> = localAccessOff,
+      signOutPending: String? = null,
       fileExists: (Dataset.Google) -> Boolean = { true },
-  ) = selectStartup(DataOutcome.Success(link), store, guestHasUserData, localAccess, fileExists)
+  ) =
+      selectStartup(
+          DataOutcome.Success(link),
+          store,
+          guestHasUserData,
+          localAccess,
+          DataOutcome.Success(signOutPending),
+          fileExists,
+      )
 
   private fun openA(
       offerMergeGuest: Boolean = false,
@@ -226,13 +237,128 @@ class StartupSelectionTest {
     }
   }
 
+  // ---- erase marker and owed sign-out ------------------------------------------------------
+
+  private fun marked(dataset: Dataset.Google) = RetainedRecord(dataset, GuestClaim.None, null, true)
+
+  @Test
+  fun `a marked record of the linked account selects erase pending whatever else is stored`() {
+    val state = store(marked(datasetA), recordOf(datasetB), last = datasetA)
+
+    assertEquals(StartupSelection.ErasePending(datasetA), select(googleA, state, true))
+    assertEquals(
+        StartupSelection.ErasePending(datasetA),
+        select(googleA, state, fileExists = { false }),
+    )
+  }
+
+  @Test
+  fun `signed out with the setting on and the last record marked selects erase pending`() {
+    val state = store(marked(datasetA), last = datasetA)
+
+    assertEquals(
+        StartupSelection.ErasePending(datasetA),
+        select(AccountLink.Guest, state, localAccess = localAccessOn),
+    )
+    assertEquals(
+        StartupSelection.ErasePending(datasetA),
+        select(AccountLink.Guest, state, localAccess = localAccessOn, fileExists = { false }),
+    )
+  }
+
+  @Test
+  fun `signed out with the setting off opens the guest even when the last record is marked`() {
+    val state = store(marked(datasetA), last = datasetA)
+
+    assertEquals(
+        StartupSelection.OpenGuest(offerAssociation = false),
+        select(AccountLink.Guest, state, localAccess = localAccessOff),
+    )
+  }
+
+  @Test
+  fun `undecided never selects erase pending`() {
+    assertEquals(
+        StartupSelection.OpenGuest(offerAssociation = false),
+        select(AccountLink.Undecided, store(marked(datasetA), last = datasetA)),
+    )
+  }
+
+  @Test
+  fun `another account's marker never blocks the linked account`() {
+    val state = store(marked(datasetA), recordOf(datasetB), last = datasetA)
+    val linkedB = AccountLink.Google(GoogleAccount("subject-B", "b@example.com", null))
+
+    assertEquals(
+        StartupSelection.OpenGoogle(datasetB, DatasetAccess.Linked, false),
+        select(linkedB, state),
+    )
+  }
+
+  @Test
+  fun `another account's marker leaves the association offer of a linked account without a record`() {
+    assertEquals(
+        StartupSelection.OpenGuest(offerAssociation = true),
+        select(googleB, store(marked(datasetA), last = datasetA)),
+    )
+  }
+
+  @Test
+  fun `a record without the marker and without its file is unchanged`() {
+    val state = store(recordOf(datasetA), last = datasetA)
+
+    assertEquals(
+        StartupSelection.GuestWithError(DataError.RetainedDatasetFileMissing(datasetA)),
+        select(googleA, state, fileExists = { false }),
+    )
+  }
+
+  @Test
+  fun `an owed sign-out of the linked account opens the guest and offers nothing`() {
+    assertEquals(
+        StartupSelection.OpenGuest(offerAssociation = false),
+        select(googleA, store(), signOutPending = "subject-A"),
+    )
+  }
+
+  @Test
+  fun `an owed sign-out of another account does not override the linked one`() {
+    assertEquals(
+        StartupSelection.OpenGuest(offerAssociation = true),
+        select(googleB, store(), signOutPending = "subject-A"),
+    )
+    assertEquals(
+        StartupSelection.OpenGoogle(datasetB, DatasetAccess.Linked, false),
+        select(googleB, store(recordOf(datasetB)), signOutPending = "subject-A"),
+    )
+  }
+
+  @Test
+  fun `a pending sign-out read failure opens the guest with the error`() {
+    val error = DataError.Local(IllegalStateException())
+
+    val selection =
+        selectStartup(
+            DataOutcome.Success(googleA),
+            store(recordOf(datasetA)),
+            false,
+            localAccessOff,
+            DataOutcome.Failure(error),
+        ) {
+          true
+        }
+
+    assertSame(error, assertIs<StartupSelection.GuestWithError>(selection).reason)
+  }
+
   // ---- failures ----------------------------------------------------------------------------
 
   @Test
   fun `a link read failure opens the guest with the error`() {
     val error = DataError.Local(IllegalStateException())
     listOf(store(), store(recordOf(datasetA), last = datasetA)).forEach { state ->
-      val selection = selectStartup(DataOutcome.Failure(error), state, true, localAccessOn) { true }
+      val selection =
+          selectStartup(DataOutcome.Failure(error), state, true, localAccessOn, noSignOut) { true }
 
       assertSame(error, assertIs<StartupSelection.GuestWithError>(selection).reason)
     }
@@ -264,6 +390,7 @@ class StartupSelectionTest {
             DataOutcome.Failure(storeError),
             false,
             localAccessOff,
+            noSignOut,
         ) {
           true
         }

@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.export.LocalArtifacts
 import com.kurobello.tallybook.core.data.sync.choice.ProtectedCopyStore
+import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.fold
@@ -34,6 +35,7 @@ internal class RetainedDatasetEraser(
     private val storage: AssociationStorage,
     private val artifacts: LocalArtifacts,
     private val protectedCopies: ProtectedCopyStore,
+    private val gate: ErasureGate,
 ) {
   /**
    * Erases [subject]'s local data in this order: databases (sidecars first), protected copies, the
@@ -47,14 +49,26 @@ internal class RetainedDatasetEraser(
    * failing export delete is reported by [artifacts] and does not stop the rest. The guest session
    * is closed before its file is deleted and opened again over a recreated, seed-only file, so no
    * handle keeps showing the deleted rows.
+   *
+   * A record that carries the erase marker is erased only with [ClearAuthority.ErasureCompleted];
+   * any other [authority] fails with [DataError.ErasePendingException] before anything is deleted.
+   * After that clear, [subject]'s [ErasureGate] is released: the record is gone, so nothing is left
+   * to lock (the repository knows nothing of the gate).
    */
   suspend fun eraseLocal(
       subject: String,
       scope: LocalEraseScope,
+      authority: ClearAuthority,
       alsoGuestCopy: Boolean = false,
       afterFile: suspend () -> Unit = {},
   ) {
     val state = retained.state.first().orThrow()
+    if (
+        state.recordOf(subject)?.googleErasePending == true &&
+            authority != ClearAuthority.ErasureCompleted
+    ) {
+      throw DataError.ErasePendingException()
+    }
     val owned = ownedDatasets(state, subject, scope)
     val open = datasets.sessionDataset()
     val guestOpen = alsoGuestCopy && open == Dataset.Guest
@@ -66,7 +80,8 @@ internal class RetainedDatasetEraser(
     artifacts.clearExports()
 
     afterFile()
-    retained.clear(subject).orThrow()
+    retained.clear(subject, authority).orThrow()
+    if (authority == ClearAuthority.ErasureCompleted) gate.release(subject)
     if (guestOpen) {
       datasets
           .ensureOpen(Dataset.Guest, DatasetAccess.Linked)
