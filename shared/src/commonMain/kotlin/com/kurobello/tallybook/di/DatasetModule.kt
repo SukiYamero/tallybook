@@ -12,11 +12,13 @@ import com.kurobello.tallybook.core.data.dataset.DatabaseGuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
 import com.kurobello.tallybook.core.data.dataset.DatasetRecovery
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.DeviceOrphanReportLedger
 import com.kurobello.tallybook.core.data.dataset.GoogleDataErasure
 import com.kurobello.tallybook.core.data.dataset.GuestEraseCheck
 import com.kurobello.tallybook.core.data.dataset.GuestEraseTrigger
 import com.kurobello.tallybook.core.data.dataset.GuestEraser
 import com.kurobello.tallybook.core.data.dataset.GuestUserDataSource
+import com.kurobello.tallybook.core.data.dataset.OrphanReportLedger
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
 import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
@@ -25,6 +27,8 @@ import com.kurobello.tallybook.core.data.dataset.StartupSources
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
+import com.kurobello.tallybook.core.reporting.ErrorReporting
+import com.kurobello.tallybook.core.reporting.OrphanReporter
 import kotlinx.coroutines.CoroutineDispatcher
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
@@ -63,8 +67,18 @@ val datasetModule = module {
     )
   }
   single { GuestEraser(retained = get(), datasets = get(), storage = get(), failures = get()) }
+  single<OrphanReportLedger> {
+    DeviceOrphanReportLedger(deviceDataStore = get(named(PreferencesFile.DEVICE)), failures = get())
+  }
+  single<OrphanReporter> { get<ErrorReporting>() }
   single<StartupRecovery> {
-    DatasetRecovery(retained = get(), storage = get(), eraser = get(), failures = get())
+    DatasetRecovery(
+        retained = get(),
+        storage = get(),
+        eraser = get(),
+        ledger = get(),
+        reporter = get(),
+    )
   }
   single {
     DatasetTransitions(

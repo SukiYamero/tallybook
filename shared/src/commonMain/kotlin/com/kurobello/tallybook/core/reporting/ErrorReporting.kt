@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.reporting
 
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.data.dataset.OrphanKeepReason
 import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -29,11 +30,12 @@ import kotlinx.coroutines.launch
  * cannot slip past a switch the person already turned off.
  */
 @OptIn(ExperimentalAtomicApi::class)
+@Suppress("TooManyFunctions") // One entry point per signal it fans out, each a short delegate.
 class ErrorReporting(
     private val sink: ErrorReportSink,
     preferences: AppPreferencesRepository,
     scope: CoroutineScope,
-) : DataFailureReporter, SyncTelemetry {
+) : DataFailureReporter, SyncTelemetry, OrphanReporter {
 
   private sealed interface Event {
     data class Breadcrumb(val message: String) : Event
@@ -66,10 +68,18 @@ class ErrorReporting(
   override fun onWrite(operation: DataOperation) = dispatch(Event.Breadcrumb(operation.key))
 
   override fun onFailure(operation: DataOperation, cause: Throwable) {
-    if (state.load() == State.Resolved(enabled = false)) return
-    if (seen.firstOccurrence(operation to cause::class)) {
-      dispatch(Event.Capture(ReportedFailure(operation, cause)))
-    }
+    capture(operation, cause)
+  }
+
+  override fun report(reason: OrphanKeepReason, cause: Throwable): Boolean =
+      capture(DataOperation.DATASET_RECOVER_ORPHAN, cause)
+
+  private fun capture(operation: DataOperation, cause: Throwable): Boolean {
+    val fresh =
+        state.load() != State.Resolved(enabled = false) &&
+            seen.firstOccurrence(operation to cause::class)
+    if (fresh) dispatch(Event.Capture(ReportedFailure(operation, cause)))
+    return fresh
   }
 
   /** Sent once per process for each `(key, reason)`: the first already signals the bug. */

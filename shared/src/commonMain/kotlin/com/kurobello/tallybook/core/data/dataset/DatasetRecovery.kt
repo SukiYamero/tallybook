@@ -1,18 +1,41 @@
 package com.kurobello.tallybook.core.data.dataset
 
-import com.kurobello.tallybook.core.data.DataFailureReporter
-import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationState
+import com.kurobello.tallybook.core.reporting.OrphanReporter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
 // Only the ID names the file; the subject is never read for an orphan.
 private const val ORPHAN_SUBJECT = "orphan"
 
-private class KeptOrphanException(reason: String) : IllegalStateException(reason)
+// One class per reason: the reporter dedupes by exception type, and the messages are fixed so a
+// report never carries the file's ID.
+private sealed class KeptOrphanException(message: String) : IllegalStateException(message) {
+  class NoGuest : KeptOrphanException("Kept a dataset file while the guest database is missing")
+
+  class NoSyncState : KeptOrphanException("Kept a dataset file without sync state")
+
+  class NotBuilding : KeptOrphanException("Kept a dataset that no record names and is not building")
+
+  class BuildHasProgress :
+      KeptOrphanException(
+          "Kept a building dataset that has a base, a staged file or an applied file"
+      )
+
+  class Unreadable : KeptOrphanException("Kept a dataset file that could not be read or deleted")
+}
+
+private fun OrphanKeepReason.exception(): KeptOrphanException =
+    when (this) {
+      OrphanKeepReason.NoGuest -> KeptOrphanException.NoGuest()
+      OrphanKeepReason.NoSyncState -> KeptOrphanException.NoSyncState()
+      OrphanKeepReason.NotBuilding -> KeptOrphanException.NotBuilding()
+      OrphanKeepReason.BuildHasProgress -> KeptOrphanException.BuildHasProgress()
+      OrphanKeepReason.Unreadable -> KeptOrphanException.Unreadable()
+    }
 
 /**
  * Startup recovery after a crash or failure during association (decision D2). The guest file is
@@ -24,15 +47,25 @@ internal class DatasetRecovery(
     private val retained: RetainedDatasetRepository,
     private val storage: AssociationStorage,
     private val eraser: GuestEraser,
-    private val failures: DataFailureReporter,
+    private val ledger: OrphanReportLedger,
+    private val reporter: OrphanReporter,
 ) : StartupRecovery {
+  @Suppress("TooGenericExceptionCaught")
   override suspend fun recover(scope: TransitionScope) {
     val outcome = retained.record.first()
     // A failed read of the record means no file can be called unrecorded, so nothing is deleted.
-    if (outcome is DataOutcome.Success) {
-      storage.googleDatasetIds().forEach { discardIfAbandonedBuild(it, outcome.data) }
-      eraser.eraseIfBackedUp()
-    }
+    if (outcome !is DataOutcome.Success) return
+    val ids =
+        try {
+          storage.googleDatasetIds()
+        } catch (error: CancellationException) {
+          throw error
+        } catch (_: Exception) {
+          return
+        }
+    ids.forEach { discardIfAbandonedBuild(it, outcome.data) }
+    forgetDeletedOrphans()
+    eraser.eraseIfBackedUp()
   }
 
   /**
@@ -44,7 +77,8 @@ internal class DatasetRecovery(
    * 3. The file is readable and has a `sync_state` row whose association is `building`.
    * 4. It has no verified base, nothing staged and no applied file.
    *
-   * A `ready` marker, a missing `sync_state` row and an unreadable file are always kept.
+   * A `ready` marker, a missing `sync_state` row and an unreadable file are always kept. A kept
+   * orphan is reported once per reason (see [keep]) and the report never names the file.
    */
   @Suppress("TooGenericExceptionCaught")
   private suspend fun discardIfAbandonedBuild(id: DatasetId, record: RetainedDatasetRecord?) {
@@ -52,27 +86,52 @@ internal class DatasetRecovery(
     val orphan = Dataset.Google(id, ORPHAN_SUBJECT)
     try {
       if (!storage.exists(Dataset.Guest)) {
-        keep("a dataset file while the guest database is missing")
+        keep(id, OrphanKeepReason.NoGuest)
         return
       }
       val (state, applied) =
           storage.withDatabase(orphan) { it.state.readTransaction { current() to appliedFiles() } }
       when {
-        state == null -> keep("a dataset file without sync state")
-        state.association != AssociationState.Building ->
-            keep("a dataset that no record names and is not building")
+        state == null -> keep(id, OrphanKeepReason.NoSyncState)
+        state.association != AssociationState.Building -> keep(id, OrphanKeepReason.NotBuilding)
         state.verifiedBaseFileId != null || state.staged != null || applied.isNotEmpty() ->
-            keep("a building dataset that has a base, a staged file or an applied file")
+            keep(id, OrphanKeepReason.BuildHasProgress)
         else -> storage.delete(orphan)
       }
     } catch (error: CancellationException) {
       throw error
-    } catch (error: Exception) {
-      failures.onFailure(DataOperation.DATASET_RECOVER_ORPHAN, error)
+    } catch (_: Exception) {
+      keep(id, OrphanKeepReason.Unreadable)
     }
   }
 
-  private fun keep(reason: String) {
-    failures.onFailure(DataOperation.DATASET_RECOVER_ORPHAN, KeptOrphanException("Kept $reason"))
+  /**
+   * Marked only when the reporter handed the event on: a dedupe or a switch that is off leaves the
+   * orphan to be offered again at the next start.
+   */
+  private suspend fun keep(id: DatasetId, reason: OrphanKeepReason) {
+    if (ledger.shouldReport(id, reason) && reporter.report(reason, reason.exception())) {
+      ledger.markReported(id, reason)
+    }
+  }
+
+  /**
+   * A directory listing alone is not trusted to say a file is gone: a failed or momentarily empty
+   * one would wipe the ledger and re-report every orphan. Each entry is checked on its own, and one
+   * failed check abandons the pruning.
+   */
+  @Suppress("TooGenericExceptionCaught")
+  private suspend fun forgetDeletedOrphans() {
+    val gone =
+        try {
+          ledger.entries().filterTo(mutableSetOf()) { (id, _) ->
+            !storage.exists(Dataset.Google(id, ORPHAN_SUBJECT))
+          }
+        } catch (error: CancellationException) {
+          throw error
+        } catch (_: Exception) {
+          return
+        }
+    ledger.forget(gone)
   }
 }

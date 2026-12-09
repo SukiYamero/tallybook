@@ -118,6 +118,7 @@ enum class DataOperation(
   DATASET_HAS_USER_DATA("dataset.hasUserData", OperationKind.READ),
   DATASET_ASSOCIATION_CAPTURE("dataset.associationCapture", OperationKind.READ),
   DATASET_RECOVER_ORPHAN("dataset.recoverOrphan", OperationKind.WRITE),
+  DATASET_ORPHAN_LEDGER("dataset.orphanLedger", OperationKind.WRITE),
   DATASET_ERASE_GUEST("dataset.eraseGuest", OperationKind.WRITE),
   SYNC_CYCLE("sync.cycle", OperationKind.WRITE),
 }
