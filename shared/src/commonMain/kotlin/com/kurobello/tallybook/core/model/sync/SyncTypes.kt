@@ -114,7 +114,7 @@ sealed interface SyncCheckpoint {
 
   data class AssociationStep(val step: Int) : SyncCheckpoint
 
-  /** A persisted step of an account erasure; the Drive half reaches 3 and 4. */
+  /** A persisted step of an account erasure; build it through [ErasureSteps]. */
   data class ErasureStep(val step: Int) : SyncCheckpoint
 }
 

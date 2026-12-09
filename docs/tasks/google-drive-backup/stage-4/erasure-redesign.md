@@ -421,6 +421,21 @@ task29). `SyncApplierTest`, `UploadVerifierTest`, `SyncFileFetcherTest` and the 
   the Profile erase, never otherwise touched); the notice persisted across a kill; the sign-out lock; the migration of `Diverged` and foreign claims; the Profile row online and offline; simulations at 200 seeds extended with multi-device erasure.
 - The required flow (section 9) with the tablet's guest asserted byte-identical.
 
+## Dead-code sweep (exit step, after task26 and task30)
+
+Before the device exit, one sweep checks that nothing from the superseded decisions survives: the local-access setting,
+`DatasetAccess`, `last`, Diverged, the D3 refusals, `BusyLabel`, the claim sheet, and the explain, completion and pending
+sheets. Only absence tests and the `diverged` parse alias may remain.
+
+1. Every string key in `composeResources` is referenced from code. Check this with a resource test that fails on an
+   unreferenced key, or with a grep recorded in the report.
+2. In the files stage 4 touched, no public or internal class, function or DI binding is left with zero callers outside
+   tests.
+3. No test exercises only removed behavior.
+4. No debug hook or checkpoint remains for a step that no longer exists.
+
+The report lists what was found and what was removed.
+
 ## Device exit (replaces the Google erasure items of the stage-4 exit)
 
 Xiaomi and the Android tablet, both linked to the same account with data; Google consent by hand; a single connected device confirmed before each install; no simulators. **The user turns airplane mode on and off by hand; no `adb` setting is changed.**

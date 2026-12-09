@@ -1,82 +1,24 @@
 package com.kurobello.tallybook.core.data.sync
 
-import com.kurobello.tallybook.core.data.sync.simulation.DriveEvent
 import com.kurobello.tallybook.core.data.sync.simulation.DriveFault
 import com.kurobello.tallybook.core.data.sync.simulation.DriveOp
-import com.kurobello.tallybook.core.data.sync.simulation.FakeDrive
-import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
-import com.kurobello.tallybook.core.model.auth.GoogleScopes
-import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
-import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.ErasureStep
 import com.kurobello.tallybook.core.model.sync.SyncCountKey
 import com.kurobello.tallybook.core.model.sync.SyncEventKey
-import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.model.sync.SyncReasonCode
 import com.kurobello.tallybook.core.model.sync.SyncStep
 import com.kurobello.tallybook.core.network.google.GoogleApiError
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 
-private val GRANT = DriveAccessGrant("seed", GoogleScopes.driveAccess)
-private val DATASET_A = checkNotNull(DatasetId.parse("dataset-a"))
-private val DATASET_B = checkNotNull(DatasetId.parse("dataset-b"))
-private const val FUTURE_FORMAT = 2
 private const val BACKOFF_ATTEMPTS = 4
 
-private fun newDrive() = FakeDrive(Random(7)) { Instant.parse("2026-12-08T10:00:00Z") }
-
-private suspend fun FakeDrive.seedBase(
-    id: String,
-    dataset: DatasetId = DATASET_A,
-    supersedes: List<String> = emptyList(),
-) = create(GRANT, id, properties(SyncFileKind.Base, dataset, supersedes = supersedes), BYTES)
-
-private suspend fun FakeDrive.seedChange(id: String, dataset: DatasetId = DATASET_A) =
-    create(GRANT, id, properties(SyncFileKind.Change, dataset), BYTES)
-
-private suspend fun FakeDrive.seedNewerFormat(id: String) =
-    create(GRANT, id, properties(SyncFileKind.Change, DATASET_A, FUTURE_FORMAT), BYTES)
-
-private suspend fun FakeDrive.seedRaw(id: String, kind: String, vararg more: Pair<String, String>) =
-    view(0).createRaw(id, mapOf("tallybookKind" to kind, *more), BYTES)
-
-private suspend fun FakeDrive.seedUnreadable(id: String) = seedRaw(id, "change")
-
-private suspend fun FakeDrive.seedAccessCheck(id: String) = seedRaw(id, "access-check")
-
-private suspend fun FakeDrive.seedUnknownKind(id: String) = seedRaw(id, "future-kind")
-
-private fun properties(
-    kind: SyncFileKind,
-    dataset: DatasetId,
-    formatVersion: Int = 1,
-    supersedes: List<String> = emptyList(),
-) =
-    SyncFileProperties(
-        kind = kind,
-        datasetId = dataset,
-        node = "node",
-        formatVersion = formatVersion,
-        sha256 = "0".repeat(64),
-        contentHash = "content".takeIf { kind == SyncFileKind.Base },
-        manifestSha256 = "manifest".takeIf { kind == SyncFileKind.Base },
-        supersedes = supersedes,
-    )
-
-private val BYTES = byteArrayOf(1, 2, 3)
-
-private val FakeDrive.deletedIds: List<String>
-  get() = audit.filterIsInstance<DriveEvent.Deleted>().map { it.id }
-
-private val FakeDrive.listCalls: Int
-  get() = calls.count { it == "list" }
+private fun newDrive() = newErasureDrive()
 
 class DriveErasureTest {
   private val drive = newDrive()
@@ -90,8 +32,8 @@ class DriveErasureTest {
 
     val result = rig.erase()
 
-    assertEquals(DriveErasureResult.Erased(deleted = 2, accessChecks = 1), result)
-    assertEquals(emptyMap(), drive.files)
+    assertEquals(DriveErasureResult.Erased(deleted = 2, accessChecks = 1, markers = 1), result)
+    assertEquals(setOf(MARKER_ID), drive.files.keys)
   }
 
   @Test
@@ -108,6 +50,7 @@ class DriveErasureTest {
             deleted = 1,
             remaining = 1,
             accessChecks = 3,
+            markers = 1,
         ),
         result,
     )
@@ -124,7 +67,7 @@ class DriveErasureTest {
 
     val result = rig.erase()
 
-    assertEquals(DriveErasureResult.Erased(deleted = 1, accessChecks = 1), result)
+    assertEquals(DriveErasureResult.Erased(deleted = 1, accessChecks = 1, markers = 1), result)
     assertFalse(drive.hasFile("k-reauth"))
   }
 
@@ -141,7 +84,7 @@ class DriveErasureTest {
 
     val result = rig.erase()
 
-    assertEquals(DriveErasureResult.Erased(deleted = 7, accessChecks = 1), result)
+    assertEquals(DriveErasureResult.Erased(deleted = 7, accessChecks = 1, markers = 1), result)
     assertEquals(
         listOf("b-new", "b-other", "b-old", "c1", "c2", "x1", "u1", "k1"),
         drive.deletedIds,
@@ -156,9 +99,9 @@ class DriveErasureTest {
 
     val result = rig.erase(extraIds = setOf("staged-1"))
 
-    assertEquals(DriveErasureResult.Erased(deleted = 1), result)
+    assertEquals(DriveErasureResult.Erased(deleted = 1, markers = 1), result)
     assertTrue(drive.deletedIds.contains("staged-1"))
-    assertEquals(emptyMap(), drive.files)
+    assertEquals(setOf(MARKER_ID), drive.files.keys)
   }
 
   @Test
@@ -182,8 +125,8 @@ class DriveErasureTest {
 
     val result = rig.erase(extraIds = setOf("late-staged"))
 
-    assertEquals(DriveErasureResult.Erased(deleted = 2), result)
-    assertEquals(emptyMap(), drive.files)
+    assertEquals(DriveErasureResult.Erased(deleted = 2, markers = 1), result)
+    assertEquals(setOf(MARKER_ID), drive.files.keys)
     assertEquals(2, rig.gaps.size)
     assertTrue(
         drive.calls.lastIndexOf("delete:late-staged") >
@@ -201,12 +144,13 @@ class DriveErasureTest {
     }
     val deletedAtClean = mutableListOf<Boolean>()
     rig.atCheckpoint = {
-      if (it == ErasureStep(CLEAN)) deletedAtClean += "delete:late-staged" in drive.calls
+      if (it == ErasureSteps.checkpoint(ErasureSteps.DriveClean))
+          deletedAtClean += "delete:late-staged" in drive.calls
     }
 
     val result = rig.erase(extraIds = setOf("late-staged"))
 
-    assertEquals(DriveErasureResult.Erased(deleted = 1), result)
+    assertEquals(DriveErasureResult.Erased(deleted = 1, markers = 1), result)
     assertEquals(listOf(true), deletedAtClean)
   }
 
@@ -219,7 +163,7 @@ class DriveErasureTest {
 
     val result = rig.erase()
 
-    assertEquals(DriveErasureResult.Erased(deleted = 3), result)
+    assertEquals(DriveErasureResult.Erased(deleted = 3, markers = 1), result)
     assertEquals(3, drive.calls.count { it.startsWith("delete:") })
   }
 
@@ -234,7 +178,7 @@ class DriveErasureTest {
 
     val result = rig.erase()
 
-    assertEquals(DriveErasureResult.Erased(deleted = 2), result)
+    assertEquals(DriveErasureResult.Erased(deleted = 2, markers = 1), result)
     assertEquals(2, rig.gaps.size)
     assertFalse(drive.hasFile("other-device"))
   }
@@ -248,10 +192,15 @@ class DriveErasureTest {
     val result = rig.erase()
 
     assertEquals(
-        DriveErasureResult.Incomplete(DriveErasureReason.StillListed, deleted = 4, remaining = 1),
+        DriveErasureResult.Incomplete(
+            DriveErasureReason.StillListed,
+            deleted = 4,
+            remaining = 1,
+            markers = 1,
+        ),
         result,
     )
-    assertFalse(rig.reached.contains(ErasureStep(CLEAN)))
+    assertFalse(rig.reached.contains(ErasureSteps.checkpoint(ErasureSteps.DriveClean)))
     assertEquals(3, rig.gaps.size)
   }
 
@@ -268,20 +217,25 @@ class DriveErasureTest {
     val first = rig.erase()
 
     assertEquals(
-        DriveErasureResult.Incomplete(DriveErasureReason.Unknown, deleted = 2, remaining = 3),
+        DriveErasureResult.Incomplete(
+            DriveErasureReason.Unknown,
+            deleted = 2,
+            remaining = 3,
+            markers = 1,
+        ),
         first,
     )
-    assertEquals(setOf("c3", "c4", "c5"), drive.files.keys)
-    assertEquals(files.size, drive.calls.count { it.startsWith("create:") })
+    assertEquals(setOf("c3", "c4", "c5", MARKER_ID), drive.files.keys)
+    assertEquals(files.size + 1, drive.calls.count { it.startsWith("create:") })
 
     val second = rig.erase()
 
-    assertEquals(DriveErasureResult.Erased(deleted = 3), second)
-    assertEquals(emptyMap(), drive.files)
+    assertEquals(DriveErasureResult.Erased(deleted = 3, markers = 1), second)
+    assertEquals(setOf(MARKER_ID), drive.files.keys)
   }
 
   @Test
-  fun `each failure keeps its reason and never creates anything`() = runTest {
+  fun `each failure keeps its reason and creates nothing but the marker`() = runTest {
     val reasons =
         mapOf(
             List(BACKOFF_ATTEMPTS) { DriveFault.Fail(GoogleApiError.RateLimited) } to
@@ -305,12 +259,16 @@ class DriveErasureTest {
       val result = localRig.erase()
 
       assertEquals(
-          DriveErasureResult.Incomplete(expected, deleted = 1, remaining = 1),
+          DriveErasureResult.Incomplete(expected, deleted = 1, remaining = 1, markers = 1),
           result,
           "$expected",
       )
-      assertEquals(seeded, local.calls.count { it.startsWith("create:") }, "$expected")
-      assertEquals(DriveErasureResult.Erased(deleted = 1), localRig.erase(), "$expected")
+      assertEquals(seeded + 1, local.calls.count { it.startsWith("create:") }, "$expected")
+      assertEquals(
+          DriveErasureResult.Erased(deleted = 1, markers = 1),
+          localRig.erase(),
+          "$expected",
+      )
     }
   }
 
@@ -335,21 +293,27 @@ class DriveErasureTest {
 
     val result = rig.erase()
 
-    assertEquals(DriveErasureResult.Incomplete(DriveErasureReason.Offline, 1, 0), result)
-    assertFalse(rig.reached.contains(ErasureStep(CLEAN)))
-    assertEquals(DriveErasureResult.Erased(deleted = 0), rig.erase())
+    assertEquals(
+        DriveErasureResult.Incomplete(DriveErasureReason.Offline, 1, 0, markers = 1),
+        result,
+    )
+    assertFalse(rig.reached.contains(ErasureSteps.checkpoint(ErasureSteps.DriveClean)))
+    assertEquals(DriveErasureResult.Erased(deleted = 0, markers = 1), rig.erase())
   }
 
   @Test
   fun `a failed probe of a staged ID is incomplete`() = runTest {
     drive.seedChange("c1")
-    drive.onCall(DriveOp.Metadata, nth = 1) {
+    drive.onCall(DriveOp.Metadata, nth = 3) {
       drive.failNext(DriveOp.Metadata, DriveFault.Fail(GoogleApiError.Network))
     }
 
     val result = rig.erase(extraIds = setOf("staged-1"))
 
-    assertEquals(DriveErasureResult.Incomplete(DriveErasureReason.Offline, 1, 0), result)
+    assertEquals(
+        DriveErasureResult.Incomplete(DriveErasureReason.Offline, 1, 0, markers = 1),
+        result,
+    )
   }
 
   @Test
@@ -360,7 +324,7 @@ class DriveErasureTest {
 
     assertEquals(4, drive.calls.count { it.startsWith("delete:") })
     assertEquals(3, drive.listCalls)
-    assertEquals(0, drive.calls.count { it.startsWith("metadata:") })
+    assertEquals(2, drive.calls.count { it.startsWith("metadata:") })
   }
 
   @Test
@@ -374,8 +338,9 @@ class DriveErasureTest {
 
     assertEquals(
         listOf<Pair<SyncCheckpoint, List<String>>>(
-            ErasureStep(FIRST_DELETE) to listOf("c1"),
-            ErasureStep(CLEAN) to listOf("c1", "c2"),
+            ErasureSteps.checkpoint(ErasureSteps.DriveMarker) to emptyList(),
+            ErasureSteps.checkpoint(ErasureSteps.FirstDelete) to listOf("c1"),
+            ErasureSteps.checkpoint(ErasureSteps.DriveClean) to listOf("c1", "c2"),
         ),
         atCheckpoint,
     )
@@ -394,8 +359,11 @@ class DriveErasureTest {
 
   @Test
   fun `an empty drive is erased without a delete`() = runTest {
-    assertEquals(DriveErasureResult.Erased(deleted = 0), rig.erase())
-    assertEquals(listOf<SyncCheckpoint>(ErasureStep(CLEAN)), rig.reached)
+    assertEquals(DriveErasureResult.Erased(deleted = 0, markers = 1), rig.erase())
+    assertEquals(
+        listOf(ErasureSteps.DriveMarker, ErasureSteps.DriveClean).map(ErasureSteps::checkpoint),
+        rig.reached,
+    )
   }
 
   @Test
@@ -414,7 +382,12 @@ class DriveErasureTest {
     assertEquals(SyncReasonCode.PERMISSION_DENIED, event.reason)
     assertEquals(SyncStep.ERASE_DELETE, event.step)
     assertEquals(
-        mapOf(SyncCountKey.FILES to 2, SyncCountKey.DELETED to 1, SyncCountKey.PENDING to 1),
+        mapOf(
+            SyncCountKey.FILES to 2,
+            SyncCountKey.DELETED to 1,
+            SyncCountKey.PENDING to 1,
+            SyncCountKey.MARKERS to 1,
+        ),
         event.counts,
     )
     val text = rig.telemetry.text()
@@ -455,7 +428,5 @@ class DriveErasureTest {
 
   private companion object {
     const val LISTING_LAG = 50
-    const val FIRST_DELETE = 3
-    const val CLEAN = 4
   }
 }

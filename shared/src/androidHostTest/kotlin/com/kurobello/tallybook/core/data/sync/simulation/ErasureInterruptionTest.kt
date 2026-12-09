@@ -6,9 +6,11 @@ import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.dataset.ErasureRefusal
 import com.kurobello.tallybook.core.data.dataset.GoogleAccountErasure
 import com.kurobello.tallybook.core.data.sync.DriveErasureReason
+import com.kurobello.tallybook.core.data.sync.dataFileIds
+import com.kurobello.tallybook.core.data.sync.isMarker
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.ErasureStep
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.network.google.GoogleApiError
 import kotlin.test.Test
@@ -38,7 +40,7 @@ class ErasureInterruptionTest {
         repeat(DIRTY_ROWS) { d.insertMovimiento(2_000L + it, it + 1) }
         val dirty = d.liveMovimientos().keys
         assertTrue(d.stateStore().outboxSize() > 0, "the rows were published already")
-        val held = d.suspendAt(ErasureStep(1), 1)
+        val held = d.suspendAt(ErasureSteps.checkpoint(ErasureSteps.Persisted), 1)
         var auditAtStart = -1
         val outcomes = mutableListOf<ErasureOutcome?>()
         val run = launch {
@@ -64,9 +66,12 @@ class ErasureInterruptionTest {
         run.join()
 
         assertEquals(listOf<ErasureOutcome?>(ErasureOutcome.Erased), outcomes)
-        assertTrue(driveA.createdSince(auditAtStart).isEmpty(), "a create after the release")
+        assertTrue(
+            driveA.createdSince(auditAtStart).all { it.isMarker },
+            "a create after the release other than the erase marker",
+        )
         assertEquals(0, driveB.audit.size)
-        assertTrue(driveA.files.isEmpty())
+        assertTrue(driveA.dataFileIds.isEmpty())
         checkNoFailures()
       }
 
@@ -93,7 +98,7 @@ class ErasureInterruptionTest {
         val deleted = history.indexOfFirst { it is DriveEvent.Deleted && it.id == staged }
         assertTrue(landed >= 0, "the held create never landed")
         assertTrue(deleted > landed, "the staged file was not deleted after it landed: $history")
-        assertTrue(driveA.files.isEmpty(), "left on Drive: ${driveA.files.keys}")
+        assertTrue(driveA.dataFileIds.isEmpty(), "left on Drive: ${driveA.dataFileIds}")
         assertEquals(0, driveB.audit.size)
         checkNoFailures()
       }
@@ -153,7 +158,7 @@ class ErasureInterruptionTest {
 
     assertEquals(ErasureOutcome.Erased, d.erase(), case.name)
 
-    val created = driveA.createdSince(auditBefore)
+    val created = driveA.createdSince(auditBefore).filterNot { it.isMarker }
     assertTrue(created.isNotEmpty(), "the reauthentication wrote no access-check file")
     assertTrue(
         created.all { it.tallybookKind == ACCESS_CHECK && !it.isSyncFile },
@@ -210,7 +215,7 @@ class ErasureInterruptionTest {
         val record = checkNotNull(d.retainedRecord(a))
         val filesBefore = driveA.files.keys
         val auditBefore = driveA.audit.size
-        d.failAt(ErasureStep(1))
+        d.failAt(ErasureSteps.checkpoint(ErasureSteps.Persisted))
 
         assertNull(d.erase())
 
@@ -265,7 +270,7 @@ class ErasureInterruptionTest {
         openAccount(a, guestRows = 2)
         val d = device
         val record = checkNotNull(d.retainedRecord(a))
-        val folderA = driveA.files.keys
+        val folderA = driveA.dataFileIds
         d.view.onCall(DriveOp.Delete, 1) {
           d.view.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
         }
@@ -287,7 +292,7 @@ class ErasureInterruptionTest {
         assertTrue(driveB.files.isNotEmpty(), "the new account's dataset never reached its Drive")
         assertEquals(true, records().recordOf(a.subject)?.googleErasePending)
         assertEquals(callsA, driveA.calls.size, "the pending account's Drive was called")
-        assertEquals(folderA, driveA.files.keys)
+        assertEquals(folderA, driveA.dataFileIds)
         assertTrue(files.exists(record.dataset), "the pending account's dataset was touched")
         checkNoFailures()
       }
