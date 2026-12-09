@@ -42,6 +42,7 @@ import com.kurobello.tallybook.core.data.legacyMonedaPrincipal
 import com.kurobello.tallybook.core.data.maxStoredChangeStamp
 import com.kurobello.tallybook.core.data.removeLegacyMonedaPrincipal
 import com.kurobello.tallybook.core.data.seedDefaultCuenta
+import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncLocalStore
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.database.TallybookDatabase
@@ -203,6 +204,7 @@ val repositoryModule = module {
       )
     }
     scoped { SyncStateStore(database = get(), dispatcher = get(named(DispatcherQualifier.IO))) }
+    scoped { SyncCodec() }
     scoped {
       SyncLocalStore(
           database = get(),

@@ -29,6 +29,7 @@ import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.legacyMonedaPrincipal
+import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncLocalStore
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
@@ -94,6 +95,7 @@ private val datasetBoundTypes: List<KClass<*>> =
         TallybookDatabase::class,
         SyncStateStore::class,
         SyncLocalStore::class,
+        SyncCodec::class,
         MovimientoRepository::class,
         CategoriaRepository::class,
         EtiquetaRepository::class,
