@@ -61,8 +61,8 @@ private fun Prepared.carriesStampAbove(limitMillis: Long): Boolean =
 
 /**
  * Turns the dataset's unpublished rows into the file to upload: the first base when the dataset has
- * none, otherwise a change file of the outbox keys that carry this installation's stamps. Local
- * work only; it never touches Drive.
+ * none and no file is left to apply, otherwise a change file of every outbox key. Local work only;
+ * it never touches Drive.
  */
 internal class PublicationPreparer(
     private val owner: Dataset.Google,
@@ -75,7 +75,14 @@ internal class PublicationPreparer(
   suspend fun prepare(decision: ListingDecision): Prepared {
     val installation = (node() as? DataOutcome.Success)?.data ?: return Prepared.LocalFailure
     return when (decision) {
-      is ListingDecision.NeedsFirstBase -> firstBase(decision.manifest, installation)
+      is ListingDecision.NeedsFirstBase ->
+          // Its content would lack the unapplied files while another device could mark them
+          // covered by a base that is later compacted.
+          if (decision.toApply.isEmpty()) {
+            firstBase(decision.manifest, installation)
+          } else {
+            Prepared.NothingToPublish
+          }
       is ListingDecision.Ready -> changes(installation)
       // Every other decision ends the cycle before anything is captured.
       else -> Prepared.NothingToPublish

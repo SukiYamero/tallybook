@@ -6,6 +6,7 @@ import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.ACCESS_CHECK_KIND
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.CompactionPlan
@@ -266,37 +267,52 @@ class SyncCycleTest {
   }
 
   @Test
-  fun `another dataset's files require a choice`() = withCycle { h ->
-    h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
-    h.audited.listedOnly +=
-        listedFile("other-base", dataset = "dataset-2", kind = SyncFileKind.Base)
+  fun `a higher dataset's files are ignored because the other device converges into this one`() =
+      withCycle { h ->
+        h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+        h.audited.listedOnly +=
+            listedFile("other-base", dataset = "dataset-2", kind = SyncFileKind.Base)
 
-    assertEquals(SyncStatus.ChoiceRequired, h.run())
-    assertEquals(SyncPause.ChoiceRequired, h.stateStore.read()?.pause)
-    assertEquals("OtherDataset", h.stateStore.read()?.pauseDetail)
-    assertNoWrites(h)
-  }
+        assertIs<SyncStatus.UpToDate>(h.run())
 
-  @Test
-  fun `a lower dataset's files pause until stage 3 can converge`() = withCycle { h ->
-    h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
-    h.audited.listedOnly +=
-        listedFile("lower-base", dataset = "dataset-0", kind = SyncFileKind.Base)
-
-    assertEquals(SyncStatus.ChoiceRequired, h.run())
-    assertEquals("OtherDataset", h.stateStore.read()?.pauseDetail)
-    assertNoWrites(h)
-  }
+        assertNull(h.stateStore.read()?.pause)
+        assertEquals(emptyList(), h.convergenceRequests)
+        assertEquals(0, h.audited.count("download"))
+        assertEquals(emptyList(), checkNotNull(h.envelope("gen-1").base).manifest)
+      }
 
   @Test
-  fun `an unapplied file of this dataset pauses until stage 3 can apply it`() = withCycle { h ->
-    h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
-    h.audited.listedOnly += listedFile("other-device-change")
+  fun `a lower dataset's files end the cycle as converging and persist no pause`() =
+      withCycle { h ->
+        h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+        h.audited.listedOnly +=
+            listedFile("lower-base", dataset = "dataset-0", kind = SyncFileKind.Base)
 
-    assertEquals(SyncStatus.ChoiceRequired, h.run())
-    assertEquals("NotYetMergeable", h.stateStore.read()?.pauseDetail)
-    assertNoWrites(h)
-  }
+        assertEquals(SyncStatus.Converging, h.run())
+
+        assertEquals(listOf(checkNotNull(DatasetId.parse("dataset-0"))), h.convergenceRequests)
+        assertNull(h.stateStore.read()?.pause)
+        assertEquals(listOf("list"), h.audited.log)
+        assertEquals(setOf(AggregateKey("movimiento", "mov-1")), h.fixture.outbox())
+
+        assertEquals(SyncStatus.Converging, h.run())
+        assertEquals(2, h.convergenceRequests.size)
+        assertNoWrites(h)
+      }
+
+  @Test
+  fun `a listed file that Drive keeps answering for but never serves ends the cycle pending`() =
+      withCycle { h ->
+        h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+        h.audited.listedOnly += listedFile("other-device-change")
+
+        assertEquals(SyncStatus.Pending, h.run())
+
+        assertNull(h.stateStore.read()?.pause)
+        assertEquals(3, h.audited.count("list"))
+        assertEquals(listOf(RELIST_DELAY, RELIST_DELAY), h.applyDelays)
+        assertNoWrites(h)
+      }
 
   @Test
   fun `a base the listing has not caught up with is never uploaded twice`() = withCycle { h ->
@@ -355,7 +371,7 @@ class SyncCycleTest {
       }
 
   @Test
-  fun `an unapplied file that answers by ID still pauses and a failed probe does not`() =
+  fun `a file that answers by ID keeps the cycle pending and a failed probe does not`() =
       withCycle { h ->
         h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
         h.audited.staleListed += listedFile("ghost")
@@ -365,8 +381,8 @@ class SyncCycleTest {
         assertEquals(SyncStatus.Offline, h.run())
         assertNull(h.stateStore.read()?.pause)
 
-        assertEquals(SyncStatus.ChoiceRequired, h.run())
-        assertEquals("NotYetMergeable", h.stateStore.read()?.pauseDetail)
+        assertEquals(SyncStatus.Pending, h.run())
+        assertNull(h.stateStore.read()?.pause)
         assertNoWrites(h)
       }
 
@@ -390,7 +406,7 @@ class SyncCycleTest {
     h.audited.listedOnly += listedFile("chg-applied")
     h.audited.listedOnly += listedFile("chg-foreign")
 
-    assertEquals(SyncStatus.ChoiceRequired, h.run())
+    assertEquals(SyncStatus.Pending, h.run())
     assertNoWrites(h)
   }
 

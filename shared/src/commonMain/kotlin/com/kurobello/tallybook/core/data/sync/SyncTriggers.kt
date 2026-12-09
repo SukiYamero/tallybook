@@ -12,6 +12,9 @@ internal class Plan {
 
   var clearPause = false
   var forgetBase = false
+
+  /** Only an explicit request fetches an unreadable file once more; foreground never does. */
+  var retryUnreadable = false
   val waiters = mutableListOf<CompletableDeferred<SyncStatus>>()
 
   fun want(requested: CycleMode, clearsPause: Boolean = false) {
@@ -52,6 +55,7 @@ internal class SyncTriggers(
       SyncEvent.Background -> onBackgrounded(plan)
       is SyncEvent.Request -> {
         plan.want(CycleMode.Full, clearsPause = true)
+        plan.retryUnreadable = true
         plan.forgetBase = plan.forgetBase || event.again
         plan.waiters += event.waiter
       }
@@ -116,7 +120,7 @@ internal class SyncTriggers(
     if (snap.paused || !(snap.dirty || pending)) return
     val state = snap.state
     val hold =
-        if (state.verifiedBaseFileId != null && state.staged == null) {
+        if (state.hasBase && state.staged == null) {
           state.lastPublishAt?.remainingOf(FLUSH_HOLD, clock.now())
         } else {
           null

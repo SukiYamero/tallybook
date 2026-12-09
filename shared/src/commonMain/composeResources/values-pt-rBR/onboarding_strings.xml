@@ -49,6 +49,7 @@
     </plurals>
     <string name="profile_backup_pending">Há alterações aguardando backup no seu Drive.</string>
     <string name="profile_backup_backing_up">Fazendo backup no seu Drive…</string>
+    <string name="profile_backup_converging">Unindo seus dados aos da sua conta…</string>
     <string name="profile_backup_consent_required">Para continuar o backup dos seus dados, o Drive precisa da sua permissão de novo.</string>
     <string name="profile_backup_failed">Não foi possível fazer o backup. Seus dados continuam salvos neste telefone.</string>
     <string name="profile_backup_offline">Sem conexão. Seus dados terão backup quando você voltar a ficar online.</string>

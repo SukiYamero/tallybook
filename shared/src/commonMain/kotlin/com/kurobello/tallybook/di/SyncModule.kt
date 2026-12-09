@@ -9,6 +9,8 @@ import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.sync.CompactionFold
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.data.sync.CompactionUpload
+import com.kurobello.tallybook.core.data.sync.ConvergenceCheck
+import com.kurobello.tallybook.core.data.sync.CycleApply
 import com.kurobello.tallybook.core.data.sync.CycleChecks
 import com.kurobello.tallybook.core.data.sync.CycleContext
 import com.kurobello.tallybook.core.data.sync.CycleMaintenance
@@ -16,9 +18,12 @@ import com.kurobello.tallybook.core.data.sync.CyclePublisher
 import com.kurobello.tallybook.core.data.sync.ListingInspector
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
 import com.kurobello.tallybook.core.data.sync.PublicationPreparer
+import com.kurobello.tallybook.core.data.sync.SyncApplier
 import com.kurobello.tallybook.core.data.sync.SyncCompactor
 import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.data.sync.SyncCycle
+import com.kurobello.tallybook.core.data.sync.SyncFileFetcher
+import com.kurobello.tallybook.core.data.sync.SyncRepairs
 import com.kurobello.tallybook.core.data.sync.SyncReporting
 import com.kurobello.tallybook.core.data.sync.SyncSession
 import com.kurobello.tallybook.core.data.sync.SyncSources
@@ -79,7 +84,22 @@ val syncScopeModule = module {
           clock = get(),
       )
     }
-    scoped { ListingInspector(drive = get(), context = get()) }
+    scoped<ConvergenceCheck> { ConvergenceCheck.None }
+    scoped { ListingInspector(drive = get(), context = get(), convergence = get()) }
+    scoped { SyncFileFetcher(drive = get(), codec = get()) }
+    scoped {
+      SyncApplier(
+          fetcher = get(),
+          localStore = get(),
+          stateStore = get(),
+          clock = get(),
+          checkpoints = get(),
+          telemetry = get(),
+          failures = get(),
+          repairs = SyncRepairs::run,
+      )
+    }
+    scoped { CycleApply(drive = get(), applier = get(), inspector = get(), context = get()) }
     scoped { CycleChecks(drive = get(), clockGuard = get(), verifier = get(), context = get()) }
     scoped { CyclePublisher(drive = get(), preparer = get(), verifier = get(), context = get()) }
     scoped { CycleMaintenance(drive = get(), inspector = get(), context = get(), tuning = get()) }
@@ -105,6 +125,7 @@ val syncScopeModule = module {
       SyncCycle(
           checks = get(),
           inspector = get(),
+          apply = get(),
           publisher = get(),
           maintenance = get(),
           context = get(),

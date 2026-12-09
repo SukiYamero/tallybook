@@ -15,7 +15,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 
 /** How long a listing that may lag behind Drive is given before the second look. */
-private val RELIST_DELAY = 2.seconds
+internal val RELIST_DELAY = 2.seconds
 
 /** What the compaction found before it started. */
 private class Preconditions(val blocked: Boolean, val cleanup: Int, val outbox: Int)

@@ -727,6 +727,7 @@ class ProfileViewModelTest {
                 BackupLine(BackupMessage.PENDING, listOf(BackupAction.BACK_UP_NOW)),
             SyncStatus.BackingUp to
                 BackupLine(BackupMessage.BACKING_UP, listOf(BackupAction.BACK_UP_NOW)),
+            SyncStatus.Converging to BackupLine(BackupMessage.CONVERGING, emptyList()),
             SyncStatus.ConsentRequired to
                 BackupLine(BackupMessage.CONSENT_REQUIRED, listOf(BackupAction.RECONNECT)),
             SyncStatus.Failed("upload", retryable = true) to

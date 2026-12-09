@@ -20,6 +20,7 @@ import tallybook.shared.generated.resources.profile_backup_backups_missing
 import tallybook.shared.generated.resources.profile_backup_check_date
 import tallybook.shared.generated.resources.profile_backup_choice_required
 import tallybook.shared.generated.resources.profile_backup_consent_required
+import tallybook.shared.generated.resources.profile_backup_converging
 import tallybook.shared.generated.resources.profile_backup_could_not_verify
 import tallybook.shared.generated.resources.profile_backup_drive_full
 import tallybook.shared.generated.resources.profile_backup_failed
@@ -39,6 +40,7 @@ internal val backupMessageStrings: Map<BackupMessage, StringResource> =
     mapOf(
         BackupMessage.PENDING to Res.string.profile_backup_pending,
         BackupMessage.BACKING_UP to Res.string.profile_backup_backing_up,
+        BackupMessage.CONVERGING to Res.string.profile_backup_converging,
         BackupMessage.OFFLINE to Res.string.profile_backup_offline,
         BackupMessage.CONSENT_REQUIRED to Res.string.profile_backup_consent_required,
         BackupMessage.FAILED to Res.string.profile_backup_failed,

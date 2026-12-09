@@ -124,6 +124,7 @@ enum class SyncOutcome(val code: String) {
   UP_TO_DATE("up_to_date"),
   PENDING("pending"),
   BACKING_UP("backing_up"),
+  CONVERGING("converging"),
   CONSENT_REQUIRED("consent_required"),
   OFFLINE("offline"),
   FAILED_RETRYABLE("failed_retryable"),
@@ -137,21 +138,28 @@ enum class SyncOutcome(val code: String) {
   DRIVE_FULL("drive_full"),
 }
 
+private val outcomes: Map<SyncStatus, SyncOutcome> =
+    mapOf(
+        SyncStatus.Pending to SyncOutcome.PENDING,
+        SyncStatus.BackingUp to SyncOutcome.BACKING_UP,
+        SyncStatus.Converging to SyncOutcome.CONVERGING,
+        SyncStatus.ConsentRequired to SyncOutcome.CONSENT_REQUIRED,
+        SyncStatus.Offline to SyncOutcome.OFFLINE,
+        SyncStatus.UpdateRequired to SyncOutcome.UPDATE_REQUIRED,
+        SyncStatus.ChoiceRequired to SyncOutcome.CHOICE_REQUIRED,
+        SyncStatus.BackupsMissing to SyncOutcome.BACKUPS_MISSING,
+        SyncStatus.TooLarge to SyncOutcome.TOO_LARGE,
+        SyncStatus.CouldNotVerify to SyncOutcome.COULD_NOT_VERIFY,
+        SyncStatus.CheckDate to SyncOutcome.CHECK_DATE,
+        SyncStatus.DriveFull to SyncOutcome.DRIVE_FULL,
+    )
+
+/** [SyncStatus.UpToDate] and [SyncStatus.Failed] carry data, so they are not in the table. */
 fun SyncStatus.toOutcome(): SyncOutcome =
     when (this) {
       is SyncStatus.UpToDate -> SyncOutcome.UP_TO_DATE
-      SyncStatus.Pending -> SyncOutcome.PENDING
-      SyncStatus.BackingUp -> SyncOutcome.BACKING_UP
-      SyncStatus.ConsentRequired -> SyncOutcome.CONSENT_REQUIRED
-      SyncStatus.Offline -> SyncOutcome.OFFLINE
       is SyncStatus.Failed -> failedOutcome(retryable)
-      SyncStatus.UpdateRequired -> SyncOutcome.UPDATE_REQUIRED
-      SyncStatus.ChoiceRequired -> SyncOutcome.CHOICE_REQUIRED
-      SyncStatus.BackupsMissing -> SyncOutcome.BACKUPS_MISSING
-      SyncStatus.TooLarge -> SyncOutcome.TOO_LARGE
-      SyncStatus.CouldNotVerify -> SyncOutcome.COULD_NOT_VERIFY
-      SyncStatus.CheckDate -> SyncOutcome.CHECK_DATE
-      SyncStatus.DriveFull -> SyncOutcome.DRIVE_FULL
+      else -> outcomes.getValue(this)
     }
 
 private fun failedOutcome(retryable: Boolean) =

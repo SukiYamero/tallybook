@@ -18,6 +18,7 @@ private val previewStatuses: List<SyncStatus?> =
         SyncStatus.UpToDate(PREVIEW_NOW - 5.minutes),
         SyncStatus.Pending,
         SyncStatus.BackingUp,
+        SyncStatus.Converging,
         SyncStatus.ConsentRequired,
         SyncStatus.Failed("upload", retryable = true),
         SyncStatus.Failed("local", retryable = false),

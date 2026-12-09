@@ -121,6 +121,7 @@ internal class SyncCoordinator(
 
   private suspend fun execute(mode: CycleMode, plan: Plan) {
     if (!session.pin()) return
+    if (plan.retryUnreadable) stateStore.retryQuarantined()
     when {
       plan.forgetBase -> stateStore.forgetVerifiedBase()
       plan.clearPause -> stateStore.clearPause()
