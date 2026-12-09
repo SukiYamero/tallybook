@@ -4,8 +4,6 @@ import com.kurobello.tallybook.core.data.dataset.ErasePreflight
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.ACCOUNT_A
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.A_DATASET
 import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
-import com.kurobello.tallybook.core.data.dataset.GuestCopyState
-import com.kurobello.tallybook.core.data.dataset.RetainedFacts
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
@@ -21,7 +19,6 @@ internal class FakeErasureGateway : ErasureGateway {
   val network = MutableStateFlow(true)
   override val online = network
 
-  var facts = RetainedFacts(hasProtectedCopy = false, guestCopy = GuestCopyState.NotPending)
   var preflightResult: (() -> ErasePreflight)? = null
   var preflightCalls = 0
     private set
@@ -50,7 +47,7 @@ internal class FakeErasureGateway : ErasureGateway {
     preflightResult?.let {
       return it()
     }
-    return if (network.value) ErasePreflight.Ready(A_DATASET, facts) else ErasePreflight.Offline
+    return if (network.value) ErasePreflight.Ready(A_DATASET) else ErasePreflight.Offline
   }
 
   override suspend fun reauthenticate(owner: Dataset.Google): GoogleAccessResult<GoogleAccount> {

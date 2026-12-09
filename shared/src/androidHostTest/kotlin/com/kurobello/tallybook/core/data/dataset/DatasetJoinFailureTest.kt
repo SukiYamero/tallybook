@@ -184,7 +184,7 @@ class DatasetJoinFailureTest {
   }
 
   @Test
-  fun `a guest edited after the kill is kept by the erase check once the build is adopted`() =
+  fun `a guest edited after the kill is kept and its claim released once the build is adopted`() =
       runTest {
         val (restarted, killed) = killedAfterReady(GUEST_ROWS)
         restarted.harness.seedGuest(listOf(movimientoAggregate("mov-after", ownStamp(500))))
@@ -195,7 +195,7 @@ class DatasetJoinFailureTest {
 
         assertTrue(restarted.fixture.factory.fileOf(Dataset.Guest).exists())
         assertEquals(
-            RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.Diverged),
+            RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.None),
             restarted.record,
         )
         assertFalse(restarted.rowsOf(DRIVE_DATASET, killed.files).any { it.key.id == "mov-after" })

@@ -214,6 +214,8 @@ class DatasetConvergenceFailureTest {
         val switched = RetainedRecord(WINNER, GuestClaim.Moved, convergedFrom = HIGHER_ID)
         assertEquals(switched, killed.record)
 
+        // A signed-out phone releases the claim at startup; nothing else of the record changes.
+        val released = switched.copy(guestClaim = GuestClaim.None)
         val signedOut = bed.restart(killed.files, killed.record).also(beds::add)
         signedOut.fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
         val winnerRows = signedOut.rowsOf(WINNER)
@@ -224,7 +226,7 @@ class DatasetConvergenceFailureTest {
 
         assertEquals(Dataset.Guest, signedOut.fixture.openDataset())
         assertEquals(listOf(LOWER_ID.value, HIGHER_ID.value), signedOut.googleFiles())
-        assertEquals(switched, signedOut.record)
+        assertEquals(released, signedOut.record)
         assertTrue(signedOut.fixture.factory.deleted.isEmpty())
         assertEquals(emptyList(), signedOut.orphanReports.offers)
         assertEquals(winnerRows, signedOut.rowsOf(WINNER))
@@ -236,7 +238,7 @@ class DatasetConvergenceFailureTest {
 
         assertEquals(WINNER, signedOut.fixture.openDataset())
         assertEquals(listOf(LOWER_ID.value), signedOut.googleFiles())
-        assertEquals(RetainedRecord(WINNER, GuestClaim.Moved), signedOut.record)
+        assertEquals(RetainedRecord(WINNER, GuestClaim.None), signedOut.record)
         assertEquals(winnerRows, signedOut.rowsOf(WINNER))
         assertEquals(waiting, signedOut.outbox(WINNER))
         val heldByWinner =
@@ -306,7 +308,7 @@ class DatasetConvergenceFailureTest {
         assertEquals(WINNER, phone.fixture.openDataset())
         assertIs<TransitionState.Idle>(phone.transitions.state.value)
         assertEquals(listOf(LOWER_ID.value, HIGHER_ID.value), phone.googleFiles())
-        assertEquals(switched, phone.record)
+        assertEquals(switched.copy(guestClaim = GuestClaim.None), phone.record)
         phone.fixture.controller.close()
 
         val next = phone.restart().also(beds::add)
@@ -314,7 +316,7 @@ class DatasetConvergenceFailureTest {
 
         assertEquals(WINNER, next.fixture.openDataset())
         assertEquals(listOf(LOWER_ID.value), next.googleFiles())
-        assertEquals(RetainedRecord(WINNER, GuestClaim.Moved), next.record)
+        assertEquals(RetainedRecord(WINNER, GuestClaim.None), next.record)
       }
 
   // A convergence that cannot finish is visible and never a loop.

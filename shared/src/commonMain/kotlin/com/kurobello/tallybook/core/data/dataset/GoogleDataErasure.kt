@@ -5,22 +5,6 @@ import com.kurobello.tallybook.core.model.fold
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.first
 
-/** Why a local erase changed nothing. */
-enum class LocalEraseRefusal {
-  /** The guest holds data of the person's own that the Google dataset lacks. */
-  GuestCopyDiverged,
-
-  /** The guest or the dataset could not be read, so the guest copy cannot be vouched for. */
-  GuestCopyUnchecked,
-}
-
-sealed interface LocalEraseResult {
-  data object Erased : LocalEraseResult
-
-  /** Nothing was changed. */
-  data class Refused(val reason: LocalEraseRefusal) : LocalEraseResult
-}
-
 /**
  * Decision D3, "Borrar de este teléfono": removes the open Google dataset's account's data from
  * this phone (see [RetainedDatasetEraser]); other accounts' datasets, copies and records are
@@ -28,9 +12,8 @@ sealed interface LocalEraseResult {
  * offer. Nothing is written to Drive and no erasure record exists.
  *
  * The guest copy of the account's moved data goes with it, so the account's rows are never left in
- * the guest ([GuestCopyState.Moved]); a copy that is diverged or cannot be read refuses the erase,
- * each with its own reason, and there is no way to delete it knowingly: backing up again finishes
- * passing it on.
+ * the guest. The decision reads the persisted claim, never the guest or the dataset, so a copy that
+ * cannot be read is deleted too and the erase is never refused.
  *
  * It closes the session, and that close completes only when the shell leaves composition, which
  * waits for the next foreground while the Activity is stopped. It therefore has no timeout and must
@@ -42,16 +25,15 @@ internal constructor(
     private val datasets: ActiveDatasetController,
     private val eraser: RetainedDatasetEraser,
     private val retained: RetainedDatasetRepository,
-    private val guestEraser: GuestEraser,
 ) {
   /**
    * Erases the account whose dataset is open, then opens the guest. Running it again after a
    * failure is safe: every step tolerates having already happened.
    */
-  fun erase(): Deferred<LocalEraseResult?> {
+  fun erase(): Deferred<Unit?> {
     // Kept across a retry: the failed run's rollback reopens the guest, and the retry must still
     // erase the account that was open when the person confirmed, never another one, and with the
-    // guest-copy decision it was confirmed under, which a half-erased dataset can no longer answer.
+    // guest-copy decision it was confirmed under, which the cleared record can no longer answer.
     var target: Dataset.Google? = null
     var alsoGuestCopy: Boolean? = null
     return transitions.runTransition(TransitionKind.EraseGoogleData) {
@@ -59,14 +41,7 @@ internal constructor(
       val owner = target
       val record = owner?.let { retained.state.first().orThrow().recordOf(it.subject) }
       if (record != null && alsoGuestCopy == null) {
-        when (guestEraser.guestCopyState(record)) {
-          GuestCopyState.NotPending -> alsoGuestCopy = false
-          GuestCopyState.Moved -> alsoGuestCopy = true
-          GuestCopyState.Diverged ->
-              return@runTransition LocalEraseResult.Refused(LocalEraseRefusal.GuestCopyDiverged)
-          GuestCopyState.Unknown ->
-              return@runTransition LocalEraseResult.Refused(LocalEraseRefusal.GuestCopyUnchecked)
-        }
+        alsoGuestCopy = record.guestClaim == GuestClaim.Moved
       }
       owner?.let {
         eraser.eraseLocal(
@@ -79,7 +54,6 @@ internal constructor(
       datasets
           .ensureOpen(Dataset.Guest)
           .fold(onSuccess = {}, onFailure = { throw OpenFailure(Dataset.Guest, it) })
-      LocalEraseResult.Erased
     }
   }
 }

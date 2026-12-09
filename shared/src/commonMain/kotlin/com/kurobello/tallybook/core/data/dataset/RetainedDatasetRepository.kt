@@ -7,13 +7,11 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * Who holds the guest's data. [Moved]: the guest was moved into this account's dataset and waits
- * for its first verified base. [Diverged]: the guest then gained data of its own and still holds
- * the moved rows. At most one record holds a claim other than [None].
+ * for its first verified base. At most one record holds a claim other than [None].
  */
 enum class GuestClaim {
   None,
   Moved,
-  Diverged,
 }
 
 /**
@@ -113,9 +111,6 @@ interface RetainedDatasetRepository {
    * [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict].
    */
   suspend fun markGuestPendingErase(subject: String): DataOutcome<Unit>
-
-  /** Like [markGuestPendingErase], for [GuestClaim.Diverged]. */
-  suspend fun markGuestDiverged(subject: String): DataOutcome<Unit>
 
   /** Releases the claim of [subject]; without a record it succeeds and writes nothing. */
   suspend fun clearGuestPendingErase(subject: String): DataOutcome<Unit>

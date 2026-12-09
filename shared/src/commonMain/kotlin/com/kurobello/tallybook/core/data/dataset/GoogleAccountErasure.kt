@@ -33,10 +33,9 @@ sealed interface ErasePreflight {
   /** The retained store or the link could not be read. */
   data object LocalStorage : ErasePreflight
 
-  /** [facts] is what erasing [owner]'s account would delete besides its dataset. */
-  data class Ready(val owner: Dataset.Google, val facts: RetainedFacts) : ErasePreflight {
+  data class Ready(val owner: Dataset.Google) : ErasePreflight {
     // The owner names the account's dataset, which no report or log may carry.
-    override fun toString(): String = "Ready(facts=$facts)"
+    override fun toString(): String = "Ready"
   }
 }
 
@@ -106,7 +105,6 @@ internal constructor(
     private val retained: RetainedDatasetRepository,
     private val accountLinks: AccountLinkRepository,
     private val network: NetworkMonitor,
-    private val facts: RetainedFactsReader,
     private val eraser: RetainedDatasetEraser,
     private val storage: AssociationStorage,
     private val gate: ErasureGate,
@@ -126,7 +124,7 @@ internal constructor(
         is Target.Gone -> ErasePreflight.NoRetained
         is Target.Found ->
             if (network.available.first()) {
-              ErasePreflight.Ready(target.record.dataset, facts.read(target.record))
+              ErasePreflight.Ready(target.record.dataset)
             } else {
               ErasePreflight.Offline
             }

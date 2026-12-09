@@ -308,42 +308,58 @@ class MultiAccountTransitionsTest {
   // ---- guest claim -------------------------------------------------------------------------
 
   @Test
-  fun `the claimant is offered the merge only while its claim diverged`() = runTest {
-    listOf(GuestClaim.Moved to false, GuestClaim.Diverged to true, GuestClaim.None to true)
-        .forEach { (claim, offered) ->
-          val fixture = fixture()
-          fixture.guestHasUserData = { DataOutcome.Success(true) }
-          fixture.retained.set(recordOf(DATASET_A, claim))
-          fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
-          val transitions = fixture.transitions(backgroundScope)
+  fun `the linked account is offered the merge only while no claim is held`() = runTest {
+    listOf(GuestClaim.Moved to false, GuestClaim.None to true).forEach { (claim, offered) ->
+      val fixture = fixture()
+      fixture.guestHasUserData = { DataOutcome.Success(true) }
+      fixture.retained.set(recordOf(DATASET_A, claim))
+      fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
+      val transitions = fixture.transitions(backgroundScope)
 
-          transitions.start()
-          runCurrent()
+      transitions.start()
+      runCurrent()
 
-          assertEquals(
-              TransitionState.Idle(StartupSelection.OpenGoogle(DATASET_A, offered)),
-              transitions.state.value,
-              "$claim",
-          )
-        }
+      assertEquals(
+          TransitionState.Idle(StartupSelection.OpenGoogle(DATASET_A, offered)),
+          transitions.state.value,
+          "$claim",
+      )
+    }
   }
+
+  @Test
+  fun `a claim of another account from an earlier build is released at startup so the guest data is offered`() =
+      runTest {
+        seed(DATASET_A, ROW_A)
+        val bed = JoinTestBed(this, directory).also { beds += it }
+        val guestRows = bed.guest(GUEST_USER_ROWS)
+        bed.fixture.retained.set(
+            stateOf(recordOf(DATASET_B, GuestClaim.Moved), recordOf(DATASET_A))
+        )
+
+        bed.start()
+
+        assertEquals(
+            TransitionState.Idle(StartupSelection.OpenGoogle(DATASET_A, offerMergeGuest = true)),
+            bed.transitions.state.value,
+        )
+        assertEquals(GuestClaim.None, claimOf(bed, DATASET_B))
+        assertEquals(guestRows, bed.rowsOf(Dataset.Guest))
+      }
 
   @Test
   fun `another account's claim suppresses the merge offer of the linked one`() = runTest {
     seed(DATASET_A, ROW_A)
     val bed = JoinTestBed(this, directory).also { beds += it }
-    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Moved), recordOf(DATASET_A)))
+    bed.fixture.retained.set(stateOf(recordOf(DATASET_B), recordOf(DATASET_A)))
     bed.guest(GUEST_USER_ROWS)
-
     bed.start()
 
+    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Moved), recordOf(DATASET_A)))
+    runCurrent()
+
     assertEquals(
-        TransitionState.Idle(
-            StartupSelection.OpenGoogle(
-                DATASET_A,
-                offerMergeGuest = false,
-            )
-        ),
+        TransitionState.Idle(StartupSelection.OpenGoogle(DATASET_A, offerMergeGuest = false)),
         bed.transitions.state.value,
     )
   }
@@ -351,9 +367,10 @@ class MultiAccountTransitionsTest {
   @Test
   fun `while another account holds the claim create and merge leave the guest alone`() = runTest {
     val bed = JoinTestBed(this, directory).also { beds += it }
-    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Moved)))
+    bed.fixture.retained.set(stateOf(recordOf(DATASET_B)))
     val guestRows = bed.guest(GUEST_USER_ROWS)
     bed.start()
+    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Moved)))
 
     assertEquals(AssociationInspection.SeedsOnly, bed.association.inspect())
     assertNotNull(bed.association.createFromSeeds().await())
@@ -374,9 +391,10 @@ class MultiAccountTransitionsTest {
   fun `while another account holds the claim a join builds from Drive alone`() = runTest {
     val bed = JoinTestBed(this, directory).also { beds += it }
     bed.drive.standardDataset()
-    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Moved)))
+    bed.fixture.retained.set(stateOf(recordOf(DATASET_B)))
     val guestRows = bed.guest(GUEST_USER_ROWS)
     bed.start()
+    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Moved)))
 
     val inspection = assertIs<AssociationInspection.Join>(bed.association.inspect())
     assertNull(inspection.guestCounts)

@@ -1,8 +1,6 @@
 package com.kurobello.tallybook.feature.sync.viewmodel
 
 import com.kurobello.tallybook.core.data.dataset.AppForeground
-import com.kurobello.tallybook.core.data.dataset.LocalEraseRefusal
-import com.kurobello.tallybook.core.data.dataset.LocalEraseResult
 import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.sync.SyncStatus
@@ -25,15 +23,14 @@ private class FakeBackupsMissingGateway : BackupsMissingGateway {
   override val transition = MutableStateFlow<TransitionState>(TransitionState.Idle(null))
   var backUpAgainCalls = 0
   var eraseCalls = 0
-  var eraseResult: LocalEraseResult = LocalEraseResult.Erased
 
   override suspend fun backUpAgain() {
     backUpAgainCalls++
   }
 
-  override fun erase(): Deferred<LocalEraseResult?> {
+  override fun erase(): Deferred<Unit?> {
     eraseCalls++
-    return CompletableDeferred(eraseResult)
+    return CompletableDeferred(Unit)
   }
 }
 
@@ -229,24 +226,6 @@ class BackupsMissingViewModelTest {
     assertNull(uiOf(viewModel).step)
     assertEquals(1, gateway.eraseCalls)
     assertEquals(0, gateway.backUpAgainCalls)
-  }
-
-  @Test
-  fun `each refusal keeps the choice open and names its own reason`() = runTest {
-    LocalEraseRefusal.entries.forEach { reason ->
-      gateway.eraseResult = LocalEraseResult.Refused(reason)
-      val viewModel = viewModel()
-      viewModel.onAskErase()
-
-      viewModel.onConfirmErase()
-
-      val state = uiOf(viewModel)
-      assertEquals(BackupsMissingStep.Choice, state.step)
-      assertEquals(reason, state.eraseRefusal)
-
-      viewModel.onNotNow()
-      assertNull(uiOf(viewModel).eraseRefusal)
-    }
   }
 
   @Test

@@ -1,6 +1,5 @@
 package com.kurobello.tallybook.core.data.dataset
 
-import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
@@ -74,8 +73,7 @@ private class Phone(test: TestScope, files: File, record: RetainedRecord?) {
           bed.protectedCopies,
           ErasureGate(),
       )
-  val guestEraser = GuestEraser(retained, fixture.controller, storage, DataFailureReporter.None)
-  val erasure = GoogleDataErasure(transitions, fixture.controller, eraser, retained, guestEraser)
+  val erasure = GoogleDataErasure(transitions, fixture.controller, eraser, retained)
 
   init {
     fixture.retained.set(record)
@@ -307,9 +305,8 @@ class GoogleDataErasureTest {
     seed(TEST_GOOGLE_DATASET, GUEST_ROW)
     val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Moved))
 
-    val result = phone.erasure.erase().also { runCurrent() }.await()
+    assertNotNull(phone.erasure.erase().also { runCurrent() }.await())
 
-    assertEquals(LocalEraseResult.Erased, result)
     assertTrue(Dataset.Guest in phone.fixture.factory.deleted)
     assertFalse(phone.fixture.factory.fileOf(TEST_GOOGLE_DATASET).exists())
     assertNull(phone.record)
@@ -318,39 +315,33 @@ class GoogleDataErasureTest {
   }
 
   @Test
-  fun `a diverged claim refuses the erase and changes nothing`() = runTest {
-    seed(Dataset.Guest, GUEST_ROW)
-    seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
-    val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Diverged)
-    val phone = start(record)
-
-    assertRefusedUnchanged(phone, record, LocalEraseRefusal.GuestCopyDiverged)
-  }
-
-  @Test
-  fun `a guest that holds more than the dataset refuses the erase even before the claim says so`() =
+  fun `a moved guest copy that holds more than the dataset is deleted and the erase is never refused`() =
       runTest {
         seed(Dataset.Guest, GUEST_ROW)
         seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
-        val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Moved)
-        val phone = start(record)
+        val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Moved))
 
-        assertRefusedUnchanged(phone, record, LocalEraseRefusal.GuestCopyDiverged)
+        assertNotNull(phone.erasure.erase().also { runCurrent() }.await())
+
+        assertTrue(Dataset.Guest in phone.fixture.factory.deleted)
+        assertNull(phone.record)
+        assertFalse(phone.fixture.factory.fileOf(TEST_GOOGLE_DATASET).exists())
+        assertEquals(Dataset.Guest, phone.fixture.openDataset())
+        assertTrue(rowsOf(Dataset.Guest).none { it.key == GUEST_ROW.key })
       }
 
   @Test
-  fun `an unreadable guest copy refuses the erase and changes nothing`() = runTest {
+  fun `an unreadable guest copy of a moved claim is deleted too`() = runTest {
     seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
     File(directory, "tallybook-${Dataset.Guest.id}.db").writeText("this is not a database")
-    val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Moved)
-    val phone = start(record)
+    val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.Moved))
 
-    assertRefusedUnchanged(
-        phone,
-        record,
-        LocalEraseRefusal.GuestCopyUnchecked,
-        readableGuest = false,
-    )
+    assertNotNull(phone.erasure.erase().also { runCurrent() }.await())
+
+    assertTrue(Dataset.Guest in phone.fixture.factory.deleted)
+    assertNull(phone.record)
+    assertEquals(Dataset.Guest, phone.fixture.openDataset())
+    assertTrue(rowsOf(Dataset.Guest).none { it.key == GUEST_ROW.key })
   }
 
   @Test
@@ -360,7 +351,7 @@ class GoogleDataErasureTest {
     val guestBefore = rowsOf(Dataset.Guest)
     val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None))
 
-    assertEquals(LocalEraseResult.Erased, phone.erasure.erase().also { runCurrent() }.await())
+    assertNotNull(phone.erasure.erase().also { runCurrent() }.await())
 
     assertTrue(Dataset.Guest !in phone.fixture.factory.deleted)
     assertEquals(guestBefore, rowsOf(Dataset.Guest))
@@ -378,14 +369,17 @@ class GoogleDataErasureTest {
         RetainedState(
             listOf(
                 RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None),
-                RetainedRecord(other, GuestClaim.Diverged),
+                RetainedRecord(other, GuestClaim.Moved),
             )
         )
     )
+    val otherBefore = rowsOf(other)
 
-    assertEquals(LocalEraseResult.Erased, phone.erasure.erase().also { runCurrent() }.await())
+    assertNotNull(phone.erasure.erase().also { runCurrent() }.await())
 
     assertEquals(guestBefore, rowsOf(Dataset.Guest))
+    assertEquals(otherBefore, rowsOf(other))
+    assertEquals(RetainedRecord(other, GuestClaim.Moved), phone.record)
   }
 
   @Test
@@ -422,27 +416,6 @@ class GoogleDataErasureTest {
 
     assertTrue(phone.fixture.factory.fileOf(TEST_GOOGLE_DATASET).exists())
     assertEquals(record, phone.record)
-  }
-
-  private suspend fun TestScope.assertRefusedUnchanged(
-      phone: Phone,
-      record: RetainedRecord,
-      reason: LocalEraseRefusal,
-      readableGuest: Boolean = true,
-  ) {
-    val guestBefore = if (readableGuest) rowsOf(Dataset.Guest) else emptyList()
-    val googleBefore = rowsOf(TEST_GOOGLE_DATASET)
-
-    val result = phone.erasure.erase().also { runCurrent() }.await()
-
-    assertEquals(LocalEraseResult.Refused(reason), result)
-    assertTrue(phone.fixture.factory.deleted.isEmpty())
-    assertEquals(record, phone.record)
-    if (readableGuest) assertEquals(guestBefore, rowsOf(Dataset.Guest))
-    assertEquals(googleBefore, rowsOf(TEST_GOOGLE_DATASET))
-    assertEquals(TEST_GOOGLE_DATASET, phone.fixture.openDataset())
-    assertIs<TransitionState.Idle>(phone.transitions.state.value)
-    assertEquals(0, phone.artifacts.clears)
   }
 
   private fun TestScope.start(record: RetainedRecord?): Phone {

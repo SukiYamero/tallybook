@@ -444,18 +444,6 @@ class GuestErasureTest {
   }
 
   @Test
-  fun `a diverged claim is released too, because the guest copy it covered is gone`() = runTest {
-    bedWithGoogle(recordA)
-    val phone = start(state(recordA.copy(guestClaim = GuestClaim.Diverged)))
-    fillGuest(phone)
-
-    assertNotNull(phone.erasure.erase().also { runCurrent() }.await())
-
-    assertEquals(GuestClaim.None, phone.fakeRetained.current.recordOf(SUBJECT_A)?.guestClaim)
-    assertNull(phone.fakeRetained.current.claimed)
-  }
-
-  @Test
   fun `a moved guest whose Google dataset has no base yet is erased and the later check is a no-op`() =
       runTest {
         bedWithGoogle(recordA)

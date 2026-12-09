@@ -21,7 +21,9 @@ internal class InvalidRetainedStoreException(message: String) : IllegalStateExce
 private enum class StoredClaim(val claim: GuestClaim) {
   @SerialName("absent") Absent(GuestClaim.None),
   @SerialName("moved") Moved(GuestClaim.Moved),
-  @SerialName("diverged") Diverged(GuestClaim.Diverged),
+  // Written by earlier builds for a guest that gained data of its own; it is a plain release now,
+  // and no write produces it.
+  @SerialName("diverged") Diverged(GuestClaim.None),
 }
 
 @Serializable

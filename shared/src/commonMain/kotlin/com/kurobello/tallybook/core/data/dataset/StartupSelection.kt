@@ -94,15 +94,15 @@ private fun linked(
     else ->
         StartupSelection.OpenGoogle(
             record.dataset,
-            offerMergeGuest = guestHasUserData && mergeAllowed(state.claimed, record),
+            offerMergeGuest = guestHasUserData && mergeAllowed(state.claimed),
         )
   }
 }
 
-// Guest data that a claim covers waits for its claimant: only that account, and only once its
-// claim diverged, is offered a merge.
-internal fun mergeAllowed(claim: RetainedRecord?, own: RetainedRecord): Boolean =
-    claim == null || (claim == own && claim.guestClaim == GuestClaim.Diverged)
+// Guest data that a claim covers is only a safety copy of its claimant's data: no account is
+// offered
+// a merge until the claim is released.
+internal fun mergeAllowed(claim: RetainedRecord?): Boolean = claim == null
 
 private fun missing(record: RetainedRecord) =
     StartupSelection.GuestWithError(DataError.RetainedDatasetFileMissing(record.dataset))

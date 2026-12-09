@@ -112,7 +112,6 @@ enum class DataOperation(
       "retainedDataset.markGuestPendingErase",
       OperationKind.WRITE,
   ),
-  RETAINED_DATASET_MARK_GUEST_DIVERGED("retainedDataset.markGuestDiverged", OperationKind.WRITE),
   RETAINED_DATASET_CLEAR_GUEST_PENDING_ERASE(
       "retainedDataset.clearGuestPendingErase",
       OperationKind.WRITE,

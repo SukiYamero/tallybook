@@ -6,7 +6,6 @@ import com.kurobello.tallybook.core.data.dataset.ErasePreflight
 import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.dataset.GoogleAccountErasure
 import com.kurobello.tallybook.core.data.dataset.GuestClaim
-import com.kurobello.tallybook.core.data.dataset.GuestCopyState
 import com.kurobello.tallybook.core.data.dataset.GuestEraser
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedRecord
@@ -144,19 +143,13 @@ class ErasureAccountsTest {
       }
 
   @Test
-  fun `a flagged guest copy is deleted with everything else of A, moved or diverged`() =
-      listOf(GuestClaim.Moved, GuestClaim.Diverged).forEach { claim ->
+  fun `a flagged guest copy is deleted with everything else of A`() =
+      listOf(GuestClaim.Moved).forEach { claim ->
         runPhone(seed = 70L + claim.ordinal) {
           openAccountWithClaimedGuest(a)
           val d = device
           d.signOut()
           val guestEpoch = d.session.epoch
-          if (claim == GuestClaim.Diverged) {
-            d.insertMovimiento(1_234L, 9)
-            assertIs<DataOutcome.Success<*>>(
-                d.koin.get<RetainedDatasetRepository>().markGuestDiverged(a.subject)
-            )
-          }
           val cast = phoneHoldingOnlyA()
           assertEquals(claim, records().recordOf(a.subject)?.guestClaim)
           assertTrue(d.openGuestMovimientos().isNotEmpty(), "the guest holds no rows to erase")
@@ -164,8 +157,6 @@ class ErasureAccountsTest {
           d.linkAccount(a)
           val preflight = d.koin.get<GoogleAccountErasure>().preflight()
           assertIs<ErasePreflight.Ready>(preflight)
-          assertTrue(preflight.facts.hasProtectedCopy)
-          assertEquals(claim.guestCopyState(), preflight.facts.guestCopy)
 
           assertEquals(ErasureOutcome.Erased, d.erase(), "$claim")
 
@@ -276,13 +267,6 @@ class ErasureAccountsTest {
     assertTrue(files.copiesOf(a.subject).isEmpty())
     assertNull(records().recordOf(a.subject))
   }
-
-  private fun GuestClaim.guestCopyState() =
-      when (this) {
-        GuestClaim.Moved -> GuestCopyState.Moved
-        GuestClaim.Diverged -> GuestCopyState.Diverged
-        GuestClaim.None -> GuestCopyState.NotPending
-      }
 
   private class Cast(
       val aDatasets: List<Dataset.Google>,

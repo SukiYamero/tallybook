@@ -150,7 +150,7 @@ internal class ErasureViewModel(
       when (val result = gateway.reauthenticate(owner)) {
         is GoogleAccessResult.Failure ->
             step.value = current.explain.copy(problem = result.error.toProblem())
-        is GoogleAccessResult.Success -> eraseIfUnchanged(current.explain, owner)
+        is GoogleAccessResult.Success -> eraseIfUnchanged(owner)
       }
     }
   }
@@ -194,12 +194,12 @@ internal class ErasureViewModel(
   }
 
   /**
-   * The person confirmed what [confirmed] lists, so the erasure runs only if the preflight still
-   * lists exactly that: anything else returns to the confirmation with what it says now.
+   * The person confirmed the erasure of [owner], so it runs only if the preflight still names that
+   * account: anything else returns to the confirmation with what it says now.
    */
-  private suspend fun eraseIfUnchanged(confirmed: ErasureStep.Explain, owner: Dataset.Google) {
+  private suspend fun eraseIfUnchanged(owner: Dataset.Google) {
     val fresh = gateway.preflight()
-    if (fresh is ErasePreflight.Ready && fresh.owner == owner && fresh.facts == confirmed.facts) {
+    if (fresh is ErasePreflight.Ready && fresh.owner == owner) {
       erase(owner)
     } else {
       step.value = fresh.toStep().withEmail(gateway.linkedEmail())

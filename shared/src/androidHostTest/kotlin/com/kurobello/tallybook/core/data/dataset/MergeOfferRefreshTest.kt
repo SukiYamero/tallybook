@@ -161,7 +161,7 @@ class MergeOfferRefreshTest {
   private fun record(claim: GuestClaim) = RetainedRecord(google, claim)
 
   @Test
-  fun `a claim that diverges in the same run offers the merge to its claimant`() = runTest {
+  fun `a claim released in the same run offers the merge to its owner`() = runTest {
     val world = world(record(GuestClaim.Moved))
     assertEquals(google, world.fixture.openDataset())
     assertEquals(StartupSelection.OpenGoogle(google, offerMergeGuest = false), world.selection)
@@ -169,7 +169,7 @@ class MergeOfferRefreshTest {
 
     finishCycle(world)
 
-    assertEquals(GuestClaim.Diverged, world.fixture.retained.only?.guestClaim)
+    assertEquals(GuestClaim.None, world.fixture.retained.only?.guestClaim)
     assertEquals(StartupSelection.OpenGoogle(google, offerMergeGuest = true), world.selection)
     assertTrue(world.viewModel.offerAvailable.value)
   }

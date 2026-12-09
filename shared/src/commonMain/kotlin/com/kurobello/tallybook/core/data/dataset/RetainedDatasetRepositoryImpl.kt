@@ -95,11 +95,6 @@ class RetainedDatasetRepositoryImpl(
         it.claiming(subject, GuestClaim.Moved)
       }
 
-  override suspend fun markGuestDiverged(subject: String): DataOutcome<Unit> =
-      write(DataOperation.RETAINED_DATASET_MARK_GUEST_DIVERGED) {
-        it.claiming(subject, GuestClaim.Diverged)
-      }
-
   override suspend fun clearGuestPendingErase(subject: String): DataOutcome<Unit> =
       write(DataOperation.RETAINED_DATASET_CLEAR_GUEST_PENDING_ERASE) { it.releasingClaim(subject) }
 

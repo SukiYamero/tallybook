@@ -8,8 +8,10 @@ import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class StartupSelectionTest {
   private val datasetA = Dataset.Google(DatasetId.parse("dataset-a")!!, "subject-A")
@@ -73,11 +75,19 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `a linked account with a diverged claim of its own is offered the merge`() {
+  fun `a linked account is offered the guest data once its claim is released`() {
     assertEquals(
         openA(offerMergeGuest = true),
-        select(googleA, store(recordOf(datasetA, GuestClaim.Diverged)), guestHasUserData = true),
+        select(googleA, store(recordOf(datasetA, GuestClaim.None)), guestHasUserData = true),
     )
+  }
+
+  @Test
+  fun `a merge is allowed only while no claim is held`() {
+    assertTrue(mergeAllowed(null))
+    GuestClaim.entries
+        .filter { it != GuestClaim.None }
+        .forEach { claim -> assertFalse(mergeAllowed(recordOf(datasetA, claim)), "$claim") }
   }
 
   @Test
@@ -128,7 +138,7 @@ class StartupSelectionTest {
         listOf(
             store(),
             store(recordOf(datasetA)),
-            store(recordOf(datasetA), recordOf(datasetB, GuestClaim.Diverged)),
+            store(recordOf(datasetA), recordOf(datasetB, GuestClaim.Moved)),
             store(marked(datasetA)),
         )
     listOf(AccountLink.Undecided, AccountLink.Guest).forEach { link ->

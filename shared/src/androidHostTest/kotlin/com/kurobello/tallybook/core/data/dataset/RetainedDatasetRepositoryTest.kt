@@ -111,7 +111,7 @@ class RetainedDatasetRepositoryTest {
             "converged from another dataset" to
                 """{"v":2,"records":[$record,{"s":"subject-B","d":"dataset-b","g":"absent","c":"dataset-a","e":false}]}""",
             "two claims" to
-                """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"moved","e":false},{"s":"subject-B","d":"dataset-b","g":"diverged","e":false}]}""",
+                """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"moved","e":false},{"s":"subject-B","d":"dataset-b","g":"moved","e":false}]}""",
             "invalid dataset ID" to
                 """{"v":2,"records":[{"s":"subject-A","d":"NOT VALID","g":"absent","e":false}]}""",
             "guest dataset ID" to
@@ -151,7 +151,7 @@ class RetainedDatasetRepositoryTest {
     val reusedId = RetainedRecord(Dataset.Google(a.id, b.subject), GuestClaim.None)
     val reusedFormer = RetainedRecord(b, GuestClaim.None, convergedFrom = a.id)
     val claimedA = RetainedRecord(a, GuestClaim.Moved)
-    val claimedB = RetainedRecord(b, GuestClaim.Diverged)
+    val claimedB = RetainedRecord(b, GuestClaim.Moved)
     val invalid =
         listOf(
             RetainedState(listOf(first, sameSubject)),
@@ -173,7 +173,6 @@ class RetainedDatasetRepositoryTest {
       listOf(
               repository.retain(b, false),
               repository.markGuestPendingErase(a.subject),
-              repository.markGuestDiverged(a.subject),
               repository.clearGuestPendingErase(a.subject),
               repository.convergeTo(a, aFormer),
               repository.clearConvergedFrom(a.subject),
@@ -251,7 +250,6 @@ class RetainedDatasetRepositoryTest {
 
       assertIs<DataError.Local>(assertIs<DataOutcome.Failure>(failing.retain(b, false)).error)
       assertIs<DataOutcome.Failure>(failing.markGuestPendingErase(a.subject))
-      assertIs<DataOutcome.Failure>(failing.markGuestDiverged(a.subject))
       assertIs<DataOutcome.Failure>(failing.clearGuestPendingErase(a.subject))
       assertIs<DataOutcome.Failure>(failing.convergeTo(a, aFormer))
       assertIs<DataOutcome.Failure>(failing.clearConvergedFrom(a.subject))
@@ -261,7 +259,6 @@ class RetainedDatasetRepositoryTest {
           listOf(
               DataOperation.RETAINED_DATASET_RETAIN,
               DataOperation.RETAINED_DATASET_MARK_GUEST_PENDING_ERASE,
-              DataOperation.RETAINED_DATASET_MARK_GUEST_DIVERGED,
               DataOperation.RETAINED_DATASET_CLEAR_GUEST_PENDING_ERASE,
               DataOperation.RETAINED_DATASET_CONVERGE_TO,
               DataOperation.RETAINED_DATASET_CLEAR_CONVERGED_FROM,
@@ -282,7 +279,6 @@ class RetainedDatasetRepositoryTest {
           listOf(
               { repository.retain(a, false) },
               { repository.markGuestPendingErase(a.subject) },
-              { repository.markGuestDiverged(a.subject) },
               { repository.clearGuestPendingErase(a.subject) },
               { repository.convergeTo(a, aFormer) },
               { repository.clearConvergedFrom(a.subject) },
@@ -341,7 +337,7 @@ class RetainedDatasetRepositoryTest {
     withDeviceStore { store ->
       val repository = repository(store)
       repository.retain(aFormer, false)
-      repository.markGuestDiverged(a.subject)
+      repository.markGuestPendingErase(a.subject)
       repository.convergeTo(aFormer, a)
       val before = store.data.first()
 
@@ -408,7 +404,6 @@ class RetainedDatasetRepositoryTest {
               repository.retain(Dataset.Google(DatasetId.parse("dataset-c")!!, "subject-C"), true)
           )
           assertConflict(repository.markGuestPendingErase(b.subject))
-          assertConflict(repository.markGuestDiverged(b.subject))
           assertEquals(before, store.data.first())
 
           assertEquals(DataOutcome.Success(Unit), repository.clearGuestPendingErase(a.subject))
@@ -433,17 +428,59 @@ class RetainedDatasetRepositoryTest {
   // ---- claim -------------------------------------------------------------------------------
 
   @Test
-  fun `the claim round trips as moved diverged and none`() = runTest {
+  fun `the claim round trips as moved and none`() = runTest {
     withDeviceStore { store ->
       val repository = repository(store)
       repository.retain(a, false)
 
       repository.markGuestPendingErase(a.subject)
       assertEquals(GuestClaim.Moved, repository.current().recordOf(a.subject)?.guestClaim)
-      repository.markGuestDiverged(a.subject)
-      assertEquals(GuestClaim.Diverged, repository.current().recordOf(a.subject)?.guestClaim)
       repository.clearGuestPendingErase(a.subject)
       assertEquals(GuestClaim.None, repository.current().recordOf(a.subject)?.guestClaim)
+    }
+  }
+
+  @Test
+  fun `a stored diverged claim reads as none and is never written back`() = runTest {
+    withDeviceStore { store ->
+      store.edit {
+        it[DOCUMENT] =
+            """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"diverged","e":false}]}"""
+      }
+      val repository = repository(store)
+
+      assertEquals(RetainedRecord(a, GuestClaim.None), repository.current().recordOf(a.subject))
+      assertNull(repository.current().claimed)
+
+      assertEquals(DataOutcome.Success(Unit), repository.retain(b, false))
+
+      assertFalse(checkNotNull(store.data.first()[DOCUMENT]).contains("diverged"))
+      assertEquals(GuestClaim.None, repository.current().recordOf(a.subject)?.guestClaim)
+    }
+  }
+
+  @Test
+  fun `releasing a claim is one edit that changes nothing else`() = runTest {
+    withDeviceStore { store ->
+      val counting = CountingStore(store)
+      val repository = RetainedDatasetRepositoryImpl(counting)
+      repository.retain(aFormer, true)
+      repository.convergeTo(aFormer, a)
+      repository.markGoogleErasePending(a.subject)
+      repository.retain(b, false)
+      val before = repository.current()
+      val updates = counting.updates
+
+      assertEquals(DataOutcome.Success(Unit), repository.clearGuestPendingErase(a.subject))
+
+      assertEquals(updates + 1, counting.updates)
+      val after = repository.current()
+      assertEquals(
+          before.recordOf(a.subject)?.copy(guestClaim = GuestClaim.None),
+          after.recordOf(a.subject),
+      )
+      assertEquals(before.recordOf(b.subject), after.recordOf(b.subject))
+      assertEquals(before.records.size, after.records.size)
     }
   }
 
@@ -454,9 +491,6 @@ class RetainedDatasetRepositoryTest {
 
       assertIs<DataError.InvalidInput>(
           assertIs<DataOutcome.Failure>(repository.markGuestPendingErase(a.subject)).error
-      )
-      assertIs<DataError.InvalidInput>(
-          assertIs<DataOutcome.Failure>(repository.markGuestDiverged(a.subject)).error
       )
       assertTrue(store.data.first().asMap().isEmpty())
     }
@@ -479,11 +513,7 @@ class RetainedDatasetRepositoryTest {
       withDeviceStore { store ->
         val repository = repository(store)
         repository.retain(aFormer, false)
-        when (claim) {
-          GuestClaim.None -> Unit
-          GuestClaim.Moved -> repository.markGuestPendingErase(a.subject)
-          GuestClaim.Diverged -> repository.markGuestDiverged(a.subject)
-        }
+        if (claim == GuestClaim.Moved) repository.markGuestPendingErase(a.subject)
 
         assertEquals(DataOutcome.Success(Unit), repository.convergeTo(aFormer, a))
 

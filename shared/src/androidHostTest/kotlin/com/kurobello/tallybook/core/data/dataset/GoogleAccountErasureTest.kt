@@ -302,43 +302,27 @@ class GoogleAccountErasureTest {
   // ---- the preflight -----------------------------------------------------------------------
 
   @Test
-  fun `the preflight reports the guest copy and the protected copies of this account only`() =
+  fun `the preflight names the account whatever the guest copy and protected copies are`() =
       runTest {
         val drive = newFakeDrive()
         val bed = bed(retainedOf(recordA(claim = GuestClaim.Moved), recordB()), drive)
         bed.seed(A_DATASET, A_ROW)
         bed.seed(B_DATASET, B_ROW)
-        bed.files.saveCopy(B_DATASET)
-
-        assertEquals(
-            ErasePreflight.Ready(A_DATASET, RetainedFacts(false, GuestCopyState.Moved)),
-            bed.erasure.preflight(),
-        )
-
         bed.files.saveCopy(A_DATASET)
-        bed.fixture.retained.set(retainedOf(recordA(claim = GuestClaim.Diverged), recordB()))
-        assertEquals(
-            ErasePreflight.Ready(A_DATASET, RetainedFacts(true, GuestCopyState.Diverged)),
-            bed.erasure.preflight(),
-        )
+
+        assertEquals(ErasePreflight.Ready(A_DATASET), bed.erasure.preflight())
 
         bed.fixture.retained.set(retainedOf(recordA(), recordB()))
-        assertEquals(
-            ErasePreflight.Ready(A_DATASET, RetainedFacts(true, GuestCopyState.NotPending)),
-            bed.erasure.preflight(),
-        )
+        assertEquals(ErasePreflight.Ready(A_DATASET), bed.erasure.preflight())
         assertTrue(drive.calls.isEmpty(), "the preflight called Drive: ${drive.calls}")
       }
 
   @Test
-  fun `a guest copy that cannot be read is unknown, and the other preflight answers`() = runTest {
+  fun `the preflight answers the other cases without reading the guest copy`() = runTest {
     // No dataset file: startup opens the guest with an error, and the dataset cannot be read.
     val bed = bed(retainedOf(recordA(claim = GuestClaim.Moved)), files = false)
 
-    assertEquals(
-        ErasePreflight.Ready(A_DATASET, RetainedFacts(false, GuestCopyState.Unknown)),
-        bed.erasure.preflight(),
-    )
+    assertEquals(ErasePreflight.Ready(A_DATASET), bed.erasure.preflight())
 
     bed.network.available.value = false
     assertEquals(ErasePreflight.Offline, bed.erasure.preflight())
@@ -529,8 +513,8 @@ class GoogleAccountErasureTest {
   // ---- the flagged guest copy --------------------------------------------------------------
 
   @Test
-  fun `a flagged guest copy is erased into a new epoch, moved or diverged`() = runTest {
-    listOf(GuestClaim.Moved, GuestClaim.Diverged).forEach { claim ->
+  fun `a flagged guest copy is erased into a new epoch`() = runTest {
+    listOf(GuestClaim.Moved).forEach { claim ->
       val bed = bed(retainedOf(recordA(claim = claim)), newFakeDrive(), start = false)
       bed.seed(A_DATASET, A_ROW)
       bed.seed(Dataset.Guest, GUEST_ROW)

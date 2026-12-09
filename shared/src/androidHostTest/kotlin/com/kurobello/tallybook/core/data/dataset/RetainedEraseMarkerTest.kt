@@ -114,7 +114,6 @@ class RetainedEraseMarkerTest {
           listOf(
               { repository(store).clearConvergedFrom(a.subject) },
               { repository(store).markGuestPendingErase(a.subject) },
-              { repository(store).markGuestDiverged(a.subject) },
               { repository(store).clearGuestPendingErase(a.subject) },
           )
       edits.forEach {

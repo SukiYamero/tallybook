@@ -7,8 +7,6 @@
     <string name="sync_backups_missing_erase_confirm_title">Apagar seus dados deste telefone?</string>
     <string name="sync_backups_missing_erase_confirm_body">Isso apaga seus dados deste telefone e não pode ser desfeito.</string>
     <string name="sync_backups_missing_erase_confirm_action">Apagar</string>
-    <string name="sync_backups_missing_erase_refused">Não apagamos nada: há dados do modo convidado que ainda não passaram para a sua conta. Faça backup novamente e depois passe-os para a sua conta pelo Perfil.</string>
-    <string name="sync_backups_missing_erase_unchecked">Não conseguimos verificar os dados do modo convidado, então não apagamos nada. Tente novamente em instantes.</string>
     <string name="sync_erase_working">Apagando seus dados deste telefone.</string>
     <string name="sync_erase_failed_title">Não foi possível apagar seus dados deste telefone</string>
     <string name="sync_erase_failed_body">Tente novamente.</string>
