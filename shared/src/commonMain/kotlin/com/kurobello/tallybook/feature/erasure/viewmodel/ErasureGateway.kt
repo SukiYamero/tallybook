@@ -18,6 +18,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /** The part of the erasure layer the flow drives, narrow enough to fake in tests. */
@@ -35,7 +36,16 @@ internal interface ErasureGateway {
    */
   val linkedSubject: Flow<String?>
 
+  /** The email of the stored Google link, `null` when none is linked or the link is unreadable. */
+  suspend fun linkedEmail(): String?
+
   suspend fun preflight(): ErasePreflight
+
+  /**
+   * Signs the linked account out so the welcome screen offers every account again; nothing when
+   * none is linked. Its data stays on the phone, hidden, and returns when it signs in again.
+   */
+  suspend fun signOutLinkedAccount()
 
   /** Interactive proof that the person holds [owner]'s account; must start from a user action. */
   suspend fun reauthenticate(owner: Dataset.Google): GoogleAccessResult<GoogleAccount>
@@ -45,11 +55,11 @@ internal interface ErasureGateway {
 }
 
 internal class SessionErasureGateway(
-    transitions: DatasetTransitions,
+    private val transitions: DatasetTransitions,
     private val erasure: GoogleAccountErasure,
     private val reauthentication: OwnerReauthentication,
     retained: RetainedDatasetRepository,
-    accountLinks: AccountLinkRepository,
+    private val accountLinks: AccountLinkRepository,
     network: NetworkMonitor,
 ) : ErasureGateway {
   override val transition: StateFlow<TransitionState> = transitions.state
@@ -75,7 +85,16 @@ internal class SessionErasureGateway(
           }
           .distinctUntilChanged()
 
+  override suspend fun linkedEmail(): String? =
+      ((accountLinks.link.first() as? DataOutcome.Success)?.data as? AccountLink.Google)
+          ?.account
+          ?.email
+
   override suspend fun preflight(): ErasePreflight = erasure.preflight()
+
+  override suspend fun signOutLinkedAccount() {
+    if (linkedSubject.first() != null) transitions.signOut().join()
+  }
 
   override suspend fun reauthenticate(owner: Dataset.Google): GoogleAccessResult<GoogleAccount> =
       reauthentication.confirm(owner)

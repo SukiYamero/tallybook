@@ -142,6 +142,7 @@ internal fun ProfileScreen(
             onLink = { onOpenSecondary(GoogleLink) },
             onSignOut = actions::onSignOut,
         )
+        entries.pendingErase?.let { PendingEraseCard(it) }
         dataDestinations.forEach { card ->
           NavigationCard(
               icon = card.icon,

@@ -8,6 +8,8 @@ import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.dataset.ErasureRefusal
 import com.kurobello.tallybook.core.data.dataset.GuestCopyState
 import com.kurobello.tallybook.core.data.dataset.RetainedFacts
+import com.kurobello.tallybook.core.data.dataset.TransitionKind
+import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.data.sync.DriveErasureReason
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
@@ -401,6 +403,67 @@ class ErasureViewModelTest {
 
     assertEquals(ErasureStep.Idle, stepOf(viewModel))
     assertEquals(1, gateway.eraseCalls)
+  }
+
+  @Test
+  fun `the confirmation names the linked account's email`() = runTest {
+    val viewModel = viewModel()
+
+    viewModel.start()
+    assertEquals("a@example.com", assertIs<ErasureStep.Explain>(stepOf(viewModel)).email)
+
+    gateway.email = null
+    viewModel.cancel()
+    viewModel.start()
+    assertNull(assertIs<ErasureStep.Explain>(stepOf(viewModel)).email)
+  }
+
+  @Test
+  fun `a host retry that completes the erasure shows the completion message`() = runTest {
+    gateway.eraseResult = CompletableDeferred<ErasureOutcome?>().apply { complete(null) }
+    gateway.markedOwners.value = listOf(A_DATASET)
+    val viewModel = viewModel()
+    openConfirmation(viewModel)
+    viewModel.confirm()
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+
+    gateway.transition.value = TransitionState.Failed(TransitionKind.EraseGoogleAccount) {}
+    gateway.transition.value = TransitionState.Working(TransitionKind.EraseGoogleAccount)
+    runCurrent()
+    gateway.markedOwners.value = emptyList()
+    gateway.linkedSubject.value = null
+    gateway.transition.value = TransitionState.Idle(null)
+
+    assertEquals(ErasureStep.Done(ErasureMessage.Erased), stepOf(viewModel))
+  }
+
+  @Test
+  fun `a host retry that leaves the account signed in or marked says nothing`() = runTest {
+    gateway.eraseResult = CompletableDeferred<ErasureOutcome?>().apply { complete(null) }
+    val viewModel = viewModel()
+    openConfirmation(viewModel)
+    viewModel.confirm()
+
+    gateway.transition.value = TransitionState.Working(TransitionKind.EraseGoogleAccount)
+    runCurrent()
+    gateway.transition.value = TransitionState.Idle(null)
+
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+  }
+
+  @Test
+  fun `an unrelated sign-out after a failed run is not reported as an erasure`() = runTest {
+    gateway.eraseResult = CompletableDeferred<ErasureOutcome?>().apply { complete(null) }
+    val viewModel = viewModel()
+    openConfirmation(viewModel)
+    viewModel.confirm()
+
+    gateway.transition.value = TransitionState.Working(TransitionKind.SignOut)
+    runCurrent()
+    gateway.linkedSubject.value = null
+    gateway.transition.value = TransitionState.Idle(null)
+
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
   }
 
   @Test
