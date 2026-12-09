@@ -381,20 +381,18 @@ class DatasetRecoveryTest {
   }
 
   @Test
-  fun `the claim of a record that is not linked is released even while its erase is pending`() =
-      runTest {
-        val world = world(RetainedRecord(other, GuestClaim.Moved, googleErasePending = true))
-        writeGuest()
-        val before = guestBytes()
+  fun `a non-linked record whose erase is pending keeps its claim across startup`() = runTest {
+    val pending = RetainedRecord(other, GuestClaim.Moved, googleErasePending = true)
+    val world = world(pending)
+    writeGuest()
+    val before = guestBytes()
 
-        world.recover()
+    world.recover()
+    world.recover()
 
-        assertEquals(
-            RetainedRecord(other, GuestClaim.None, googleErasePending = true),
-            world.record,
-        )
-        assertContentEquals(before, guestBytes())
-      }
+    assertEquals(pending, world.record)
+    assertContentEquals(before, guestBytes())
+  }
 
   @Test
   fun `the migration changes nothing a second time`() = runTest {

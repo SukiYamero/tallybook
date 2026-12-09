@@ -130,15 +130,18 @@ internal class DatasetRecovery(
    * Releases a guest claim that the linked account does not hold, which only earlier builds could
    * leave (a signed-out account's, or another account's): with the lock, nobody can use the guest
    * while a claim is held, and nothing could finish passing that data on. The guest is never
-   * touched, and a claim of the linked account stays, since the lock keeps its guest safe. A store
-   * or link that cannot be read releases nothing; it never throws.
+   * touched, and a claim of the linked account stays, since the lock keeps its guest safe. A claim
+   * on a record whose Google erase is pending also stays: the moved copy is account data, and the
+   * resumed erase deletes it. A store or link that cannot be read releases nothing; it never
+   * throws.
    */
   @Suppress("TooGenericExceptionCaught")
   private suspend fun releaseForeignClaim() {
     try {
       val holder = (retained.state.first() as? DataOutcome.Success)?.data?.claimed ?: return
       val link = (accountLinks.link.first() as? DataOutcome.Success)?.data ?: return
-      if ((link as? AccountLink.Google)?.account?.subject != holder.dataset.subject) {
+      val linked = (link as? AccountLink.Google)?.account?.subject == holder.dataset.subject
+      if (!linked && !holder.googleErasePending) {
         retained.clearGuestPendingErase(holder.dataset.subject)
       }
     } catch (error: CancellationException) {
