@@ -28,6 +28,25 @@ about `CycleContext`, pauses or statuses.
      and the private applies of tasks 14 and 19), because a lone quarantined file leaves nothing to apply
      and a quarantined base would stop the cycle before any apply. By the time it runs, the files it is
      given exclude everything still quarantined.
+  0b. **Oversized files are screened before any download.** The fetcher (task8) downloads with the codec
+     cap `SyncCodec.DEFAULT_MAX_BYTES`, and a file above it makes the remote return `InvalidResponse`,
+     which would surface as a `DriveFailure` on every cycle and never be quarantined. So the applier
+     checks each input file's listed `SyncFile.Recognized.size` first: a file whose listed size is above
+     the cap is never downloaded. A new `QuarantineReason.TooLarge("too_large")` (added to
+     `QuarantineReason.kt`; a stored text code, no schema change) records it. An oversized **change** →
+     `stateStore.quarantine(id, TooLarge)`, one `FILE_UNREADABLE` event (reason `too_large`, step
+     `APPLY`), and the apply goes on without it, exactly like any other unreadable change (it blocks
+     compaction through `unreadableChanges`, task6). An oversized **current base** → quarantined
+     `TooLarge` and `Paused(ChoiceRequired, "UnreadableBase")`, exactly like an unreadable base. A file
+     with no listed size is downloaded as today, and a download that still fails with `InvalidResponse`
+     for size is mapped the same way (quarantine, not `DriveFailure`). Neither case is ever retried by
+     later cycles (a quarantined file is excluded from the input until Back up now clears quarantine,
+     and Back up now re-screens it the same way) and neither file is ever deleted: `TooLarge` is not a
+     cleanup reason and a quarantined file is never in a manifest or cleanup set.
+     The event's reason code needs a `SyncReasonCode` entry for `too_large` (task1's vocabulary file;
+     this task adds the one entry) that `ReportScrub`'s allow-list keeps, with a scrub test. If the
+     remote cannot tell a size overrun from another invalid response, only the listed-size screen
+     applies and an unsized `InvalidResponse` stays a `DriveFailure`; say so in the report.
   1. Current bases first, one batch each (a base is at most 5 MB), then the remaining changes in batches
      of at most 12 MiB stored bytes. After each base: its manifest (`manifestSha256` verified by the
      fetcher) marks every file it includes as applied without a download; changes covered by an applied
@@ -66,7 +85,14 @@ still apply; one just inside the bound applies (the release itself is tested at 
 run the repairs exactly once, in the last batch's commit, and a duplicate budget split across batch 1 and
 batch 3 ends with the higher stamp kept and no wrong tombstone**; repairs run when only an earlier batch
 wrote; a local write during a suspended download stays dirty; kills at `AfterApplyFetch` (nothing applied)
-and `AfterApply` (applied); no tag, log or exception carries a file ID, node or row content.
+and `AfterApply` (applied); **an oversized change (listed size above the cap) is quarantined `TooLarge`
+without any download call, one event, and the rest applies; an oversized current base is quarantined
+`TooLarge` and returns `Paused(ChoiceRequired, "UnreadableBase")` with no download; a second apply over the
+same listing makes no download call for either and returns the same result (no per-cycle retry); neither
+is ever passed to a delete (fake remote asserts zero deletes); a file without a listed size whose download
+fails with `InvalidResponse` for size is quarantined `TooLarge`, not returned as `DriveFailure`** — each
+of these written and run first against a version without the screening, and failing there; no tag, log or
+exception carries a file ID, node or row content.
 
 ## Checks
 
