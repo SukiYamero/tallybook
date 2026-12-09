@@ -11,7 +11,8 @@ import kotlin.test.assertTrue
 class ListingAnalysisTest {
 
   private val own = DatasetId.parse("ds-own")!!
-  private val other = DatasetId.parse("ds-other")!!
+  private val other = DatasetId.parse("ds-xyz")!!
+  private val lower = DatasetId.parse("ds-aaa")!!
 
   private fun recognized(
       id: String,
@@ -46,6 +47,7 @@ class ListingAnalysisTest {
       files: List<SyncFile> = emptyList(),
       applied: Set<String> = emptySet(),
       quarantined: Set<String> = emptySet(),
+      reasons: Map<String, QuarantineReason> = emptyMap(),
       knownManifests: Map<String, Set<String>> = emptyMap(),
       lastKnownBases: Set<String> = emptySet(),
       stagedFileId: String? = null,
@@ -54,7 +56,7 @@ class ListingAnalysisTest {
           files = files,
           datasetId = own,
           applied = applied,
-          quarantined = quarantined,
+          quarantined = quarantined.associateWith { QuarantineReason.DecodeFailed } + reasons,
           knownManifests = knownManifests,
           lastKnownBases = lastKnownBases,
           stagedFileId = stagedFileId,
@@ -145,20 +147,13 @@ class ListingAnalysisTest {
     val files =
         listOf(
             SyncFile.Unrecognized("u1", "future", 2),
-            base("b-other", dataset = other),
+            base("b-lower", dataset = lower),
             SyncFile.Unreadable("bad", "missing:sha256", SyncFileKind.Base),
         )
 
     assertIs<ListingDecision.UpdateRequired>(
         analyze(input(files, lastKnownBases = setOf("gone"), quarantined = setOf("bad")))
     )
-  }
-
-  @Test
-  fun aFileOfAnotherDatasetRequiresAChoice() {
-    val files = listOf(base("b1"), base("x", dataset = other))
-
-    assertEquals(ChoiceReason.OtherDataset, choice(input(files, applied = setOf("b1"))))
   }
 
   @Test
@@ -187,21 +182,10 @@ class ListingAnalysisTest {
   }
 
   @Test
-  fun anotherDatasetOutranksAnUnreadableBase() {
-    val files =
-        listOf(
-            base("x", dataset = other),
-            SyncFile.Unreadable("bad", "missing:sha256", SyncFileKind.Base),
-        )
-
-    assertEquals(ChoiceReason.OtherDataset, choice(input(files)))
-  }
-
-  @Test
   fun aChoiceOutranksMissingBases() {
-    val files = listOf(base("x", dataset = other))
+    val files = listOf(SyncFile.Unreadable("bad", "missing:sha256", SyncFileKind.Base))
 
-    assertEquals(ChoiceReason.OtherDataset, choice(input(files, lastKnownBases = setOf("gone"))))
+    assertEquals(ChoiceReason.UnreadableBase, choice(input(files, lastKnownBases = setOf("gone"))))
   }
 
   @Test
@@ -257,15 +241,10 @@ class ListingAnalysisTest {
   }
 
   @Test
-  fun anUnappliedFileOfThisDatasetIsNotYetMergeable() {
+  fun anUnappliedFileOfThisDatasetIsToApplyNotAStop() {
     val files = listOf(base("b1"), change("c1"))
 
-    assertEquals(ChoiceReason.NotYetMergeable, choice(input(files, applied = setOf("b1"))))
-  }
-
-  @Test
-  fun anUnappliedFileOutranksTheFirstBase() {
-    assertEquals(ChoiceReason.NotYetMergeable, choice(input(listOf(change("their-change")))))
+    assertEquals(listOf("c1"), ids(ready(input(files, applied = setOf("b1"))).toApply))
   }
 
   @Test
@@ -289,14 +268,14 @@ class ListingAnalysisTest {
     val files = listOf(change("c1"), change("c2"))
 
     assertEquals(
-        ListingDecision.NeedsFirstBase(listOf("c1", "c2")),
+        ListingDecision.NeedsFirstBase(listOf("c1", "c2"), emptyList()),
         analyze(input(files, applied = setOf("c1", "c2"))),
     )
   }
 
   @Test
   fun anEmptyListingWithNothingKnownNeedsAnEmptyFirstBase() {
-    assertEquals(ListingDecision.NeedsFirstBase(emptyList()), analyze(input()))
+    assertEquals(ListingDecision.NeedsFirstBase(emptyList(), emptyList()), analyze(input()))
   }
 
   @Test
@@ -306,7 +285,7 @@ class ListingAnalysisTest {
     val decision =
         analyze(input(files, applied = setOf("mine", "gone"), quarantined = setOf("quarantined")))
 
-    assertEquals(ListingDecision.NeedsFirstBase(listOf("mine")), decision)
+    assertEquals(ListingDecision.NeedsFirstBase(listOf("mine"), emptyList()), decision)
   }
 
   @Test
@@ -450,7 +429,7 @@ class ListingAnalysisTest {
 
   @Test
   fun aSingleDevicesNormalLifeFromFirstBaseToTheNextCleanup() {
-    assertEquals(ListingDecision.NeedsFirstBase(emptyList()), analyze(input()))
+    assertEquals(ListingDecision.NeedsFirstBase(emptyList(), emptyList()), analyze(input()))
 
     var files = listOf(base("b1"), change("c1"), change("c2"))
     var applied = setOf("b1", "c1", "c2")
@@ -532,17 +511,6 @@ class ListingAnalysisTest {
   }
 
   @Test
-  fun moreThanEightCurrentBasesHaveNoPlan() {
-    fun decisionWith(bases: Int): ListingDecision.Ready {
-      val ids = List(bases) { "b$it" }
-      return ready(input(ids.map { base(it) }, applied = ids.toSet()))
-    }
-
-    assertIs<CompactionPlan>(plan(decisionWith(8)))
-    assertNull(plan(decisionWith(9)))
-  }
-
-  @Test
   fun noPlanWithoutAnyBase() {
     assertNull(plan(ready(input(stagedFileId = "staged"))))
   }
@@ -563,5 +531,466 @@ class ListingAnalysisTest {
     val subject = input(listOf(base("b1"), change("c1")), applied = setOf("b1", "c1"))
 
     assertEquals(analyze(subject), analyze(subject))
+  }
+
+  private fun future(vararg ids: String) = ids.associateWith { QuarantineReason.FutureStamp }
+
+  private fun declined(vararg ids: String) = ids.associateWith { QuarantineReason.Declined }
+
+  private fun plans(ready: ListingDecision.Ready) = assertIs<CompactionPlan>(plan(ready))
+
+  @Test
+  fun datasetIdsOrderByCodeUnits() {
+    val ids = listOf("b", "a1", "a", "a-", "0", "z").map { DatasetId.parse(it)!! }
+
+    assertEquals(listOf("0", "a", "a-", "a1", "b", "z"), ids.sorted().map { it.value })
+  }
+
+  @Test
+  fun anUpdateOutranksAConvergence() {
+    val files = listOf(SyncFile.Unrecognized("u1", "future", 2), base("x", dataset = lower))
+
+    assertIs<ListingDecision.UpdateRequired>(analyze(input(files)))
+  }
+
+  @Test
+  fun aConvergenceOutranksAChoiceMissingBasesAndTheFirstBase() {
+    val unreadable = SyncFile.Unreadable("bad", "missing:sha256", SyncFileKind.Base)
+    val files = listOf(base("x", dataset = lower), unreadable)
+
+    assertEquals(
+        ListingDecision.ConvergeTo(lower),
+        analyze(input(files, lastKnownBases = setOf("gone"))),
+    )
+    assertEquals(
+        ListingDecision.ConvergeTo(lower),
+        analyze(input(listOf(change("x", dataset = lower)))),
+    )
+  }
+
+  @Test
+  fun aChoiceOutranksMissingBasesAndTheFirstBase() {
+    val files = listOf(SyncFile.Unreadable("bad", "missing:sha256"))
+
+    assertEquals(ChoiceReason.UnreadableBase, choice(input(files, lastKnownBases = setOf("gone"))))
+    assertEquals(ChoiceReason.UnreadableBase, choice(input(files)))
+  }
+
+  @Test
+  fun convergenceTargetsTheLowestOfThreeDatasets() {
+    val lowest = DatasetId.parse("ds-000")!!
+    val files =
+        listOf(
+            change("c-low", dataset = lower),
+            change("c-lowest", dataset = lowest),
+            change("c-high", dataset = other),
+            base("b1"),
+        )
+
+    assertEquals(ListingDecision.ConvergeTo(lowest), analyze(input(files, applied = setOf("b1"))))
+  }
+
+  @Test
+  fun aHigherDatasetIsIgnoredEntirely() {
+    val files =
+        listOf(base("b1"), change("c1"), base("x", dataset = other), change("y", dataset = other))
+
+    val decision = ready(input(files, applied = setOf("b1", "c1")))
+
+    assertEquals(emptyList(), decision.toApply)
+    assertEquals(emptyList(), decision.absorbed)
+    assertEquals(listOf("b1", "c1"), decision.datasetFiles)
+    assertEquals(listOf("c1"), ids(decision.uncoveredChanges))
+  }
+
+  @Test
+  fun anAppliedFileOfALowerDatasetIsAbsorbedNotAConvergence() {
+    val files = listOf(base("b1"), change("old-2", dataset = lower), base("old-1", dataset = lower))
+    val known = mapOf("b1" to emptySet<String>())
+
+    val decision =
+        ready(input(files, applied = setOf("b1", "old-1", "old-2"), knownManifests = known))
+
+    assertEquals(listOf("old-1", "old-2"), ids(decision.absorbed))
+    assertEquals(listOf("b1"), decision.datasetFiles)
+    assertEquals(emptyList(), decision.toApply)
+  }
+
+  @Test
+  fun aLowerFileNotYetAppliedWinsOverAnAbsorbedOne() {
+    val files = listOf(change("old", dataset = lower), change("new", dataset = lower), base("b1"))
+
+    assertEquals(
+        ListingDecision.ConvergeTo(lower),
+        analyze(input(files, applied = setOf("b1", "old"))),
+    )
+  }
+
+  @Test
+  fun aQuarantinedFileOfAnotherDatasetIsNotAbsorbed() {
+    val files = listOf(base("b1"), change("old", dataset = lower))
+    val reasons = mapOf("old" to QuarantineReason.DecodeFailed)
+
+    val decision = ready(input(files, applied = setOf("b1", "old"), reasons = reasons))
+
+    assertEquals(emptyList(), decision.absorbed)
+  }
+
+  @Test
+  fun absorbedFilesFeedThePlanManifestDownloadAndCleanup() {
+    val files =
+        listOf(
+            base("b1"),
+            change("c1"),
+            base("old-b", dataset = lower),
+            change("old-c", dataset = lower),
+        )
+    val applied = setOf("b1", "c1", "old-b", "old-c")
+
+    val plan = plans(ready(input(files, applied, knownManifests = mapOf("b1" to emptySet()))))
+
+    assertEquals(listOf("b1", "c1", "old-b", "old-c"), plan.manifest)
+    assertEquals(listOf("b1", "c1", "old-b", "old-c"), plan.download)
+    assertEquals(listOf("b1"), plan.supersedes)
+    assertEquals(listOf("c1", "old-b", "old-c"), plan.cleanup)
+  }
+
+  @Test
+  fun absorbedFilesMakeACompactionDueWhateverTheChanges() {
+    val files = listOf(base("b1"), change("old", dataset = lower))
+    val known = mapOf("b1" to emptySet<String>())
+    val decision = ready(input(files, setOf("b1", "old"), knownManifests = known))
+
+    assertTrue(compactionDue(decision, baseBytes = 1_000_000_000))
+    assertFalse(compactionDue(readyWithChanges(0), baseBytes = 1_000_000_000))
+  }
+
+  @Test
+  fun aForeignChangeAndAForeignCurrentBaseAreToApplyButAProtectionBaseIsNot() {
+    val files =
+        listOf(
+            change("c-foreign-2"),
+            base("b-protection"),
+            base("b-foreign", "b-protection"),
+            change("c-foreign-1"),
+            base("b-mine"),
+        )
+
+    val decision = ready(input(files, applied = setOf("b-mine")))
+
+    assertEquals(listOf("b-foreign", "b-mine"), decision.currentBases)
+    assertEquals(listOf("b-protection"), decision.protectionBases)
+    assertEquals(listOf("b-foreign", "c-foreign-1", "c-foreign-2"), ids(decision.toApply))
+  }
+
+  @Test
+  fun theStagedFileIsNeverToApply() {
+    val files = listOf(base("b1"), change("staged"))
+
+    val decision = ready(input(files, applied = setOf("b1"), stagedFileId = "staged"))
+
+    assertEquals(emptyList(), decision.toApply)
+  }
+
+  @Test
+  fun aForeignChangeCoveredByAKnownManifestIsNotUncovered() {
+    val files = listOf(base("b-foreign"), change("c-foreign"), change("c-new"))
+    val known = mapOf("b-foreign" to setOf("c-foreign"))
+
+    val decision =
+        ready(input(files, applied = setOf("b-foreign", "c-foreign"), knownManifests = known))
+
+    assertEquals(listOf("c-new"), ids(decision.uncoveredChanges))
+    assertEquals(listOf("c-new"), ids(decision.toApply))
+  }
+
+  @Test
+  fun aFirstBaseAfterForeignChangesNamesOnlyAppliedFilesAndStillListsWhatToApply() {
+    val files = listOf(change("applied"), change("unapplied"), change("quarantined"))
+
+    val decision =
+        assertIs<ListingDecision.NeedsFirstBase>(
+            analyze(input(files, applied = setOf("applied"), quarantined = setOf("quarantined")))
+        )
+
+    assertEquals(listOf("applied"), decision.manifest)
+    assertEquals(listOf("unapplied"), ids(decision.toApply))
+  }
+
+  @Test
+  fun aFirstBaseNeverNamesAFileOfAnotherDataset() {
+    val files = listOf(change("mine"), change("old", dataset = lower))
+
+    val decision = analyze(input(files, applied = setOf("mine", "old")))
+
+    assertEquals(ListingDecision.NeedsFirstBase(listOf("mine"), emptyList()), decision)
+  }
+
+  @Test
+  fun aDeclinedBaseThatSupersedesAGoodOneLeavesTheGoodOneCurrent() {
+    val files = listOf(base("b1"), base("u", "b1"), change("c1"))
+
+    val decision = ready(input(files, reasons = declined("u")))
+
+    assertEquals(listOf("b1"), decision.currentBases)
+    assertEquals(emptyList(), decision.protectionBases)
+    assertEquals(listOf("b1", "c1"), ids(decision.toApply))
+    assertEquals(listOf("b1", "c1"), decision.datasetFiles)
+    assertEquals(emptyList(), decision.unreadableChanges)
+    assertEquals(emptyList(), decision.absorbed)
+    assertEquals(listOf("c1"), ids(decision.uncoveredChanges))
+  }
+
+  @Test
+  fun aDeclinedBaseIsNeverInAPlan() {
+    val files = listOf(base("b1"), base("u", "b1"), change("c1"))
+
+    val plan = plans(ready(input(files, applied = setOf("b1", "c1"), reasons = declined("u"))))
+
+    assertEquals(listOf("b1", "c1"), plan.manifest)
+    assertEquals(listOf("b1", "c1"), plan.download)
+    assertEquals(listOf("b1"), plan.supersedes)
+    assertEquals(listOf("c1"), plan.cleanup)
+    assertFalse("u" in plan.manifest + plan.download + plan.supersedes + plan.cleanup)
+  }
+
+  @Test
+  fun aDeclinedUnreadableEntryLeavesTheInput() {
+    val files =
+        listOf(
+            base("b1"),
+            SyncFile.Unreadable("bad", "missing:contentHash", SyncFileKind.Base),
+            SyncFile.Unreadable("bad-change", "missing:sha256", SyncFileKind.Change),
+        )
+
+    val decision =
+        ready(input(files, applied = setOf("b1"), reasons = declined("bad", "bad-change")))
+
+    assertEquals(emptyList(), decision.unreadableChanges)
+    assertIs<CompactionPlan>(plan(decision))
+  }
+
+  @Test
+  fun aDeclinedUnreadableBaseNoLongerRaisesAChoice() {
+    val files = listOf(SyncFile.Unreadable("bad", "missing:contentHash", SyncFileKind.Base))
+
+    assertIs<ListingDecision.NeedsFirstBase>(analyze(input(files, reasons = declined("bad"))))
+    assertEquals(ChoiceReason.UnreadableBase, choice(input(files)))
+  }
+
+  @Test
+  fun aDeclinedChangeIsNotUnreadableNorInTheManifest() {
+    val files = listOf(base("b1"), change("c1"), change("c2"))
+
+    val decision = ready(input(files, applied = setOf("b1", "c1"), reasons = declined("c2")))
+
+    assertEquals(emptyList(), decision.unreadableChanges)
+    assertEquals(listOf("b1", "c1"), decision.datasetFiles)
+    assertIs<CompactionPlan>(plan(decision))
+  }
+
+  @Test
+  fun aDeclinedFileOfAnotherDatasetDoesNotConvergeNorAbsorb() {
+    val files = listOf(base("b1"), change("old", dataset = lower))
+
+    val unapplied = ready(input(files, applied = setOf("b1"), reasons = declined("old")))
+    val applied = ready(input(files, applied = setOf("b1", "old"), reasons = declined("old")))
+
+    assertEquals(emptyList(), unapplied.absorbed)
+    assertEquals(emptyList(), applied.absorbed)
+  }
+
+  @Test
+  fun aDeclinedUnrecognizedFileDoesNotRequireAnUpdate() {
+    val files = listOf(base("b1"), SyncFile.Unrecognized("u1", "future", 2))
+
+    assertIs<ListingDecision.Ready>(
+        analyze(input(files, applied = setOf("b1"), reasons = declined("u1")))
+    )
+  }
+
+  @Test
+  fun aFutureStampedBaseIsPendingNotAChoice() {
+    val files = listOf(base("b1"), base("poison", "b1"), change("c1"))
+
+    val decision = ready(input(files, applied = setOf("c1"), reasons = future("poison")))
+
+    assertEquals(listOf("b1"), decision.currentBases)
+    assertEquals(emptyList(), decision.protectionBases)
+    assertEquals(listOf("b1"), ids(decision.toApply))
+    assertEquals(listOf("poison"), decision.unreadableChanges)
+    assertEquals(listOf("b1", "c1"), decision.datasetFiles)
+    assertNull(plan(decision))
+  }
+
+  @Test
+  fun aFutureStampedBaseBlocksACompactionEvenWhenEverythingElseIsApplied() {
+    val files = listOf(base("b1"), base("poison", "b1"))
+
+    val decision = ready(input(files, applied = setOf("b1"), reasons = future("poison")))
+
+    assertEquals(listOf("poison"), decision.unreadableChanges)
+    assertNull(plan(decision))
+  }
+
+  @Test
+  fun aFutureStampedBaseStillCountsAsABase() {
+    val files = listOf(base("poison"))
+    val reasons = future("poison")
+
+    val decision = ready(input(files, lastKnownBases = setOf("gone"), reasons = reasons))
+
+    assertEquals(listOf("poison"), decision.unreadableChanges)
+    assertEquals(emptyList(), decision.currentBases)
+    assertEquals(emptyList(), decision.datasetFiles)
+  }
+
+  @Test
+  fun aFutureStampedChangeIsPendingAndBlocksCompaction() {
+    val files = listOf(base("b1"), change("c1"))
+
+    val decision = ready(input(files, applied = setOf("b1"), reasons = future("c1")))
+
+    assertEquals(listOf("c1"), decision.unreadableChanges)
+    assertEquals(emptyList(), decision.toApply)
+    assertEquals(emptyList(), ids(decision.uncoveredChanges))
+    assertEquals(listOf("b1"), decision.datasetFiles)
+    assertNull(plan(decision))
+  }
+
+  @Test
+  fun aFutureStampedChangeNeverEntersAFirstBaseManifest() {
+    val files = listOf(change("c1"), change("poison"))
+
+    val decision =
+        assertIs<ListingDecision.NeedsFirstBase>(
+            analyze(input(files, applied = setOf("c1", "poison"), reasons = future("poison")))
+        )
+
+    assertEquals(listOf("c1"), decision.manifest)
+    assertEquals(emptyList(), decision.toApply)
+  }
+
+  @Test
+  fun aQuarantinedBaseOfThisDatasetRaisesTheChoiceItsReasonSays() {
+    val files = listOf(base("b1"), base("b2"))
+    val expected =
+        mapOf(
+            QuarantineReason.DigestMismatch to ChoiceReason.UnreadableBase,
+            QuarantineReason.DecodeFailed to ChoiceReason.UnreadableBase,
+            QuarantineReason.UnreadableProperties to ChoiceReason.UnreadableBase,
+            QuarantineReason.WrongOwner to ChoiceReason.OtherOwner,
+        )
+
+    expected.forEach { (reason, reasonExpected) ->
+      val subject = input(files, applied = setOf("b1"), reasons = mapOf("b2" to reason))
+      assertEquals(reasonExpected, choice(subject), reason.name)
+    }
+  }
+
+  @Test
+  fun anUnreadableBaseOutranksAnotherOwner() {
+    val files =
+        listOf(
+            base("b1"),
+            base("b2"),
+            SyncFile.Unreadable("bad", "missing:sha256", SyncFileKind.Base),
+        )
+
+    assertEquals(
+        ChoiceReason.UnreadableBase,
+        choice(input(files, reasons = mapOf("b2" to QuarantineReason.WrongOwner))),
+    )
+  }
+
+  @Test
+  fun aWrongOwnerChangeIsSkippedNotAChoice() {
+    val files = listOf(base("b1"), change("c1"))
+    val reasons = mapOf("c1" to QuarantineReason.WrongOwner)
+
+    val decision = ready(input(files, applied = setOf("b1"), reasons = reasons))
+
+    assertEquals(listOf("c1"), decision.unreadableChanges)
+  }
+
+  private fun readyWithBases(count: Int): ListingDecision.Ready {
+    val ids = List(count) { "b%02d".format(it) }
+    return ready(input(ids.reversed().map { base(it) }, applied = ids.toSet()))
+  }
+
+  @Test
+  fun nineCurrentBasesWithNoChangesAreDue() {
+    assertFalse(compactionDue(readyWithBases(8), baseBytes = 0))
+    assertTrue(compactionDue(readyWithBases(9), baseBytes = 0))
+  }
+
+  @Test
+  fun tenCurrentBasesSupersedeEightFoldTenAndDeleteNoneOfThem() {
+    val ids = List(10) { "b%02d".format(it) }
+    val files = ids.reversed().map { base(it) } + change("c1")
+
+    val plan = plans(ready(input(files, applied = (ids + "c1").toSet())))
+
+    assertEquals(ids.take(8), plan.supersedes)
+    assertEquals(ids + "c1", plan.download)
+    assertEquals(listOf("c1"), plan.cleanup)
+    assertTrue(plan.supersedes.all { it in plan.manifest })
+  }
+
+  @Test
+  fun theNextRoundSupersedesTheRestAndDeletesTheEightProtectionBases() {
+    val ids = List(10) { "b%02d".format(it) }
+    val superseded = ids.take(8)
+    val files = ids.map { base(it) } + base("n1", *superseded.toTypedArray())
+
+    val decision = ready(input(files, applied = (ids + "n1").toSet()))
+    val plan = plans(decision)
+
+    assertEquals(listOf("b08", "b09", "n1"), decision.currentBases.sorted())
+    assertEquals(superseded, decision.protectionBases.sorted())
+    assertEquals(listOf("b08", "b09", "n1"), plan.supersedes)
+    assertEquals(superseded, plan.cleanup)
+  }
+
+  @Test
+  fun noPlanWithoutACurrentBaseEvenWhenOneIsStaged() {
+    val decision = ready(input(listOf(change("c1")), applied = setOf("c1"), stagedFileId = "s"))
+
+    assertNull(plan(decision))
+  }
+
+  @Test
+  fun aPlanIsNeverBuiltWhileSomethingIsToApply() {
+    val files = listOf(base("b1"), change("foreign"))
+
+    assertNull(plan(ready(input(files, applied = setOf("b1")))))
+  }
+
+  private fun target(vararg files: SyncFile) = joinTarget(files.toList(), SYNC_FILE_FORMAT_VERSION)
+
+  @Test
+  fun joinTargetTable() {
+    val unreadableBase = SyncFile.Unreadable("bad", "missing:sha256", SyncFileKind.Base)
+    val unreadableChange = SyncFile.Unreadable("bad-c", "missing:sha256", SyncFileKind.Change)
+    val newer = SyncFile.Unrecognized("n", "future", 2)
+    val access = SyncFile.Unrecognized("check", ACCESS_CHECK_KIND, null)
+
+    assertEquals(JoinTarget.Empty, target())
+    assertEquals(JoinTarget.Empty, target(access))
+    assertEquals(JoinTarget.UpdateRequired, target(newer))
+    assertEquals(JoinTarget.UpdateRequired, target(base("b1"), unreadableBase, newer))
+    assertEquals(
+        JoinTarget.UpdateRequired,
+        target(recognized("n1", SyncFileKind.Change, formatVersion = 2)),
+    )
+    assertEquals(JoinTarget.Unreadable, target(unreadableBase))
+    assertEquals(JoinTarget.Unreadable, target(base("b1"), unreadableBase))
+    assertEquals(JoinTarget.Unreadable, target(unreadableChange))
+    assertEquals(JoinTarget.Dataset(own), target(base("b1"), unreadableChange, access))
+    assertEquals(JoinTarget.Dataset(own), target(change("c1")))
+    assertEquals(
+        JoinTarget.Dataset(lower),
+        target(base("b1"), change("c2", dataset = lower), change("c3", dataset = other)),
+    )
   }
 }

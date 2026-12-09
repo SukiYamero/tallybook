@@ -46,6 +46,7 @@ private fun ready(
 ) =
     ListingDecision.Ready(
         toApply = emptyList(),
+        absorbed = emptyList(),
         currentBases = current,
         protectionBases = protection,
         uncoveredChanges = uncovered,
@@ -117,7 +118,7 @@ internal class SyncInspectionTest {
         inspectListing(
             listing = Listing(listOf(recognized("aaaa", SyncFileKind.Base)), null),
             owner = OWN,
-            decision = ListingDecision.NeedsFirstBase(emptyList()),
+            decision = ListingDecision.NeedsFirstBase(emptyList(), emptyList()),
             applied = emptySet(),
             quarantined = emptySet(),
         )

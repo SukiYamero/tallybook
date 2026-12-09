@@ -278,6 +278,17 @@ class SyncCycleTest {
   }
 
   @Test
+  fun `a lower dataset's files pause until stage 3 can converge`() = withCycle { h ->
+    h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+    h.audited.listedOnly +=
+        listedFile("lower-base", dataset = "dataset-0", kind = SyncFileKind.Base)
+
+    assertEquals(SyncStatus.ChoiceRequired, h.run())
+    assertEquals("OtherDataset", h.stateStore.read()?.pauseDetail)
+    assertNoWrites(h)
+  }
+
+  @Test
   fun `an unapplied file of this dataset pauses until stage 3 can apply it`() = withCycle { h ->
     h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
     h.audited.listedOnly += listedFile("other-device-change")

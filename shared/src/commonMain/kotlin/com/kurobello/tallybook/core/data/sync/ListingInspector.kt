@@ -1,6 +1,5 @@
 package com.kurobello.tallybook.core.data.sync
 
-import com.kurobello.tallybook.core.model.sync.ChoiceReason
 import com.kurobello.tallybook.core.model.sync.CompactionPlan
 import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.ListingInput
@@ -15,19 +14,40 @@ import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.model.sync.SyncStep
 import com.kurobello.tallybook.core.model.sync.analyze
 import com.kurobello.tallybook.core.model.sync.planCompaction
-import com.kurobello.tallybook.core.model.sync.unapplied
+import com.kurobello.tallybook.core.model.sync.unappliedForeignDatasets
+import com.kurobello.tallybook.core.model.sync.withoutDeclined
 
 private const val MISSING_CONFIRMATIONS = 2
 
-private fun ListingDecision.isNotYetMergeable(): Boolean =
-    this is ListingDecision.ChoiceRequired && reason == ChoiceReason.NotYetMergeable
+private const val NOT_YET_MERGEABLE = "NotYetMergeable"
+private const val OTHER_DATASET = "OtherDataset"
+
+/** Files this decision still asks to apply; stage 2 stops on any of them. */
+private fun ListingDecision.toApply(): List<SyncFile.Recognized> =
+    when (this) {
+      is ListingDecision.Ready -> toApply
+      is ListingDecision.NeedsFirstBase -> toApply
+      else -> emptyList()
+    }
+
+/**
+ * Stage 2 stopped on any file of another dataset, not only a lower one, and on any file left to
+ * apply; the cycle cannot apply or converge yet, so a decision that lets either through stops here.
+ */
+private fun stageTwoStop(input: ListingInput, decision: ListingDecision): String? =
+    when {
+      input.withoutDeclined().unappliedForeignDatasets().isNotEmpty() -> OTHER_DATASET
+      decision.toApply().isNotEmpty() -> NOT_YET_MERGEABLE
+      else -> null
+    }
 
 /** A listing and what it allows: the decision is [ListingDecision.NeedsFirstBase] or `Ready`. */
 internal class Analysis(val listing: Listing, val decision: ListingDecision)
 
 /**
  * Reads one listing against this database's bookkeeping and turns every decision that stops the
- * dataset into a persisted pause and a status.
+ * dataset into a persisted pause and a status. Until the cycle applies files and converges, files
+ * to apply and a lower dataset keep stage 2's pause.
  */
 internal class ListingInspector(private val drive: OwnerDrive, private val context: CycleContext) {
   private val stateStore = context.stateStore
@@ -36,8 +56,8 @@ internal class ListingInspector(private val drive: OwnerDrive, private val conte
     context.step = SyncStep.ANALYZE
     var listing = listed
     var decision = decide(listing)
-    if (decision.isNotYetMergeable()) {
-      when (val live = withoutVanished(listing)) {
+    if (decision.toApply().isNotEmpty()) {
+      when (val live = withoutVanished(listing, decision.toApply())) {
         is Step.Stop -> return live
         is Step.Ok -> {
           listing = live.value
@@ -52,10 +72,20 @@ internal class ListingInspector(private val drive: OwnerDrive, private val conte
         Step.Stop(SyncStatus.ChoiceRequired)
       }
       is ListingDecision.ConfirmBasesMissing -> Step.Stop(confirmBasesMissing(decision.baseIds))
+      is ListingDecision.ConvergeTo -> {
+        context.pause(SyncPause.ChoiceRequired, OTHER_DATASET)
+        Step.Stop(SyncStatus.ChoiceRequired)
+      }
       is ListingDecision.NeedsFirstBase,
       is ListingDecision.Ready -> {
-        rememberListing(decision)
-        Step.Ok(Analysis(listing, decision))
+        val stop = stageTwoStop(input(listing), decision)
+        if (stop == null) {
+          rememberListing(decision)
+          Step.Ok(Analysis(listing, decision))
+        } else {
+          context.pause(SyncPause.ChoiceRequired, stop)
+          Step.Stop(SyncStatus.ChoiceRequired)
+        }
       }
     }
   }
@@ -70,7 +100,7 @@ internal class ListingInspector(private val drive: OwnerDrive, private val conte
         files = listing.files,
         datasetId = drive.owner.id,
         applied = applied.keys,
-        quarantined = quarantined().keys,
+        quarantined = quarantined(),
         knownManifests =
             applied.filterValues { it == SyncFileKind.Base }.keys.associateWith(::baseManifest),
         lastKnownBases = state.lastKnownBases.toSet(),
@@ -85,8 +115,11 @@ internal class ListingInspector(private val drive: OwnerDrive, private val conte
    * linger in a listing. Each unapplied file is asked for by ID, stopping at the first that
    * answers, and the listing is returned as it is then.
    */
-  private suspend fun withoutVanished(listing: Listing): Step<Listing> {
-    val unapplied = input(listing).unapplied().map { it.fileId }
+  private suspend fun withoutVanished(
+      listing: Listing,
+      toApply: List<SyncFile.Recognized>,
+  ): Step<Listing> {
+    val unapplied = toApply.map { it.fileId }
     val vanished = mutableSetOf<String>()
     var stopped: Step<Listing>? = null
     for (id in unapplied) {

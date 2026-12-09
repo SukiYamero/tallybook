@@ -142,6 +142,7 @@ private fun SyncFile.inspectedOwner(owner: DatasetId): InspectedOwner =
 private fun ListingDecision.code(): String =
     when (this) {
       is ListingDecision.UpdateRequired -> "update_required"
+      is ListingDecision.ConvergeTo -> "converge_to"
       is ListingDecision.ChoiceRequired -> "choice_required"
       is ListingDecision.ConfirmBasesMissing -> "confirm_bases_missing"
       is ListingDecision.NeedsFirstBase -> "needs_first_base"
