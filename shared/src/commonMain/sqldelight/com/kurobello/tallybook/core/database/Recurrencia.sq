@@ -82,3 +82,46 @@ tombstoneRecurrencia:
 UPDATE recurrencia
 SET updated_at = :stamp, deleted_at = :stamp
 WHERE id = :id AND deleted_at IS NULL;
+
+-- Raw sync access: every column as stored, stamps preserved. The repositories never use these: they
+-- issue stamps and apply creation rules.
+
+selectAllRecurrenciaRawOrdered:
+SELECT *
+FROM recurrencia
+ORDER BY id;
+
+selectRecurrenciaRawByIds:
+SELECT *
+FROM recurrencia
+WHERE id IN :ids
+ORDER BY id;
+
+upsertRecurrenciaRaw:
+INSERT OR REPLACE INTO recurrencia(id, tipo, monto_minor, titulo, descripcion, categoria_id, cuenta_id, medio_pago, frecuencia, fecha_ancla, proxima_fecha, created_at, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteAllRecurrencia:
+DELETE FROM recurrencia;
+
+selectAllRecurrenciaEtiquetaRawOrdered:
+SELECT *
+FROM recurrencia_etiqueta
+ORDER BY recurrencia_id, etiqueta_id;
+
+selectRecurrenciaEtiquetaRawByIds:
+SELECT *
+FROM recurrencia_etiqueta
+WHERE recurrencia_id IN :ids
+ORDER BY recurrencia_id, etiqueta_id;
+
+insertRecurrenciaEtiquetaRaw:
+INSERT INTO recurrencia_etiqueta(recurrencia_id, etiqueta_id, posicion)
+VALUES (?, ?, ?);
+
+deleteRecurrenciaEtiquetaOf:
+DELETE FROM recurrencia_etiqueta
+WHERE recurrencia_id = ?;
+
+deleteAllRecurrenciaEtiqueta:
+DELETE FROM recurrencia_etiqueta;

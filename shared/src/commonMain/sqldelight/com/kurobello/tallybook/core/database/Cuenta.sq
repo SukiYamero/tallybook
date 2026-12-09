@@ -82,3 +82,24 @@ UNION
 SELECT cuenta_origen_id FROM transferencia WHERE deleted_at IS NULL
 UNION
 SELECT cuenta_destino_id FROM transferencia WHERE deleted_at IS NULL;
+
+-- Raw sync access: every column as stored, stamps preserved. The repositories never use these: they
+-- issue stamps and apply creation rules.
+
+selectAllCuentaRawOrdered:
+SELECT *
+FROM cuenta
+ORDER BY id;
+
+selectCuentaRawByIds:
+SELECT *
+FROM cuenta
+WHERE id IN :ids
+ORDER BY id;
+
+upsertCuentaRaw:
+INSERT OR REPLACE INTO cuenta(id, nombre, tipo, moneda, saldo_inicial_minor, dia_corte, color, archivada, created_at, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteAllCuenta:
+DELETE FROM cuenta;

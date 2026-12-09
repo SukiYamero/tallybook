@@ -152,3 +152,24 @@ JOIN cuenta ON cuenta.id = candidate.cuenta_id
 WHERE cuenta.deleted_at IS NULL AND cuenta.archivada = 0 AND cuenta.tipo <> 'CREDITO'
 ORDER BY candidate.rank, cuenta.created_at, cuenta.id
 LIMIT 1;
+
+-- Raw sync access: every column as stored, stamps preserved. The repositories never use these: they
+-- issue stamps and apply creation rules.
+
+selectAllTransferenciaRawOrdered:
+SELECT *
+FROM transferencia
+ORDER BY id;
+
+selectTransferenciaRawByIds:
+SELECT *
+FROM transferencia
+WHERE id IN :ids
+ORDER BY id;
+
+upsertTransferenciaRaw:
+INSERT OR REPLACE INTO transferencia(id, cuenta_origen_id, cuenta_destino_id, monto_origen_minor, monto_destino_minor, fecha, descripcion, created_at, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteAllTransferencia:
+DELETE FROM transferencia;

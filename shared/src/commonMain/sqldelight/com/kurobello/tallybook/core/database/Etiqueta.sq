@@ -81,3 +81,24 @@ JOIN movimiento ON movimiento.id = movimiento_etiqueta.movimiento_id
 JOIN cuenta ON cuenta.id = movimiento.cuenta_id
 WHERE cuenta.moneda = ? AND movimiento.deleted_at IS NULL
 GROUP BY movimiento_etiqueta.etiqueta_id;
+
+-- Raw sync access: every column as stored, stamps preserved. The repositories never use these: they
+-- issue stamps and apply creation rules.
+
+selectAllEtiquetaRawOrdered:
+SELECT *
+FROM etiqueta
+ORDER BY id;
+
+selectEtiquetaRawByIds:
+SELECT *
+FROM etiqueta
+WHERE id IN :ids
+ORDER BY id;
+
+upsertEtiquetaRaw:
+INSERT OR REPLACE INTO etiqueta(id, nombre, descripcion, created_at, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?, ?);
+
+deleteAllEtiqueta:
+DELETE FROM etiqueta;

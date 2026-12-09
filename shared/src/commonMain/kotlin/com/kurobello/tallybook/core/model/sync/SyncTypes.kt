@@ -1,0 +1,91 @@
+package com.kurobello.tallybook.core.model.sync
+
+import com.kurobello.tallybook.core.model.ChangeStamp
+import kotlin.time.Instant
+
+/**
+ * The kind of a stored sync file. [wireName] is the envelope `kind` and Drive's `tallybookKind`.
+ */
+enum class SyncFileKind {
+  Base,
+  Change;
+
+  val wireName: String
+    get() = name.lowercase()
+
+  companion object {
+    fun fromWireName(value: String): SyncFileKind? = entries.firstOrNull { it.wireName == value }
+  }
+}
+
+/** Digests and size of a stored file's bytes. */
+data class Digests(val sha256: String, val md5: String, val size: Long)
+
+/**
+ * What a capture read in one transaction: the aggregates to publish and the outbox keys they came
+ * from.
+ */
+data class CapturedContent(
+    val aggregates: List<SyncAggregate>,
+    val outboxKeys: Map<AggregateKey, ChangeStamp>,
+)
+
+/**
+ * The canonical hash of the non-`SEED` content and how many keys the outbox held when it was read.
+ */
+data class LocalHash(val hash: String, val outboxSize: Int)
+
+/** Where a dataset's backup stands; the UI maps it to text, so nothing here is user-facing copy. */
+sealed interface SyncStatus {
+  data class UpToDate(val lastBackupAt: Instant) : SyncStatus
+
+  data object Pending : SyncStatus
+
+  data object BackingUp : SyncStatus
+
+  data object ConsentRequired : SyncStatus
+
+  data object Offline : SyncStatus
+
+  /**
+   * [reason] is a stable diagnostic code, safe to report; [retryable] says whether Back up now may
+   * help.
+   */
+  data class Failed(val reason: String, val retryable: Boolean) : SyncStatus
+
+  data object UpdateRequired : SyncStatus
+
+  data object ChoiceRequired : SyncStatus
+
+  data object BackupsMissing : SyncStatus
+
+  data object TooLarge : SyncStatus
+
+  data object CouldNotVerify : SyncStatus
+
+  data object CheckDate : SyncStatus
+
+  data object DriveFull : SyncStatus
+}
+
+/** A persisted step of a sync operation, where tests and debug tools can kill or delay the run. */
+sealed interface SyncCheckpoint {
+  data object AfterStage : SyncCheckpoint
+
+  data object AfterCreate : SyncCheckpoint
+
+  data object AfterAcknowledge : SyncCheckpoint
+
+  data object AfterCleanupDelete : SyncCheckpoint
+
+  data class AssociationStep(val step: Int) : SyncCheckpoint
+}
+
+/** Production code calls [reached] after each persisted step; the default does nothing. */
+fun interface SyncCheckpoints {
+  suspend fun reached(point: SyncCheckpoint)
+
+  companion object {
+    val None: SyncCheckpoints = SyncCheckpoints {}
+  }
+}

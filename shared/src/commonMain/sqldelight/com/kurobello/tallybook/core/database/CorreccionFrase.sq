@@ -23,3 +23,24 @@ SELECT *
 FROM correccion_frase
 WHERE created_at >= ? AND deleted_at IS NULL
 ORDER BY created_at DESC, id DESC;
+
+-- Raw sync access: every column as stored, stamps preserved. The repositories never use these: they
+-- issue stamps and apply creation rules.
+
+selectAllCorreccionFraseRawOrdered:
+SELECT *
+FROM correccion_frase
+ORDER BY id;
+
+selectCorreccionFraseRawByIds:
+SELECT *
+FROM correccion_frase
+WHERE id IN :ids
+ORDER BY id;
+
+upsertCorreccionFraseRaw:
+INSERT OR REPLACE INTO correccion_frase(id, origen, palabras, campo, leido, propuesto, guardado, created_at, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteAllCorreccionFrase:
+DELETE FROM correccion_frase;
