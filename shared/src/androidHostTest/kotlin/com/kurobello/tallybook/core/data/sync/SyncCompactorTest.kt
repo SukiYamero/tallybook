@@ -3,6 +3,7 @@ package com.kurobello.tallybook.core.data.sync
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.sync.CanonicalContent
 import com.kurobello.tallybook.core.model.sync.CompactionPhase
+import com.kurobello.tallybook.core.model.sync.CompactionThresholds
 import com.kurobello.tallybook.core.model.sync.Digests
 import com.kurobello.tallybook.core.model.sync.EtiquetaRow
 import com.kurobello.tallybook.core.model.sync.MovimientoRow
@@ -32,6 +33,11 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 
 private const val DUE = 50
+
+private class FixedTuning(
+    override val thresholds: CompactionThresholds,
+    override val forceHashMismatch: Boolean = false,
+) : CompactionTuning
 
 private fun etiquetaAggregate(id: String, stamp: String): SyncAggregate =
     SyncAggregate.of(EtiquetaRow(id, "Viaje", null, "2026-01-01T00:00:00Z", stamp, null))
@@ -359,6 +365,42 @@ class SyncCompactorTest {
         assertEquals(mapOf(SyncCountKey.FILES to DUE + 1), event.counts)
         assertEquals(SyncStep.COMPACT, event.step)
         assertTrue("local-only" !in h.telemetry.text())
+      }
+
+  @Test
+  fun `a lowered threshold compacts three changes that the default leaves alone`() =
+      withCompaction { h ->
+        seedBase(h)
+        seedChanges(h, 1..3)
+
+        assertIs<SyncStatus.UpToDate>(h.run())
+        assertEquals(listOf("gen-1"), bases(h))
+        assertEquals(emptyList(), h.audited.deleted)
+
+        h.tuning = FixedTuning(CompactionThresholds(changeCount = 3))
+        assertIs<SyncStatus.UpToDate>(h.run())
+
+        val merged = checkNotNull(h.stateStore.read()?.verifiedBaseFileId)
+        assertEquals(setOf("gen-1", merged), bases(h).toSet())
+        assertEquals(emptySet(), changeFiles(h))
+        assertEquals(setOf("chg-1", "chg-2", "chg-3"), h.audited.deleted.toSet())
+        assertAllDeletesProven(h)
+      }
+
+  @Test
+  fun `a forced canonical hash mismatch pauses the compaction and deletes nothing`() =
+      withCompaction { h ->
+        seedBase(h)
+        seedChanges(h, 1..3)
+        h.tuning = FixedTuning(CompactionThresholds(changeCount = 3), forceHashMismatch = true)
+
+        assertEquals(SyncStatus.CouldNotVerify, h.run())
+
+        assertEquals(SyncPause.CouldNotVerify, h.stateStore.read()?.pause)
+        assertEquals(listOf(2.seconds), h.relistDelays)
+        assertEquals(emptyList(), h.audited.deleted)
+        assertEquals(listOf("gen-1"), bases(h))
+        assertEquals(1, h.telemetry.events.count { it.key == SyncEventKey.HASH_MISMATCH })
       }
 
   @Test

@@ -21,7 +21,7 @@ import com.kurobello.tallybook.feature.search.ui.SearchFilterRequest
 internal class PrimaryNavigator(
     private val navigation: MutableState<PrimaryNavigationState>,
     val modals: PrimaryModalCoordinator,
-    catalogEnabled: Boolean,
+    developmentToolsEnabled: Boolean,
 ) {
   private var nextToken = 0L
 
@@ -35,7 +35,10 @@ internal class PrimaryNavigator(
     get() = navigation.value
 
   val openCatalog: (() -> Unit)? =
-      if (catalogEnabled) ({ navigate { openSecondary(UiCatalog) } }) else null
+      if (developmentToolsEnabled) ({ navigate { openSecondary(UiCatalog) } }) else null
+
+  val openSyncTools: (() -> Unit)? =
+      if (developmentToolsEnabled) ({ navigate { openSecondary(SyncTools) } }) else null
 
   fun openCreation() {
     modals.tryOpenCreation()

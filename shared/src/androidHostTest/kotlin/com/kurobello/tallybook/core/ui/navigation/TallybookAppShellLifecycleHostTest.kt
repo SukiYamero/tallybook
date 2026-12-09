@@ -461,6 +461,7 @@ private class ShellHarness(
               Statistics,
               Profile,
               UiCatalog,
+              SyncTools,
               Categories,
               Tags,
               GoogleLink,

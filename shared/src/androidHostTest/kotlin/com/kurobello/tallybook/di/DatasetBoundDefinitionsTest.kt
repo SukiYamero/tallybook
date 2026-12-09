@@ -142,10 +142,13 @@ private fun withApplication(block: (KoinApplication) -> Unit) {
 }
 
 // One database file per dataset: the in-memory factory would share a single database between them.
-internal fun datasetApplication(directory: Path): KoinApplication = koinApplication {
+internal fun datasetApplication(
+    directory: Path,
+    developmentToolsEnabled: Boolean = false,
+): KoinApplication = koinApplication {
   allowOverride(true)
   modules(
-      appModules +
+      appModulesFor(developmentToolsEnabled) +
           module {
             single<DatabaseDriverFactory> { FileDatabaseDriverFactory(directory.toFile()) }
             single<PreferencesPathProvider> {

@@ -276,6 +276,7 @@ internal class CycleHarness(
   val relistDelays = mutableListOf<Duration>()
   var beforeRelist: () -> Unit = {}
   var atCheckpoint: suspend (SyncCheckpoint) -> Unit = {}
+  var tuning: CompactionTuning = CompactionTuning.Default
 
   val stateStore: SyncStateStore
     get() = fixture.stateStore
@@ -343,7 +344,7 @@ internal class CycleHarness(
           SyncCompactor(
               drive,
               inspector,
-              CompactionFold(drive, codec, fixture.store, context),
+              CompactionFold(drive, codec, fixture.store, context, tuning),
               CompactionUpload(preparer, publisher, context),
               context,
               pause = {
@@ -357,7 +358,7 @@ internal class CycleHarness(
             CycleChecks(drive, ClockGuard(wall, changeClock, fixture.store), verifier, context),
         inspector = inspector,
         publisher = publisher,
-        maintenance = CycleMaintenance(drive, inspector, context),
+        maintenance = CycleMaintenance(drive, inspector, context, tuning),
         context = context,
     )
   }

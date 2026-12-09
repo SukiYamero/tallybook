@@ -16,6 +16,7 @@ internal class CycleMaintenance(
     private val drive: OwnerDrive,
     private val inspector: ListingInspector,
     private val context: CycleContext,
+    private val tuning: CompactionTuning = CompactionTuning.Default,
 ) {
   private val stateStore = context.stateStore
 
@@ -62,7 +63,7 @@ internal class CycleMaintenance(
                   uncoveredChanges = it.uncoveredChanges + uploadedChange(checkNotNull(uploaded))
               )
             } ?: ready
-    val due = grown?.let { compactionDue(it, baseBytes(it, analysis.listing)) }
+    val due = grown?.let { compactionDue(it, baseBytes(it, analysis.listing), tuning.thresholds) }
     return if (due == true && stateStore.read()?.pause == null) {
       (if (uploaded == null) analysis.listing else relist())?.let { inspector.compactionPlan(it) }
     } else {
