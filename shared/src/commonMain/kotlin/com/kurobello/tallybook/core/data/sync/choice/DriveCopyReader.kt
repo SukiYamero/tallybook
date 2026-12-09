@@ -18,6 +18,7 @@ import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.model.sync.SyncMerge
 import com.kurobello.tallybook.core.model.sync.SyncStatus
+import com.kurobello.tallybook.core.model.sync.absorbed
 import com.kurobello.tallybook.core.model.sync.analyze
 import com.kurobello.tallybook.core.model.sync.isBase
 import com.kurobello.tallybook.core.model.sync.liveOwnFiles
@@ -31,7 +32,8 @@ internal class CopySource(val createdAt: Instant, val node: String)
 
 /**
  * What the files of this dataset that can be read add up to, with the blocking files left out: the
- * rows, and what the replacement must record about the files they came from.
+ * rows, and what the replacement must record about the files they came from. [declinedAbsorbed] are
+ * absorbed files of a former dataset that could not be read and were left out of the fold.
  */
 internal class DriveCopy(
     val aggregates: List<SyncAggregate>,
@@ -39,6 +41,7 @@ internal class DriveCopy(
     val manifests: Map<String, List<String>>,
     val currentBases: List<String>,
     val newest: CopySource?,
+    val declinedAbsorbed: Set<String>,
 )
 
 /** The files that stop the dataset, and whether the pause holds against a fresh listing. */
@@ -55,7 +58,9 @@ internal sealed interface DriveRead<out T> {
 
 /**
  * Reads Drive for a whole-copy choice without writing anything: which files block the dataset and
- * what the rest of them hold. The listing and every download are fresh, never the cycle's.
+ * what the rest of them hold, the absorbed files of a former dataset included (the rows this
+ * database took from them are Drive's copy too). The listing and every download are fresh, never
+ * the cycle's.
  */
 internal class DriveCopyReader(
     private val drive: OwnerDrive,
@@ -68,13 +73,17 @@ internal class DriveCopyReader(
   suspend fun blocking(): DriveRead<Blocking> =
       listed().map { Blocking(it.input.blockingFiles(), it.input.raisesChoice()) }
 
-  /** The fold of every readable file once the blocking ones are declined. */
+  /**
+   * The fold of every readable file once the blocking ones are declined. An absorbed file that
+   * cannot be read is blocking too, so it is left out and counted with the rest.
+   */
   suspend fun fold(): DriveRead<Pair<Blocking, DriveCopy>> =
       listed().andThen { listed ->
         val blocking = Blocking(listed.input.blockingFiles(), listed.input.raisesChoice())
         val serverTime = checkNotNull(listed.listing.serverTime)
-        listed.input.remainingWithout(blocking.fileIds).let { remaining ->
-          fold(remaining, listed.listing, serverTime).map { blocking to it }
+        val remaining = listed.input.remainingWithout(blocking.fileIds)
+        fold(remaining, listed.input.absorbed(), listed.listing, serverTime).map {
+          Blocking(blocking.fileIds + it.declinedAbsorbed, blocking.choiceRequired) to it
         }
       }
 
@@ -99,6 +108,7 @@ internal class DriveCopyReader(
 
   private suspend fun fold(
       remaining: List<SyncFile.Recognized>,
+      absorbed: List<SyncFile.Recognized>,
       listing: Listing,
       serverTime: Instant,
   ): DriveRead<DriveCopy> {
@@ -110,7 +120,9 @@ internal class DriveCopyReader(
             .filter { it.kind == SyncFileKind.Base && it.fileId !in superseded }
             .sortedBy { it.fileId }
     val stopped =
-        fold.addAll(bases, serverTime) ?: fold.addAll(fold.uncovered(remaining), serverTime)
+        fold.addAll(bases, serverTime)
+            ?: fold.addAll(fold.uncovered(remaining), serverTime)
+            ?: fold.addAll(absorbed, serverTime, absorbed = true)
     return stopped ?: DriveRead.Read(fold.result(bases.map { it.fileId }))
   }
 
@@ -119,12 +131,17 @@ internal class DriveCopyReader(
     private var rows: Map<AggregateKey, SyncAggregate> = emptyMap()
     private val read = mutableMapOf<String, SyncFileKind>()
     private val manifests = linkedMapOf<String, List<String>>()
+    private val declinedAbsorbed = mutableSetOf<String>()
     private var newest: SyncEnvelope? = null
 
     /** `null` when every file was folded in, the read that ends the fold otherwise. */
-    suspend fun addAll(files: List<SyncFile.Recognized>, serverTime: Instant): DriveRead<Nothing>? {
+    suspend fun addAll(
+        files: List<SyncFile.Recognized>,
+        serverTime: Instant,
+        absorbed: Boolean = false,
+    ): DriveRead<Nothing>? {
       for (file in files) {
-        add(file, serverTime)?.let {
+        add(file, serverTime, absorbed)?.let {
           return it
         }
       }
@@ -139,28 +156,51 @@ internal class DriveCopyReader(
           .sortedBy { it.fileId }
     }
 
-    private suspend fun add(file: SyncFile.Recognized, serverTime: Instant): DriveRead<Nothing>? =
+    private suspend fun add(
+        file: SyncFile.Recognized,
+        serverTime: Instant,
+        absorbed: Boolean,
+    ): DriveRead<Nothing>? =
         when (val outcome = fetcher.fetch(listOf(file), serverTime)) {
           is FetchOutcome.DriveFailure -> DriveRead.Failed(outcome.call.statusOf().retryable())
           is FetchOutcome.UpdateRequired -> DriveRead.Failed(retryable = false)
           is FetchOutcome.Fetched -> {
             when (val result = outcome.results.single()) {
               is FetchResult.Ok -> {
-                merge(file, result.envelope)
+                merge(file, result.envelope, absorbed)
                 null
               }
               // Another device deleted it since the listing: nothing is replaced on a stale view.
               is FetchResult.Missing -> DriveRead.Failed(retryable = true)
-              is FetchResult.Unreadable -> DriveRead.Unreadable
+              is FetchResult.Unreadable -> unreadable(file, result, absorbed)
             }
           }
         }
 
-    private fun merge(file: SyncFile.Recognized, envelope: SyncEnvelope) {
+    // An absorbed file that cannot be read is declined, like a blocking base, so the choice can
+    // complete without it. A stamp still ahead of Google's time is the exception: it becomes
+    // readable, so declining it would drop its rows for good.
+    private fun unreadable(
+        file: SyncFile.Recognized,
+        result: FetchResult.Unreadable,
+        absorbed: Boolean,
+    ): DriveRead<Nothing>? =
+        when {
+          !absorbed -> DriveRead.Unreadable
+          result.reason == QuarantineReason.FutureStamp -> DriveRead.Failed(retryable = true)
+          else -> {
+            declinedAbsorbed += file.fileId
+            null
+          }
+        }
+
+    private fun merge(file: SyncFile.Recognized, envelope: SyncEnvelope, absorbed: Boolean) {
       rows = SyncMerge.merge(rows, envelope.aggregates.asSequence()).aggregates
       read[file.fileId] = file.kind
       envelope.base?.let { manifests[file.fileId] = it.manifest }
-      if (newest?.let { it.createdAt >= envelope.createdAt } != true) newest = envelope
+      // The preview describes the dataset's own newest file, and a copy of nothing but absorbed
+      // rows is not a Drive copy to replace this phone's rows with.
+      if (!absorbed && newest?.let { it.createdAt >= envelope.createdAt } != true) newest = envelope
     }
 
     fun result(currentBases: List<String>): DriveCopy =
@@ -172,6 +212,7 @@ internal class DriveCopyReader(
             manifests = manifests,
             currentBases = currentBases,
             newest = newest?.let { CopySource(it.createdAt, it.node) },
+            declinedAbsorbed = declinedAbsorbed,
         )
   }
 }
