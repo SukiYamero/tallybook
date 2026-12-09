@@ -1,0 +1,13 @@
+<resources>
+    <string name="sync_backups_missing_title">Tus respaldos ya no están en Drive</string>
+    <string name="sync_backups_missing_body">Tus datos siguen en este teléfono.</string>
+    <string name="sync_backups_missing_back_up_again">Volver a respaldar</string>
+    <string name="sync_backups_missing_not_now">No por ahora</string>
+    <string name="sync_backups_missing_erase">Borrar de este teléfono</string>
+    <string name="sync_backups_missing_erase_confirm_title">¿Borrar tus datos de este teléfono?</string>
+    <string name="sync_backups_missing_erase_confirm_body">Esto borra tus datos de este teléfono y no se puede deshacer.</string>
+    <string name="sync_backups_missing_erase_confirm_action">Borrar</string>
+    <string name="sync_erase_working">Borrando tus datos de este teléfono.</string>
+    <string name="sync_erase_failed_title">No pudimos borrar tus datos de este teléfono</string>
+    <string name="sync_erase_failed_body">Probá de nuevo.</string>
+</resources>

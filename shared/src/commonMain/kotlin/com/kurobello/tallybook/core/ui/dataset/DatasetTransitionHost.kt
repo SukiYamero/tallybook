@@ -55,6 +55,9 @@ import tallybook.shared.generated.resources.profile_account_sign_out
 import tallybook.shared.generated.resources.retry
 import tallybook.shared.generated.resources.startup_error_body
 import tallybook.shared.generated.resources.startup_error_title
+import tallybook.shared.generated.resources.sync_erase_failed_body
+import tallybook.shared.generated.resources.sync_erase_failed_title
+import tallybook.shared.generated.resources.sync_erase_working
 
 /**
  * Renders what a dataset switch and the startup selection need above [content], which holds the
@@ -109,6 +112,7 @@ private fun workingMessage(kind: TransitionKind): StringResource? =
       TransitionKind.AssociationCreate -> Res.string.association_working_create
       TransitionKind.AssociationMove -> Res.string.association_working_move
       TransitionKind.AssociationMerge -> Res.string.association_working_merge
+      TransitionKind.EraseGoogleData -> Res.string.sync_erase_working
     }
 
 private fun failedTitle(kind: TransitionKind): StringResource =
@@ -120,6 +124,7 @@ private fun failedTitle(kind: TransitionKind): StringResource =
       TransitionKind.AssociationCreate -> Res.string.association_failed_create_title
       TransitionKind.AssociationMove,
       TransitionKind.AssociationMerge -> Res.string.association_failed_move_title
+      TransitionKind.EraseGoogleData -> Res.string.sync_erase_failed_title
     }
 
 private fun failedBody(kind: TransitionKind): StringResource =
@@ -131,6 +136,7 @@ private fun failedBody(kind: TransitionKind): StringResource =
       TransitionKind.AssociationCreate,
       TransitionKind.AssociationMove,
       TransitionKind.AssociationMerge -> Res.string.association_failed_body
+      TransitionKind.EraseGoogleData -> Res.string.sync_erase_failed_body
     }
 
 @Composable

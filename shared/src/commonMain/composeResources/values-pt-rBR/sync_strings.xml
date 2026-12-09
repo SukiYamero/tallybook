@@ -1,0 +1,13 @@
+<resources>
+    <string name="sync_backups_missing_title">Seus backups não estão mais no Drive</string>
+    <string name="sync_backups_missing_body">Seus dados continuam neste telefone.</string>
+    <string name="sync_backups_missing_back_up_again">Fazer backup novamente</string>
+    <string name="sync_backups_missing_not_now">Agora não</string>
+    <string name="sync_backups_missing_erase">Apagar deste telefone</string>
+    <string name="sync_backups_missing_erase_confirm_title">Apagar seus dados deste telefone?</string>
+    <string name="sync_backups_missing_erase_confirm_body">Isso apaga seus dados deste telefone e não pode ser desfeito.</string>
+    <string name="sync_backups_missing_erase_confirm_action">Apagar</string>
+    <string name="sync_erase_working">Apagando seus dados deste telefone.</string>
+    <string name="sync_erase_failed_title">Não foi possível apagar seus dados deste telefone</string>
+    <string name="sync_erase_failed_body">Tente novamente.</string>
+</resources>
