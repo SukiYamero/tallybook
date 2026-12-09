@@ -161,24 +161,30 @@ class SyncCycleTest {
   }
 
   @Test
-  fun `a full cycle cleans up first and then compacts when due without listing again`() =
-      withCycle { h ->
-        val compaction = RecordingCompaction().also { h.compaction = it }
-        h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
-        h.run()
-        seedAppliedChanges(h, 50)
-        seedPendingCleanup(h)
-        h.audited.log.clear()
+  fun `a cycle that cleans up leaves the due compaction to the next cycle`() = withCycle { h ->
+    val compaction = RecordingCompaction().also { h.compaction = it }
+    h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+    h.run()
+    seedAppliedChanges(h, 50)
+    seedPendingCleanup(h)
+    h.audited.log.clear()
 
-        val status = h.run()
+    val status = h.run()
 
-        assertIs<SyncStatus.UpToDate>(status)
-        assertEquals(listOf("list"), h.audited.log)
-        assertEquals(listOf("cleanUp", "compact"), compaction.calls)
-        val plan = compaction.plans.single()
-        assertTrue(plan.manifest.containsAll((1..50).map { "chg-$it" }))
-        assertEquals(listOf("gen-1"), plan.supersedes)
-      }
+    assertIs<SyncStatus.UpToDate>(status)
+    assertEquals(listOf("list"), h.audited.log)
+    assertEquals(listOf("cleanUp"), compaction.calls)
+
+    h.stateStore.removeCleanup("old-1")
+    h.audited.log.clear()
+    assertIs<SyncStatus.UpToDate>(h.run())
+
+    assertEquals(listOf("list"), h.audited.log)
+    assertEquals(listOf("cleanUp", "compact"), compaction.calls)
+    val plan = compaction.plans.single()
+    assertTrue(plan.manifest.containsAll((1..50).map { "chg-$it" }))
+    assertEquals(listOf("gen-1"), plan.supersedes)
+  }
 
   @Test
   fun `the upload that makes compaction due is listed again before the plan`() = withCycle { h ->

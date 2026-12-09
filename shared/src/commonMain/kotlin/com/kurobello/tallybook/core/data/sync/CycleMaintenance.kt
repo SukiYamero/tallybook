@@ -34,16 +34,24 @@ internal class CycleMaintenance(
         is GoogleAccessResult.Failure -> Step.Stop(granted.error.toStatus())
         is GoogleAccessResult.Success -> {
           val grant = granted.value
-          cleanUp(grant).andThen { compact(grant, analysis, uploaded) }
+          cleanUp(grant).andThen { cleaned ->
+            if (cleaned) Proceed else compact(grant, analysis, uploaded)
+          }
         }
       }
 
-  private suspend fun cleanUp(grant: DriveAccessGrant): Step<Unit> =
+  /**
+   * Whether a cleanup ran. It changes what Drive lists, so the analysis this cycle took no longer
+   * describes the dataset: a compaction planned from it could name a file just deleted, which the
+   * compactor's listing check refuses as an aborted compaction. The compaction waits for the next
+   * cycle, whose listing is fresh; it stays due until then.
+   */
+  private suspend fun cleanUp(grant: DriveAccessGrant): Step<Boolean> =
       if (stateStore.readTransaction { cleanupIds() }.isEmpty()) {
-        Proceed
+        Step.Ok(false)
       } else {
         context.step = SyncStep.CLEANUP
-        context.compaction.cleanUp(grant).asStep()
+        context.compaction.cleanUp(grant).asStep().map { true }
       }
 
   private suspend fun compact(
