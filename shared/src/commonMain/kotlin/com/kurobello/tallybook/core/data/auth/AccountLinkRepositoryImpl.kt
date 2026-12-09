@@ -66,9 +66,7 @@ class AccountLinkRepositoryImpl(
     return edit(DataOperation.ACCOUNT_LINK_CLEAR) { it.clearLink() }
   }
 
-  override suspend fun clearCredentials() {
-    client.signOut()
-  }
+  override suspend fun clearCredentials(): GoogleAccessResult<Unit> = client.signOut()
 
   private suspend fun edit(
       operation: DataOperation,

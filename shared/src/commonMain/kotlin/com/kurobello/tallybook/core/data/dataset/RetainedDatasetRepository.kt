@@ -112,6 +112,12 @@ interface RetainedDatasetRepository {
   val guestEraseOwed: Flow<DataOutcome<Boolean>>
 
   /**
+   * Whether a silent erase still owes the clear of the platform credentials. Outside [state] like
+   * [signOutPending]: a failed read is a failure, never "not owed".
+   */
+  val credentialClearOwed: Flow<DataOutcome<Boolean>>
+
+  /**
    * The note to show once after another device erased the account's data; `null` when none is
    * pending. Outside [state] like [signOutPending]: a failed read is a failure, never "none".
    */
@@ -192,8 +198,9 @@ interface RetainedDatasetRepository {
    * [ClearAuthority.ErasureCompleted] and [ClearAuthority.ErasedElsewhere] also record, in the same
    * write, that [subject]'s sign-out is owed ([signOutPending]); [ClearAuthority.ErasedElsewhere]
    * also records the notice ([erasedElsewhereNotice]). [ClearAuthority.ErasureCompletedSilently]
-   * instead makes the link a guest link, when it is still [subject]'s, and records a notice keyed
-   * by [subject] that the person sees when they next sign in with that account.
+   * instead makes the link a guest link, when it is still [subject]'s, records a notice keyed by
+   * [subject] that the person sees when they next sign in with that account, and records that the
+   * platform credential clear is owed ([credentialClearOwed]).
    */
   suspend fun clear(subject: String, authority: ClearAuthority): DataOutcome<Unit>
 
@@ -202,6 +209,9 @@ interface RetainedDatasetRepository {
 
   /** Forgets that a sign-out is owed; succeeds when none is. */
   suspend fun clearSignOutPending(): DataOutcome<Unit>
+
+  /** Forgets that a platform credential clear is owed; succeeds when none is. */
+  suspend fun clearCredentialClearOwed(): DataOutcome<Unit>
 
   /** Records that a guest erase is owed (or, with `false`, that none is); idempotent. */
   suspend fun setGuestEraseOwed(owed: Boolean): DataOutcome<Unit>

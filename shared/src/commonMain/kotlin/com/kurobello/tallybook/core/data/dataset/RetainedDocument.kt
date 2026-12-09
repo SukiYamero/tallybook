@@ -76,6 +76,10 @@ internal object RetainedDocument {
   // The same reason: the guest erase starts by setting it, before anything is deleted.
   val GUEST_ERASE_OWED_KEY = booleanPreferencesKey("retained_guest_erase_owed")
 
+  // Written in the same edit that lands a silent erase: a kill before the platform credentials are
+  // cleared must not leave them behind with nothing to say so.
+  val CREDENTIAL_CLEAR_OWED_KEY = booleanPreferencesKey("retained_credential_clear_owed")
+
   // Written in the same edit that removes the record the reaction erased. Absent is none, empty is
   // a notice without a device name, anything else is that name.
   val ERASED_ELSEWHERE_NOTICE_KEY = stringPreferencesKey("retained_erased_elsewhere_notice")
@@ -135,6 +139,21 @@ internal object RetainedDocument {
             DataOutcome.Failure(
                 DataError.Local(
                     InvalidRetainedStoreException("The owed guest erase is not a boolean")
+                )
+            )
+      }
+
+  /**
+   * Whether the platform credential clear of a silent erase is owed; a non-boolean is a failure.
+   */
+  fun readCredentialClearOwed(preferences: Preferences): DataOutcome<Boolean> =
+      when (val value = preferences.asMap()[CREDENTIAL_CLEAR_OWED_KEY]) {
+        null -> DataOutcome.Success(false)
+        is Boolean -> DataOutcome.Success(value)
+        else ->
+            DataOutcome.Failure(
+                DataError.Local(
+                    InvalidRetainedStoreException("The owed credential clear is not a boolean")
                 )
             )
       }

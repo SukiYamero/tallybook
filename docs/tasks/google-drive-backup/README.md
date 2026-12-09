@@ -127,6 +127,9 @@ The user decided D1–D4, P1 and P2 on 2026-12-08; the product rules are in
   setting, card or text exposes it, and only a sign-in of the same account opens it again. A failure
   after the guest session was closed reopens the guest, deletes a `building` dataset file and offers
   Retry.
+- A silent erase completion (the person stayed on the guest) records, in the write that clears the
+  record, that the platform credential clear is owed; startup recovery retries that local-only clear
+  until it succeeds.
 - `AppDisplayViewModel` keeps only display settings; seeded-category localization runs as a session
   effect keyed by locale and session.
 

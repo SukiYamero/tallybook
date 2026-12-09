@@ -30,7 +30,8 @@ interface AccountLinkRepository {
 
   /**
    * Clears only the platform credential state and the tokens it issued; the stored link is left as
-   * it is. A failed clear is not an error: the stored link is what the app honors.
+   * it is. It is local-only, and a failure is not an error for the app, which honors the stored
+   * link; the result tells a caller that owes the clear whether to retry.
    */
-  suspend fun clearCredentials()
+  suspend fun clearCredentials(): GoogleAccessResult<Unit>
 }
