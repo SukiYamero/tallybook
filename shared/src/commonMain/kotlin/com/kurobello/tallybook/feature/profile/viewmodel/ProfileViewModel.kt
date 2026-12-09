@@ -21,6 +21,9 @@ import com.kurobello.tallybook.core.model.ProblemReport
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.andThen
 import com.kurobello.tallybook.core.model.auth.AccountLink
+import com.kurobello.tallybook.core.model.auth.GoogleAccessError
+import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.canSendProblemReport
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
@@ -52,7 +55,7 @@ internal interface ProblemReportActions {
   fun onSendProblemReport()
 }
 
-internal interface ProfileActions : ProblemReportActions {
+internal interface ProfileActions : ProblemReportActions, BackupActions {
   fun onOpenSheet(kind: ProfileSheetKind): Boolean
 
   fun onDismissSheet()
@@ -98,12 +101,14 @@ internal class ProfileViewModel(
     appInfo: AppInfo,
     private val accountLinks: AccountLinkRepository,
     private val computationDispatcher: CoroutineDispatcher,
+    private val backupSource: ProfileBackupSource? = null,
     scope: CoroutineScope? = null,
 ) : ViewModel(), ProfileActions {
 
   private val coroutineScope = scope ?: viewModelScope
   private val retryRequests = MutableStateFlow(0L)
   private var pendingOutcome: ManagementOutcome? = null
+  private var linkedAccount: GoogleAccount? = null
   private val effectChannel = Channel<ProfileEffect>(Channel.BUFFERED)
 
   val effects: Flow<ProfileEffect> = effectChannel.receiveAsFlow()
@@ -120,7 +125,15 @@ internal class ProfileViewModel(
   init {
     coroutineScope.launch {
       accountLinks.link.collect { link ->
+        linkedAccount = ((link as? DataOutcome.Success)?.data as? AccountLink.Google)?.account
         uiState.update { it.copy(account = link.toProfileAccount(accountLinks.googleAvailable)) }
+      }
+    }
+    backupSource?.let { source ->
+      coroutineScope.launch {
+        source.status.collect { status ->
+          uiState.update { it.copy(backup = it.backup.copy(status = status)) }
+        }
       }
     }
     coroutineScope.launch {
@@ -267,6 +280,49 @@ internal class ProfileViewModel(
         }
       }
     }
+  }
+
+  override fun onBackUpNow() {
+    val source = backupSource ?: return
+    if (uiState.value.backup.isBusy) return
+    updateBackup { it.copy(isRequesting = true) }
+    coroutineScope.launch {
+      try {
+        source.backUpNow()
+      } finally {
+        updateBackup { it.copy(isRequesting = false) }
+      }
+    }
+  }
+
+  override fun onReconnect() {
+    val source = backupSource
+    val account = linkedAccount
+    if (source == null || account == null || uiState.value.backup.isBusy) return
+    updateBackup { it.copy(isReconnecting = true, reconnectError = null) }
+    coroutineScope.launch {
+      try {
+        when (val result = accountLinks.connectDrive(account)) {
+          is GoogleAccessResult.Success -> source.backUpNow()
+          is GoogleAccessResult.Failure ->
+              updateBackup {
+                it.copy(
+                    reconnectError = result.error.takeIf { e -> e != GoogleAccessError.Cancelled }
+                )
+              }
+        }
+      } finally {
+        updateBackup { it.copy(isReconnecting = false) }
+      }
+    }
+  }
+
+  override fun onFreeUpSpace() {
+    effectChannel.trySend(ProfileEffect.OpenUri(GOOGLE_STORAGE_URL))
+  }
+
+  private fun updateBackup(change: (ProfileBackup) -> ProfileBackup) {
+    uiState.update { it.copy(backup = change(it.backup)) }
   }
 
   private fun updateProblemReport(change: (ProblemReportForm) -> ProblemReportForm) {

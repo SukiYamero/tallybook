@@ -3,6 +3,7 @@ package com.kurobello.tallybook.di
 import app.cash.sqldelight.db.SqlDriver
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
+import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.dataset.Dataset
@@ -22,6 +23,8 @@ import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoReposi
 import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoViewModel
 import com.kurobello.tallybook.feature.movimientos.viewmodel.ManageMovimientoRepositories
 import com.kurobello.tallybook.feature.movimientos.viewmodel.ManageMovimientoViewModel
+import com.kurobello.tallybook.feature.profile.viewmodel.CoordinatorBackupSource
+import com.kurobello.tallybook.feature.profile.viewmodel.ProfileBackupSource
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileExportDependencies
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileProblemReportDependencies
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileViewModel
@@ -39,6 +42,7 @@ import com.kurobello.tallybook.feature.transfers.viewmodel.RecentTransferenciasV
 import kotlinx.coroutines.CoroutineDispatcher
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
+import org.koin.core.scope.Scope
 import org.koin.dsl.module
 import org.koin.dsl.onClose
 
@@ -153,6 +157,7 @@ val datasetScopeModule = module {
           appInfo = get(),
           accountLinks = get(),
           computationDispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)),
+          backupSource = backupSourceOrNull(),
       )
     }
     viewModel {
@@ -213,3 +218,9 @@ val datasetScopeModule = module {
     }
   }
 }
+
+// The coordinator is declared in every dataset scope, so a guest scope would build an idle one.
+private fun Scope.backupSourceOrNull(): ProfileBackupSource? =
+    if (get<Dataset>() is Dataset.Google)
+        getOrNull<SyncCoordinator>()?.let(::CoordinatorBackupSource)
+    else null

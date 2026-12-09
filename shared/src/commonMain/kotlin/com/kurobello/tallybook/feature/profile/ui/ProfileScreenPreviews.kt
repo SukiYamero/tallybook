@@ -16,6 +16,9 @@ import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSetting
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSettings
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSheetKind
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileUiState
+import kotlin.time.Instant
+
+internal val PREVIEW_NOW = Instant.parse("2027-01-15T08:00:00Z")
 
 private val previewPreferences =
     ProfilePreferences.Ready(
@@ -77,12 +80,19 @@ internal fun LanguageOptionsPreview() {
 @Composable
 private fun ProfilePreview(uiState: ProfileUiState, dark: Boolean) {
   TallybookTheme(darkTheme = dark) {
-    ProfileScreen(uiState, PreviewProfileActions, {}, TallybookTheme.spacing.space0)
+    ProfileScreen(
+        uiState,
+        PreviewProfileActions,
+        {},
+        TallybookTheme.spacing.space0,
+        AccountEntries(),
+        PREVIEW_NOW,
+    )
   }
 }
 
 @Suppress("TooManyFunctions")
-private object PreviewProfileActions : ProfileActions {
+internal object PreviewProfileActions : ProfileActions {
   override fun onOpenSheet(kind: ProfileSheetKind) = false
 
   override fun onDismissSheet() = Unit
@@ -110,4 +120,10 @@ private object PreviewProfileActions : ProfileActions {
   override fun onRetry() = Unit
 
   override fun onSignOut() = Unit
+
+  override fun onBackUpNow() = Unit
+
+  override fun onReconnect() = Unit
+
+  override fun onFreeUpSpace() = Unit
 }

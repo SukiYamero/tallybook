@@ -7,6 +7,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -14,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
+import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
 import com.kurobello.tallybook.core.ui.navigation.Destination
 import com.kurobello.tallybook.core.ui.navigation.DestinationModalController
 import com.kurobello.tallybook.core.ui.navigation.PrimaryModalCoordinator
@@ -22,6 +25,8 @@ import com.kurobello.tallybook.feature.profile.viewmodel.ProfileEffect
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSheetKind
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileUiState
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileViewModel
+import kotlin.time.Clock
+import kotlinx.coroutines.flow.Flow
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
@@ -52,16 +57,38 @@ internal fun ProfileRoute(
         }
       }
   val lifecycle = LocalLifecycleOwner.current.lifecycle
-  LaunchedEffect(viewModel, lifecycle, feedback) {
+  val uriHandler = LocalUriHandler.current
+  LaunchedEffect(viewModel, lifecycle, feedback, uriHandler) {
     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-      viewModel.effects.collect { effect ->
-        when (effect) {
-          is ProfileEffect.Feedback -> feedback.enqueue(effect.outcome)
-        }
-      }
+      viewModel.effects.collectProfileEffects(uriHandler, feedback::enqueue)
     }
   }
-  ProfileScreen(uiState, actions, onOpenSecondary, bottomBarClearance, modifier)
+  // Read again when the tab returns or the status changes, so a relative time is never stale
+  // without a ticking clock that would make a live region announce every minute.
+  val now = remember(active, uiState.backup.status) { Clock.System.now() }
+  ProfileScreen(
+      uiState,
+      actions,
+      onOpenSecondary,
+      bottomBarClearance,
+      rememberAccountEntries(),
+      now,
+      modifier,
+  )
+}
+
+internal suspend fun Flow<ProfileEffect>.collectProfileEffects(
+    uriHandler: UriHandler,
+    onFeedback: (ManagementOutcome) -> Unit,
+) = collect { effect ->
+  when (effect) {
+    is ProfileEffect.Feedback -> onFeedback(effect.outcome)
+    // A phone with no app that opens web pages throws; the status line already says what to do.
+    is ProfileEffect.OpenUri ->
+        try {
+          uriHandler.openUri(effect.uri)
+        } catch (_: IllegalArgumentException) {}
+  }
 }
 
 private class ProfileSheetController(

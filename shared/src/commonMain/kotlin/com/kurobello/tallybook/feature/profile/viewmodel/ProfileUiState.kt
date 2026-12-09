@@ -14,6 +14,7 @@ internal data class ProfileUiState(
     val problemReport: ProblemReportForm = ProblemReportForm(),
     val canReportProblem: Boolean = false,
     val account: ProfileAccount = ProfileAccount.Loading,
+    val backup: ProfileBackup = ProfileBackup(),
 ) {
   val canEdit: Boolean
     get() = preferences is ProfilePreferences.Ready && pendingWrite == null
@@ -55,6 +56,8 @@ internal enum class ProfileSheetKind {
 
 internal sealed interface ProfileEffect {
   data class Feedback(val outcome: ManagementOutcome) : ProfileEffect
+
+  data class OpenUri(val uri: String) : ProfileEffect
 }
 
 /**
