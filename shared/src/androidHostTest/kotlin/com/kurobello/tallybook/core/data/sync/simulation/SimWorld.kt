@@ -272,7 +272,7 @@ internal class SimWorld(
   /** Drops every process: the Koin definitions are shared between apps until their app closes. */
   fun close() {
     background.cancel()
-    devices.forEach { if (it.isBooted) it.kill() }
+    devices.forEach(SimDevice::close)
   }
 
   private fun openDevices(): List<SimDevice> = devices.filter { it.isBooted && it.isGoogleOpen }

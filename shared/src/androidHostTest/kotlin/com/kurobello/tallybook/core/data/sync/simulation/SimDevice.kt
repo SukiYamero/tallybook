@@ -141,9 +141,13 @@ private class Process(val app: KoinApplication, val drivers: FileDatabaseDriverF
  * as `KoinInit` does, with only the platform edges replaced (Drive, Google, connectivity,
  * dispatchers, clock, ids, checkpoints, compaction thresholds).
  *
- * The files and [drive] outlive the process: [kill] discards the Koin graph, every store and every
- * driver without a goodbye, and [boot] reopens all of it from the files. The device reaches the
- * drive through its own view, so its calls, lag and faults are its own.
+ * A kill is a snapshot, not a shutdown. The whole data directory is copied at the kill instant,
+ * before anything is closed or flushed, and the next [boot] starts over that copy; whatever the
+ * dying process still writes while it is torn down goes to the abandoned directory. [drive] and the
+ * device's by-hand fakes outlive the process. The device reaches the drive through its own view, so
+ * its calls, lag and faults are its own.
+ *
+ * @param directory where this device keeps one data directory per incarnation.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class SimDevice(
@@ -174,6 +178,13 @@ internal class SimDevice(
   val ids = SimIds(identity.idPrefix)
   private val checkpointCounts = mutableMapOf<SyncCheckpoint, Int>()
   private var process: Process? = null
+  private var incarnation = 0
+
+  /** The data directory the running (or next) process uses. */
+  private var files: File = File(directory, "data-0")
+
+  /** The copy taken at the kill instant, waiting for the next boot. */
+  private var snapshot: File? = null
 
   var killPlan: KillPlan? = null
     private set
@@ -261,6 +272,8 @@ internal class SimDevice(
         killed = true
         kills += point
         log.add("KILL at $plan")
+        snapshot = snapshotFiles()
+        process?.drivers?.die()
         (koin.get<ActiveDatasetController>().active.value as? ActiveDataset.Open)
             ?.session
             ?.jobs
@@ -275,10 +288,11 @@ internal class SimDevice(
     check(process == null) { "Already booted" }
     boots++
     killed = false
-    val drivers = FileDatabaseDriverFactory(directory)
+    files.mkdirs()
+    val drivers = FileDatabaseDriverFactory(files)
     val app = koinApplication {
       allowOverride(true)
-      modules(appModulesFor(false).map { it.isolatedCopy() } + simModule(drivers))
+      modules(appModulesFor(false).map { it.isolatedCopy() } + simModule(drivers, files))
     }
     process = Process(app, drivers)
     view.deleteProbe = ::deleteEvidence
@@ -290,12 +304,34 @@ internal class SimDevice(
     log.add("boot #$boots opened ${session.dataset.javaClass.simpleName}")
   }
 
-  /** The process dies where it stands; the files and Drive are what is left. */
+  /**
+   * The process dies where it stands: what is on disk at this instant is what the next boot finds.
+   * The old process is then torn down over the abandoned directory.
+   */
   fun kill() {
+    if (process == null) return
+    val survivors = snapshot ?: snapshotFiles()
+    process?.drivers?.die()
+    gates.filter { it.isHeld }.forEach(Gate::abandon)
+    process?.close()
+    process = null
+    snapshot = null
+    files = survivors
+  }
+
+  /** Ends the test: tears the process down without taking a snapshot nobody will boot from. */
+  fun close() {
     gates.filter { it.isHeld }.forEach(Gate::abandon)
     process?.close()
     process = null
   }
+
+  /**
+   * A copy of the data directory as the disk holds it now: every database with its sidecars, every
+   * DataStore file and any directory, journal and temp file included, as a SIGKILL leaves them.
+   */
+  private fun snapshotFiles(): File =
+      File(directory, "data-${++incarnation}").also { files.copyRecursively(it) }
 
   /** The app starts again over the same files and comes to the foreground. */
   suspend fun restart() {
@@ -441,11 +477,11 @@ internal class SimDevice(
 
   fun stateStore(): SyncStateStore = inSession()
 
-  private fun simModule(drivers: FileDatabaseDriverFactory) = module {
+  private fun simModule(drivers: FileDatabaseDriverFactory, files: File) = module {
     single<DatabaseDriverFactory> { drivers }
     single<PreferencesPathProvider> {
       object : PreferencesPathProvider {
-        override fun path(file: PreferencesFile) = "$directory/${file.fileName}"
+        override fun path(file: PreferencesFile) = "$files/${file.fileName}"
       }
     }
     single<DeviceLocaleProvider> {

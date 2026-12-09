@@ -34,6 +34,7 @@ import kotlin.test.fail
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -75,7 +76,13 @@ internal class ScenarioRunner(
     onboard()
     for ((index, step) in scenario.steps.withIndex()) {
       log.add("step #$index $step")
-      execute(step)
+      try {
+        execute(step)
+      } catch (error: CancellationException) {
+        // A call the killed process never answered: it did not happen as far as the person knows.
+        if (!device.killed) throw error
+        log.add("  step #$index was in flight when the process died")
+      }
       device.restartIfKilled()
       afterStep()
     }
@@ -406,7 +413,7 @@ internal class ScenarioRunner(
   }
 
   /** Drops the process: the Koin definitions are shared between apps until their app closes. */
-  fun close() = device.kill()
+  fun close() = device.close()
 
   val kills: List<SyncCheckpoint>
     get() = device.kills
