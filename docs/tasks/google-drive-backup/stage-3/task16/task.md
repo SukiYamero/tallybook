@@ -97,3 +97,52 @@ remote's audit log (each delete's id is in the manifest of a base created and ve
 
 Full host suite, detekt, ktfmtCheck, the simulation (`-Ptallybook.simSeeds=20`),
 `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. No device-visible change on one device.
+
+## As built
+
+- **Item 0.** `CompactionFold.envelope` decodes with `SyncExpectation(subject, file.datasetId, sha256)`, so an
+  absorbed former-dataset file is checked against its own dataset's header. Test: an absorbed base of a
+  lower dataset (applied here, rows in the database) folds, is in the manifest and the cleanup, and is
+  deleted after the new base is verified; it failed as `WrongDataset` / `CouldNotVerify` before.
+- **Item 1.** `SyncCompactor.compact` reads the applied set right after the preconditions and refuses a plan
+  whose manifest names an unapplied file with `COMPACTION_ABORTED` (`UNKNOWN`), before any list or download
+  (the retry plan after a re-list is checked too); `stagedPlan` stays as the second guard. It also refuses
+  a manifest that names a file the compactor's fresh listing does not show (`DOWNLOAD_MISSING`), which the
+  fold alone never noticed for files that are in the manifest but not downloaded (covered changes,
+  protection bases).
+- **Carry-over from task6 (unapplied protection base omitted from its superseder's manifest).** Chosen
+  option: such a base is *applied*, not marked applied and not left to a refused plan. `ListingFiles`
+  counts a `supersedes` entry as protection only when the superseding current base's recorded manifest
+  names it (a base not applied yet has no manifest, so its claim stands until it is applied and the
+  analysis is read again, which the apply loop does on the same listing). A base the manifest omits is
+  neither current nor protection: it enters `toApply` like any base nobody covers, and once applied the
+  plan names it and its content is in the local rows the fold must equal. Marking it applied on the
+  strength of `supersedes` alone would let a new manifest claim content this database never held; a plain
+  refusal would postpone every compaction forever. This narrows M1's "never a protection base" to "never
+  a protection base its superseder's manifest names". An honest compactor always names every base it
+  supersedes, so this only changes behavior for a malformed base; if that base's content is not in its
+  superseder, the fold differs from the local rows and the device pauses with `CouldNotVerify`, deleting
+  nothing.
+- **Items 2–7** are pinned in `SyncMultiWriterCompactionTest` (production `SyncCycle` over `AuditedRemote`,
+  real file-backed database, `ForeignWriter`); every test checks the delete audit. A file listed after the
+  plan, a change created at the fresh listing, before the fold, after create, after acknowledge and after
+  the first cleanup delete survives and is deleted only by a later compaction whose verified manifest names
+  it; a foreign base compacting between our acknowledgement and cleanup, with the other device's deletes
+  already done (our delete answers 404) or not yet; the verified base removed or re-listed with another
+  manifest digest abandons the set; two current bases fold, with `supersedes` listing both and the shared
+  protection base in the next cleanup; ten current bases fold into one that supersedes eight, deletes none
+  and a second round finishes; a file another device's cleanup removed folds through the foreign base that
+  holds it, and with that base not listed yet the cycle pauses with zero deletes; rows that lost to and
+  won against a foreign row; a foreign protection base that was never downloaded is in the manifest and the
+  cleanup. The same-cycle repair case already had `SyncCycleApplyTest` ("a repair is published by the same
+  cycle and the compaction after it holds it").
+- **README correction recorded (not edited):** "disjoint cleanup sets" should read "each delete is covered
+  by the deleting device's own verified base" (tasks.md decision 2). Two compactors' sets overlap and the
+  second delete answers 404.
+- **Starvation (item 7).** A foreign file listed while the cycle runs makes the plan `null`; the next cycle
+  applies it and compacts. A device that uploads on every cycle can therefore postpone another device's
+  compaction; accepted, the uncovered-change count grows meanwhile and the foreground keeps applying.
+- When the verified base was removed by another device's cleanup, the abandoned set ends the cycle with the
+  existing `Failed("cleanup_unverified")` status and one `COMPACTION_ABORTED` event, as in stage 2; the set
+  is cleared, so the next cycle is normal.
+- Test infrastructure: `AuditedRemote.onList` (runs when a listing starts) and `CycleHarness.compactor`.

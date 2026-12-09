@@ -43,6 +43,15 @@ internal sealed interface Attempt {
  * Downloads the files of a [CompactionPlan] and folds them, from Drive's bytes only, into the
  * sorted content of the new base, which must hash like the local rows. A file that is gone ends the
  * compaction quietly (another device compacted); a file that cannot be read pauses it.
+ *
+ * With several writers, a *dataset file* is a listed file of this dataset whatever installation
+ * wrote it, a *foreign file* is a dataset file written by another installation, and an *absorbed
+ * file* belongs to a former dataset this database applied. The *manifest* of the new base names
+ * every listed dataset file that is not quarantined or declined, foreign ones included, plus the
+ * absorbed files. The *fold* is the merge of the downloaded bases and uncovered changes (and the
+ * absorbed files), each decoded against the dataset its own listing entry names. It equals the
+ * local rows because every listed dataset file is applied or covered by a downloaded base and the
+ * outbox is empty, so a foreign row that beat a local one, or lost to it, is in both.
  */
 internal class CompactionFold(
     private val drive: OwnerDrive,
@@ -89,7 +98,7 @@ internal class CompactionFold(
     val call = drive.call { download(it, file.fileId, SyncCodec.DEFAULT_MAX_BYTES) }
     if (call.isMissing()) return context.abortCompaction(DOWNLOAD_MISSING)
     return context.settle(call).andThen { bytes ->
-      val expected = SyncExpectation(drive.owner.subject, drive.owner.id, file.sha256)
+      val expected = SyncExpectation(drive.owner.subject, file.datasetId, file.sha256)
       when (val decoded = codec.decode(bytes, expected)) {
         is SyncDecodeResult.Failed -> unreadable(file, decoded.error)
         is SyncDecodeResult.Decoded ->

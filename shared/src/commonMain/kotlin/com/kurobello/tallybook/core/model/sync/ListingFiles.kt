@@ -35,8 +35,19 @@ private fun ListingInput.baseStructure(): BaseStructure {
   val bases = liveOwnFiles().filter { it.kind == SyncFileKind.Base }
   val superseded = bases.flatMapTo(HashSet()) { it.supersedes }
   val current = bases.filter { it.fileId !in superseded }
-  return BaseStructure(current, current.flatMapTo(HashSet()) { it.supersedes })
+  return BaseStructure(current, current.flatMapTo(HashSet()) { backedSupersedes(it) })
 }
+
+/**
+ * The bases a current base supersedes that it provably contains. Once the base is applied its
+ * recorded manifest says which: a base it lists in `supersedes` but not in its manifest is neither
+ * current nor protection, so it is applied like any base nobody covers, and a compaction never
+ * names a file this database has not applied. Before the base is applied the manifest is unknown
+ * and the claim stands: the base is applied first and the analysis is read again.
+ */
+private fun ListingInput.backedSupersedes(base: SyncFile.Recognized): List<String> =
+    knownManifests[base.fileId]?.let { manifest -> base.supersedes.filter { it in manifest } }
+        ?: base.supersedes
 
 /** The staged file is acknowledged by the reconcile step, not applied, so it never waits here. */
 private fun ListingInput.toApply(structure: BaseStructure): List<SyncFile.Recognized> {

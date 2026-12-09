@@ -20,6 +20,10 @@ internal val RELIST_DELAY = 2.seconds
 /** What the compaction found before it started. */
 private class Preconditions(val blocked: Boolean, val cleanup: Int, val outbox: Int)
 
+/** The manifest never names a file the fresh listing does not show. */
+private fun CompactionPlan.isListedIn(listing: Listing): Boolean =
+    listing.files.mapTo(HashSet()) { it.fileId }.containsAll(manifest)
+
 /**
  * Replaces the files of a dataset with one verified base and then deletes what that base provably
  * contains. A compaction folds Drive's own bytes, requires the result to equal the local content
@@ -49,13 +53,31 @@ internal class SyncCompactor(
    */
   override suspend fun compact(grant: DriveAccessGrant, plan: CompactionPlan): SyncStatus =
       preconditions()
+          .andThen { requireApplied(plan) }
           .andThen { list() }
           .andThen { listing ->
-            context.telemetry.breadcrumb(SyncBreadcrumb.CompactionStart(plan.manifest.size))
-            resolve(plan, fold.attempt(plan, listing)) { retry() }
+            if (plan.isListedIn(listing)) {
+              context.telemetry.breadcrumb(SyncBreadcrumb.CompactionStart(plan.manifest.size))
+              resolve(plan, fold.attempt(plan, listing)) { retry() }
+            } else {
+              context.abortCompaction(SyncReasonCode.DOWNLOAD_MISSING)
+            }
           }
           .andThen { cleanup.cleanUp() }
           .asStatus()
+
+  /**
+   * No file is downloaded for a manifest that names a file this database has not applied: such a
+   * base would claim content it does not hold. The refusal costs no Drive request.
+   */
+  private suspend fun requireApplied(plan: CompactionPlan): Step<Unit> {
+    val applied = context.stateStore.readTransaction { appliedFiles().keys }
+    return if (applied.containsAll(plan.manifest)) {
+      Proceed
+    } else {
+      context.abortCompaction(SyncReasonCode.UNKNOWN)
+    }
+  }
 
   private suspend fun preconditions(): Step<Unit> {
     context.step = SyncStep.COMPACT
@@ -83,7 +105,9 @@ internal class SyncCompactor(
       if (plan == null) {
         Step.Stop(upToDate())
       } else {
-        resolve(plan, fold.attempt(plan, listing)) { mismatch(plan) }
+        requireApplied(plan).andThen {
+          resolve(plan, fold.attempt(plan, listing)) { mismatch(plan) }
+        }
       }
     }
   }
