@@ -1,0 +1,185 @@
+-- Sync bookkeeping and the outbox triggers; existing rows are not enqueued, because an association
+-- captures a full base.
+CREATE TABLE sync_state (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    owner_subject TEXT NOT NULL,
+    association TEXT NOT NULL CHECK (association IN ('building', 'ready')),
+    association_counts TEXT,
+    verified_base_file_id TEXT,
+    last_known_bases TEXT NOT NULL DEFAULT '[]',
+    missing_streak INTEGER NOT NULL DEFAULT 0 CHECK (missing_streak >= 0),
+    staged_file_id TEXT,
+    staged_kind TEXT CHECK (staged_kind IN ('base', 'change')),
+    staged_sha256 TEXT,
+    staged_md5 TEXT,
+    staged_size INTEGER,
+    pause TEXT NOT NULL DEFAULT 'none' CHECK (
+        pause IN (
+            'none', 'update_required', 'choice_required', 'backups_missing', 'too_large',
+            'could_not_verify', 'check_date', 'drive_full'
+        )
+    ),
+    pause_detail TEXT,
+    last_publish_at TEXT,
+    compaction_phase TEXT NOT NULL DEFAULT 'none' CHECK (compaction_phase IN ('none', 'uploading', 'cleaning')),
+    base_size_alert INTEGER NOT NULL DEFAULT 0 CHECK (base_size_alert IN (0, 2, 4)),
+    failure_reason TEXT,
+    failure_streak INTEGER NOT NULL DEFAULT 0 CHECK (failure_streak >= 0)
+);
+
+CREATE TABLE sync_outbox (
+    table_name TEXT NOT NULL,
+    row_id TEXT NOT NULL,
+    PRIMARY KEY (table_name, row_id)
+);
+
+CREATE TABLE sync_staged (
+    table_name TEXT NOT NULL,
+    row_id TEXT NOT NULL,
+    stamp TEXT NOT NULL,
+    PRIMARY KEY (table_name, row_id)
+);
+
+CREATE TABLE sync_staged_plan (
+    role TEXT NOT NULL CHECK (role IN ('manifest', 'supersedes', 'cleanup')),
+    file_id TEXT NOT NULL,
+    kind TEXT CHECK (kind IN ('base', 'change')),
+    PRIMARY KEY (role, file_id)
+);
+
+CREATE TABLE sync_applied_file (
+    file_id TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('base', 'change'))
+);
+
+CREATE TABLE sync_base_manifest (
+    base_id TEXT NOT NULL,
+    file_id TEXT NOT NULL,
+    PRIMARY KEY (base_id, file_id)
+);
+
+CREATE TABLE sync_cleanup (
+    file_id TEXT NOT NULL PRIMARY KEY
+);
+
+CREATE TABLE sync_quarantine (
+    file_id TEXT NOT NULL PRIMARY KEY,
+    reason TEXT NOT NULL
+);
+
+CREATE TRIGGER sync_outbox_movimiento_insert
+AFTER INSERT ON movimiento
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('movimiento', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_movimiento_update
+AFTER UPDATE ON movimiento
+WHEN new.updated_at IS NOT old.updated_at
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('movimiento', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_categoria_insert
+AFTER INSERT ON categoria
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('categoria', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_categoria_update
+AFTER UPDATE ON categoria
+WHEN new.updated_at IS NOT old.updated_at
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('categoria', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_etiqueta_insert
+AFTER INSERT ON etiqueta
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('etiqueta', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_etiqueta_update
+AFTER UPDATE ON etiqueta
+WHEN new.updated_at IS NOT old.updated_at
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('etiqueta', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_cuenta_insert
+AFTER INSERT ON cuenta
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('cuenta', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_cuenta_update
+AFTER UPDATE ON cuenta
+WHEN new.updated_at IS NOT old.updated_at
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('cuenta', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_transferencia_insert
+AFTER INSERT ON transferencia
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('transferencia', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_transferencia_update
+AFTER UPDATE ON transferencia
+WHEN new.updated_at IS NOT old.updated_at
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('transferencia', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_recurrencia_insert
+AFTER INSERT ON recurrencia
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('recurrencia', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_recurrencia_update
+AFTER UPDATE ON recurrencia
+WHEN new.updated_at IS NOT old.updated_at
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('recurrencia', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_correccion_frase_insert
+AFTER INSERT ON correccion_frase
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('correccion_frase', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_correccion_frase_update
+AFTER UPDATE ON correccion_frase
+WHEN new.updated_at IS NOT old.updated_at
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('correccion_frase', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_presupuesto_insert
+AFTER INSERT ON presupuesto
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('presupuesto', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_presupuesto_update
+AFTER UPDATE ON presupuesto
+WHEN new.updated_at IS NOT old.updated_at
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('presupuesto', new.id);
+END;
+
+CREATE TRIGGER sync_outbox_dataset_preference_insert
+AFTER INSERT ON dataset_preference
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('dataset_preference', CAST(new.id AS TEXT));
+END;
+
+CREATE TRIGGER sync_outbox_dataset_preference_update
+AFTER UPDATE ON dataset_preference
+WHEN new.updated_at IS NOT old.updated_at
+BEGIN
+    INSERT OR IGNORE INTO sync_outbox(table_name, row_id) VALUES ('dataset_preference', CAST(new.id AS TEXT));
+END;
