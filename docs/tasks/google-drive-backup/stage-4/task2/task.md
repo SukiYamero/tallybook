@@ -123,6 +123,12 @@ for one account.
   and the D3 gateway act on the open session's subject; `FakeRetainedDatasetRepository` and every test.
   Where a caller needs "the" record today and the answer is ambiguous, this task keeps the single-account
   meaning: the record of the linked subject, or of the only record.
+- **Convergence's single exception to "ready is never deleted"** (stage-3 `DatasetConvergence.discardEarlierAttempt`,
+  which deletes a stale unrecorded `ready` winner file W inside a validated Converge run): with several records
+  it must also require that **no record of any subject names W** (as `dataset` or `convergedFrom`) before
+  deleting it — today the single record makes that implicit. If any record names W, fail with
+  `EarlierAttemptKept` and touch nothing. Test: two subjects, B's record names W, A's convergence finds a stale
+  `ready` W → kept, A's run fails `EarlierAttemptKept`, B's dataset intact (fails before the change).
 - `lastActive` is written by `retain` (a newly retained dataset becomes active) and read by nothing yet (task6).
 
 ## Tests (androidHostTest, real DataStore on a temp file, like `RetainedDatasetRepositoryTest`)
