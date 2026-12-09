@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.sync
 
 import com.kurobello.tallybook.core.data.auth.DriveCall
 import com.kurobello.tallybook.core.data.auth.VerifiedDriveTokens
+import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereSink
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
@@ -151,8 +152,11 @@ internal class OwnerDrive(
  * [step] is the last step the running cycle reached; a cycle runs alone, so one field is enough.
  *
  * [sessionIsCurrent] says whether the dataset session that started the cycle is still the open one;
- * it is checked right before a file is created.
+ * it is checked right before a file is created. [erasedElsewhere] hears when an erase marker names
+ * the open dataset.
  */
+// Everything one cycle shares is passed in once, so each piece reads the same collaborators.
+@Suppress("LongParameterList")
 internal class CycleContext(
     val stateStore: SyncStateStore,
     val telemetry: SyncTelemetry = SyncTelemetry.None,
@@ -160,7 +164,10 @@ internal class CycleContext(
     val clock: Clock = Clock.System,
     val sessionIsCurrent: () -> Boolean = { true },
     compaction: CompactionHook = CompactionHook.None,
+    private val erasedElsewhere: ErasedElsewhereSink = ErasedElsewhereSink.None,
 ) {
+  private val sweeper = StraySweeper(telemetry)
+
   /** Set once when the cycle is assembled: the compactor is built over this context. */
   var compaction: CompactionHook = compaction
 
@@ -178,6 +185,43 @@ internal class CycleContext(
     }
     return error.toStatus()
   }
+
+  /** Called at the start of every cycle: the stray sweep's delete budget is per cycle. */
+  fun startCycle() = sweeper.startCycle()
+
+  /**
+   * The one way a cycle reads the listing. A marker naming [drive]'s own dataset ends the cycle
+   * before anything is decided from it: the clock check, the analysis (which could converge this
+   * erased data into another dataset), apply, publish and compaction never see it. Either way the
+   * strays of every marked dataset are swept. The erase itself is not done here: closing the
+   * session joins the cycle, so the sink only records the request.
+   */
+  suspend fun listing(drive: OwnerDrive): Step<Listing> =
+      settle(drive.listing()).andThen { listing ->
+        val erasure = listing.erasure
+        sweeper.sweep(drive, erasure)
+        if (erasure.names(drive.owner.id)) {
+          telemetry.breadcrumb(SyncBreadcrumb.ErasedElsewhere)
+          erasedElsewhere.requested(
+              drive.owner,
+              erasure.erasedIds,
+              erasure.deviceFor(drive.owner.id),
+          )
+          Step.Stop(SyncStatus.ErasedElsewhere)
+        } else {
+          Step.Ok(listing)
+        }
+      }
+
+  /**
+   * [listing] for a step that can do without it: any failure is `null` and the step is skipped, but
+   * an erase marker still ends the cycle.
+   */
+  suspend fun listingOrNull(drive: OwnerDrive): Step<Listing?> =
+      when (val listed = listing(drive)) {
+        is Step.Ok -> listed
+        is Step.Stop -> if (listed.status == SyncStatus.ErasedElsewhere) listed else Step.Ok(null)
+      }
 
   suspend fun <T> settle(call: DriveCall<T>): Step<T> =
       when (call) {

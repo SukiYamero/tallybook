@@ -59,17 +59,19 @@ internal class CycleMaintenance(
       analysis: Analysis,
       uploaded: Long?,
   ): Step<Unit> =
-      plan(analysis, uploaded)?.let { plan ->
-        context.step = SyncStep.COMPACT
-        context.compaction.compact(grant, plan).asStep()
-      } ?: Proceed
+      plan(analysis, uploaded).andThen { plan ->
+        plan?.let {
+          context.step = SyncStep.COMPACT
+          context.compaction.compact(grant, it).asStep()
+        } ?: Proceed
+      }
 
   /**
    * A listing taken before the upload decides whether compaction can be due: the upload adds one
    * uncovered change of [uploaded] bytes. Only then is the listing read again, so a normal cycle
    * stays at list, generateIds and create.
    */
-  private suspend fun plan(analysis: Analysis, uploaded: Long?): CompactionPlan? {
+  private suspend fun plan(analysis: Analysis, uploaded: Long?): Step<CompactionPlan?> {
     val ready = analysis.decision as? ListingDecision.Ready
     val grown =
         ready
@@ -81,9 +83,11 @@ internal class CycleMaintenance(
             } ?: ready
     val due = grown?.let { compactionDue(it, baseBytes(it, analysis.listing), tuning.thresholds) }
     return if (due == true && stateStore.read()?.pause == null) {
-      (if (uploaded == null) analysis.listing else relist())?.let { inspector.compactionPlan(it) }
+      (if (uploaded == null) Step.Ok(analysis.listing) else relist()).map { listing ->
+        listing?.let { inspector.compactionPlan(it) }
+      }
     } else {
-      null
+      Step.Ok(null)
     }
   }
 
@@ -103,12 +107,8 @@ internal class CycleMaintenance(
           sha256Checksum = null,
       )
 
-  /** A failed re-list only skips compaction: the upload already succeeded. */
-  private suspend fun relist(): Listing? =
-      when (val step = context.settle(drive.listing())) {
-        is Step.Ok -> step.value
-        is Step.Stop -> null
-      }
+  /** A failed re-list only skips compaction (the upload already succeeded); a marker ends it. */
+  private suspend fun relist(): Step<Listing?> = context.listingOrNull(drive)
 
   private fun baseBytes(ready: ListingDecision.Ready, listing: Listing): Long {
     val current = ready.currentBases.toSet()

@@ -1,8 +1,10 @@
 package com.kurobello.tallybook.core.data.sync
 
 import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereEvidence
 import com.kurobello.tallybook.core.data.dataset.ErasureGate
 import com.kurobello.tallybook.core.data.dataset.GuestEraseCheck
+import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.sync.CompactionPlan
@@ -10,6 +12,7 @@ import com.kurobello.tallybook.core.model.sync.QuarantineReason
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCountKey
 import com.kurobello.tallybook.core.model.sync.SyncEventKey
+import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.model.sync.SyncPause
 import com.kurobello.tallybook.core.model.sync.SyncReasonCode
@@ -22,6 +25,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -93,8 +97,9 @@ private class Rig(val h: CycleHarness, private val test: TestScope) {
   val kinds: List<SyncFileKind>
     get() = h.audited.createdKinds()
 
+  /** Cycle listings: the one that follows each upload is not the start of a cycle. */
   val lists: Int
-    get() = h.audited.count("list")
+    get() = h.audited.count("list") - h.audited.count("create")
 
   /**
    * The first token check crosses to the HTTP engine's real threads, which virtual time cannot wait
@@ -486,16 +491,96 @@ class SyncCoordinatorTest {
       foregroundReEvaluates(SyncPause.ChoiceRequired)
 
   @Test
-  fun `foreground leaves a could not verify pause alone`() =
-      foregroundLeavesPaused(SyncPause.CouldNotVerify)
+  fun `foreground only looks for a marker under a could not verify pause`() =
+      foregroundLooksForMarkersOnly(SyncPause.CouldNotVerify)
 
   @Test
-  fun `foreground leaves a too large pause alone`() = foregroundLeavesPaused(SyncPause.TooLarge)
+  fun `foreground only looks for a marker under a too large pause`() =
+      foregroundLooksForMarkersOnly(SyncPause.TooLarge)
 
   @Test
   fun `Back up now clears a could not verify pause`() = backUpNowClears(SyncPause.CouldNotVerify)
 
   @Test fun `Back up now clears a too large pause`() = backUpNowClears(SyncPause.TooLarge)
+
+  @Test
+  fun `markers only keeps the pause, the sync tables and the guest check as they were`() {
+    listOf(SyncPause.TooLarge, SyncPause.CouldNotVerify).forEach { pause ->
+      coordinatorTest {
+        edit()
+        open()
+        assertIs<SyncStatus.UpToDate>(h.run())
+        h.stateStore.pause(pause)
+        h.stateStore.quarantine("q-1", QuarantineReason.DigestMismatch)
+        val ahead = ChangeStamp.of((CYCLE_NOW + 1.hours).toEpochMilliseconds(), 0, OWN_NODE).value
+        h.fixture.write(movimientoAggregate("mov-ahead", ahead))
+        val before = syncTables()
+        h.audited.log.clear()
+        passes(6.minutes)
+
+        foreground()
+
+        assertEquals(listOf("list"), h.audited.log, "$pause")
+        assertEquals(pause.toStatus(), coordinator.status.value)
+        assertEquals(before, syncTables(), "no state row changes")
+        assertEquals(ahead, h.fixture.stamps().getValue("movimiento:mov-ahead"), "no repair")
+        assertEquals(0, guestErase.calls)
+        assertEquals(1, kinds.size, "nothing is uploaded")
+        assertEquals(emptyList(), h.erasures)
+
+        foreground()
+        passes(4.minutes)
+        foreground()
+        assertEquals(listOf("list"), h.audited.log, "throttled to once per five minutes")
+
+        passes(2.minutes)
+        foreground()
+        assertEquals(listOf("list", "list"), h.audited.log)
+        assertEquals(before, syncTables())
+      }
+    }
+  }
+
+  @Test
+  fun `markers only that finds a marker stops and leaves the pause persisted`() = coordinatorTest {
+    edit()
+    open()
+    assertIs<SyncStatus.UpToDate>(h.run())
+    h.stateStore.pause(SyncPause.TooLarge)
+    h.audited.markers["marker-1"] =
+        SyncFile.EraseMarker("marker-1", setOf(h.owner.id), CYCLE_NOW, "Tablet")
+    h.audited.log.clear()
+
+    foreground()
+
+    assertEquals(SyncStatus.ErasedElsewhere, coordinator.status.value)
+    assertEquals(
+        listOf(ErasedElsewhereEvidence(h.owner, setOf(h.owner.id), "Tablet")),
+        h.erasures,
+    )
+    assertEquals(SyncPause.TooLarge, h.stateStore.read()?.pause)
+    assertEquals(0, guestErase.calls)
+    assertEquals(1, h.audited.count("list"))
+  }
+
+  @Test
+  fun `a held pause that foreground did not clear is cleared by Back up now`() = coordinatorTest {
+    edit()
+    open()
+    assertIs<SyncStatus.UpToDate>(h.run())
+    h.stateStore.pause(SyncPause.TooLarge)
+    passes(6.minutes)
+    foreground()
+
+    assertIs<SyncStatus.UpToDate>(coordinator.backUpNow())
+
+    assertNull(h.stateStore.read()?.pause)
+  }
+
+  private suspend fun Rig.syncTables() =
+      h.stateStore.readTransaction {
+        listOf(current(), quarantined(), appliedFiles(), outboxSize(), cleanupIds())
+      }
 
   private fun foregroundReEvaluates(pause: SyncPause) = coordinatorTest {
     baseline()
@@ -507,7 +592,7 @@ class SyncCoordinatorTest {
     assertEquals(1, lists)
   }
 
-  private fun foregroundLeavesPaused(pause: SyncPause) = coordinatorTest {
+  private fun foregroundLooksForMarkersOnly(pause: SyncPause) = coordinatorTest {
     baseline()
     h.stateStore.pause(pause)
     passes(6.minutes)
@@ -515,8 +600,9 @@ class SyncCoordinatorTest {
     foreground()
     foreground()
 
-    assertEquals(emptyList(), h.audited.log)
+    assertEquals(listOf("list"), h.audited.log)
     assertEquals(pause, h.stateStore.read()?.pause)
+    assertEquals(pause.toStatus(), coordinator.status.value)
   }
 
   private fun backUpNowClears(pause: SyncPause) = coordinatorTest {

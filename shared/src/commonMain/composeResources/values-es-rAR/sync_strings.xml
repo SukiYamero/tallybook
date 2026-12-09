@@ -10,4 +10,5 @@
     <string name="sync_erase_working">Borrando tus datos de este teléfono.</string>
     <string name="sync_erase_failed_title">No pudimos borrar tus datos de este teléfono</string>
     <string name="sync_erase_failed_body">Probá de nuevo.</string>
+    <string name="profile_backup_erased_elsewhere">Actualizando tus datos.</string>
 </resources>

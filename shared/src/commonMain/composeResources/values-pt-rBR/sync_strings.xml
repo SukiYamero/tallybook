@@ -10,4 +10,5 @@
     <string name="sync_erase_working">Apagando seus dados deste telefone.</string>
     <string name="sync_erase_failed_title">Não foi possível apagar seus dados deste telefone</string>
     <string name="sync_erase_failed_body">Tente novamente.</string>
+    <string name="profile_backup_erased_elsewhere">Atualizando seus dados.</string>
 </resources>

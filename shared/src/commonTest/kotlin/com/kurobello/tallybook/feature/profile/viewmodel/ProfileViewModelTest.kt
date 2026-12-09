@@ -781,6 +781,7 @@ class ProfileViewModelTest {
                     BackupMessage.DRIVE_FULL,
                     listOf(BackupAction.FREE_UP_SPACE, BackupAction.BACK_UP_NOW),
                 ),
+            SyncStatus.ErasedElsewhere to BackupLine(BackupMessage.ERASED_ELSEWHERE, emptyList()),
         )
 
     expected.forEach { (status, line) ->

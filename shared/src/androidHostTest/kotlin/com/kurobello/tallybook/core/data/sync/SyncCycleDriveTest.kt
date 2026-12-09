@@ -124,6 +124,7 @@ class SyncCycleDriveTest {
                 "GET /drive/v3/files",
                 "GET /drive/v3/files/generateIds",
                 "POST /upload/drive/v3/files",
+                "GET /drive/v3/files",
             ),
             drive.requests,
         )
@@ -140,6 +141,7 @@ class SyncCycleDriveTest {
                 "GET /drive/v3/files",
                 "GET /drive/v3/files/generateIds",
                 "POST /upload/drive/v3/files",
+                "GET /drive/v3/files",
             ),
             drive.requests,
         )

@@ -137,7 +137,7 @@ class SyncCycleApplyTest {
         assertIs<SyncStatus.UpToDate>(status, status.toString())
         assertEquals(listOf("chg-1", "base-2"), h.audited.downloaded)
         assertEquals(listOf(RELIST_DELAY), h.applyDelays)
-        assertEquals(2, h.audited.count("list"))
+        assertEquals(3, h.audited.count("list"))
         assertEquals(
             mapOf("chg-1" to CHANGE, "base-2" to BASE),
             h.stateStore.appliedFiles().filterKeys { it != "gen-1" },
@@ -155,7 +155,7 @@ class SyncCycleApplyTest {
         val status = h.run()
 
         assertIs<SyncStatus.UpToDate>(status, status.toString())
-        assertEquals(3, h.audited.count("list"))
+        assertEquals(4, h.audited.count("list"))
         assertEquals(3, h.audited.count("download"))
         assertEquals(1, h.audited.count("metadata"))
         assertEquals(listOf(RELIST_DELAY, RELIST_DELAY), h.applyDelays)

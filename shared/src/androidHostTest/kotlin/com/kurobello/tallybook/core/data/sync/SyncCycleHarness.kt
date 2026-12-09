@@ -8,6 +8,7 @@ import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
 import com.kurobello.tallybook.core.data.auth.VerifiedDriveTokens
+import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereEvidence
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -117,6 +118,9 @@ internal class AuditedRemote : SyncRemote {
   val listedOnly = mutableListOf<SyncFile>()
   val unlisted = mutableSetOf<String>()
 
+  /** The erase markers on Drive, in creation order; they list and delete like any other file. */
+  val markers = linkedMapOf<String, SyncFile.EraseMarker>()
+
   /** Files that are gone from Drive but that a lagging listing still shows; by ID they are 404. */
   val staleListed = mutableListOf<SyncFile>()
 
@@ -188,6 +192,7 @@ internal class AuditedRemote : SyncRemote {
     val files =
         stored.filterKeys { it !in unlisted }.map { (id, file) -> describe(id, file) } +
             listedOnly.filter { it.fileId !in unlisted } +
+            markers.filterKeys { it !in unlisted }.values +
             staleListed
     return GoogleApiResult.Success(Listing(files, serverTime), serverTime)
   }
@@ -226,14 +231,26 @@ internal class AuditedRemote : SyncRemote {
       grant: DriveAccessGrant,
       id: String,
       data: EraseMarkerData,
-  ): GoogleApiResult<SyncFile.EraseMarker> = unsupportedMarkerCreate()
+  ): GoogleApiResult<SyncFile.EraseMarker> {
+    log += "createMarker"
+    failure("createMarker")?.let {
+      return it
+    }
+    if (id in markers) return GoogleApiResult.Failure(GoogleApiError.Conflict)
+    val marker = SyncFile.EraseMarker(id, data.datasetIds, data.erasedAt, data.device)
+    markers[id] = marker
+    return GoogleApiResult.Success(marker, null)
+  }
 
   override suspend fun metadata(grant: DriveAccessGrant, id: String): GoogleApiResult<SyncFile?> {
     log += "metadata"
     failure("metadata")?.let {
       return it
     }
-    val file = stored[id]?.let { describe(id, it) } ?: listedOnly.firstOrNull { it.fileId == id }
+    val file =
+        stored[id]?.let { describe(id, it) }
+            ?: listedOnly.firstOrNull { it.fileId == id }
+            ?: markers[id]
     return GoogleApiResult.Success(file, null)
   }
 
@@ -259,6 +276,8 @@ internal class AuditedRemote : SyncRemote {
     }
     onDelete(id)
     deleted += id
+    markers.remove(id)
+    listedOnly.removeAll { it.fileId == id }
     val removed = stored.remove(id)
     if (listingLagsOnDelete && removed != null) staleListed += describe(id, removed)
     return GoogleApiResult.Success(Unit, null)
@@ -295,6 +314,9 @@ internal class CycleHarness(
   val client = FakeDriveClient()
   val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
   val telemetry = RecordingSyncTelemetry()
+
+  /** What the cycle asked the erased-elsewhere sink for, in order. */
+  val erasures = mutableListOf<ErasedElsewhereEvidence>()
   val backoffPauses = mutableListOf<Duration>()
   var userInfoSubject = owner.subject
   var userInfoCalls = 0
@@ -370,8 +392,12 @@ internal class CycleHarness(
             clock = wall,
             sessionIsCurrent = { sessionGuard() },
             compaction = compaction,
+            erasedElsewhere = { o, ids, device ->
+              erasures += ErasedElsewhereEvidence(o, ids, device)
+            },
         )
-    val drive = OwnerDrive(owner, tokens, remote, pause = { backoffPauses += it })
+    val drive =
+        OwnerDrive(owner, tokens, remote, pause = { backoffPauses += it }, telemetry = telemetry)
     val verifier = UploadVerifier(remote, stateStore, telemetry, checkpoints, wall)
     val changeClock = HybridChangeClock(wall, OwnNode)
     changeClock.prepare { DataOutcome.Success(fixture.maxStamp()) }

@@ -53,7 +53,10 @@ internal class CompactionCleanup(
       context.settle(drive.call { metadata(it, verified) }).andThen { file ->
         when {
           file.holds(verified, snapshot.manifest) -> deleteAll(snapshot.ids)
-          file == null && isSuperseded(verified) -> dropSuperseded(snapshot)
+          file == null ->
+              isSuperseded(verified).andThen { superseded ->
+                if (superseded) dropSuperseded(snapshot) else abandon(snapshot)
+              }
           else -> abandon(snapshot)
         }
       }
@@ -75,10 +78,13 @@ internal class CompactionCleanup(
    * the manifest this database recorded when it applied that base) was replaced, not lost. A
    * listing that cannot be read, or a base nothing names, is not that.
    */
-  private suspend fun isSuperseded(baseId: String): Boolean {
-    val listing = (context.settle(drive.listing()) as? Step.Ok)?.value
-    val ready = listing?.let { inspector.decide(it) } as? ListingDecision.Ready
-    if (listing == null || ready == null) return false
+  private suspend fun isSuperseded(baseId: String): Step<Boolean> =
+      context.listingOrNull(drive).map { listing ->
+        listing != null && isSupersededIn(listing, baseId)
+      }
+
+  private suspend fun isSupersededIn(listing: Listing, baseId: String): Boolean {
+    val ready = inspector.decide(listing) as? ListingDecision.Ready ?: return false
     val live = ready.datasetFiles.toSet()
     val bases =
         listing.files.filterIsInstance<SyncFile.Recognized>().filter {
