@@ -148,6 +148,7 @@ class DatasetTransitions(
     val chosen = known ?: select()
     val target = chosen.dataset()
     datasets.ensureOpen(target).fold(onSuccess = {}, onFailure = { throw OpenFailure(target, it) })
+    if (chosen is StartupSelection.OpenGoogle) recovery.finishConvergence(chosen.dataset)
     runner.settle(chosen)
   }
 
