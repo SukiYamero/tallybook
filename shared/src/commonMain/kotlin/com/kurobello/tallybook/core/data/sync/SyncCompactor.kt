@@ -43,7 +43,7 @@ internal class SyncCompactor(
     private val context: CycleContext,
     private val pause: suspend (Duration) -> Unit = { delay(it) },
 ) : CompactionHook {
-  private val cleanup = CompactionCleanup(drive, context)
+  private val cleanup = CompactionCleanup(drive, inspector, context)
 
   override suspend fun cleanUp(grant: DriveAccessGrant): SyncStatus = cleanup.cleanUp().asStatus()
 

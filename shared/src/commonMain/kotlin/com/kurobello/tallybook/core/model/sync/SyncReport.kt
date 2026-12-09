@@ -236,6 +236,10 @@ sealed interface SyncBreadcrumb {
         "sync:cleanup:deleted=${deleted.boundedCount()}:pending=${pending.boundedCount()}"
   }
 
+  data object CleanupSuperseded : SyncBreadcrumb {
+    override fun message() = "sync:cleanup.superseded"
+  }
+
   data class Apply(val files: Int) : SyncBreadcrumb {
     override fun message() = "sync:apply:files=${files.boundedCount()}"
   }

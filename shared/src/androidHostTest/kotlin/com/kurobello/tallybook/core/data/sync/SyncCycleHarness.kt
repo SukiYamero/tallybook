@@ -278,6 +278,7 @@ internal class CycleHarness(
     private val codec: SyncCodec = SyncCodec(),
     private val remote: SyncRemote = AuditedRemote(),
     userInfoEngine: MockEngine? = null,
+    val owner: Dataset.Google = CYCLE_OWNER,
 ) {
   val audited: AuditedRemote
     get() = remote as AuditedRemote
@@ -288,7 +289,7 @@ internal class CycleHarness(
   val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
   val telemetry = RecordingSyncTelemetry()
   val backoffPauses = mutableListOf<Duration>()
-  var userInfoSubject = CYCLE_OWNER.subject
+  var userInfoSubject = owner.subject
   var userInfoCalls = 0
     private set
 
@@ -318,17 +319,20 @@ internal class CycleHarness(
     get() = fixture.stateStore
 
   init {
-    (remote as? AuditedRemote)?.onDelete = { id ->
-      val state = fixture.stateStore.current()
-      val verified = state?.verifiedBaseFileId
-      deleteAudit +=
-          DeleteAudit(
-              id = id,
-              stagedId = state?.staged?.fileId,
-              verifiedBase = verified,
-              verifiedManifest = verified?.let(fixture.stateStore::baseManifest).orEmpty(),
-          )
-    }
+    (remote as? AuditedRemote)?.onDelete = ::auditDelete
+  }
+
+  /** Records what this device's database held when [id] was deleted from Drive. */
+  fun auditDelete(id: String) {
+    val state = fixture.stateStore.current()
+    val verified = state?.verifiedBaseFileId
+    deleteAudit +=
+        DeleteAudit(
+            id = id,
+            stagedId = state?.staged?.fileId,
+            verifiedBase = verified,
+            verifiedManifest = verified?.let(fixture.stateStore::baseManifest).orEmpty(),
+        )
   }
 
   private val userInfo: HttpClient =
@@ -346,7 +350,7 @@ internal class CycleHarness(
   private val tokens = VerifiedDriveTokens(client, links, GoogleApiTransport(userInfo))
 
   suspend fun associate() {
-    stateStore.create(CYCLE_OWNER.subject, AssociationState.Ready)
+    stateStore.create(owner.subject, AssociationState.Ready)
   }
 
   suspend fun cycle(): SyncCycle {
@@ -360,7 +364,7 @@ internal class CycleHarness(
             sessionIsCurrent = { sessionGuard() },
             compaction = compaction,
         )
-    val drive = OwnerDrive(CYCLE_OWNER, tokens, remote, pause = { backoffPauses += it })
+    val drive = OwnerDrive(owner, tokens, remote, pause = { backoffPauses += it })
     val verifier = UploadVerifier(remote, stateStore, telemetry, checkpoints, wall)
     val changeClock = HybridChangeClock(wall, OwnNode)
     changeClock.prepare { DataOutcome.Success(fixture.maxStamp()) }
@@ -378,7 +382,7 @@ internal class CycleHarness(
         )
     val preparer =
         PublicationPreparer(
-            CYCLE_OWNER,
+            owner,
             fixture.store,
             stateStore,
             codec,

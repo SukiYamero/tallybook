@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.sync
 
 import com.kurobello.tallybook.core.data.auth.DriveCall
+import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCountKey
@@ -28,9 +29,14 @@ private class CleanupSnapshot(
  * `sync_cleanup`, which an acknowledged base installs from its own manifest, and only while that
  * base is still the verified one and Drive still holds it with the manifest this database recorded.
  * Anything else abandons the set: leaving a file is always safe, because the next compaction folds
- * it into its own manifest and deletes it only once that base is verified.
+ * it into its own manifest and deletes it only once that base is verified. The one normal way for
+ * the verified base to be gone, another device's base replacing it, drops the set without an error.
  */
-internal class CompactionCleanup(private val drive: OwnerDrive, private val context: CycleContext) {
+internal class CompactionCleanup(
+    private val drive: OwnerDrive,
+    private val inspector: ListingInspector,
+    private val context: CycleContext,
+) {
   private val stateStore = context.stateStore
 
   suspend fun cleanUp(): Step<Unit> {
@@ -45,7 +51,11 @@ internal class CompactionCleanup(private val drive: OwnerDrive, private val cont
         verified != null && verified !in snapshot.ids && snapshot.manifest.containsAll(snapshot.ids)
     return if (provable) {
       context.settle(drive.call { metadata(it, verified) }).andThen { file ->
-        if (file.holds(verified, snapshot.manifest)) deleteAll(snapshot.ids) else abandon(snapshot)
+        when {
+          file.holds(verified, snapshot.manifest) -> deleteAll(snapshot.ids)
+          file == null && isSuperseded(verified) -> dropSuperseded(snapshot)
+          else -> abandon(snapshot)
+        }
       }
     } else {
       abandon(snapshot)
@@ -58,6 +68,33 @@ internal class CompactionCleanup(private val drive: OwnerDrive, private val cont
           kind == SyncFileKind.Base &&
           datasetId == drive.owner.id &&
           manifestSha256 == manifestDigest(manifest.toList())
+
+  /**
+   * Another device's compaction deletes the bases its own base supersedes, ours included, so a
+   * verified base that is gone while a listed base of the dataset names it (in `supersedes`, or in
+   * the manifest this database recorded when it applied that base) was replaced, not lost. A
+   * listing that cannot be read, or a base nothing names, is not that.
+   */
+  private suspend fun isSuperseded(baseId: String): Boolean {
+    val listing = (context.settle(drive.call { list(it) }) as? Step.Ok)?.value
+    val ready = listing?.let { inspector.decide(it) } as? ListingDecision.Ready
+    if (listing == null || ready == null) return false
+    val live = ready.datasetFiles.toSet()
+    val bases =
+        listing.files.filterIsInstance<SyncFile.Recognized>().filter {
+          it.kind == SyncFileKind.Base && it.fileId in live
+        }
+    val known = stateStore.readTransaction {
+      bases.associate { it.fileId to baseManifest(it.fileId) }
+    }
+    return bases.any { baseId in it.supersedes || baseId in known.getValue(it.fileId) }
+  }
+
+  private suspend fun dropSuperseded(snapshot: CleanupSnapshot): Step<Unit> {
+    snapshot.ids.forEach { stateStore.removeCleanup(it) }
+    context.telemetry.breadcrumb(SyncBreadcrumb.CleanupSuperseded)
+    return Proceed
+  }
 
   private suspend fun abandon(snapshot: CleanupSnapshot): Step<Unit> {
     context.telemetry.event(

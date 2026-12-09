@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.model.sync.CompactionThresholds
 import com.kurobello.tallybook.core.model.sync.StagedFile
 import com.kurobello.tallybook.core.model.sync.StagedPlan
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
+import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCountKey
 import com.kurobello.tallybook.core.model.sync.SyncEnvelope
@@ -394,37 +395,66 @@ class SyncMultiWriterCompactionTest {
   }
 
   @Test
-  fun `a verified base that another device removed abandons the set and deletes nothing`() =
+  fun `a verified base that a listed base supersedes is dropped quietly and the cycle is up to date`() =
       withMulti { h ->
-        seedOwnBase(h)
-        val writer = ForeignWriter(h.audited)
-        writer.change("chg-1", movimientoAggregate("mov-1", foreignStamp(10)))
-        h.tuning = LOW
-        h.atCheckpoint = { point ->
-          if (point == SyncCheckpoint.AfterAcknowledge) {
-            val ours = verified(h)
-            writer.base(
-                "base-g",
-                localAggregates(h),
-                manifest = listOf("gen-1", ours, "chg-1"),
-                supersedes = listOf("gen-1", ours),
-            )
-            h.audited.stored.remove(ours)
-            h.atCheckpoint = {}
-          }
-        }
+        val status = replacedMidCleanup(h, supersedes = { ours -> listOf("gen-1", ours) })
+
+        assertIs<SyncStatus.UpToDate>(status, status.toString())
+        assertCleanupDropped(h)
+      }
+
+  @Test
+  fun `a superseder that only its known manifest names also drops the set quietly`() =
+      withMulti { h ->
+        stalledCleanupThenReplaced(h)
 
         val status = h.run()
 
-        assertEquals(SyncStatus.Failed("cleanup_unverified", retryable = true), status)
-        assertEquals(emptyList(), h.audited.deleted)
-        assertEquals(emptySet(), h.stateStore.cleanupIds())
-        assertTrue("chg-1" in h.audited.stored && "gen-1" in h.audited.stored)
-        val abort = h.telemetry.events.single { it.key == SyncEventKey.COMPACTION_ABORTED }
-        assertEquals(SyncStep.CLEANUP, abort.step)
-        assertEquals(mapOf(SyncCountKey.PENDING to 1), abort.counts)
-        assertTrue("chg-1" !in h.telemetry.text() && "base-g" !in h.telemetry.text())
+        assertIs<SyncStatus.UpToDate>(status, status.toString())
+        assertCleanupDropped(h)
       }
+
+  @Test
+  fun `a base that a newer listed base already superseded still explains the missing one`() =
+      withMulti { h ->
+        val status =
+            replacedMidCleanup(h, supersedes = { ours -> listOf("gen-1", ours) }) {
+              ForeignWriter(h.audited)
+                  .base(
+                      "base-h",
+                      localAggregates(h),
+                      manifest = listOf("base-g"),
+                      supersedes = listOf("base-g"),
+                  )
+            }
+
+        assertIs<SyncStatus.UpToDate>(status, status.toString())
+        assertCleanupDropped(h)
+      }
+
+  @Test
+  fun `a verified base that is gone with no listed superseder still abandons the set`() =
+      withMulti { h ->
+        val status =
+            replacedMidCleanup(
+                h,
+                supersedes = { listOf("gen-1") },
+                manifest = { listOf("gen-1", "chg-1") },
+            )
+
+        assertAbandoned(h, status)
+        assertTrue(SyncBreadcrumb.CleanupSuperseded !in h.telemetry.crumbs)
+      }
+
+  @Test
+  fun `a failed listing while looking for the superseder keeps the abandon`() = withMulti { h ->
+    val status =
+        replacedMidCleanup(h, supersedes = { ours -> listOf("gen-1", ours) }) {
+          h.audited.failAlways("list", GoogleApiError.Network)
+        }
+
+    assertAbandoned(h, status)
+  }
 
   @Test
   fun `a verified base listed with another manifest digest abandons the set`() = withMulti { h ->
@@ -548,6 +578,84 @@ class SyncMultiWriterCompactionTest {
       }
     }
     return BothDevices(h.run(), ours)
+  }
+
+  /**
+   * Our compaction is acknowledged and, before its cleanup, another device's `base-g` replaces our
+   * base on Drive: the listing shows `base-g` and not our base. [then] runs once that is done.
+   */
+  private suspend fun replacedMidCleanup(
+      h: CycleHarness,
+      supersedes: (String) -> List<String>,
+      manifest: (String) -> List<String> = { listOf("gen-1", it, "chg-1") },
+      then: () -> Unit = {},
+  ): SyncStatus {
+    seedOwnBase(h)
+    ForeignWriter(h.audited).change("chg-1", movimientoAggregate("mov-1", foreignStamp(10)))
+    h.tuning = LOW
+    h.atCheckpoint = { point ->
+      if (point == SyncCheckpoint.AfterAcknowledge) {
+        h.atCheckpoint = {}
+        val ours = verified(h)
+        ForeignWriter(h.audited)
+            .base("base-g", localAggregates(h), manifest(ours), supersedes(ours))
+        h.audited.stored.remove(ours)
+        then()
+      }
+    }
+    return h.run()
+  }
+
+  /**
+   * Our cleanup stalls on a permission error with `chg-1` pending; then `base-g`, which lists only
+   * `gen-1` as superseded but whose manifest names our base, replaces ours. The next cycle applies
+   * `base-g` before it looks at the cleanup, so its manifest is known by then.
+   */
+  private suspend fun stalledCleanupThenReplaced(h: CycleHarness) {
+    seedOwnBase(h)
+    ForeignWriter(h.audited).change("chg-1", movimientoAggregate("mov-1", foreignStamp(10)))
+    h.tuning = LOW
+    h.atCheckpoint = { point ->
+      if (point == SyncCheckpoint.AfterAcknowledge) {
+        h.atCheckpoint = {}
+        h.audited.failAlways("delete", GoogleApiError.PermissionDenied)
+      }
+    }
+    assertEquals(SyncStatus.Failed("permission_denied", retryable = false), h.run())
+    assertEquals(setOf("chg-1"), h.stateStore.cleanupIds())
+    val ours = verified(h)
+    ForeignWriter(h.audited)
+        .base(
+            "base-g",
+            localAggregates(h),
+            manifest = listOf("gen-1", ours, "chg-1"),
+            supersedes = listOf("gen-1"),
+        )
+    h.audited.stored.remove(ours)
+    h.audited.failAlways("delete", null)
+    h.tuning = CompactionTuning.Default
+  }
+
+  private suspend fun assertCleanupDropped(h: CycleHarness) {
+    assertEquals(emptyList(), h.audited.deleted)
+    assertEquals(emptySet(), h.stateStore.cleanupIds())
+    assertEquals(CompactionPhase.None, h.stateStore.read()?.compactionPhase)
+    assertNull(h.stateStore.read()?.pause)
+    assertTrue("chg-1" in h.audited.stored && "gen-1" in h.audited.stored)
+    assertEquals(emptyList(), h.telemetry.events)
+    assertTrue(SyncBreadcrumb.CleanupSuperseded in h.telemetry.crumbs)
+    assertDeletesProven(h)
+  }
+
+  private fun assertAbandoned(h: CycleHarness, status: SyncStatus) {
+    assertEquals(SyncStatus.Failed("cleanup_unverified", retryable = true), status)
+    assertEquals(emptyList(), h.audited.deleted)
+    assertEquals(emptySet(), h.stateStore.cleanupIds())
+    assertTrue("chg-1" in h.audited.stored && "gen-1" in h.audited.stored)
+    val abort = h.telemetry.events.single { it.key == SyncEventKey.COMPACTION_ABORTED }
+    assertEquals(SyncStep.CLEANUP, abort.step)
+    assertEquals(mapOf(SyncCountKey.PENDING to 1), abort.counts)
+    assertTrue("chg-1" !in h.telemetry.text() && "base-g" !in h.telemetry.text())
   }
 
   private suspend fun verified(h: CycleHarness): String =
