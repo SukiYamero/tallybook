@@ -66,7 +66,7 @@ internal class DatasetRecovery(
     // Only the linked account's former file: another account's files, signed out or not, are not
     // touched until that account is the one in use.
     val linked = (accountLinks.link.first() as? DataOutcome.Success)?.data as? AccountLink.Google
-    finishConvergence(linked?.let { store.recordOf(it.account.subject) })
+    finishConvergence(storage, retained, linked?.let { store.recordOf(it.account.subject) })
     val recorded =
         store.records.flatMapTo(mutableSetOf()) { listOfNotNull(it.dataset.id, it.convergedFrom) }
     val ids =
@@ -82,6 +82,22 @@ internal class DatasetRecovery(
     ids.filter { it !in recorded }.forEach { discardIfAbandonedBuild(it) }
     forgetDeletedOrphans()
     eraser.eraseIfBackedUp()
+  }
+
+  /**
+   * Finishes the convergence of [opened] right after its session opened at runtime, the same finish
+   * startup does. It runs only when the link is still the account that owns [opened] and the
+   * retained record names it, so a signed-out phone or another account's sign-in finishes nothing.
+   */
+  override suspend fun finishConvergence(opened: Dataset.Google) {
+    val store = (retained.state.first() as? DataOutcome.Success)?.data ?: return
+    val linked = (accountLinks.link.first() as? DataOutcome.Success)?.data as? AccountLink.Google
+    if (linked?.account?.subject != opened.subject) return
+    finishConvergence(
+        storage,
+        retained,
+        store.recordOf(opened.subject)?.takeIf { it.dataset == opened },
+    )
   }
 
   /**
@@ -153,28 +169,6 @@ internal class DatasetRecovery(
       throw error
     } catch (_: Exception) {
       keep(id, OrphanKeepReason.Unreadable)
-    }
-  }
-
-  /**
-   * Finishes a convergence that crashed before its former local file was deleted: deletes the file
-   * of `convergedFrom`, sidecars first, then clears the flag. The flag is cleared only once the
-   * file is confirmed gone, so any failure leaves both for the next start. The record read already
-   * succeeded, and the file named is never the record's own dataset.
-   */
-  @Suppress("TooGenericExceptionCaught")
-  private suspend fun finishConvergence(record: RetainedRecord?) {
-    val formerId = record?.convergedFrom ?: return
-    // The DataStore parse already rejects this; the delete below cannot be undone.
-    if (formerId == record.dataset.id) return
-    val former = Dataset.Google(formerId, record.dataset.subject)
-    try {
-      if (storage.exists(former)) storage.delete(former)
-      if (!storage.exists(former)) retained.clearConvergedFrom(record.dataset.subject)
-    } catch (error: CancellationException) {
-      throw error
-    } catch (_: Exception) {
-      // Left for the next start.
     }
   }
 

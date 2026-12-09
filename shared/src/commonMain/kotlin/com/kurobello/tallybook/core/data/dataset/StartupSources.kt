@@ -28,6 +28,12 @@ class StartupSources(
 fun interface StartupRecovery {
   suspend fun recover(scope: TransitionScope)
 
+  /**
+   * Called under the transition lock once the session of [opened] is open. It never throws: a
+   * failure is left for the next start.
+   */
+  suspend fun finishConvergence(opened: Dataset.Google) {}
+
   companion object {
     val None = StartupRecovery {}
   }
