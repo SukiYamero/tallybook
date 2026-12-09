@@ -62,7 +62,7 @@ alone: startup never asks the Google SDK whether a credential exists and makes n
   record holds a guest claim **of another account**, `DatasetAssociation.inspect` reports no offerable guest data
   (`guestCounts == null`), `createFromSeeds`/`join` skip the guest move and retain with no claim, and
   `mergeGuestInto` is refused for the linked account. D2's offer and `mergeGuestInto` always target the **linked
-  account's** record. Task7 adds the explanation and the explicit transfer on top.
+  account's** record. Task7 adds the explanation on top (there is no way for another account to take the claim).
 - `StartupSources` carries the setting; `DatasetTransitions.select()` reads it only when the link is `Guest`, so a
   broken setting cannot block a linked device. `observeChanges` combines link, store **and** setting, so toggling
   the setting while signed out re-runs selection (on: opens the signed-out dataset; off: closes it and opens the

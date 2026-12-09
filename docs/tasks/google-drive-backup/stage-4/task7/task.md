@@ -1,12 +1,12 @@
-# Stage 4 / Task 7 — Guest claim: diverged state, explanation and explicit transfer
+# Stage 4 / Task 7 — Guest claim: diverged state and explanation
 
 Blocks: task8. Blocked by: task2, task6.
 
 ## Goal
 
 The guest's moved data stays attributed to the one account it was moved into, even after the guest gained data of its
-own; every other account is told why the guest offer is not made, and a person whose claiming account is unreachable
-has an explicit, non-destructive way to take the guest data to the account they are using.
+own; every other account is told why the guest offer is not made. There is **no way out for another account**
+(user decision "Sin salida"): only the claimant can finish passing the data on.
 
 ## Context
 
@@ -46,21 +46,16 @@ has an explicit, non-destructive way to take the guest data to the account they 
   Proposed es copy (en, es-AR, pt-BR adapted per [wording](../../../wording.md)), in `association_strings.xml`:
   - explanation: "Los datos del modo invitado de este teléfono ya pasaron a otra cuenta de Google que todavía no
     terminó de respaldarlos, así que no se ofrecen aquí. Inicia sesión con esa cuenta para terminar.";
-  - secondary action: "Pasarlos igual a esta cuenta";
-  - its confirmation: "Se copian a esta cuenta datos que también pertenecen a otra cuenta de este teléfono. No se borra
-    nada." / "Pasar" / "Cancelar".
-- **Explicit transfer (USER decision, recommended default)**: "Pasarlos igual a esta cuenta" runs the normal move/merge
-  for the linked account with the claim transferred atomically (`retain(..., takeGuestClaim = true)` for an account with
-  no dataset yet, `mergeGuestInto(takeClaim = true)` → `markGuestPendingErase(subject, takeGuestClaim = true)` for one
-  that has it): the other account's claim is cleared in the same edit and the claim moves to the linked account. It
-  **never deletes anything**: the other account's dataset keeps all its rows (so nothing is lost if it never returns),
-  the guest file waits for the new claimant's verified base. The cost is that a copy of data that also belongs to the
-  other account now lives in this account's dataset and Drive, which the confirmation says. This is the only way out
-  when the claiming account is unreachable (there is no local exit); the alternative is no way out except signing in
-  as the claiming account.
+  The sheet has **no action that moves or copies the guest data** (only "Entendido" / the sign-in hint): while A holds
+  the claim, only A can finish passing the guest data on (its first backup verifies, or A erases its data).
+- **No transfer (decided, "Sin salida")**: `retain` and `markGuestPendingErase`/`markGuestDiverged` for another subject
+  are refused while a claim is held (task2's store, tested again here through the association). Consequence, recorded in
+  the docs (task18): a claim held by an account the person can no longer sign in to keeps the guest data unoffered to
+  every other account until Android's Clear data (Settings → Apps → Tallybook → Storage → Clear data), which also
+  removes every account's and the guest's local data.
 - Accepted behavior, recorded: while B is linked and A holds the claim, the guest copy of A's moved rows stays visible
   as the guest dataset (signed out with the setting off, or after B's account is unlinked); stage 2 already showed it
-  as the guest copy and nothing deletes it until A's backup verifies, A erases, or the claim is transferred.
+  as the guest copy and nothing deletes it until A's backup verifies or A erases its data.
 - Flag invariants stay in task2's store: at most one claim; `markGuestDiverged` fails if another record holds one.
 
 ## Tests
@@ -73,10 +68,10 @@ has an explicit, non-destructive way to take the guest data to the account they 
 - Inspection: B linked with A's claim → `guestClaimedByAnother = true` in `Join`, `Offer` and `SeedsOnly`, `guestCounts`
   still null; the sheets map it (view-model tests for every sheet variant); the Profile entry opens the explanation;
   no claim → the flag is false and nothing changes.
-- Transfer: B with no dataset takes the claim (`retain` + guest move), A's claim cleared in the same edit, A's dataset
-  rows untouched, the guest file kept until B's base verifies and then erased once; B with a dataset (merge) likewise;
-  cancelling the confirmation changes nothing; a crash between the two writes cannot happen (one edit; tested with a
-  failing DataStore: neither claim changes).
+- No way out: with A's claim held, B's `retain(..., guestPendingErase = true)`, `markGuestPendingErase` and
+  `markGuestDiverged` are refused and change neither record; the explanation sheet offers no move/copy action (view-model
+  test: the only actions are dismiss and sign-in); B's `createFromSeeds`/`join` still retain B with no claim; after A's
+  backup verifies (or A erases) the claim clears and the guest can be offered again to whoever has data of its own.
 - Single-account stage-2/3 behavior unchanged apart from the Diverged state (the old "flag cleared, merge offered" test
   becomes "claim Diverged, merge offered to the claimant").
 

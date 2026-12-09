@@ -54,8 +54,10 @@ reference for rules, including the multi-account model.
   7. *Guest data moved into an account* (amends the association bullet): "The guest data that moved into an account
      stays attributed to it until that account's first verified backup erases the guest copy, even if the guest then
      gained data of its own (that data is offered to that account to merge). Other accounts are not offered it: they are
-     told it belongs to another account on this phone, and they may explicitly copy it to themselves ('Pasarlos igual a
-     esta cuenta'), which moves the attribution and deletes nothing."
+     told it belongs to another account on this phone, and there is no way for them to take it: only the claiming account
+     can finish passing it on (its first backup verifies, or it erases its data). A claim held by an account the person
+     can no longer sign in to keeps the guest data unoffered to every other account until Android's Clear data (Settings →
+     Apps → Tallybook → Storage → Clear data), which also removes every account's and the guest's local data."
   8. *Last active account* (with bullet 3): "Signed out with local access on, the account that was signed in last
      reopens; an account that never had data on this phone leaves nothing to reopen, so signing out of it opens the
      guest."

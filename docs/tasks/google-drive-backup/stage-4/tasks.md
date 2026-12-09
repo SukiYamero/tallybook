@@ -28,7 +28,7 @@ one that makes its behavior reachable. Nothing is reachable on iOS that task4 ha
 | [task4](task4/task.md) | iOS guest database path: verified `exists` and `deleteDatabase` (iPhone) | — |
 | [task5](task5/task.md) | `GuestErasure` (offline, confirmation only) | task3 |
 | [task6](task6/task.md) | Local-access setting, multi-account startup selection, `last` mirror, per-record file-missing, claim suppression in the association; mismatch guard and `Blocked` removed | task1, task2 |
-| [task7](task7/task.md) | Guest claim: diverged state, explanation sheet and explicit transfer | task2, task6 |
+| [task7](task7/task.md) | Guest claim: diverged state and explanation sheet (no transfer) | task2, task6 |
 | [task8](task8/task.md) | Per-account erase marker, `ErasureGate`, open policy, `ErasePending`, sign-out pending, clear authority, guest-copy state | task3, task6, task7 |
 | [task9](task9/task.md) | `OwnerReauthentication` | — |
 | [task10](task10/task.md) | `DriveErasure`: delete (bases first), staged IDs, verify every Tallybook file; erasure telemetry and checkpoints | — |
@@ -78,7 +78,7 @@ adds the explanation and the Diverged state.
   task8 (`ErasePending`, sign-out pending). The host's `Blocked` screen and `dataset_blocked_*` strings: task6.
 - `DatasetRecovery.kt`, `GuestErase.kt`: task2 (call sites, every recorded dataset named, claimed-record-only erase),
   task7 (Diverged claim), then task8 (sign-out pending, skip while marked). `DatasetAssociation.kt`,
-  `AssociationInspector`: task2 (call sites), task6 (claim suppression), task7 (claim flag, transfer), then task8
+  `AssociationInspector`: task2 (call sites), task6 (claim suppression), task7 (claim flag), then task8
   (guards). `AssociationViewModel` and the association strings: task6 (`offerTarget()` after `Blocked`), then task7.
   `RetainedDatasetEraser.kt`: task3, then task8 (authority, gate release).
 - `TransitionKind`, `DatasetTransitionHost` and `erasure_strings.xml`: task6 (removes `Blocked`), task3 adds the two
@@ -124,7 +124,7 @@ adds the explanation and the Diverged state.
   dataset and wait for its first verified backup; `Diverged`: it then gained data of its own and still holds the moved
   rows) sits on at most one record and **is never released by divergence**. While it is held, no other account is
   offered the guest data (so A's rows are never duplicated into B nor erased on B's evidence), B is told why, and the
-  claim clears only when A's backup verifies, A erases its data, or the person explicitly transfers it (decision 9).
+  claim clears only when A's backup verifies or A erases its data (decision 9, "Sin salida").
   D2's guest offer and `mergeGuestInto` always target the **linked account's** record.
 - **`last` mirrors the linked account while linked**: the signed-out setting reopens exactly the account that was
   active, and an account linked without a dataset leaves `last` empty so signing out opens the guest.
@@ -148,18 +148,26 @@ adds the explanation and the Diverged state.
    person can no longer sign in to keeps its hidden data on the phone until they clear the app's data in Android
    settings (Settings → Apps → Tallybook → Storage → Clear data), which also removes every other account's and the
    guest's local data.
-6. No screen names the account (the record keeps only the subject); copy proposals need the user's review.
+6. No screen names the account (the record keeps only the subject). The guest-erase copy is **approved**: entry and
+   title "Borrar los datos del modo invitado", plus "Los datos de las cuentas de Google guardadas en este teléfono no se
+   borran." when any record exists. The other copy proposals still need the user's review.
 7. D3's local erase refuses while a diverged flagged guest copy exists; the sheet says to back up again to finish
    passing it on.
 8. Erasing from a phone with no local dataset for the account is not offered; the Android system backup snapshot of the
    old guest file is not erased until its next backup run.
-9. **Explicit guest-claim transfer** (new, recommended default): when the guest holds another account's moved data and
-   that account may be unreachable, the offer for the linked account explains why the guest is not offered and has a
-   secondary "Pasarlos igual a esta cuenta" (with a warning that it copies data that also belongs to another account on
-   this phone). It never deletes anything and moves the claim to the linked account. Alternative: no way out except
-   signing in as the claiming account.
+9. **Guest claim: "Sin salida"** (decided). While account A holds the claim on the guest data, only A can finish passing
+   it on (its backup verifies, or it erases); every other account sees the explanation and no transfer action. A claim
+   held by an account the person can no longer sign in to keeps the guest data unoffered to every other account until
+   Android's Clear data, which also removes every account's and the guest's local data.
 10. **Erase failures before the marker** are a refusal that changes nothing ("No pudimos empezar el borrado…"), not a
     pending erasure.
+
+## Accepted risks (decided)
+
+- **Storage growth**: hidden accounts' datasets accumulate (about 91 B per movimiento; 10k movimientos about 0.9 MB per
+  account) and nothing in the app removes one except that account's own erasure or Android's Clear data.
+- **Hidden unsent edits wait indefinitely**: an account's unsent changes publish only when that account signs in again.
+- **Unattributed orphans are kept**: an unrecorded database whose owner cannot be proven is never deleted by an erasure.
 
 ## Exit
 
@@ -182,8 +190,8 @@ adds the explanation and the Diverged state.
     A's data and its unsent edit publish, B's data hidden; sign in as B again → B's local data opens with no Drive join.
     A second phone/tablet already holding B's Drive dataset: signing in as B on a fresh install joins it.
   - **Guest claim**: A links, moves its guest data (do not wait for the first base: use the debug delay), sign in with
-    B before it verifies → B is told the guest data belongs to another account and is not offered it; "Pasarlos igual a
-    esta cuenta" (if confirmed) copies it to B, nothing is deleted, A's dataset keeps its rows.
+    B before it verifies → B is told the guest data belongs to another account and is not offered it, with no action to
+    take it; sign in as A again → its base verifies and the guest copy is erased.
   - Guest erase: fresh guest data and a CSV export; erase in airplane mode → empty guest, `databases/` holds one clean
     `tallybook.db`, `cache/exports` empty; both accounts' files in `no_backup` untouched.
   - Google erasure of A while B's data is on the phone: refused offline; the wrong account in the picker is refused and

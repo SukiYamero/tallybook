@@ -51,8 +51,8 @@ for one account.
   interface RetainedDatasetRepository {
     val state: Flow<DataOutcome<RetainedState>>
     fun record(subject): Flow<DataOutcome<RetainedRecord?>>   // derived from state
-    suspend fun retain(dataset: Dataset.Google, guestPendingErase: Boolean, takeGuestClaim: Boolean = false): DataOutcome<Unit>
-    suspend fun markGuestPendingErase(subject: String, takeGuestClaim: Boolean = false): DataOutcome<Unit>   // claim = Moved
+    suspend fun retain(dataset: Dataset.Google, guestPendingErase: Boolean): DataOutcome<Unit>
+    suspend fun markGuestPendingErase(subject: String): DataOutcome<Unit>   // claim = Moved
     suspend fun markGuestDiverged(subject: String): DataOutcome<Unit>       // claim = Diverged (task7)
     suspend fun clearGuestPendingErase(subject: String): DataOutcome<Unit>  // claim = None
     suspend fun convergeTo(from: Dataset.Google, to: Dataset.Google): DataOutcome<Unit>
@@ -83,10 +83,10 @@ for one account.
   with the same dataset ID is a no-op for the record's flags (never re-arms or clears a claim, marker or
   `convergedFrom`) **but still sets `last` to that subject**, writing only when `last` differs; the same subject
   with another ID or a dataset ID already used by another record fails with `RetainedDatasetConflict`;
-  `guestPendingErase = true` fails with `RetainedDatasetConflict` when another record already holds a claim unless
-  `takeGuestClaim = true`, which clears that other record's claim in the same edit (task7's explicit transfer); a
-  newly retained dataset becomes `last`); `markGuestPendingErase` and `markGuestDiverged` (same claimed-elsewhere
-  rule; `markGuestPendingErase(…, takeGuestClaim = true)` is the same explicit transfer as for `retain`); `convergeTo` (as stage 3 specifies, per subject:
+  `guestPendingErase = true` fails with `RetainedDatasetConflict` when **another subject's** record already holds a
+  claim (there is no override and no transfer: while A holds the claim only A can finish passing the guest data on,
+  by its backup verifying or by erasing); a newly retained dataset becomes `last`); `markGuestPendingErase` and
+  `markGuestDiverged` follow the same claimed-elsewhere refusal; `convergeTo` (as stage 3 specifies, per subject:
   replaces that record's dataset, keeps its flags, sets `convergedFrom`, idempotent retry; the new ID must not
   collide with another record); `clear(subject)` removes the record and, when `last == subject`, `last`.
 - **Migration** of the single-record keys (`retained_dataset_id`, `_subject`, `_guest_pending_erase`,
@@ -131,8 +131,9 @@ for one account.
   invariants each rejected on write and read; garbage JSON, unknown version and a duplicate subject → failure,
   never empty; unrelated device keys do not re-emit; every operation is a single edit (counting wrapper) and a
   simulated failure leaves the previous document.
-- `retain` idempotence (flags untouched), conflicts (other ID, used ID, second flagged), `markGuestPendingErase`
-  second-flag refusal, `convergeTo` per subject (replace, retry no-op, collision refused, other subject untouched),
+- `retain` idempotence (flags untouched), conflicts (other ID, used ID), **`retain(..., guestPendingErase = true)` and
+  `markGuestPendingErase`/`markGuestDiverged` for another subject are refused while a claim is held (the claim and both
+  records unchanged), and allowed again once the claim is cleared**, `convergeTo` per subject (replace, retry no-op, collision refused, other subject untouched),
   `clear(A)` leaves B and clears `last` only when it named A.
 - **Migration**: a stage-2 record (3 keys) → one record with the same fields and `last` = its subject, old keys
   gone; a stage-3 record with `convergedFrom`; a document with `e = true` round-trips and resumes (there is no
