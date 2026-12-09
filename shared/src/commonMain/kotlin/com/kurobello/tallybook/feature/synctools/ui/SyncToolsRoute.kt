@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kurobello.tallybook.core.data.sync.debug.AssociationDelayableCheckpoints
 import com.kurobello.tallybook.core.data.sync.debug.CycleDelayableCheckpoints
 import com.kurobello.tallybook.core.data.sync.debug.DriveReading
+import com.kurobello.tallybook.core.data.sync.debug.ErasureDelayableCheckpoints
 import com.kurobello.tallybook.core.data.sync.debug.SyncOverrides
 import com.kurobello.tallybook.core.data.sync.debug.label
 import com.kurobello.tallybook.core.ui.component.TallybookButton
@@ -69,6 +70,7 @@ internal fun SyncToolsScreen(
       }
       if (!uiState.hasGoogleDataset) {
         item(key = "none") { TallybookText(text = NO_GOOGLE_DATASET) }
+        accountStoreSection(uiState, actions)
       } else {
         readoutSection(uiState)
         runControls(uiState, actions)
@@ -76,6 +78,7 @@ internal fun SyncToolsScreen(
         driveSection(uiState)
         poisonSection(uiState, actions)
         overridesSection(uiState.overrides, actions)
+        accountStoreSection(uiState, actions)
       }
     }
   }
@@ -210,6 +213,17 @@ private fun LazyListScope.delaySection(overrides: SyncOverrides, actions: SyncTo
   item(key = "delay-association") {
     ChoiceGroup(label = "Hold the association after") {
       AssociationDelayableCheckpoints.forEach { point ->
+        TallybookChoicePill(
+            label = point.displayLabel(),
+            selected = overrides.delayAt == point,
+            onClick = { actions.onDelayCheckpoint(point) },
+        )
+      }
+    }
+  }
+  item(key = "delay-erasure") {
+    ChoiceGroup(label = "Hold the Google erasure after") {
+      ErasureDelayableCheckpoints.forEach { point ->
         TallybookChoicePill(
             label = point.displayLabel(),
             selected = overrides.delayAt == point,

@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.data.sync.CycleContext
 import com.kurobello.tallybook.core.data.sync.debug.DebugCompactionTuning
 import com.kurobello.tallybook.core.data.sync.debug.DebugSyncCheckpoints
+import com.kurobello.tallybook.core.data.sync.debug.DeviceAccountStoreReset
 import com.kurobello.tallybook.core.data.sync.debug.LocalReadout
 import com.kurobello.tallybook.core.data.sync.debug.LoggingSyncTelemetry
 import com.kurobello.tallybook.core.data.sync.debug.PoisonFiles
@@ -102,6 +103,24 @@ class SyncToolsBindingsTest {
           Dispatchers.resetMain()
         }
       }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun `the account store reset exists only in a debug build`() {
+    withApplication(developmentToolsEnabled = false) { application ->
+      assertNull(application.koin.getOrNull<DeviceAccountStoreReset>())
+    }
+    withApplication(developmentToolsEnabled = true) { application ->
+      Dispatchers.setMain(StandardTestDispatcher())
+      try {
+        assertNotNull(application.koin.getOrNull<DeviceAccountStoreReset>())
+        val guest = application.open(Dataset.Guest)
+        assertTrue(guest.scope.get<SyncToolsViewModel>().uiState.value.canResetAccountStore)
+      } finally {
+        Dispatchers.resetMain()
+      }
+    }
+  }
 
   @Test
   fun `a later module overrides an earlier binding without extra configuration`() {

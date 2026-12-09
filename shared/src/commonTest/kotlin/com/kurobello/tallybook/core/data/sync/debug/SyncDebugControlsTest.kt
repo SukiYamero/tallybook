@@ -170,6 +170,18 @@ internal class SyncDebugControlsTest {
   }
 
   @Test
+  fun everyErasureStepFromOneToSevenCanBeDelayedUnderItsOwnKey() {
+    assertEquals(
+        (1..7).map(SyncCheckpoint::ErasureStep),
+        DelayableCheckpoints.filterIsInstance<SyncCheckpoint.ErasureStep>(),
+    )
+    assertEquals(
+        listOf("erasure_step_1", "erasure_step_7"),
+        listOf(1, 7).map { SyncCheckpoint.ErasureStep(it).label() },
+    )
+  }
+
+  @Test
   fun aDelayArmedAtAnAssociationStepHoldsOnlyThatStep() = runTest {
     val pauses = mutableListOf<Duration>()
     val checkpoints = DebugSyncCheckpoints(controls, log) { pauses += it }

@@ -45,3 +45,23 @@ internal fun LazyListScope.poisonSection(uiState: SyncToolsUiState, actions: Syn
     uiState.lastPoisonDelete?.let { TallybookText(text = poisonDeleteResult(it)) }
   }
 }
+
+internal fun LazyListScope.accountStoreSection(
+    uiState: SyncToolsUiState,
+    actions: SyncToolsActions,
+) {
+  if (!uiState.canResetAccountStore) return
+  item(key = "account-store-title") { SectionTitle("Device account store (debug only)") }
+  item(key = "account-store-note") { TallybookText(text = ACCOUNT_STORE_NOTE) }
+  item(key = "account-store-reset") {
+    TallybookButton(onClick = actions::onResetAccountStore, modifier = Modifier.fillMaxWidth()) {
+      TallybookText(text = accountStoreResetLabel(uiState))
+    }
+    uiState.lastAccountStoreReset?.let { TallybookText(text = accountStoreResetResult(it)) }
+  }
+}
+
+internal const val ACCOUNT_STORE_NOTE =
+    "Removes only a retained-datasets document or owed sign-out that cannot be read, so a " +
+        "developer is not forced to clear the app's data. A readable store is never changed. " +
+        "The dataset files stay on the phone."

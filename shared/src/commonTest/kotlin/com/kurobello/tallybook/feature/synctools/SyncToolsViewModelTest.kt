@@ -8,6 +8,7 @@ import com.kurobello.tallybook.core.data.sync.debug.PoisonKind
 import com.kurobello.tallybook.core.data.sync.debug.PoisonUpload
 import com.kurobello.tallybook.core.data.sync.debug.RecordingDebugLog
 import com.kurobello.tallybook.core.data.sync.debug.RowCounts
+import com.kurobello.tallybook.core.data.sync.debug.StoreReset
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncToolsBackend
 import com.kurobello.tallybook.core.model.sync.CompactionPhase
@@ -561,6 +562,60 @@ internal class SyncToolsViewModelTest {
     assertTrue(log.lines.isEmpty())
   }
 
-  private fun TestScope.viewModel(backend: SyncToolsBackend?) =
-      SyncToolsViewModel(backend, controls, log, backgroundScope)
+  @Test
+  fun resettingTheAccountStoreNeedsASecondTapAndWorksWithoutAGoogleDataset() = runTest {
+    val discards = mutableListOf<StoreReset>()
+    val viewModel = viewModel(backend = null) { StoreReset.Discarded.also(discards::add) }
+    runCurrent()
+    assertTrue(viewModel.uiState.value.canResetAccountStore)
+
+    viewModel.onResetAccountStore()
+    runCurrent()
+    assertTrue(viewModel.uiState.value.resetAccountStoreArmed)
+    assertTrue(discards.isEmpty())
+
+    viewModel.onResetAccountStore()
+    runCurrent()
+
+    assertEquals(listOf(StoreReset.Discarded), discards)
+    assertFalse(viewModel.uiState.value.resetAccountStoreArmed)
+    assertEquals(StoreReset.Discarded, viewModel.uiState.value.lastAccountStoreReset)
+    assertEquals(listOf("sync:debug:account_store.reset:discarded"), log.lines)
+  }
+
+  @Test
+  fun anyOtherActionDisarmsTheAccountStoreReset() = runTest {
+    val discards = mutableListOf<StoreReset>()
+    val viewModel = viewModel(backend = FakeBackend()) { StoreReset.Readable.also(discards::add) }
+    runCurrent()
+
+    viewModel.onResetAccountStore()
+    viewModel.onRefresh()
+    runCurrent()
+    assertFalse(viewModel.uiState.value.resetAccountStoreArmed)
+    viewModel.onResetAccountStore()
+    viewModel.onDeleteDriveFiles()
+    viewModel.onResetAccountStore()
+    runCurrent()
+
+    assertTrue(discards.isEmpty())
+    assertTrue(viewModel.uiState.value.resetAccountStoreArmed)
+  }
+
+  @Test
+  fun withoutTheResetSeamThereIsNoAccountStoreAction() = runTest {
+    val viewModel = viewModel(backend = null)
+    runCurrent()
+
+    viewModel.onResetAccountStore()
+    runCurrent()
+
+    assertFalse(viewModel.uiState.value.canResetAccountStore)
+    assertFalse(viewModel.uiState.value.resetAccountStoreArmed)
+  }
+
+  private fun TestScope.viewModel(
+      backend: SyncToolsBackend?,
+      discardAccountStore: (suspend () -> StoreReset)? = null,
+  ) = SyncToolsViewModel(backend, controls, log, backgroundScope, discardAccountStore)
 }

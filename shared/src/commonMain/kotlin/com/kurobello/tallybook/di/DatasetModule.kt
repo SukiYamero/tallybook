@@ -19,6 +19,7 @@ import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.DeviceOrphanReportLedger
 import com.kurobello.tallybook.core.data.dataset.ErasureGate
 import com.kurobello.tallybook.core.data.dataset.ErasureOpenPolicy
+import com.kurobello.tallybook.core.data.dataset.GoogleAccountErasure
 import com.kurobello.tallybook.core.data.dataset.GoogleDataErasure
 import com.kurobello.tallybook.core.data.dataset.GuestEraseCheck
 import com.kurobello.tallybook.core.data.dataset.GuestEraseTrigger
@@ -33,6 +34,7 @@ import com.kurobello.tallybook.core.data.dataset.RetainedFactsReader
 import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
 import com.kurobello.tallybook.core.data.dataset.StartupRecovery
 import com.kurobello.tallybook.core.data.dataset.StartupSources
+import com.kurobello.tallybook.core.data.sync.DriveErasure
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
@@ -201,6 +203,22 @@ val datasetModule = module {
         eraser = get(),
         retained = get(),
         guestEraser = get(),
+    )
+  }
+  single {
+    GoogleAccountErasure(
+        transitions = get(),
+        datasets = get(),
+        retained = get(),
+        accountLinks = get(),
+        network = get(),
+        facts = get(),
+        eraser = get(),
+        storage = get(),
+        gate = get(),
+        checkpoints = get(),
+        driveFor = ownerDrives(),
+        erasureFor = { drive -> DriveErasure(drive, telemetry = get(), checkpoints = get()) },
     )
   }
   single {

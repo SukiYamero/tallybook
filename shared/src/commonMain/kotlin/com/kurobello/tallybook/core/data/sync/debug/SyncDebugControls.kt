@@ -30,9 +30,15 @@ private const val ASSOCIATION_STEPS = 30
 internal val AssociationDelayableCheckpoints: List<SyncCheckpoint> =
     (1..ASSOCIATION_STEPS).map(SyncCheckpoint::AssociationStep)
 
+private const val ERASURE_STEPS = 7
+
+/** The Google erasure's steps, in the order it reaches them. */
+internal val ErasureDelayableCheckpoints: List<SyncCheckpoint> =
+    (1..ERASURE_STEPS).map(SyncCheckpoint::ErasureStep)
+
 /** Every checkpoint a delay can be armed at. */
 internal val DelayableCheckpoints: List<SyncCheckpoint> =
-    CycleDelayableCheckpoints + AssociationDelayableCheckpoints
+    CycleDelayableCheckpoints + AssociationDelayableCheckpoints + ErasureDelayableCheckpoints
 
 /**
  * What a tester has changed in this process; nothing is persisted, so a kill or a restart restores

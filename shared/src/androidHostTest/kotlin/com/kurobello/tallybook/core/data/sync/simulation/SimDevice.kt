@@ -13,6 +13,7 @@ import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.DriveAccessVerifier
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
+import com.kurobello.tallybook.core.data.auth.OwnerReauthentication
 import com.kurobello.tallybook.core.data.dataset.ActiveDataset
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.AppForeground
@@ -21,6 +22,9 @@ import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
 import com.kurobello.tallybook.core.data.dataset.DatasetIdFactory
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.ErasePreflight
+import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
+import com.kurobello.tallybook.core.data.dataset.GoogleAccountErasure
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
@@ -415,6 +419,35 @@ internal class SimDevice(
   }
 
   fun association(): DatasetAssociation = koin.get()
+
+  /** The folder the running (or next) process keeps its databases, stores and copies in. */
+  val dataDirectory: File
+    get() = files
+
+  /**
+   * The Google erasure as the person runs it: the preflight, then (when [reauthenticated]) the
+   * owner's fresh authentication, then the erasure itself. `null` when a planned kill ended the
+   * process in the middle of it; the device has restarted by then, as after any kill.
+   */
+  suspend fun erase(reauthenticated: Boolean = true): ErasureOutcome? {
+    val erasure = koin.get<GoogleAccountErasure>()
+    val preflight = erasure.preflight()
+    check(preflight is ErasePreflight.Ready) { "The erasure was not offered: $preflight" }
+    if (reauthenticated) {
+      val confirmed = OwnerReauthentication(koin.get(), koin.get()).confirm(preflight.owner)
+      check(confirmed is GoogleAccessResult.Success) { "The reauthentication failed: $confirmed" }
+    }
+    val outcome =
+        try {
+          erasure.erase().await()
+        } catch (error: CancellationException) {
+          if (!killed) throw error
+          null
+        }
+    log.add("erase -> $outcome")
+    settle()
+    return outcome
+  }
 
   /** The dataset the device's retained record names, `null` while it has none. */
   suspend fun retainedDataset(): Dataset.Google? =
