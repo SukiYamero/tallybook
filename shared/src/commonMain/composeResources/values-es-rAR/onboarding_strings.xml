@@ -73,6 +73,5 @@
     <string name="profile_guest_erase_action">Borrar datos de invitado</string>
     <string name="profile_guest_erase_title">Borrar datos de invitado</string>
     <string name="profile_guest_erase_body">Se borrará todo lo que registraste como invitado. No se puede deshacer.</string>
-    <string name="profile_guest_erase_busy">Borrando datos de invitado</string>
     <string name="profile_guest_erase_confirm">Borrar</string>
 </resources>

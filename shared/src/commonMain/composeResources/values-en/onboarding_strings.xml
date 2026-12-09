@@ -73,6 +73,5 @@
     <string name="profile_guest_erase_action">Erase guest data</string>
     <string name="profile_guest_erase_title">Erase guest data</string>
     <string name="profile_guest_erase_body">Everything you recorded as a guest will be erased. This can’t be undone.</string>
-    <string name="profile_guest_erase_busy">Erasing guest data</string>
     <string name="profile_guest_erase_confirm">Erase</string>
 </resources>

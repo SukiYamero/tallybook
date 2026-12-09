@@ -73,6 +73,5 @@
     <string name="profile_guest_erase_action">Apagar dados de convidado</string>
     <string name="profile_guest_erase_title">Apagar dados de convidado</string>
     <string name="profile_guest_erase_body">Tudo o que você registrou como convidado será apagado. Isso não pode ser desfeito.</string>
-    <string name="profile_guest_erase_busy">Apagando dados de convidado</string>
     <string name="profile_guest_erase_confirm">Apagar</string>
 </resources>
