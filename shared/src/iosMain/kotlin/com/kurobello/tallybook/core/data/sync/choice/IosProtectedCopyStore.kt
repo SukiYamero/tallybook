@@ -15,6 +15,4 @@ class IosProtectedCopyStore : ProtectedCopyStore {
       DataOutcome.Failure(DataError.InvalidInput("Protected copies are not supported on iOS"))
 
   override suspend fun list(): DataOutcome<List<ProtectedCopy>> = DataOutcome.Success(emptyList())
-
-  override suspend fun deleteAll(): DataOutcome<Unit> = DataOutcome.Success(Unit)
 }

@@ -123,6 +123,7 @@ internal class DatasetRecovery(
   @Suppress("TooGenericExceptionCaught")
   private suspend fun finishConvergence(record: RetainedDatasetRecord?) {
     val formerId = record?.convergedFrom ?: return
+    // The DataStore parse already rejects this; the delete below cannot be undone.
     if (formerId == record.dataset.id) return
     val former = Dataset.Google(formerId, record.dataset.subject)
     try {

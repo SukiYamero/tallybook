@@ -58,7 +58,7 @@ class DirectedChoiceTest {
         assertEquals(emptyList(), drive.deletedFrom(fromSeq), "nothing was deleted over it")
         assertNull(b.liveMovimientos()[held])
 
-        val wipe = a.poisonFiles().delete(a.stateStore().quarantined())
+        val wipe = a.poisonFiles().delete()
         assertEquals(DriveWipe.Deleted(1), wipe)
         scene.invariants.markPoison(poison)
         foregroundFor(1.minutes, scene)
@@ -92,7 +92,7 @@ class DirectedChoiceTest {
         assertEquals(listOf(poison), drive.createdFrom(fromSeq).map { it.id })
         assertEquals(emptyList(), drive.deletedFrom(fromSeq))
 
-        assertEquals(DriveWipe.Deleted(1), a.poisonFiles().delete(a.stateStore().quarantined()))
+        assertEquals(DriveWipe.Deleted(1), a.poisonFiles().delete())
         foregroundFor(1.minutes, scene)
         run(a) { backUpNow() }
         run(b) { backUpNow() }

@@ -32,7 +32,7 @@ internal interface SyncToolsBackend {
   /** Plants one file of [kind] in the open dataset; every device that lists it reacts. */
   suspend fun uploadPoison(kind: PoisonKind): PoisonUpload
 
-  /** Removes the files [poisonFiles] names and never a good dataset file. */
+  /** Removes the files [poisonFiles] names: only those the debug uploads planted. */
   suspend fun deletePoisonFiles(): DriveWipe
 }
 
@@ -88,8 +88,7 @@ internal class GoogleSyncToolsBackend(
 
   override suspend fun uploadPoison(kind: PoisonKind): PoisonUpload = poison.upload(kind)
 
-  override suspend fun deletePoisonFiles(): DriveWipe =
-      poison.delete(stateStore.readTransaction { quarantined() })
+  override suspend fun deletePoisonFiles(): DriveWipe = poison.delete()
 
   private suspend fun inspect(listing: Listing) =
       inspectListing(

@@ -68,7 +68,8 @@ internal data class InspectedFile(
  * [decision] is the analysis outcome as a stable code; the counts are those of a ready listing.
  * [appliedForeign] counts the dataset's files from another installation that this database applied,
  * [absorbedFiles] the other datasets' files it applied that are still listed (the former-dataset
- * cleanup still pending), and [poisonFiles] those "Delete poison files" would remove.
+ * cleanup still pending), and [poisonFiles] those "Delete poison files" would remove: only the
+ * files the debug uploads planted.
  */
 internal data class DriveInspection(
     val files: List<InspectedFile>,
@@ -170,7 +171,7 @@ internal fun inspectListing(
                 it.state == InspectedState.Applied
           },
       absorbedFiles = files.count { it.role == InspectedRole.Absorbed },
-      poisonFiles = listing.poisonFiles(quarantined).size,
+      poisonFiles = listing.poisonFiles().size,
   )
 }
 

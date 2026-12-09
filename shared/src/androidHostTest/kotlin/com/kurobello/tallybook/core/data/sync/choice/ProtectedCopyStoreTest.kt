@@ -96,21 +96,6 @@ class ProtectedCopyStoreTest {
   }
 
   @Test
-  fun `deleteAll removes the copies and nothing outside the folder`() = withStore { parent, store ->
-    store.save(OWNER, byteArrayOf(1), AT)
-    parent.resolve("tallybook-dataset.db").writeText("database")
-    parent.resolve("protected-copies").resolve("stray.bin").writeText("x")
-
-    assertIs<DataOutcome.Success<Unit>>(store.deleteAll())
-
-    assertEquals(
-        emptyList(),
-        assertIs<DataOutcome.Success<List<ProtectedCopy>>>(store.list()).data,
-    )
-    assertEquals("database", parent.resolve("tallybook-dataset.db").readText())
-  }
-
-  @Test
   fun `a failing write is a failure and leaves no file behind`() = withStore { parent, store ->
     // A file where the folder should be makes the write fail on any machine.
     parent.resolve("protected-copies").writeText("not a folder")

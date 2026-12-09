@@ -38,7 +38,6 @@ import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import com.kurobello.tallybook.core.network.google.GoogleApiTransport
 import com.kurobello.tallybook.core.network.google.createGoogleHttpClient
 import com.kurobello.tallybook.core.network.google.createRaw
-import com.kurobello.tallybook.core.network.google.toDriveProperties
 import com.kurobello.tallybook.core.network.google.toSyncFile
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -63,12 +62,7 @@ private val OWN = checkNotNull(DatasetId.parse("own-dataset"))
 private val SERVER_TIME = Instant.fromEpochMilliseconds(1_767_261_600_000)
 private const val OWN_NODE = "aaaaaaaaaaaaaaaa"
 
-private class Planted(
-    val id: String,
-    val properties: SyncFileProperties?,
-    val rawProperties: Map<String, String>?,
-    val bytes: ByteArray,
-)
+private class Planted(val id: String, val properties: Map<String, String>, val bytes: ByteArray)
 
 private class InMemoryRemote : SyncRemote {
   val files = mutableListOf<SyncFile>()
@@ -89,26 +83,7 @@ private class InMemoryRemote : SyncRemote {
       id: String,
       properties: SyncFileProperties,
       bytes: ByteArray,
-  ): GoogleApiResult<SyncFile.Recognized> {
-    planted += Planted(id, properties, null, bytes)
-    return GoogleApiResult.Success(
-        SyncFile.Recognized(
-            fileId = id,
-            kind = properties.kind,
-            datasetId = properties.datasetId,
-            node = properties.node,
-            formatVersion = properties.formatVersion,
-            sha256 = properties.sha256,
-            contentHash = properties.contentHash,
-            manifestSha256 = properties.manifestSha256,
-            supersedes = properties.supersedes,
-            size = bytes.size.toLong(),
-            md5Checksum = null,
-            sha256Checksum = null,
-        ),
-        null,
-    )
-  }
+  ): GoogleApiResult<SyncFile.Recognized> = error("the debug tool plants through the raw create")
 
   override suspend fun download(grant: DriveAccessGrant, id: String, maxBytes: Long) =
       planted.firstOrNull { it.id == id }?.bytes?.let { GoogleApiResult.Success(it, null) }
@@ -134,7 +109,6 @@ private class PoisonFixture {
   val remote = InMemoryRemote()
   val owner = Dataset.Google(OWN, TEST_GOOGLE_ACCOUNT.subject)
   val codec = SyncCodec()
-  val rawCreated = mutableListOf<Planted>()
   var rawResult: GoogleApiResult<Unit> = GoogleApiResult.Success(Unit, null)
   var token: GoogleAccessResult<DriveAccessGrant> =
       GoogleAccessResult.Success(DriveAccessGrant("token", GoogleScopes.driveAccess))
@@ -146,7 +120,7 @@ private class PoisonFixture {
           drive = drive,
           codec = codec,
           rawCreate = { _, id, properties, bytes ->
-            rawCreated += Planted(id, null, properties, bytes)
+            remote.planted += Planted(id, properties, bytes)
             remote.files += remote.describe(id, properties, bytes)
             rawResult
           },
@@ -229,16 +203,16 @@ internal class PoisonFilesTest {
         assertEquals(PoisonUpload.Uploaded, fixture.poison.upload(PoisonKind.FutureStamp))
 
         val planted = fixture.remote.planted.single()
-        val properties = checkNotNull(planted.properties)
-        assertEquals(SyncFileKind.Change, properties.kind)
-        assertEquals(OWN, properties.datasetId)
+        assertEquals("change", planted.properties["tallybookKind"])
+        assertEquals(OWN.value, planted.properties["datasetId"])
         val stamps = decode(planted).aggregates.map { it.stamp.epochMillis }
         assertTrue(stamps.single() > StampBound.limit(SERVER_TIME).toEpochMilliseconds())
         assertEquals((SERVER_TIME + 30.minutes).toEpochMilliseconds(), stamps.single())
 
         val file =
-            fixture.remote.describe(planted.id, properties.toDriveProperties(), planted.bytes)
+            fixture.remote.describe(planted.id, planted.properties, planted.bytes)
                 as SyncFile.Recognized
+        assertTrue(file.debugPoison)
         val fetcher = SyncFileFetcher(fixture.drive, fixture.codec)
         val held = fetcher.fetch(listOf(file), SERVER_TIME)
         val result =
@@ -255,7 +229,7 @@ internal class PoisonFilesTest {
     fixture.poison.upload(PoisonKind.FutureStamp)
     fixture.poison.upload(PoisonKind.FutureStamp)
 
-    val nodes = fixture.remote.planted.map { checkNotNull(it.properties).node }
+    val nodes = fixture.remote.planted.map { it.properties.getValue("node") }
     assertEquals(2, nodes.toSet().size)
     assertTrue(nodes.all { it != OWN_NODE && Regex("[0-9a-f]{16}").matches(it) })
     assertEquals(nodes, fixture.remote.planted.map { decode(it).node })
@@ -277,10 +251,9 @@ internal class PoisonFilesTest {
     assertEquals(PoisonUpload.Uploaded, fixture.poison.upload(PoisonKind.NewerFormat))
 
     val planted = fixture.remote.planted.single()
-    val properties = checkNotNull(planted.properties)
-    assertEquals(2, properties.formatVersion)
-    val listed = fixture.remote.describe(planted.id, properties.toDriveProperties(), planted.bytes)
-    assertIs<SyncFile.Unrecognized>(listed)
+    assertEquals("2", planted.properties["formatVersion"])
+    val listed = fixture.remote.describe(planted.id, planted.properties, planted.bytes)
+    assertTrue(assertIs<SyncFile.Unrecognized>(listed).debugPoison)
 
     val decision = analyze(fixture.input(listOf(listed, recognized("good-chg"))))
 
@@ -291,14 +264,16 @@ internal class PoisonFilesTest {
   fun theUnreadableBaseLacksSha256AndMakesTheAnalysisRequireAChoice() = runTest {
     assertEquals(PoisonUpload.Uploaded, fixture.poison.upload(PoisonKind.UnreadableBase))
 
-    assertTrue(fixture.remote.planted.isEmpty())
-    val planted = fixture.rawCreated.single()
-    val properties = checkNotNull(planted.rawProperties)
+    val planted = fixture.remote.planted.single()
+    val properties = planted.properties
     assertFalse("sha256" in properties)
     assertEquals("base", properties["tallybookKind"])
     assertEquals(OWN.value, properties["datasetId"])
     val listed = fixture.remote.files.single()
-    assertEquals(SyncFile.Unreadable(planted.id, "missing:sha256", SyncFileKind.Base), listed)
+    assertEquals(
+        SyncFile.Unreadable(planted.id, "missing:sha256", SyncFileKind.Base, debugPoison = true),
+        listed,
+    )
 
     val decision = analyze(fixture.input(listOf(listed)))
 
@@ -329,90 +304,107 @@ internal class PoisonFilesTest {
   }
 
   @Test
-  fun deletePoisonFilesRemovesExactlyTheThreeKindsAndNoGoodFile() = runTest {
-    val poison =
-        listOf(
-            SyncFile.Unrecognized("newer-fmt", "change", formatVersion = 2),
-            SyncFile.Unreadable("bad-base", "missing:sha256", SyncFileKind.Base),
-            SyncFile.Unreadable("bad-chg", "missing:sha256", SyncFileKind.Change),
-            recognized("future-chg"),
-            recognized("decode-chg"),
-            recognized("owner-base", SyncFileKind.Base),
-        )
-    val good =
-        listOf(
-            recognized("good-chg"),
-            recognized("good-base", SyncFileKind.Base),
-            recognized("protection-base", SyncFileKind.Base),
-            recognized("other-dataset-chg", dataset = checkNotNull(DatasetId.parse("other-one"))),
-            recognized("digest-chg"),
-            recognized("large-chg"),
-            recognized("props-chg"),
-            recognized("declined-chg"),
-            SyncFile.Unrecognized("check", ACCESS_CHECK_KIND, formatVersion = null),
-        )
-    fixture.remote.files += poison + good
-    val quarantined =
-        mapOf(
-            "future-chg" to QuarantineReason.FutureStamp,
-            "decode-chg" to QuarantineReason.DecodeFailed,
-            "owner-base" to QuarantineReason.WrongOwner,
-            "digest-chg" to QuarantineReason.DigestMismatch,
-            "large-chg" to QuarantineReason.TooLarge,
-            "props-chg" to QuarantineReason.UnreadableProperties,
-            "declined-chg" to QuarantineReason.Declined,
-        )
+  fun everyKindIsPlantedWithTheDebugMarkerAndNothingElseCarriesIt() = runTest {
+    PoisonKind.entries.forEach { assertEquals(PoisonUpload.Uploaded, fixture.poison.upload(it)) }
 
-    val result = fixture.poison.delete(quarantined)
-
-    assertEquals(DriveWipe.Deleted(6), result)
-    assertEquals(poison.map { it.fileId }.toSet(), fixture.remote.deleted.toSet())
-    assertEquals(6, fixture.remote.deleted.size)
+    assertEquals(PoisonKind.entries.size, fixture.remote.planted.size)
+    fixture.remote.planted.forEach { assertEquals("1", it.properties["tallybookDebugPoison"]) }
+    assertTrue(fixture.remote.files.all { it.debugPoison })
+    assertFalse(recognized("good-chg").debugPoison)
   }
 
   @Test
-  fun deletePoisonFilesWithNothingListedDeletesNothing() = runTest {
-    fixture.remote.files +=
-        listOf(recognized("good-chg"), recognized("good-base", SyncFileKind.Base))
+  fun theListingMappingKeepsTheMarkerOnEveryShapeOfFile() {
+    fun listed(properties: Map<String, String>) =
+        checkNotNull(
+            DriveFileDto(id = "f", appProperties = properties)
+                .toSyncFile(supportedFormatVersion = 1)
+        )
+    val change =
+        mapOf(
+            "tallybookKind" to "change",
+            "formatVersion" to "1",
+            "datasetId" to OWN.value,
+            "node" to OWN_NODE,
+            "sha256" to "0".repeat(64),
+        )
+    val marker = mapOf("tallybookDebugPoison" to "1")
 
-    assertEquals(DriveWipe.Deleted(0), fixture.poison.delete(emptyMap()))
+    assertFalse(listed(change).debugPoison)
+    assertTrue(assertIs<SyncFile.Recognized>(listed(change + marker)).debugPoison)
+    val newer = change + marker + ("formatVersion" to "2")
+    assertTrue(assertIs<SyncFile.Unrecognized>(listed(newer)).debugPoison)
+    assertTrue(assertIs<SyncFile.Unreadable>(listed(change - "sha256" + marker)).debugPoison)
+    assertFalse(listed(change + ("tallybookDebugPoison" to "0")).debugPoison)
+  }
+
+  @Test
+  fun deletePoisonFilesRemovesOnlyTheMarkedFilesAndNeverAnotherInstallationsFile() = runTest {
+    val planted =
+        listOf(
+            SyncFile.Unrecognized("planted-newer", "change", formatVersion = 2, debugPoison = true),
+            SyncFile.Unreadable("planted-base", "missing:sha256", SyncFileKind.Base, true),
+            recognized("planted-future").copy(debugPoison = true),
+        )
+    val foreign =
+        listOf(
+            SyncFile.Unrecognized("newer-app-file", "change", formatVersion = 2),
+            SyncFile.Unrecognized("unknown-kind", "snapshot", formatVersion = null),
+            SyncFile.Unreadable("bad-base", "missing:sha256", SyncFileKind.Base),
+            SyncFile.Unreadable("bad-chg", "missing:sha256", SyncFileKind.Change),
+            recognized("quarantined-future"),
+            recognized("good-chg"),
+            recognized("good-base", SyncFileKind.Base),
+            recognized("other-dataset-chg", dataset = checkNotNull(DatasetId.parse("other-one"))),
+            SyncFile.Unrecognized("check", ACCESS_CHECK_KIND, formatVersion = null),
+        )
+    fixture.remote.files += foreign + planted
+
+    val result = fixture.poison.delete()
+
+    assertEquals(DriveWipe.Deleted(3), result)
+    assertEquals(planted.map { it.fileId }, fixture.remote.deleted)
+  }
+
+  @Test
+  fun deletePoisonFilesWithNothingMarkedDeletesNothing() = runTest {
+    fixture.remote.files +=
+        listOf(
+            recognized("good-chg"),
+            recognized("good-base", SyncFileKind.Base),
+            SyncFile.Unreadable("bad-base", "missing:sha256", SyncFileKind.Base),
+        )
+
+    assertEquals(DriveWipe.Deleted(0), fixture.poison.delete())
     assertTrue(fixture.remote.deleted.isEmpty())
   }
 
   @Test
   fun deletePoisonFilesStopsAtTheFirstFailureAndKeepsTheRest() = runTest {
     fixture.remote.files +=
-        listOf(
-            SyncFile.Unreadable("bad-1", "missing:sha256", SyncFileKind.Base),
-            SyncFile.Unreadable("bad-2", "missing:sha256", SyncFileKind.Base),
-            SyncFile.Unreadable("bad-3", "missing:sha256", SyncFileKind.Base),
-        )
+        listOf("bad-1", "bad-2", "bad-3").map {
+          SyncFile.Unreadable(it, "missing:sha256", SyncFileKind.Base, debugPoison = true)
+        }
     fixture.remote.failDeleteOf = "bad-2"
 
-    val result = fixture.poison.delete(emptyMap())
+    val result = fixture.poison.delete()
 
     assertEquals(DriveWipe.Failed("failed", 1), result)
     assertEquals(listOf("bad-1", "bad-2"), fixture.remote.deleted)
   }
 
   @Test
-  fun everyPlantedFileIsRemovedByDeletePoisonFiles() = runTest {
+  fun everyPlantedFileIsRemovedByDeletePoisonFilesAndNothingElse() = runTest {
     PoisonKind.entries.forEach { fixture.poison.upload(it) }
-    fixture.remote.planted.forEach { planted ->
-      fixture.remote.files +=
-          fixture.remote.describe(
-              planted.id,
-              checkNotNull(planted.properties).toDriveProperties(),
-              planted.bytes,
-          )
-    }
-    fixture.remote.files += recognized("good-chg")
-    val futureId = fixture.remote.planted.first().id
+    val unmarked = SyncFile.Unrecognized("newer-app-file", "change", formatVersion = 2)
+    fixture.remote.files += listOf(recognized("good-chg"), unmarked)
 
-    val result = fixture.poison.delete(mapOf(futureId to QuarantineReason.FutureStamp))
+    val result = fixture.poison.delete()
 
     assertEquals(DriveWipe.Deleted(3), result)
+    assertEquals(fixture.remote.planted.map { it.id }.toSet(), fixture.remote.deleted.toSet())
     assertFalse("good-chg" in fixture.remote.deleted)
+    assertFalse("newer-app-file" in fixture.remote.deleted)
   }
 
   @Test
@@ -477,8 +469,8 @@ internal class PoisonFilesTest {
   }
 
   private fun decode(planted: Planted): SyncEnvelope {
-    val properties = checkNotNull(planted.properties)
-    val expectation = SyncExpectation(fixture.owner.subject, OWN, properties.sha256)
+    val sha256 = planted.properties.getValue("sha256")
+    val expectation = SyncExpectation(fixture.owner.subject, OWN, sha256)
     return assertIs<SyncDecodeResult.Decoded>(fixture.codec.decode(planted.bytes, expectation))
         .envelope
   }

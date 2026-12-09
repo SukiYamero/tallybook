@@ -14,9 +14,13 @@ const val SYNC_FILE_FORMAT_VERSION = 1
  */
 const val ACCESS_CHECK_KIND = "access-check"
 
-/** What the listing of `appDataFolder` knows about one Tallybook file, from its `appProperties`. */
+/**
+ * What the listing of `appDataFolder` knows about one Tallybook file, from its `appProperties`.
+ * [debugPoison] is set only on files the debug Sync tools planted; no sync path reads it.
+ */
 sealed interface SyncFile {
   val fileId: String
+  val debugPoison: Boolean
 
   data class Recognized(
       override val fileId: String,
@@ -31,6 +35,7 @@ sealed interface SyncFile {
       val size: Long?,
       val md5Checksum: String?,
       val sha256Checksum: String?,
+      override val debugPoison: Boolean = false,
   ) : SyncFile
 
   /** An unknown `tallybookKind`, or a known kind written in a newer format than this app reads. */
@@ -38,6 +43,7 @@ sealed interface SyncFile {
       override val fileId: String,
       val kindValue: String,
       val formatVersion: Int?,
+      override val debugPoison: Boolean = false,
   ) : SyncFile
 
   /**
@@ -50,5 +56,6 @@ sealed interface SyncFile {
       override val fileId: String,
       val reason: String,
       val kind: SyncFileKind? = null,
+      override val debugPoison: Boolean = false,
   ) : SyncFile
 }

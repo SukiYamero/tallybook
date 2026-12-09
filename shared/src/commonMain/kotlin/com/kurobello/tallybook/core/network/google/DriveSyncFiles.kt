@@ -23,6 +23,13 @@ private const val SHA256_KEY = "sha256"
 private const val CONTENT_HASH_KEY = "contentHash"
 private const val MANIFEST_SHA256_KEY = "manifestSha256"
 private const val SUPERSEDES_KEY_PREFIX = "sup"
+private const val DEBUG_POISON_VALUE = "1"
+
+/** Set only by the debug Sync tools on the files they plant, so they can delete just those. */
+internal const val DEBUG_POISON_KEY = "tallybookDebugPoison"
+
+internal val debugPoisonProperties: Map<String, String> =
+    mapOf(DEBUG_POISON_KEY to DEBUG_POISON_VALUE)
 
 /** The fields of a Drive file this client requests; Drive sends `size` as a decimal string. */
 @Serializable
@@ -71,13 +78,24 @@ internal fun DriveFileDto.toSyncFile(supportedFormatVersion: Int): SyncFile? {
   val kindValue = properties[KIND_KEY] ?: return null
   val formatVersion = properties[FORMAT_VERSION_KEY]?.toIntOrNull()
   val kind = SyncFileKind.fromWireName(kindValue)
-  return when {
-    kind == null -> SyncFile.Unrecognized(id, kindValue, formatVersion)
-    formatVersion == null || formatVersion < 1 -> unreadable("invalid:$FORMAT_VERSION_KEY", kind)
-    formatVersion > supportedFormatVersion -> SyncFile.Unrecognized(id, kindValue, formatVersion)
-    else -> readRecognized(kind, formatVersion, properties)
-  }
+  val file =
+      when {
+        kind == null -> SyncFile.Unrecognized(id, kindValue, formatVersion)
+        formatVersion == null || formatVersion < 1 ->
+            unreadable("invalid:$FORMAT_VERSION_KEY", kind)
+        formatVersion > supportedFormatVersion ->
+            SyncFile.Unrecognized(id, kindValue, formatVersion)
+        else -> readRecognized(kind, formatVersion, properties)
+      }
+  return if (properties[DEBUG_POISON_KEY] == DEBUG_POISON_VALUE) file.markedDebugPoison() else file
 }
+
+private fun SyncFile.markedDebugPoison(): SyncFile =
+    when (this) {
+      is SyncFile.Recognized -> copy(debugPoison = true)
+      is SyncFile.Unrecognized -> copy(debugPoison = true)
+      is SyncFile.Unreadable -> copy(debugPoison = true)
+    }
 
 internal fun DriveFileDto.unreadable(reason: String, kind: SyncFileKind? = null) =
     SyncFile.Unreadable(id, reason, kind)
