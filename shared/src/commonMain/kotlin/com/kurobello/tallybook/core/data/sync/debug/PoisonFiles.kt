@@ -80,6 +80,7 @@ internal class PoisonFiles(
     private val rawCreate:
         suspend (DriveAccessGrant, String, Map<String, String>, ByteArray) -> GoogleApiResult<Unit>,
     private val now: () -> Instant = { Clock.System.now() },
+    private val random: Random = Random.Default,
 ) {
 
   suspend fun upload(kind: PoisonKind): PoisonUpload =
@@ -117,14 +118,14 @@ internal class PoisonFiles(
     val serverTime =
         (drive.call { list(it) }.outcome() as? Outcome.Value<Listing>)?.value?.serverTime
             ?: return Outcome.Failure(NO_TIME)
-    val node = randomHex(NODE_BYTES)
+    val node = random.hex(NODE_BYTES)
     val stamp =
         ChangeStamp.of(
             epochMillis = (serverTime + FUTURE_OFFSET).toEpochMilliseconds(),
             counter = 0,
             node = node,
         )
-    val tag = "debug-future-${randomHex(NAME_BYTES)}"
+    val tag = "debug-future-${random.hex(NAME_BYTES)}"
     val tagRow =
         EtiquetaRow(
             id = tag,
@@ -140,7 +141,7 @@ internal class PoisonFiles(
 
   private fun emptyEnvelope(
       createdAt: Instant,
-      node: String = randomHex(NODE_BYTES),
+      node: String = random.hex(NODE_BYTES),
       aggregates: List<SyncAggregate> = emptyList(),
   ) =
       SyncEnvelope(
@@ -220,7 +221,7 @@ internal class PoisonFiles(
   }
 }
 
-private fun randomHex(bytes: Int): String =
-    Random.nextBytes(bytes).joinToString("") { it.toUByte().toString(HEX_RADIX).padStart(2, '0') }
+private fun Random.hex(bytes: Int): String =
+    nextBytes(bytes).joinToString("") { it.toUByte().toString(HEX_RADIX).padStart(2, '0') }
 
 private const val HEX_RADIX = 16
