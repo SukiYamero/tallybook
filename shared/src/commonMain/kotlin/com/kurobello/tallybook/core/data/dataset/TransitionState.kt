@@ -5,6 +5,18 @@ enum class TransitionKind {
   Startup,
   Switch,
   SignOut,
+
+  /** Reads the account's Drive and the guest data to decide what to offer; nothing changes. */
+  AssociationInspect,
+
+  /** Opens a Google dataset that holds only predefined data. */
+  AssociationCreate,
+
+  /** Moves this device's data into a new Google dataset. */
+  AssociationMove,
+
+  /** Merges the guest data into the open Google dataset. */
+  AssociationMerge,
 }
 
 sealed interface TransitionState {

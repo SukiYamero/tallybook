@@ -94,15 +94,23 @@ internal fun DatasetTransitionHost(
 // Startup shows only the loading frame, as it did before the transitions existed.
 private fun workingMessage(kind: TransitionKind): StringResource? =
     when (kind) {
-      TransitionKind.Startup -> null
-      TransitionKind.Switch -> Res.string.dataset_working_switch
+      TransitionKind.Startup,
+      TransitionKind.AssociationInspect -> null
+      TransitionKind.Switch,
+      TransitionKind.AssociationCreate,
+      TransitionKind.AssociationMove,
+      TransitionKind.AssociationMerge -> Res.string.dataset_working_switch
       TransitionKind.SignOut -> Res.string.dataset_working_sign_out
     }
 
 private fun failedTitle(kind: TransitionKind): StringResource =
     when (kind) {
       TransitionKind.Startup -> Res.string.startup_error_title
-      TransitionKind.Switch -> Res.string.dataset_failed_title
+      TransitionKind.Switch,
+      TransitionKind.AssociationInspect,
+      TransitionKind.AssociationCreate,
+      TransitionKind.AssociationMove,
+      TransitionKind.AssociationMerge -> Res.string.dataset_failed_title
       TransitionKind.SignOut -> Res.string.dataset_failed_sign_out_title
     }
 
@@ -110,7 +118,11 @@ private fun failedBody(kind: TransitionKind): StringResource =
     when (kind) {
       TransitionKind.Startup -> Res.string.startup_error_body
       TransitionKind.Switch,
-      TransitionKind.SignOut -> Res.string.dataset_failed_body
+      TransitionKind.SignOut,
+      TransitionKind.AssociationInspect,
+      TransitionKind.AssociationCreate,
+      TransitionKind.AssociationMove,
+      TransitionKind.AssociationMerge -> Res.string.dataset_failed_body
     }
 
 @Composable

@@ -252,6 +252,8 @@ class AccountLinkRepositoryTest {
         guestPendingErase: Boolean,
     ): DataOutcome<Unit> = error("not used")
 
+    override suspend fun markGuestPendingErase(): DataOutcome<Unit> = error("not used")
+
     override suspend fun clearGuestPendingErase(): DataOutcome<Unit> = error("not used")
 
     override suspend fun clear(): DataOutcome<Unit> = error("not used")

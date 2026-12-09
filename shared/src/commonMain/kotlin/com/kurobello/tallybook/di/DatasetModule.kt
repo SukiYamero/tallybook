@@ -1,14 +1,22 @@
 package com.kurobello.tallybook.di
 
+import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.PreferencesFile
+import com.kurobello.tallybook.core.data.auth.VerifiedDriveTokens
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.AppForeground
+import com.kurobello.tallybook.core.data.dataset.AssociationInspector
+import com.kurobello.tallybook.core.data.dataset.AssociationStorage
+import com.kurobello.tallybook.core.data.dataset.BaseSizeCheck
 import com.kurobello.tallybook.core.data.dataset.DatabaseGuestUserDataSource
+import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.GuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
 import com.kurobello.tallybook.core.data.dataset.StartupSources
+import com.kurobello.tallybook.core.data.sync.OwnerDrive
+import com.kurobello.tallybook.core.data.sync.SyncCodec
 import kotlinx.coroutines.CoroutineDispatcher
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
@@ -35,6 +43,7 @@ val datasetModule = module {
     )
   }
   single { AppForeground() }
+  single { VerifiedDriveTokens(client = get(), links = get(), userInfo = get()) }
   single {
     DatasetTransitions(
         datasets = get(),
@@ -42,6 +51,41 @@ val datasetModule = module {
         sources = StartupSources(retained = get(), guestUserData = get()),
         foreground = get(),
         scope = get(named(ScopeQualifier.APPLICATION)),
+    )
+  }
+  single {
+    val io = get<CoroutineDispatcher>(named(DispatcherQualifier.IO))
+    val installation = get<InstallationIdRepository>()
+    val storage =
+        AssociationStorage(
+            datasets = get(),
+            driverFactory = get(),
+            installation = installation,
+            dispatcher = io,
+            failures = get(),
+        )
+    DatasetAssociation(
+        transitions = get(),
+        datasets = get(),
+        accountLinks = get(),
+        retained = get(),
+        inspector =
+            AssociationInspector(
+                accountLinks = get(),
+                guestUserData = get(),
+                // Resolved per call: iOS has no Drive remote and never reaches a Google owner.
+                driveFor = { owner -> OwnerDrive(owner = owner, tokens = get(), remote = get()) },
+                storage = storage,
+                sizeCheck =
+                    BaseSizeCheck(
+                        codec = SyncCodec(),
+                        installation = installation,
+                        clock = get(),
+                        dispatcher = io,
+                    ),
+            ),
+        storage = storage,
+        changeClock = get(),
     )
   }
 }

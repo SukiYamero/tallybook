@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.data.ActividadRepositoryImpl
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CategoriaRepositoryImpl
 import com.kurobello.tallybook.core.data.CategorySeedProvider
+import com.kurobello.tallybook.core.data.ChangeClock
 import com.kurobello.tallybook.core.data.CorreccionFraseRepository
 import com.kurobello.tallybook.core.data.CorreccionFraseRepositoryImpl
 import com.kurobello.tallybook.core.data.CuentaRepository
@@ -47,6 +48,7 @@ import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncLocalStore
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.database.TallybookDatabase
+import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import kotlinx.coroutines.CoroutineDispatcher
 import org.koin.core.qualifier.named
@@ -142,6 +144,7 @@ val repositoryModule = module {
           dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
           changeClock = get(),
           failures = get(),
+          initialStamp = seedStampOf(get<Dataset>(), get()),
       )
     }
     scoped { SeedLocalizer(categoriaRepository = get(), categorySeedProvider = get()) }
@@ -155,6 +158,7 @@ val repositoryModule = module {
       // The pre-dataset currency belongs to the install's first dataset; any other one starts from
       // the region default and must leave the legacy value for the guest to migrate.
       val ownsLegacyMoneda = get<Dataset>() == Dataset.Guest
+      val seedStamp = seedStampOf(get<Dataset>(), get())
       LocalDataBootstrapper(
           monedaPrincipal = get(),
           initialMoneda =
@@ -170,10 +174,13 @@ val repositoryModule = module {
           categoriaRepository = get(),
           categorySeedProvider = get(),
           cuentaSeedProvider = get(),
-          seedDefaultCuenta = { database.seedDefaultCuenta(it, idGenerator, dispatcher, failures) },
+          seedDefaultCuenta = {
+            database.seedDefaultCuenta(it, idGenerator, dispatcher, failures, seedStamp)
+          },
           changeClock = get(),
           storedMaxChangeStamp = { database.maxStoredChangeStamp(dispatcher, failures) },
           failures = failures,
+          stampsSeedRows = get<Dataset>() is Dataset.Google,
       )
     }
     scoped<SaldoRepository> {
@@ -217,3 +224,10 @@ val repositoryModule = module {
     scoped { ClockGuard(get(), get(), get()) }
   }
 }
+
+// A guest's seeded rows keep SEED; a Google dataset's rows must converge by last writer wins.
+private fun seedStampOf(dataset: Dataset, changeClock: ChangeClock): () -> ChangeStamp =
+    if (dataset is Dataset.Google) changeClock::next
+    else {
+      { ChangeStamp.SEED }
+    }

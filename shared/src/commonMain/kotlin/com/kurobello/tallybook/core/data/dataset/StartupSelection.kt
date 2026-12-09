@@ -47,7 +47,11 @@ private fun choose(
           when {
             record == null -> StartupSelection.OpenGuest(offerAssociation = true)
             record.dataset.subject == link.account.subject ->
-                StartupSelection.OpenGoogle(record.dataset, offerMergeGuest = guestHasUserData)
+                StartupSelection.OpenGoogle(
+                    record.dataset,
+                    // Guest data that already moved waits for its erase, not for a second move.
+                    offerMergeGuest = guestHasUserData && !record.guestPendingErase,
+                )
             else -> StartupSelection.Blocked(record.dataset)
           }
     }

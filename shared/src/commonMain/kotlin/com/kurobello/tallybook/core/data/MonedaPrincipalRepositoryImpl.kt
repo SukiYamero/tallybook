@@ -17,6 +17,7 @@ internal class MonedaPrincipalRepositoryImpl(
     private val dispatcher: CoroutineDispatcher,
     private val changeClock: ChangeClock,
     private val failures: DataFailureReporter = DataFailureReporter.None,
+    private val initialStamp: () -> ChangeStamp = { ChangeStamp.SEED },
 ) : MonedaPrincipalRepository {
 
   private val queries
@@ -47,7 +48,7 @@ internal class MonedaPrincipalRepositoryImpl(
                 failures,
                 DataOperation.MONEDA_PRINCIPAL_INITIALIZE,
             ) {
-              queries.insertDatasetPreferenceIfAbsent(moneda.name, ChangeStamp.SEED.value)
+              queries.insertDatasetPreferenceIfAbsent(moneda.name, initialStamp().value)
             }
           }
         },

@@ -2,10 +2,13 @@ package com.kurobello.tallybook.core.data.sync
 
 import app.cash.sqldelight.TransactionWithoutReturn
 import com.kurobello.tallybook.core.data.ChangeClock
+import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.data.runLocalDataOperation
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.CategoriaOrigen
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.andThen
 import com.kurobello.tallybook.core.model.sync.AggregateKey
@@ -303,6 +306,27 @@ private fun ChangeStamp.isFrom(node: String): Boolean =
 
 private fun SyncRoot.isSystemCategoria(): Boolean =
     this is CategoriaRow && origen == CategoriaOrigen.SISTEMA.storageKey
+
+/**
+ * Every aggregate of this database except the `SEED` system categorías, ordered by key, from one
+ * snapshot: what moves with the person's data when a dataset is associated. Unlike
+ * [SyncLocalStore.captureBase] it keeps the other `SEED` rows (the default cash cuenta, the seeded
+ * preference, migration 6 user rows), which [SyncLocalStore.restampForSync] stamps once they sit in
+ * the destination; dropping them would lose the rows that movimientos point at.
+ */
+internal suspend fun TallybookDatabase.captureForAssociation(
+    dispatcher: CoroutineDispatcher,
+    failures: DataFailureReporter = DataFailureReporter.None,
+): DataOutcome<List<SyncAggregate>> =
+    runLocalDataOperation(dispatcher, failures, DataOperation.DATASET_ASSOCIATION_CAPTURE) {
+      selectAllAggregates().filterNot {
+        it.stamp == ChangeStamp.SEED && it.root.isSystemCategoria()
+      }
+    }
+
+/** The aggregate [restampForSync] leaves behind for a row that held `SEED`, given its new stamp. */
+internal fun SyncAggregate.restamped(stamp: ChangeStamp): SyncAggregate =
+    SyncAggregate(key, root.restamped(stamp), children)
 
 // A tombstone carries its own stamp as `deleted_at`, so a restamped tombstone moves both.
 private fun SyncRoot.restamped(stamp: ChangeStamp): SyncRoot {

@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.dataset
 
+import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +17,14 @@ internal class FakeRetainedDatasetRepository(initial: RetainedDatasetRecord? = n
       guestPendingErase: Boolean,
   ): DataOutcome<Unit> {
     state.value = DataOutcome.Success(RetainedDatasetRecord(dataset, guestPendingErase))
+    return DataOutcome.Success(Unit)
+  }
+
+  override suspend fun markGuestPendingErase(): DataOutcome<Unit> {
+    val current =
+        (state.value as? DataOutcome.Success)?.data
+            ?: return DataOutcome.Failure(DataError.InvalidInput("No retained dataset to mark"))
+    state.value = DataOutcome.Success(current.copy(guestPendingErase = true))
     return DataOutcome.Success(Unit)
   }
 

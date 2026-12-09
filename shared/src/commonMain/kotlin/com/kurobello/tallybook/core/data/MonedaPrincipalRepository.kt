@@ -11,8 +11,8 @@ interface MonedaPrincipalRepository {
   val monedaPrincipal: Flow<DataOutcome<Moneda?>>
 
   /**
-   * Stores [initial] under the seed stamp unless a value already exists, in which case [initial] is
-   * not called and the stored value is kept.
+   * Stores [initial] under the repository's initial stamp (`SEED` for a guest dataset) unless a
+   * value already exists, in which case [initial] is not called and the stored value is kept.
    */
   suspend fun initialize(initial: suspend () -> Moneda): DataOutcome<Unit>
 

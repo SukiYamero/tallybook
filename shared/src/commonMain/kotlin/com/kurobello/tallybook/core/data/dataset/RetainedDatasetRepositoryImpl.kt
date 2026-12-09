@@ -63,6 +63,26 @@ class RetainedDatasetRepositoryImpl(
         }
       }
 
+  override suspend fun markGuestPendingErase(): DataOutcome<Unit> =
+      write(DataOperation.RETAINED_DATASET_MARK_GUEST_PENDING_ERASE) { preferences ->
+        when (val existing = preferences.storedRecord().parse()) {
+          is DataOutcome.Failure -> {
+            failures.onFailure(
+                DataOperation.RETAINED_DATASET_MARK_GUEST_PENDING_ERASE,
+                existing.error,
+            )
+            existing
+          }
+          is DataOutcome.Success ->
+              if (existing.data == null) {
+                DataOutcome.Failure(DataError.InvalidInput("No retained dataset to mark"))
+              } else {
+                preferences[PENDING_ERASE_KEY] = true
+                DataOutcome.Success(Unit)
+              }
+        }
+      }
+
   override suspend fun clearGuestPendingErase(): DataOutcome<Unit> =
       write(DataOperation.RETAINED_DATASET_CLEAR_GUEST_PENDING_ERASE) { preferences ->
         if (preferences.contains(PENDING_ERASE_KEY)) preferences[PENDING_ERASE_KEY] = false

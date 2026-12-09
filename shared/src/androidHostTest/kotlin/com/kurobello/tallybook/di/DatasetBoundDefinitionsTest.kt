@@ -34,11 +34,13 @@ import com.kurobello.tallybook.core.data.sync.ClockGuard
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncLocalStore
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
+import com.kurobello.tallybook.core.data.sync.selectAllAggregates
 import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
 import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
+import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.dataset.Dataset
@@ -52,6 +54,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -74,6 +77,20 @@ class DatasetBoundDefinitionsTest {
           assertNotNull(scope.get(type), type.simpleName)
           assertFailsWith<NoDefinitionFoundException>(type.simpleName) { root.get(type) }
         }
+      }
+
+  @Test
+  fun `a Google dataset seeds its cash cuenta and currency with real stamps and the guest keeps SEED`() =
+      withApplication { application ->
+        val google = Dataset.Google(DatasetId.random(), "subject-1")
+
+        val guestStamps = application.open(Dataset.Guest).seededStamps()
+        val googleStamps = application.open(google).seededStamps()
+
+        assertEquals(setOf("cuenta", "dataset_preference"), guestStamps.keys)
+        assertEquals(guestStamps.keys, googleStamps.keys)
+        assertTrue(guestStamps.values.all { it == ChangeStamp.SEED })
+        assertTrue(googleStamps.values.none { it == ChangeStamp.SEED })
       }
 
   @Test
@@ -122,6 +139,13 @@ private fun KoinApplication.open(dataset: Dataset): DatasetSession =
       is DataOutcome.Success -> outcome.data
       is DataOutcome.Failure -> throw AssertionError("Opening $dataset failed", outcome.error)
     }
+
+private fun DatasetSession.seededStamps(): Map<String, ChangeStamp> =
+    scope
+        .get<TallybookDatabase>()
+        .selectAllAggregates()
+        .filter { it.key.table == "cuenta" || it.key.table == "dataset_preference" }
+        .associate { it.key.table to it.stamp }
 
 private fun DatasetSession.storedMoneda(): Moneda? = runBlocking {
   val outcome = scope.get<MonedaPrincipalRepository>().monedaPrincipal.first()

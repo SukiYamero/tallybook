@@ -22,13 +22,23 @@ class LocalDataBootstrapper(
     private val changeClock: ChangeClock,
     private val storedMaxChangeStamp: suspend () -> DataOutcome<ChangeStamp?>,
     private val failures: DataFailureReporter = DataFailureReporter.None,
+    private val stampsSeedRows: Boolean = false,
 ) {
+  /**
+   * With [stampsSeedRows] (a Google dataset) the repositories behind [monedaPrincipal] and
+   * [seedDefaultCuenta] draw real stamps from [changeClock], which therefore is prepared before
+   * they write.
+   */
   suspend fun initialize(): DataOutcome<Unit> {
-    return initializeMonedaPrincipal()
+    return prepareBeforeSeeding()
+        .andThen { initializeMonedaPrincipal() }
         .andThen { categoriaRepository.ensureSeeded(categorySeedProvider.getCategories()) }
         .andThen { seedPrimaryCash() }
         .andThen { changeClock.prepare(storedMaxChangeStamp) }
   }
+
+  private suspend fun prepareBeforeSeeding(): DataOutcome<Unit> =
+      if (stampsSeedRows) changeClock.prepare(storedMaxChangeStamp) else DataOutcome.Success(Unit)
 
   // The legacy DataStore read is the only part of the initial value that can throw.
   private suspend fun initializeMonedaPrincipal(): DataOutcome<Unit> =
