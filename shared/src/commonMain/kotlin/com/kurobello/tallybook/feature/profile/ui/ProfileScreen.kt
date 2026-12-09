@@ -66,6 +66,7 @@ import com.kurobello.tallybook.feature.profile.viewmodel.ProfilePreferences
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSetting
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSheetKind
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileUiState
+import kotlin.time.Instant
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
@@ -100,11 +101,14 @@ import tallybook.shared.generated.resources.profile_version_label
 import tallybook.shared.generated.resources.retry
 
 @Composable
+@Suppress("LongParameterList")
 internal fun ProfileScreen(
     uiState: ProfileUiState,
     actions: ProfileActions,
     onOpenSecondary: (Destination) -> Unit,
     bottomBarClearance: Dp,
+    entries: AccountEntries,
+    now: Instant,
     modifier: Modifier = Modifier,
 ) {
   TallybookScreenFrame(
@@ -131,6 +135,10 @@ internal fun ProfileScreen(
       ProfileSection(stringResource(Res.string.profile_section_data)) {
         AccountCard(
             account = uiState.account,
+            backup = uiState.backup,
+            now = now,
+            entries = entries,
+            backupActions = actions,
             onLink = { onOpenSecondary(GoogleLink) },
             onSignOut = actions::onSignOut,
         )

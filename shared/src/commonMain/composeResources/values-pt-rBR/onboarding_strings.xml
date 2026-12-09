@@ -34,8 +34,34 @@
     <string name="profile_account_guest_body">Suas movimentações ficam salvas neste dispositivo. Conecte o Google para preparar seus backups no Drive.</string>
     <string name="profile_account_link">Conectar o Google</string>
     <string name="profile_account_google_title">Conta do Google</string>
-    <string name="profile_account_google_body">%1$s · Sua conta do Google e o Drive estão vinculados. Por enquanto suas movimentações ficam salvas só neste dispositivo; em breve vão ter backup no seu Drive.</string>
+    <string name="profile_account_google_body">%1$s · Suas movimentações ficam salvas neste dispositivo e têm backup automático no seu Drive.</string>
     <string name="profile_account_sign_out">Sair</string>
     <string name="profile_account_signing_out">Saindo</string>
     <string name="profile_account_sign_out_error">Não foi possível sair. Tente novamente.</string>
+    <string name="profile_account_google_local_body">%1$s · Suas movimentações ficam salvas neste dispositivo.</string>
+    <string name="profile_account_entry_association">Passar meus dados para a conta</string>
+    <string name="profile_backup_up_to_date_now">Backup feito · agora há pouco</string>
+    <string name="profile_backup_up_to_date_minutes">Backup feito · há %1$d min</string>
+    <string name="profile_backup_up_to_date_hours">Backup feito · há %1$d h</string>
+    <plurals name="profile_backup_up_to_date_days">
+        <item quantity="one">Backup feito · há %1$d dia</item>
+        <item quantity="other">Backup feito · há %1$d dias</item>
+    </plurals>
+    <string name="profile_backup_pending">Há alterações aguardando backup no seu Drive.</string>
+    <string name="profile_backup_backing_up">Fazendo backup no seu Drive…</string>
+    <string name="profile_backup_consent_required">Para continuar o backup dos seus dados, o Drive precisa da sua permissão de novo.</string>
+    <string name="profile_backup_failed">Não foi possível fazer o backup. Seus dados continuam salvos neste telefone.</string>
+    <string name="profile_backup_offline">Sem conexão. Seus dados terão backup quando você voltar a ficar online.</string>
+    <string name="profile_backup_update_required">Para continuar o backup, atualize o Tallybook. Seus dados continuam salvos neste telefone.</string>
+    <string name="profile_backup_choice_required">Seus backups no Drive precisam de uma decisão sua. Seus dados continuam salvos neste telefone.</string>
+    <string name="profile_backup_backups_missing">Seus backups não estão mais no Drive. Seus dados continuam salvos neste telefone.</string>
+    <string name="profile_backup_too_large">Seus dados são grandes demais para o backup por enquanto. Eles continuam salvos neste telefone.</string>
+    <string name="profile_backup_could_not_verify">Não foi possível verificar seu último backup. Seus dados continuam salvos neste telefone.</string>
+    <string name="profile_backup_check_date">Para fazer o backup, confira a data e a hora deste telefone. Seus dados continuam salvos nele.</string>
+    <string name="profile_backup_drive_full">Seu Google Drive está sem espaço. Seus dados continuam salvos neste telefone.</string>
+    <string name="profile_backup_action_back_up_now">Fazer backup agora</string>
+    <string name="profile_backup_action_reconnect">Reconectar o Drive</string>
+    <string name="profile_backup_action_reconnecting">Reconectando o Drive</string>
+    <string name="profile_backup_action_free_up_space">Liberar espaço</string>
+    <string name="profile_backup_action_show_options">Ver opções</string>
 </resources>

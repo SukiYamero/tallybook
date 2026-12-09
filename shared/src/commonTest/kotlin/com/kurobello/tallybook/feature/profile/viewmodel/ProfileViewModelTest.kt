@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.feature.profile.viewmodel
 
+import androidx.compose.ui.platform.UriHandler
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CivilToday
@@ -41,15 +42,28 @@ import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.Transferencia
 import com.kurobello.tallybook.core.model.auth.AccountLink
+import com.kurobello.tallybook.core.model.auth.GoogleAccessError
+import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.auth.GoogleAccount
+import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
 import com.kurobello.tallybook.core.ui.feedback.ManagementSubject
+import com.kurobello.tallybook.feature.profile.ui.BackupAge
+import com.kurobello.tallybook.feature.profile.ui.backupActionLabels
+import com.kurobello.tallybook.feature.profile.ui.backupAge
+import com.kurobello.tallybook.feature.profile.ui.backupMessageStrings
+import com.kurobello.tallybook.feature.profile.ui.collectProfileEffects
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,6 +71,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -698,6 +713,197 @@ class ProfileViewModelTest {
     assertEquals("", vm.uiState.value.problemReport.message)
     assertEquals(ProblemReportAvailability.OPEN, vm.uiState.value.problemReport.availability)
   }
+
+  @Test
+  fun everySyncStatusMapsToItsMessageAndActions() = runTest {
+    val source = FakeBackupSource()
+    val vm = profileViewModel(FakePreferences(AppPreferences()), backupSource = source)
+    val expected =
+        listOf(
+            SyncStatus.UpToDate(Instant.parse("2026-10-15T14:00:00Z")) to
+                BackupLine(BackupMessage.UP_TO_DATE, listOf(BackupAction.BACK_UP_NOW)),
+            SyncStatus.Pending to
+                BackupLine(BackupMessage.PENDING, listOf(BackupAction.BACK_UP_NOW)),
+            SyncStatus.BackingUp to
+                BackupLine(BackupMessage.BACKING_UP, listOf(BackupAction.BACK_UP_NOW)),
+            SyncStatus.ConsentRequired to
+                BackupLine(BackupMessage.CONSENT_REQUIRED, listOf(BackupAction.RECONNECT)),
+            SyncStatus.Failed("upload", retryable = true) to
+                BackupLine(BackupMessage.FAILED, listOf(BackupAction.RETRY)),
+            SyncStatus.Failed("local", retryable = false) to
+                BackupLine(BackupMessage.FAILED, emptyList()),
+            SyncStatus.Offline to
+                BackupLine(BackupMessage.OFFLINE, listOf(BackupAction.BACK_UP_NOW)),
+            SyncStatus.UpdateRequired to BackupLine(BackupMessage.UPDATE_REQUIRED, emptyList()),
+            SyncStatus.ChoiceRequired to BackupLine(BackupMessage.CHOICE_REQUIRED, emptyList()),
+            SyncStatus.BackupsMissing to
+                BackupLine(
+                    BackupMessage.BACKUPS_MISSING,
+                    listOf(BackupAction.SHOW_BACKUPS_MISSING),
+                ),
+            SyncStatus.TooLarge to BackupLine(BackupMessage.TOO_LARGE, emptyList()),
+            SyncStatus.CouldNotVerify to
+                BackupLine(BackupMessage.COULD_NOT_VERIFY, listOf(BackupAction.RETRY)),
+            SyncStatus.CheckDate to
+                BackupLine(BackupMessage.CHECK_DATE, listOf(BackupAction.BACK_UP_NOW)),
+            SyncStatus.DriveFull to
+                BackupLine(
+                    BackupMessage.DRIVE_FULL,
+                    listOf(BackupAction.FREE_UP_SPACE, BackupAction.BACK_UP_NOW),
+                ),
+        )
+
+    expected.forEach { (status, line) ->
+      source.status.value = status
+      runCurrent()
+      assertEquals(line, vm.uiState.value.backup.line, "$status")
+    }
+  }
+
+  @Test
+  fun driveFullOpensGoogleStoragePageThroughTheUriHandler() = runTest {
+    val source = FakeBackupSource(SyncStatus.DriveFull)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), backupSource = source)
+    runCurrent()
+    val opened = mutableListOf<String>()
+    val handler =
+        object : UriHandler {
+          override fun openUri(uri: String) {
+            opened += uri
+          }
+        }
+
+    vm.onFreeUpSpace()
+    vm.effects.take(1).collectProfileEffects(handler) {}
+
+    assertEquals(listOf("https://one.google.com/storage/management"), opened)
+  }
+
+  @Test
+  fun backUpNowFiresOncePerTapAndStaysDisabledWhileItRuns() = runTest {
+    val source = FakeBackupSource(SyncStatus.Pending)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), backupSource = source)
+    runCurrent()
+    val gate = CompletableDeferred<Unit>()
+    source.gate = gate
+
+    vm.onBackUpNow()
+    vm.onBackUpNow()
+    runCurrent()
+
+    assertEquals(1, source.calls)
+    assertFalse(vm.uiState.value.backup.isEnabled(BackupAction.BACK_UP_NOW))
+    gate.complete(Unit)
+    runCurrent()
+    assertTrue(vm.uiState.value.backup.isEnabled(BackupAction.BACK_UP_NOW))
+    vm.onBackUpNow()
+    runCurrent()
+    assertEquals(2, source.calls)
+  }
+
+  @Test
+  fun backUpNowIsIgnoredWhileTheCoordinatorIsBackingUp() = runTest {
+    val source = FakeBackupSource(SyncStatus.BackingUp)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), backupSource = source)
+    runCurrent()
+
+    vm.onBackUpNow()
+    runCurrent()
+
+    assertEquals(0, source.calls)
+    assertFalse(vm.uiState.value.backup.isEnabled(BackupAction.BACK_UP_NOW))
+    assertFalse(vm.uiState.value.backup.isEnabled(BackupAction.RETRY))
+  }
+
+  @Test
+  fun reconnectAuthorizesOnceFromTheTapThenBacksUp() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    val gate = CompletableDeferred<GoogleAccessResult<GoogleAccount>>()
+    links.connectResult = { gate.await() }
+    val source = FakeBackupSource(SyncStatus.ConsentRequired)
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            accountLinks = links,
+            backupSource = source,
+        )
+    runCurrent()
+
+    vm.onReconnect()
+    vm.onReconnect()
+    runCurrent()
+    assertEquals(listOf(TEST_GOOGLE_ACCOUNT), links.connectedAccounts)
+    assertEquals(0, source.calls)
+    assertFalse(vm.uiState.value.backup.isEnabled(BackupAction.RECONNECT))
+
+    gate.complete(GoogleAccessResult.Success(TEST_GOOGLE_ACCOUNT))
+    runCurrent()
+
+    assertEquals(1, source.calls)
+    assertEquals(ProfileBackup(status = SyncStatus.ConsentRequired), vm.uiState.value.backup)
+  }
+
+  @Test
+  fun failedReconnectShowsTheErrorAndDoesNotBackUp() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    links.connectResult = { GoogleAccessResult.Failure(GoogleAccessError.Network) }
+    val source = FakeBackupSource(SyncStatus.ConsentRequired)
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            accountLinks = links,
+            backupSource = source,
+        )
+    runCurrent()
+
+    vm.onReconnect()
+    runCurrent()
+    assertEquals(GoogleAccessError.Network, vm.uiState.value.backup.reconnectError)
+    assertEquals(0, source.calls)
+
+    links.connectResult = { GoogleAccessResult.Failure(GoogleAccessError.Cancelled) }
+    vm.onReconnect()
+    runCurrent()
+    assertNull(vm.uiState.value.backup.reconnectError)
+    assertEquals(0, source.calls)
+  }
+
+  @Test
+  fun aSessionWithoutCoordinatorShowsNoBackupAndIgnoresTheActions() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    val vm = profileViewModel(FakePreferences(AppPreferences()), accountLinks = links)
+    runCurrent()
+
+    vm.onBackUpNow()
+    vm.onReconnect()
+    runCurrent()
+
+    assertEquals(ProfileBackup(), vm.uiState.value.backup)
+    assertNull(vm.uiState.value.backup.line)
+    assertTrue(links.connectedAccounts.isEmpty())
+  }
+
+  @Test
+  fun relativeBackupAgeFollowsTheElapsedTime() {
+    val at = Instant.parse("2026-10-15T12:00:00Z")
+    assertEquals(BackupAge.JustNow, backupAge(at, at - 5.minutes))
+    assertEquals(BackupAge.JustNow, backupAge(at, at + 59.seconds))
+    assertEquals(BackupAge.Minutes(1), backupAge(at, at + 1.minutes))
+    assertEquals(BackupAge.Minutes(59), backupAge(at, at + 59.minutes + 59.seconds))
+    assertEquals(BackupAge.Hours(1), backupAge(at, at + 1.hours))
+    assertEquals(BackupAge.Hours(23), backupAge(at, at + 23.hours + 59.minutes))
+    assertEquals(BackupAge.Days(1), backupAge(at, at + 1.days))
+    assertEquals(BackupAge.Days(40), backupAge(at, at + 40.days))
+  }
+
+  @Test
+  fun everyMessageAndActionHasItsText() {
+    assertEquals(
+        BackupMessage.entries.toSet() - BackupMessage.UP_TO_DATE,
+        backupMessageStrings.keys,
+    )
+    assertEquals(BackupAction.entries.toSet(), backupActionLabels.keys)
+  }
 }
 
 private val LABELS =
@@ -761,6 +967,7 @@ private fun TestScope.profileViewModel(
     canSendReports: Boolean = true,
     accountLinks: FakeAccountLinkRepository = FakeAccountLinkRepository(),
     monedaPrincipal: MonedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
+    backupSource: ProfileBackupSource? = null,
 ): ProfileViewModel {
   val clock =
       object : Clock {
@@ -793,6 +1000,7 @@ private fun TestScope.profileViewModel(
       appInfo = { "2.1.0" },
       accountLinks = accountLinks,
       computationDispatcher = StandardTestDispatcher(testScheduler),
+      backupSource = backupSource,
       scope = backgroundScope,
   )
 }
@@ -954,5 +1162,16 @@ private class FakeSharer : MovimientoExportSharer {
   override suspend fun share(fileName: String, csv: String): DataOutcome<Unit> {
     if (result is DataOutcome.Success) shared += fileName to csv
     return result
+  }
+}
+
+private class FakeBackupSource(initial: SyncStatus = SyncStatus.Pending) : ProfileBackupSource {
+  override val status = MutableStateFlow(initial)
+  var calls = 0
+  var gate: CompletableDeferred<Unit>? = null
+
+  override suspend fun backUpNow() {
+    calls++
+    gate?.await()
   }
 }
