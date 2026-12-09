@@ -13,6 +13,7 @@ import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
+import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
 import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
@@ -99,8 +100,12 @@ class DatasetScopeTest {
 
     try {
       val controller = application.koin.get<ActiveDatasetController>()
-      assertIs<DataOutcome.Success<*>>(runBlocking { controller.open(Dataset.Guest) })
-      val scope = controller.currentScope()
+      val scope =
+          assertIs<DataOutcome.Success<DatasetSession>>(
+                  runBlocking { controller.open(Dataset.Guest) }
+              )
+              .data
+              .scope
       val queue =
           application.resolve(ManagementFeedbackViewModel::class, scope, activity, stores).queue
       val cases = shellViewModels(queue)

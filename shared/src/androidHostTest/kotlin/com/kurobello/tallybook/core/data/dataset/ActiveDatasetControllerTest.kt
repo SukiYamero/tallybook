@@ -434,7 +434,6 @@ class ActiveDatasetControllerTest {
     assertEquals(ActiveDataset.None, fixture.controller.active.value)
     assertTrue(fixture.factory.drivers.isNotEmpty())
     assertTrue(fixture.factory.drivers.all(ClosableSqlDriver::isClosed))
-    assertFailsWith<IllegalStateException> { fixture.controller.currentScope() }
   }
 
   @Test
@@ -488,29 +487,24 @@ class ActiveDatasetControllerTest {
 
     assertEquals(ActiveDataset.None, fixture.controller.active.value)
     assertTrue(fixture.factory.drivers.single().isClosed)
-    assertFailsWith<IllegalStateException> { fixture.controller.currentScope() }
   }
 
   @Test
-  fun `the scope being opened is visible to the bootstrap and then the session scope is`() =
+  fun `the bootstrap receives the scope that declares the dataset and becomes the session scope`() =
       runTest {
         var seen: Scope? = null
-        lateinit var controller: ActiveDatasetController
         val fixture =
             fixture(
                 bootstrap = { scope ->
-                  seen = controller.currentScope()
-                  assertSame(scope, seen)
+                  seen = scope
                   assertEquals(Dataset.Guest, scope.get<Dataset>())
                   DataOutcome.Success(Unit)
                 }
             )
-        controller = fixture.controller
 
         val session = fixture.openSession(Dataset.Guest)
 
         assertSame(session.scope, seen)
-        assertSame(session.scope, fixture.controller.currentScope())
       }
 
   @Test

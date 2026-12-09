@@ -23,6 +23,7 @@ import com.kurobello.tallybook.core.ui.component.TallybookLoadingState
 import com.kurobello.tallybook.core.ui.component.TallybookRotateNotice
 import com.kurobello.tallybook.core.ui.component.TallybookViewportOverlayHost
 import com.kurobello.tallybook.core.ui.dataset.DatasetSessionShell
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.dataset.SeedLocalizationEffect
 import com.kurobello.tallybook.core.ui.locale.ProvideAppLocale
 import com.kurobello.tallybook.core.ui.navigation.Destination
@@ -103,7 +104,11 @@ private fun AppStartupContent(
             sessionKey = uiState.sessionKey,
             loading = { StartupLoading() },
         ) {
-          SeedLocalizationEffect(koinInject(), appLocale, uiState.sessionKey)
+          SeedLocalizationEffect(
+              koinInject(scope = LocalDatasetScope.current),
+              appLocale,
+              uiState.sessionKey,
+          )
           TallybookNavHost(
               startDestination = startDestinationFor(launchMode),
               developmentToolsEnabled = developmentToolsEnabled,
