@@ -202,8 +202,9 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   ([spec](tasks/google-drive-backup/README.md)), which builds the outbox and row-level merge:
   - Tombstone compaction (tombstones are never purged today).
   - Per-year archive bases, without locking past years (merge stays independent of file grouping).
-  - Resumable upload for bases; trigger: a measured base above 4 MiB (the multipart cap is 5 MiB,
-    about 70k movimientos).
+  - Resumable upload for bases; trigger: a measured base above 4 MiB (the multipart cap is 5 MB;
+    the generated 10k/20k/50k run measured about 91 B per movimiento, so 4 MiB is about 46k
+    movimientos and the cap about 54k).
   - Background upload with WorkManager (today: foreground, ON_STOP flush and reopen).
   - A local redacted sync log for "Report a problem"; trigger: a sync problem report that the
     breadcrumbs could not explain.
