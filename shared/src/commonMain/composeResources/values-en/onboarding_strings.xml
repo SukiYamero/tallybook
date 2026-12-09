@@ -50,6 +50,7 @@
     <string name="profile_backup_pending">Changes are waiting to be backed up to your Drive.</string>
     <string name="profile_backup_backing_up">Backing up to your Drive…</string>
     <string name="profile_backup_converging">Merging your data with your account’s…</string>
+    <string name="profile_backup_convergence_blocked">We couldn’t merge your data with your account’s. Your data is still backed up.</string>
     <string name="profile_backup_consent_required">To keep backing up your data, Drive needs your permission again.</string>
     <string name="profile_backup_failed">Couldn’t back up. Your data is still stored on this phone.</string>
     <string name="profile_backup_offline">You’re offline. Your data will be backed up when you reconnect.</string>

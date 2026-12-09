@@ -5,6 +5,8 @@
 -- lowercase because the SQLDelight dialect fails to resolve them in uppercase.
 -- A new stamped table needs both triggers and a branch in deleteStagedKeysFromOutbox;
 -- SyncOutboxTriggersTest and SyncStateStoreTest discover stamped tables and fail otherwise.
+-- The two last columns are spelled the way SQLite writes them after 15.sqm's ADD COLUMN, because
+-- DatabaseSchemaTest compares a migrated schema with a fresh one by the stored CREATE text.
 CREATE TABLE sync_state (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
     owner_subject TEXT NOT NULL,
@@ -30,7 +32,7 @@ CREATE TABLE sync_state (
     base_size_alert INTEGER NOT NULL DEFAULT 0 CHECK (base_size_alert IN (0, 2, 4)),
     failure_reason TEXT,
     failure_streak INTEGER NOT NULL DEFAULT 0 CHECK (failure_streak >= 0)
-);
+, convergence_blocked_by TEXT, convergence_blocked_streak INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE sync_outbox (
     table_name TEXT NOT NULL,
@@ -286,6 +288,12 @@ WHERE id = 1;
 clearFailure:
 UPDATE sync_state
 SET failure_reason = NULL, failure_streak = 0
+WHERE id = 1;
+
+recordConvergenceBlock:
+UPDATE sync_state
+SET convergence_blocked_streak = CASE WHEN convergence_blocked_by = :winner THEN convergence_blocked_streak + 1 ELSE 1 END,
+    convergence_blocked_by = :winner
 WHERE id = 1;
 
 forgetVerifiedBase:

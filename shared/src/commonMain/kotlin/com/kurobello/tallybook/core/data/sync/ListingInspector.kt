@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.sync
 
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.CompactionPlan
 import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.ListingInput
@@ -13,6 +14,7 @@ import com.kurobello.tallybook.core.model.sync.SyncReport
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.model.sync.SyncStep
 import com.kurobello.tallybook.core.model.sync.analyze
+import com.kurobello.tallybook.core.model.sync.heldConvergence
 import com.kurobello.tallybook.core.model.sync.planCompaction
 
 private const val MISSING_CONFIRMATIONS = 2
@@ -20,10 +22,33 @@ private const val MISSING_CONFIRMATIONS = 2
 /** A listing and what it allows: the decision is [ListingDecision.NeedsFirstBase] or `Ready`. */
 internal class Analysis(val listing: Listing, val decision: ListingDecision)
 
+private suspend fun CycleContext.updateRequired(
+    decision: ListingDecision.UpdateRequired,
+    files: List<SyncFile>,
+): SyncStatus {
+  pause(SyncPause.UpdateRequired)
+  val newest =
+      files
+          .filterIsInstance<SyncFile.Recognized>()
+          .filter { it.fileId in decision.fileIds }
+          .maxOfOrNull { it.formatVersion }
+  telemetry.event(
+      SyncReport(
+          SyncEventKey.NEWER_FORMAT,
+          step = SyncStep.ANALYZE,
+          counts = mapOf(SyncCountKey.FILES to decision.fileIds.size),
+          formatVersion = newest,
+      )
+  )
+  return SyncStatus.UpdateRequired
+}
+
 /**
  * Reads one listing against this database's bookkeeping and turns every decision that stops the
  * dataset into a persisted pause and a status. A lower dataset's files are not a pause: they ask
- * [convergence] and end the cycle as [SyncStatus.Converging], leaving the dataset eligible.
+ * [convergence] and end the cycle as [SyncStatus.Converging], leaving the dataset eligible. Once
+ * the convergence into that dataset is held (see [ConvergenceBlock]) the cycle goes on with this
+ * dataset's own files, never touching the lower dataset's, and [heldStatus] keeps asking.
  */
 internal class ListingInspector(
     private val drive: OwnerDrive,
@@ -32,10 +57,16 @@ internal class ListingInspector(
 ) {
   private val stateStore = context.stateStore
 
+  // A cycle runs alone, so one field is enough; every inspect sets it again.
+  private var heldWinner: DatasetId? = null
+
   suspend fun inspect(listing: Listing): Step<Analysis> {
     context.step = SyncStep.ANALYZE
-    return when (val decision = decide(listing)) {
-      is ListingDecision.UpdateRequired -> Step.Stop(updateRequired(decision, listing.files))
+    val input = input(listing)
+    heldWinner = input.heldConvergence()
+    return when (val decision = analyze(input)) {
+      is ListingDecision.UpdateRequired ->
+          Step.Stop(context.updateRequired(decision, listing.files))
       is ListingDecision.ChoiceRequired -> {
         context.pause(SyncPause.ChoiceRequired, decision.reason.name)
         Step.Stop(SyncStatus.ChoiceRequired)
@@ -48,6 +79,17 @@ internal class ListingInspector(
       is ListingDecision.NeedsFirstBase,
       is ListingDecision.Ready -> Step.Ok(Analysis(listing, decision))
     }
+  }
+
+  /**
+   * What a cycle that completed ends with while a lower dataset's convergence is held: it asks for
+   * the convergence again, and an up-to-date dataset is shown as [SyncStatus.ConvergenceBlocked]
+   * because its backup is to its own files only.
+   */
+  fun heldStatus(status: SyncStatus): SyncStatus {
+    val winner = heldWinner ?: return status
+    convergence.requested(winner)
+    return if (status is SyncStatus.UpToDate) SyncStatus.ConvergenceBlocked else status
   }
 
   /**
@@ -76,6 +118,7 @@ internal class ListingInspector(
         lastKnownBases = state.lastKnownBases.toSet(),
         stagedFileId = state.staged?.fileId,
         maxFormatVersion = SYNC_FILE_FORMAT_VERSION,
+        heldWinner = state.convergenceBlock?.takeIf { it.isHeld }?.winner,
     )
   }
 
@@ -85,27 +128,6 @@ internal class ListingInspector(
         val outboxEmpty = stateStore.readTransaction { outboxSize() } == 0
         planCompaction(it, outboxEmpty = outboxEmpty, onStop = false)
       }
-
-  private suspend fun updateRequired(
-      decision: ListingDecision.UpdateRequired,
-      files: List<SyncFile>,
-  ): SyncStatus {
-    context.pause(SyncPause.UpdateRequired)
-    val newest =
-        files
-            .filterIsInstance<SyncFile.Recognized>()
-            .filter { it.fileId in decision.fileIds }
-            .maxOfOrNull { it.formatVersion }
-    context.telemetry.event(
-        SyncReport(
-            SyncEventKey.NEWER_FORMAT,
-            step = SyncStep.ANALYZE,
-            counts = mapOf(SyncCountKey.FILES to decision.fileIds.size),
-            formatVersion = newest,
-        )
-    )
-    return SyncStatus.UpdateRequired
-  }
 
   /**
    * No base is listed although this database applied some. Only a 404 by ID for every one of them,

@@ -51,6 +51,7 @@ class ListingAnalysisTest {
       knownManifests: Map<String, Set<String>> = emptyMap(),
       lastKnownBases: Set<String> = emptySet(),
       stagedFileId: String? = null,
+      heldWinner: DatasetId? = null,
   ) =
       ListingInput(
           files = files,
@@ -61,6 +62,7 @@ class ListingAnalysisTest {
           lastKnownBases = lastKnownBases,
           stagedFileId = stagedFileId,
           maxFormatVersion = SYNC_FILE_FORMAT_VERSION,
+          heldWinner = heldWinner,
       )
 
   private fun ready(input: ListingInput) = assertIs<ListingDecision.Ready>(analyze(input))
@@ -614,6 +616,74 @@ class ListingAnalysisTest {
         ListingDecision.ConvergeTo(lower),
         analyze(input(listOf(change("x", dataset = lower)))),
     )
+  }
+
+  @Test
+  fun aHeldConvergenceLetsTheDatasetGoOnWithItsOwnFiles() {
+    val files = listOf(base("b1"), change("c1"), base("low-base", dataset = lower))
+    val held = input(files, applied = setOf("b1"), heldWinner = lower)
+
+    val decision = ready(held)
+
+    assertEquals(listOf("c1"), ids(decision.toApply))
+    assertEquals(emptyList(), decision.absorbed)
+    assertEquals(listOf("b1", "c1"), decision.datasetFiles)
+    assertEquals(lower, held.heldConvergence())
+    assertEquals(ListingDecision.ConvergeTo(lower), analyze(input(files, applied = setOf("b1"))))
+    assertNull(input(files, applied = setOf("b1")).heldConvergence())
+  }
+
+  @Test
+  fun theFilesOfAHeldDatasetNeverEnterACompactionPlan() {
+    val files =
+        listOf(
+            base("b1"),
+            change("c1"),
+            base("low-base", dataset = lower),
+            change("low-change", dataset = lower),
+        )
+    val decision = ready(input(files, applied = setOf("b1", "c1"), heldWinner = lower))
+
+    val plan = checkNotNull(plan(decision))
+
+    assertEquals(listOf("b1", "c1"), plan.manifest)
+    assertEquals(listOf("b1", "c1"), plan.download)
+    assertEquals(listOf("c1"), plan.cleanup)
+    assertTrue(plan.manifest.none { it.startsWith("low") })
+  }
+
+  @Test
+  fun aDatasetWithoutABaseStillNamesOnlyItsOwnAppliedFilesWhileHeld() {
+    val files = listOf(change("c1"), change("low-change", dataset = lower))
+
+    val decision =
+        assertIs<ListingDecision.NeedsFirstBase>(
+            analyze(input(files, applied = setOf("c1", "low-change"), heldWinner = lower))
+        )
+
+    assertEquals(listOf("c1"), decision.manifest)
+  }
+
+  @Test
+  fun aHeldWinnerBlocksNoLowerDatasetThanItself() {
+    val lowest = DatasetId.parse("ds-000")!!
+    val files =
+        listOf(base("b1"), change("low", dataset = lower), change("lowest", dataset = lowest))
+
+    assertEquals(
+        ListingDecision.ConvergeTo(lowest),
+        analyze(input(files, applied = setOf("b1"), heldWinner = lower)),
+    )
+    assertNull(input(files, applied = setOf("b1"), heldWinner = lower).heldConvergence())
+  }
+
+  @Test
+  fun aHeldWinnerThatIsNoLongerListedHoldsNothing() {
+    val files = listOf(base("b1"), change("c1"))
+    val held = input(files, applied = setOf("b1", "c1"), heldWinner = lower)
+
+    assertIs<ListingDecision.Ready>(analyze(held))
+    assertNull(held.heldConvergence())
   }
 
   @Test

@@ -19,6 +19,7 @@ private val previewStatuses: List<SyncStatus?> =
         SyncStatus.Pending,
         SyncStatus.BackingUp,
         SyncStatus.Converging,
+        SyncStatus.ConvergenceBlocked,
         SyncStatus.ConsentRequired,
         SyncStatus.Failed("upload", retryable = true),
         SyncStatus.Failed("local", retryable = false),

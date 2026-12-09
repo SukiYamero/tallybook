@@ -24,12 +24,18 @@ import com.kurobello.tallybook.core.network.google.GoogleApiResult
 private const val MAX_RELISTS = 3
 
 // One class per reason: the reporter dedupes by exception type, and the messages are fixed so a
-// report never carries a file ID or content.
-internal sealed class PrivateApplyFailure(message: String) : IllegalStateException(message) {
+// report never carries a file ID or content. [isPermanent] is true for a dataset whose files this
+// device cannot apply however often it tries (unreadable, of another owner, too large, newer
+// format); a Drive, network or storage failure is never permanent.
+internal sealed class PrivateApplyFailure(message: String, val isPermanent: Boolean = false) :
+    IllegalStateException(message) {
   class ListingFailed : PrivateApplyFailure("Drive could not be listed with a server time")
 
   class NotApplicable :
-      PrivateApplyFailure("The listing no longer allows applying the dataset's files")
+      PrivateApplyFailure("The listing no longer allows applying the dataset's files", true)
+
+  class ApplyBlocked :
+      PrivateApplyFailure("A file of the dataset cannot be applied by this device", true)
 
   class ApplyStopped : PrivateApplyFailure("Applying the dataset's files did not complete")
 
@@ -46,6 +52,13 @@ internal suspend fun OwnerDrive.listOrThrow(): Listing =
             is GoogleApiResult.Failure -> throw PrivateApplyFailure.ListingFailed()
             is GoogleApiResult.Success -> result.value
           }
+    }
+
+private fun ApplyResult.stopped(): PrivateApplyFailure =
+    if (this is ApplyResult.Paused) {
+      PrivateApplyFailure.ApplyBlocked()
+    } else {
+      PrivateApplyFailure.ApplyStopped()
     }
 
 /** The files a listing leaves to apply and the bases it names as current. */
@@ -104,13 +117,13 @@ internal class PrivateDriveApply(
     db.state.releaseFutureStamps(StampBound.limit(serverTime).toEpochMilliseconds())
     val kinds =
         listing.files.filterIsInstance<SyncFile.Recognized>().associate { it.fileId to it.kind }
-    return when (applier.apply(plan(listing).toApply, serverTime, kinds)) {
+    return when (val result = applier.apply(plan(listing).toApply, serverTime, kinds)) {
       is ApplyResult.Applied,
       ApplyResult.NothingToApply -> settledBases(listing)
       ApplyResult.Relist -> null
       is ApplyResult.Paused,
       is ApplyResult.DriveFailure,
-      ApplyResult.LocalFailure -> throw PrivateApplyFailure.ApplyStopped()
+      ApplyResult.LocalFailure -> throw result.stopped()
     }
   }
 

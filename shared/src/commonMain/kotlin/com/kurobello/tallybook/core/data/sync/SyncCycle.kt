@@ -64,7 +64,7 @@ internal class SyncCycle(
             .andThen { analysis -> finish(mode, analysis).map { analysis.decision } }
     return when (outcome) {
       is Step.Stop -> outcome.status
-      is Step.Ok -> finalStatus(outcome.value)
+      is Step.Ok -> inspector.heldStatus(finalStatus(outcome.value))
     }
   }
 

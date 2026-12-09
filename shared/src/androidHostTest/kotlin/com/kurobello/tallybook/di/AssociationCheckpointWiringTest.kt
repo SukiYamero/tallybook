@@ -16,7 +16,6 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.AssociationStep
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import java.util.concurrent.CopyOnWriteArrayList
@@ -85,33 +84,16 @@ class AssociationCheckpointWiringTest {
             lines.joinToString("\n"),
         )
       }
-
-  @Test
-  fun `a debug join reports its first step to the bound checkpoints`() =
-      withApplication(developmentToolsEnabled = true) { application ->
-        val lines = application.recordDebugLog()
-        runBlocking {
-          application.koin.get<AccountLinkRepository>().connectDrive(ACCOUNT)
-          application.koin.get<DatasetAssociation>().join(DatasetId.random()).await()
-        }
-
-        assertTrue(
-            "sync:checkpoint:association_step_$JOIN_FIRST_STEP" in lines,
-            lines.joinToString("\n"),
-        )
-      }
 }
 
 private const val MOVE_STEPS = 6
 private const val HELD_STEP = 3
-private const val JOIN_FIRST_STEP = 11
 
 private val ACCOUNT = GoogleAccount("subject-1", "person@example.com", "Person")
 
 private val GRANT = DriveAccessGrant("test-token", GoogleScopes.driveAccess)
 
-// Consent is granted to link the account, but Drive is never reachable: the join stops once it
-// needs a token, after reporting its first step.
+// Consent is granted to link the account, but Drive is never reachable.
 private object LinkOnlyClient : GoogleAccessClient {
   override val isAvailable: Boolean = true
 

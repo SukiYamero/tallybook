@@ -2,6 +2,7 @@ package com.kurobello.tallybook.di
 
 import app.cash.sqldelight.db.SqlDriver
 import com.kurobello.tallybook.core.data.CivilToday
+import com.kurobello.tallybook.core.data.dataset.DatasetConvergenceTrigger
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
@@ -223,5 +224,7 @@ val datasetScopeModule = module {
 // The coordinator is declared in every dataset scope, so a guest scope would build an idle one.
 private fun Scope.backupSourceOrNull(): ProfileBackupSource? =
     if (get<Dataset>() is Dataset.Google)
-        getOrNull<SyncCoordinator>()?.let(::CoordinatorBackupSource)
+        getOrNull<SyncCoordinator>()?.let {
+          CoordinatorBackupSource(it, beforeBackUpNow = get<DatasetConvergenceTrigger>()::retryNow)
+        }
     else null

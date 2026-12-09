@@ -1,9 +1,11 @@
 package com.kurobello.tallybook.core.data.sync
 
 import com.kurobello.tallybook.core.model.ChangeStamp
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.CompactionPhase
+import com.kurobello.tallybook.core.model.sync.ConvergenceBlock
 import com.kurobello.tallybook.core.model.sync.Digests
 import com.kurobello.tallybook.core.model.sync.MovimientoRow
 import com.kurobello.tallybook.core.model.sync.QuarantineReason
@@ -503,6 +505,28 @@ class SyncStateStoreTest {
       assertEquals(1, store.recordFailure("permission"))
     }
   }
+
+  @Test
+  fun `a convergence block counts per winner, is held at three and is not a cycle failure`() =
+      withSyncDatabase { db ->
+        val store = db.store
+        val first = checkNotNull(DatasetId.parse("ds-first"))
+        val second = checkNotNull(DatasetId.parse("ds-second"))
+        runBlocking {
+          store.create(owner, AssociationState.Ready)
+          assertNull(checkNotNull(store.read()).convergenceBlock)
+
+          assertEquals(ConvergenceBlock(first, 1), store.recordConvergenceBlock(first))
+          assertEquals(ConvergenceBlock(first, 2), store.recordConvergenceBlock(first))
+          assertFalse(checkNotNull(store.read()?.convergenceBlock).isHeld)
+          store.recordFailure("transient")
+          store.clearFailure()
+          assertEquals(ConvergenceBlock(first, 3), store.recordConvergenceBlock(first))
+          assertTrue(checkNotNull(store.read()?.convergenceBlock).isHeld)
+          assertEquals(ConvergenceBlock(second, 1), store.recordConvergenceBlock(second))
+          assertEquals(ConvergenceBlock(second, 1), checkNotNull(store.read()).convergenceBlock)
+        }
+      }
 
   @Test
   fun `transitions compose in the caller's transaction and roll back together`() =

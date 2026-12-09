@@ -371,7 +371,7 @@ class DatasetJoinTest {
 
     assertNotNull(bed.association.join(DRIVE_DATASET.id).await())
 
-    assertEquals(2, bed.remote.count("list"))
+    assertEquals(3, bed.remote.count("list"), "The target check, the apply and the relist")
     assertTrue(bed.rowsOf(DRIVE_DATASET).any { it.key.id == "mov-change" })
   }
 

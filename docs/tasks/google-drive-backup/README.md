@@ -403,8 +403,20 @@ One cycle at a time for the open Google dataset; exact steps in
   before the record switched, inside a run that has just revalidated the loser, the record and a fresh
   listing, and only if that file has no verified base, nothing staged and the same owner. It was never
   opened as a session, so it holds only rows still on Drive or in the retained, untouched loser. A
-  pending convergence shows its own status ("Uniendo tus datos"); one that keeps failing shows the transition's failure with Retry and a repeated-failure event, never a loop. The
-  whole-copy choice then remains only for unreadable bases and files of a different owner.
+  pending convergence shows its own status ("Uniendo tus datos"); one that keeps failing shows the transition's failure with Retry and a repeated-failure event, never a loop.
+  A lower dataset this device can never apply (an unreadable or foreign-owner base, one too large, a
+  newer format) must not freeze it either: the third such failure in a row is persisted in the
+  loser's `sync_state` (`convergence_blocked_by`, `convergence_blocked_streak`), and from then on the
+  cycle stops short-circuiting on that dataset. It publishes, compacts and cleans up its **own**
+  dataset H as usual (the one deliberate exception to "a loser publishes nothing while a lower
+  dataset exists"), treats the lower dataset's files as foreign files (never in H's manifest,
+  download set or cleanup set, never deleted), ends as `ConvergenceBlocked` (Profile: "backed up to
+  its own copy", with Back up now), and keeps asking for the convergence at every foreground and Back
+  up now. Only a permanent reason counts; a network, Drive, storage or cancellation failure neither
+  counts nor releases the hold. When the convergence finally succeeds, everything H published
+  meanwhile is among the loser's applied files, so it is absorbed and deleted through the winner's
+  verified manifest exactly as above. The whole-copy choice then remains only for unreadable bases and
+  files of a different owner.
 
 ### Sync coordinator
 

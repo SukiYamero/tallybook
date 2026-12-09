@@ -11,15 +11,15 @@ import kotlinx.coroutines.test.runTest
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DatasetConvergenceTriggerTest {
-  private class Harness(scope: TestScope, private val failing: Boolean = false) {
+  private class Harness(scope: TestScope, private val result: Boolean? = true) {
     val foreground = AppForeground()
     val calls = mutableListOf<DatasetId>()
-    var release: CompletableDeferred<Unit?>? = null
+    var release: CompletableDeferred<Boolean?>? = null
     val trigger =
         DatasetConvergenceTrigger(
             converge = { winner ->
               calls += winner
-              release?.also { release = null } ?: CompletableDeferred(Unit.takeUnless { failing })
+              release?.also { release = null } ?: CompletableDeferred(result)
             },
             foreground = foreground,
             scope = scope.backgroundScope,
@@ -54,7 +54,7 @@ class DatasetConvergenceTriggerTest {
   fun `requests made while a convergence runs coalesce into the next one`() = runTest {
     val harness = Harness(this)
     harness.foreground.set(true)
-    val running = CompletableDeferred<Unit?>()
+    val running = CompletableDeferred<Boolean?>()
     harness.release = running
 
     harness.trigger.requested(MIDDLE_ID)
@@ -64,14 +64,14 @@ class DatasetConvergenceTriggerTest {
     runCurrent()
     assertEquals(listOf(MIDDLE_ID), harness.calls)
 
-    running.complete(Unit)
+    running.complete(true)
     runCurrent()
     assertEquals(listOf(MIDDLE_ID, LOWER_ID), harness.calls)
   }
 
   @Test
   fun `a failed convergence is not asked again until the next foreground`() = runTest {
-    val harness = Harness(this, failing = true)
+    val harness = Harness(this, result = null)
     harness.foreground.set(true)
 
     harness.trigger.requested(LOWER_ID)
@@ -103,5 +103,50 @@ class DatasetConvergenceTriggerTest {
     runCurrent()
 
     assertEquals(listOf(MIDDLE_ID, LOWER_ID), harness.calls)
+  }
+
+  @Test
+  fun `a held convergence is not asked again until the next foreground`() = runTest {
+    val harness = Harness(this, result = false)
+    harness.foreground.set(true)
+
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    repeat(3) { harness.trigger.requested(LOWER_ID) }
+    runCurrent()
+    assertEquals(listOf(LOWER_ID), harness.calls, "Cycles of the reopened dataset do not retry")
+
+    harness.foreground.set(false)
+    runCurrent()
+    harness.foreground.set(true)
+    runCurrent()
+    assertEquals(listOf(LOWER_ID, LOWER_ID), harness.calls)
+  }
+
+  @Test
+  fun `back up now retries a convergence that did not complete on the next request`() = runTest {
+    val harness = Harness(this, result = false)
+    harness.foreground.set(true)
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    assertEquals(listOf(LOWER_ID), harness.calls)
+
+    harness.trigger.retryNow()
+    runCurrent()
+
+    assertEquals(listOf(LOWER_ID, LOWER_ID), harness.calls, "The request that was waiting runs")
+  }
+
+  @Test
+  fun `a retry asked while nothing is waiting does not start a convergence by itself`() = runTest {
+    val harness = Harness(this, result = false)
+    harness.foreground.set(true)
+
+    harness.trigger.retryNow()
+    runCurrent()
+
+    assertEquals(emptyList(), harness.calls)
   }
 }

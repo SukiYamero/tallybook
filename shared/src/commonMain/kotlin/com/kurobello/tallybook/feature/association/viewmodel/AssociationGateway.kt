@@ -8,11 +8,15 @@ import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 /** The part of the dataset layer the association UI drives, narrow enough to fake in tests. */
 internal interface AssociationGateway {
   val transition: StateFlow<TransitionState>
+
+  /** Emits when a join found that the dataset it was asked for is no longer the one to join. */
+  val targetChanged: Flow<Unit>
 
   suspend fun inspect(): AssociationInspection
 
@@ -32,6 +36,8 @@ internal class DatasetAssociationGateway(
     private val association: DatasetAssociation,
 ) : AssociationGateway {
   override val transition: StateFlow<TransitionState> = transitions.state
+
+  override val targetChanged: Flow<Unit> = association.targetChanged
 
   override suspend fun inspect(): AssociationInspection = association.inspect()
 
