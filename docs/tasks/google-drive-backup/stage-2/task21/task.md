@@ -56,3 +56,24 @@ cancels the operation that closed it.
 
 Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.
 Xiaomi: today's guest flows unchanged; sign in and out in onboarding.
+
+## As built
+
+- `DatasetTransitions(datasets, accountLinks, sources: StartupSources, foreground: AppForeground,
+  scope, recovery: StartupRecovery = None)`; `TransitionRunner` owns the lock and the published state.
+  `TransitionKind` is `Startup | Switch | SignOut` (task22/25 add theirs with their copy).
+  `runTransition` returns `Deferred<T?>` (`null` when it failed); `TransitionScope` offers
+  `reportProgress` and `onFailure(cleanup)`. `signOut()` and `retrySelection()` serve the host.
+- Recovery seam for task24: bind a `StartupRecovery` in `datasetModule`; it runs inside the startup
+  transition, before the first selection, and a throw becomes `Failed(Startup)`.
+- Foreground gate: `App` feeds `AppForeground` from `LifecycleStartEffect`; observed link/record
+  changes wait for it and re-check it after taking the lock. `runTransition`, `signOut` and Retry are
+  user actions and are not gated. Working has no timeout.
+- `GuestUserDataSource` reads the open guest session, or a short-lived private driver when another
+  dataset is open; it is read only when the selection is `OpenGoogle`.
+- The host (`DatasetTransitionHost`) draws opaque blocking screens over the still-composed content:
+  Startup `Working` is the plain loading frame, other kinds add a message; `Failed` and `Blocked` show
+  a message with Retry / Sign out; `GuestWithError` is a dismissible dialog with Retry. `OpenGuest`
+  (association offer) and `OpenGoogle` (merge offer) render nothing until task23.
+- `AppStartupViewModel` only maps onboarding / loading / `Ready(sessionKey)`; `AppStartupActions` and
+  `AppStartupUiState.Error` are gone (the error is `Failed(Startup)`).

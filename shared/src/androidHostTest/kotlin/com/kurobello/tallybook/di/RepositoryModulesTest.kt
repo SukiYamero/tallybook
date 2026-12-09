@@ -25,6 +25,7 @@ import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
+import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.entry.CategorySuggester
 import com.kurobello.tallybook.core.data.entry.MovimientoPhraseParser
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
@@ -73,8 +74,8 @@ class RepositoryModulesTest {
       single<VoiceDictation> { UnavailableVoiceDictation }
       single<GoogleAccessClient> { GoogleAccessClient.Unsupported }
       single { CategorySeedProvider { "Category" } }
-      // AppStartupViewModel bootstraps in the background; a resource-backed seed name would throw
-      // there and leak into whichever coroutine test runs next.
+      // Opening the guest dataset seeds its default cuenta; a resource-backed name would throw here
+      // because this JVM test has no Compose resources runtime.
       single { CuentaSeedProvider(get()) { "Cash" } }
     }
     val application = koinApplication {
@@ -109,6 +110,7 @@ class RepositoryModulesTest {
       assertNotNull(datasetScope.get<SeedLocalizer>())
       assertNotNull(datasetScope.get<LocalDataBootstrapper>())
       assertNotNull(application.koin.get<AppStartupViewModel>())
+      assertNotNull(application.koin.get<DatasetTransitions>())
       assertNotNull(
           application.koin.get<OnboardingViewModel> { parametersOf(OnboardingEntry.FirstLaunch) }
       )

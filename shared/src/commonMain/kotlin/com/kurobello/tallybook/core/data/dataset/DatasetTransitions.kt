@@ -1,0 +1,150 @@
+package com.kurobello.tallybook.core.data.dataset
+
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.fold
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * The app-level owner of dataset switching: startup, link and record changes, sign-out and any work
+ * that must outlive a session. It runs on [scope], never on a ViewModel or the shell, so closing a
+ * session cannot cancel the operation that closed it, and one lock serializes every transition.
+ *
+ * A close completes only when the shell leaves composition, and the window recomposer is paused
+ * while the Activity is stopped. [TransitionState.Working] therefore has no timeout, and nothing
+ * that runs in the background starts a close or a switch: a link or record change seen while the
+ * app is in the background is applied at the next foreground.
+ */
+class DatasetTransitions(
+    private val datasets: ActiveDatasetController,
+    private val accountLinks: AccountLinkRepository,
+    private val sources: StartupSources,
+    private val foreground: AppForeground,
+    private val scope: CoroutineScope,
+    private val recovery: StartupRecovery = StartupRecovery.None,
+) {
+  private val runner = TransitionRunner(datasets, scope)
+  private val started = MutableStateFlow(false)
+  private val reselections = Channel<Unit>(Channel.CONFLATED)
+
+  // Only touched under the runner's lock.
+  private var startupDone = false
+
+  val state: StateFlow<TransitionState>
+    get() = runner.state
+
+  /** Idempotent: the Activity composes it on every start over a live process. */
+  fun start() {
+    if (started.compareAndSet(expect = false, update = true)) scope.launch { observeChanges() }
+  }
+
+  /** Re-runs startup selection, for the user's retry of an unreadable account. */
+  fun retrySelection() {
+    reselections.trySend(Unit)
+  }
+
+  /** Signs out through the account link; the change it causes switches the dataset. */
+  fun signOut(): Job =
+      runTransition(TransitionKind.SignOut) {
+        val outcome = accountLinks.signOut()
+        if (outcome is DataOutcome.Failure) throw outcome.error
+      }
+
+  /**
+   * Runs [block] on the app-level scope, publishing [TransitionState.Working] meanwhile. A failure
+   * runs the cleanups registered by [block], reopens the guest dataset when none is open and
+   * publishes [TransitionState.Failed]; the result is then `null`.
+   */
+  fun <T> runTransition(
+      kind: TransitionKind,
+      block: suspend TransitionScope.() -> T,
+  ): Deferred<T?> = scope.async { runner.operations.withLock { runner.run(kind, block, block) } }
+
+  private suspend fun observeChanges() {
+    val changes =
+        combine(
+            accountLinks.link.distinctUntilChanged(),
+            sources.retained.record.distinctUntilChanged(),
+        ) { _, _ ->
+        }
+    merge(changes, reselections.receiveAsFlow()).conflate().collect { applyInForeground() }
+  }
+
+  private suspend fun applyInForeground() {
+    while (true) {
+      foreground.isForeground.first { it }
+      // The app may have left the foreground while this waited for the lock behind a transition.
+      val applied =
+          runner.operations.withLock {
+            val inForeground = foreground.isForeground.value
+            if (inForeground) applyLocked()
+            inForeground
+          }
+      if (applied) return
+    }
+  }
+
+  private suspend fun applyLocked() {
+    if (!startupDone) {
+      val startup: suspend TransitionScope.() -> Unit = {
+        recovery.recover(this)
+        applySelection(known = null)
+        startupDone = true
+      }
+      runner.run(TransitionKind.Startup, startup, startup)
+      return
+    }
+    val chosen = select()
+    val target = chosen.dataset()
+    val open = (datasets.active.value as? ActiveDataset.Open)?.session?.dataset
+    if (open == target) {
+      runner.settle(chosen)
+    } else {
+      val kind =
+          if (target == Dataset.Guest && open is Dataset.Google) TransitionKind.SignOut
+          else TransitionKind.Switch
+      runner.run(kind, { applySelection(known = null) }, { applySelection(known = chosen) })
+    }
+  }
+
+  private suspend fun applySelection(known: StartupSelection?) {
+    val chosen = known ?: select()
+    val target = chosen.dataset()
+    datasets.ensureOpen(target).fold(onSuccess = {}, onFailure = { throw OpenFailure(target, it) })
+    runner.settle(chosen)
+  }
+
+  private suspend fun select(): StartupSelection {
+    val link = accountLinks.link.first()
+    val record = sources.retained.record.first()
+    val withoutGuestData = selectStartup(link, record, guestHasUserData = false)
+    if (withoutGuestData !is StartupSelection.OpenGoogle) return withoutGuestData
+    // A failed read is already reported by the source and only decides the merge offer, so it
+    // never blocks opening the Google dataset.
+    val guestHasUserData = sources.guestUserData.hasUserData().fold({ it }, { false })
+    return selectStartup(link, record, guestHasUserData)
+  }
+}
+
+private fun StartupSelection.dataset(): Dataset =
+    when (this) {
+      is StartupSelection.OpenGoogle -> dataset
+      is StartupSelection.OpenGuest,
+      is StartupSelection.Blocked,
+      is StartupSelection.GuestWithError -> Dataset.Guest
+    }

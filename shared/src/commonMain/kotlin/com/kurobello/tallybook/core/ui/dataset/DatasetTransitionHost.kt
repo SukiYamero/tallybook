@@ -1,0 +1,194 @@
+package com.kurobello.tallybook.core.ui.dataset
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import com.kurobello.tallybook.core.data.dataset.StartupSelection
+import com.kurobello.tallybook.core.data.dataset.TransitionKind
+import com.kurobello.tallybook.core.data.dataset.TransitionState
+import com.kurobello.tallybook.core.ui.component.TallybookButton
+import com.kurobello.tallybook.core.ui.component.TallybookConfirmationDialog
+import com.kurobello.tallybook.core.ui.component.TallybookConfirmationDialogCopy
+import com.kurobello.tallybook.core.ui.component.TallybookLoadingState
+import com.kurobello.tallybook.core.ui.component.TallybookText
+import com.kurobello.tallybook.core.ui.layout.TallybookScreenFrame
+import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+import tallybook.shared.generated.resources.Res
+import tallybook.shared.generated.resources.close
+import tallybook.shared.generated.resources.dataset_blocked_body
+import tallybook.shared.generated.resources.dataset_blocked_title
+import tallybook.shared.generated.resources.dataset_failed_body
+import tallybook.shared.generated.resources.dataset_failed_sign_out_title
+import tallybook.shared.generated.resources.dataset_failed_title
+import tallybook.shared.generated.resources.dataset_guest_error_body
+import tallybook.shared.generated.resources.dataset_guest_error_title
+import tallybook.shared.generated.resources.dataset_working_sign_out
+import tallybook.shared.generated.resources.dataset_working_switch
+import tallybook.shared.generated.resources.loading
+import tallybook.shared.generated.resources.profile_account_sign_out
+import tallybook.shared.generated.resources.retry
+import tallybook.shared.generated.resources.startup_error_body
+import tallybook.shared.generated.resources.startup_error_title
+
+/**
+ * Renders what a dataset switch and the startup selection need above [content], which holds the
+ * session shell: this host sits outside `key(sessionKey)`, so its progress and errors survive the
+ * shell being replaced. A selection that only offers something (association or merge) draws nothing
+ * here; those offers have their own UI.
+ */
+@Composable
+internal fun DatasetTransitionHost(
+    state: TransitionState,
+    onSignOut: () -> Unit,
+    onRetrySelection: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+  Box(modifier = Modifier.fillMaxSize()) {
+    content()
+    when (state) {
+      is TransitionState.Working ->
+          BlockingScreen {
+            TallybookLoadingState(
+                contentDescription = stringResource(Res.string.loading),
+                supportingText = workingMessage(state.kind)?.let { stringResource(it) },
+            )
+          }
+      is TransitionState.Failed ->
+          BlockingScreen {
+            FailureMessage(
+                title = stringResource(failedTitle(state.kind)),
+                body = stringResource(failedBody(state.kind)),
+                onRetry = state.retry,
+            )
+          }
+      is TransitionState.Idle ->
+          when (val selection = state.selection) {
+            is StartupSelection.Blocked -> BlockingScreen { BlockedMessage(onSignOut) }
+            is StartupSelection.GuestWithError -> GuestErrorDialog(selection, onRetrySelection)
+            is StartupSelection.OpenGoogle,
+            is StartupSelection.OpenGuest,
+            null -> Unit
+          }
+    }
+  }
+}
+
+// Startup shows only the loading frame, as it did before the transitions existed.
+private fun workingMessage(kind: TransitionKind): StringResource? =
+    when (kind) {
+      TransitionKind.Startup -> null
+      TransitionKind.Switch -> Res.string.dataset_working_switch
+      TransitionKind.SignOut -> Res.string.dataset_working_sign_out
+    }
+
+private fun failedTitle(kind: TransitionKind): StringResource =
+    when (kind) {
+      TransitionKind.Startup -> Res.string.startup_error_title
+      TransitionKind.Switch -> Res.string.dataset_failed_title
+      TransitionKind.SignOut -> Res.string.dataset_failed_sign_out_title
+    }
+
+private fun failedBody(kind: TransitionKind): StringResource =
+    when (kind) {
+      TransitionKind.Startup -> Res.string.startup_error_body
+      TransitionKind.Switch,
+      TransitionKind.SignOut -> Res.string.dataset_failed_body
+    }
+
+@Composable
+private fun BlockingScreen(content: @Composable () -> Unit) {
+  Box(
+      modifier =
+          Modifier.fillMaxSize()
+              .background(TallybookTheme.colors.canvas)
+              // Touches must not reach the shell that is still composed underneath.
+              .pointerInput(Unit) {
+                awaitPointerEventScope {
+                  while (true) {
+                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                  }
+                }
+              }
+  ) {
+    content()
+  }
+}
+
+@Composable
+private fun FailureMessage(title: String, body: String, onRetry: () -> Unit) {
+  MessageFrame(title = title, body = body) {
+    TallybookButton(onClick = onRetry) { TallybookText(text = stringResource(Res.string.retry)) }
+  }
+}
+
+@Composable
+private fun BlockedMessage(onSignOut: () -> Unit) {
+  MessageFrame(
+      title = stringResource(Res.string.dataset_blocked_title),
+      body = stringResource(Res.string.dataset_blocked_body),
+  ) {
+    TallybookButton(onClick = onSignOut) {
+      TallybookText(text = stringResource(Res.string.profile_account_sign_out))
+    }
+  }
+}
+
+@Composable
+private fun MessageFrame(title: String, body: String, action: @Composable () -> Unit) {
+  TallybookScreenFrame {
+    Column(
+        modifier = Modifier.fillMaxSize().semantics { liveRegion = LiveRegionMode.Polite },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement =
+            Arrangement.spacedBy(TallybookTheme.spacing.space12, Alignment.CenterVertically),
+    ) {
+      TallybookText(
+          text = title,
+          modifier = Modifier.fillMaxWidth(),
+          style = TallybookTheme.typography.title.copy(textAlign = TextAlign.Center),
+      )
+      TallybookText(
+          text = body,
+          modifier = Modifier.fillMaxWidth(),
+          color = TallybookTheme.colors.foreground.secondary,
+          style = TallybookTheme.typography.body.copy(textAlign = TextAlign.Center),
+      )
+      action()
+    }
+  }
+}
+
+@Composable
+private fun GuestErrorDialog(selection: StartupSelection.GuestWithError, onRetry: () -> Unit) {
+  var dismissed by rememberSaveable(selection) { mutableStateOf(false) }
+  TallybookConfirmationDialog(
+      visible = !dismissed,
+      copy =
+          TallybookConfirmationDialogCopy(
+              title = stringResource(Res.string.dataset_guest_error_title),
+              message = stringResource(Res.string.dataset_guest_error_body),
+              confirmLabel = stringResource(Res.string.retry),
+              dismissLabel = stringResource(Res.string.close),
+          ),
+      onConfirm = onRetry,
+      onDismiss = { dismissed = true },
+  )
+}

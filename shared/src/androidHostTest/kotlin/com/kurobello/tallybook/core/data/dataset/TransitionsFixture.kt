@@ -1,0 +1,81 @@
+package com.kurobello.tallybook.core.data.dataset
+
+import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
+import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
+import com.kurobello.tallybook.core.database.DatabaseDriverFactory
+import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
+import com.kurobello.tallybook.core.database.TallybookDatabase
+import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.auth.AccountLink
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.di.datasetScopeModule
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import org.koin.core.KoinApplication
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+
+internal val TEST_GOOGLE_DATASET =
+    Dataset.Google(DatasetId.parse("0a1b2c3d-4e5f")!!, TEST_GOOGLE_ACCOUNT.subject)
+
+internal val TEST_GOOGLE_LINK = AccountLink.Google(TEST_GOOGLE_ACCOUNT)
+
+/** A real controller over file-backed test drivers, with fakes for every storage input. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class TransitionsFixture(
+    scope: TestScope,
+    directory: File,
+    googleAvailable: Boolean = true,
+    private val bootstrap: suspend (dataset: Dataset, call: Int) -> DataOutcome<Unit> = { _, _ ->
+      DataOutcome.Success(Unit)
+    },
+) {
+  val factory = FileDatabaseDriverFactory(directory)
+  val bootstrapped = mutableListOf<Dataset>()
+  val links = FakeAccountLinkRepository(googleAvailable = googleAvailable)
+  val retained = FakeRetainedDatasetRepository()
+  val foreground = AppForeground().apply { set(true) }
+  var guestHasUserData: suspend () -> DataOutcome<Boolean> = { DataOutcome.Success(false) }
+
+  private val application: KoinApplication = koinApplication {
+    modules(module { single<DatabaseDriverFactory> { factory } }, datasetScopeModule)
+  }
+
+  val controller =
+      ActiveDatasetController(application.koin, StandardTestDispatcher(scope.testScheduler)) {
+          session ->
+        session.get<TallybookDatabase>()
+        bootstrapped += session.get<Dataset>()
+        bootstrap(session.get<Dataset>(), bootstrapped.size)
+      }
+
+  fun transitions(
+      scope: CoroutineScope,
+      recovery: StartupRecovery = StartupRecovery.None,
+  ): DatasetTransitions =
+      DatasetTransitions(
+          datasets = controller,
+          accountLinks = links,
+          sources = StartupSources(retained) { guestHasUserData() },
+          foreground = foreground,
+          scope = scope,
+          recovery = recovery,
+      )
+
+  fun linkGoogleWithRecord() {
+    retained.state.value =
+        DataOutcome.Success(RetainedDatasetRecord(TEST_GOOGLE_DATASET, guestPendingErase = false))
+    links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
+  }
+
+  fun openDataset(): Dataset? = (controller.active.value as? ActiveDataset.Open)?.session?.dataset
+
+  fun close() {
+    application.close()
+    factory.drivers.forEach { it.close() }
+  }
+}
