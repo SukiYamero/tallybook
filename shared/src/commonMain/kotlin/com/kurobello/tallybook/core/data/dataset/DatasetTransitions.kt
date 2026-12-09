@@ -4,6 +4,7 @@ import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.fold
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -128,8 +129,9 @@ class DatasetTransitions(
         sources.forgetRetainedWithoutFile(state.value)
     val chosen = select()
     val target = chosen.dataset()
-    val open = (datasets.active.value as? ActiveDataset.Open)?.session?.dataset
-    if (open == target) {
+    val session = (datasets.active.value as? ActiveDataset.Open)?.session
+    val open = session?.dataset
+    if (open == target && session.access == DatasetAccess.Linked) {
       runner.settle(chosen)
     } else {
       val kind =
@@ -142,7 +144,9 @@ class DatasetTransitions(
   private suspend fun applySelection(known: StartupSelection?) {
     val chosen = known ?: select()
     val target = chosen.dataset()
-    datasets.ensureOpen(target).fold(onSuccess = {}, onFailure = { throw OpenFailure(target, it) })
+    datasets
+        .ensureOpen(target, DatasetAccess.Linked)
+        .fold(onSuccess = {}, onFailure = { throw OpenFailure(target, it) })
     runner.settle(chosen)
   }
 

@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.fold
 import com.kurobello.tallybook.core.model.sync.AssociationState
@@ -161,20 +162,23 @@ internal class DatasetConvergence(
     val formerId = record.convergedFrom ?: return
     // Opening a file that is gone would create a new, empty dataset under the retained ID.
     if (!storage.exists(record.dataset)) throw DataError.RetainedDatasetFileMissing()
-    datasets.ensureOpenOrThrow(record.dataset)
+    datasets.ensureOpenOrThrow(record.dataset, DatasetAccess.Linked)
     finishSwitch(formerId, record.dataset)
   }
 
   /**
    * The convergence the open dataset needs now, `null` for a stale request: the open session must
-   * be the retained Google dataset, the request lower than it, and a fresh listing must still show
-   * a lower dataset, whose lowest ID wins whatever was requested.
+   * be the retained Google dataset opened `Linked` (a signed-out one has no Drive to converge
+   * with), the request lower than it, and a fresh listing must still show a lower dataset, whose
+   * lowest ID wins whatever was requested.
    */
   private suspend fun revalidate(requested: DatasetId): Convergence? {
     val session = (datasets.active.value as? ActiveDataset.Open)?.session
     val loser =
         (session?.dataset as? Dataset.Google)?.takeIf {
-          requested < it.id && retained.record.first().orThrow()?.dataset == it
+          session.access == DatasetAccess.Linked &&
+              requested < it.id &&
+              retained.record.first().orThrow()?.dataset == it
         }
     return if (session == null || loser == null) {
       null
@@ -214,7 +218,7 @@ internal class DatasetConvergence(
   private suspend fun finishSwitch(formerId: DatasetId, winner: Dataset.Google) {
     storage.delete(Dataset.Google(formerId, winner.subject))
     retained.clearConvergedFrom(winner.subject).orThrow()
-    datasets.ensureOpenOrThrow(winner)
+    datasets.ensureOpenOrThrow(winner, DatasetAccess.Linked)
   }
 
   /**
@@ -225,10 +229,10 @@ internal class DatasetConvergence(
   private suspend fun settleAfterFailure(plan: Convergence, created: Boolean) {
     val record = (retained.record.first() as? DataOutcome.Success)?.data ?: return
     if (record.dataset == plan.winner) {
-      datasets.ensureOpen(plan.winner)
+      datasets.ensureOpen(plan.winner, DatasetAccess.Linked)
     } else {
       if (created) storage.delete(plan.winner)
-      datasets.ensureOpen(plan.loser)
+      datasets.ensureOpen(plan.loser, DatasetAccess.Linked)
     }
   }
 
@@ -336,6 +340,9 @@ private suspend fun AssociationStorage.recordApplied(
   }
 }
 
-private suspend fun ActiveDatasetController.ensureOpenOrThrow(dataset: Dataset.Google) {
-  ensureOpen(dataset).fold(onSuccess = {}, onFailure = { throw OpenFailure(dataset, it) })
+private suspend fun ActiveDatasetController.ensureOpenOrThrow(
+    dataset: Dataset.Google,
+    access: DatasetAccess,
+) {
+  ensureOpen(dataset, access).fold(onSuccess = {}, onFailure = { throw OpenFailure(dataset, it) })
 }

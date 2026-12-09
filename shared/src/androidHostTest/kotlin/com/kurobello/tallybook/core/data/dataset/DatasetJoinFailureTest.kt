@@ -9,6 +9,7 @@ import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
@@ -138,7 +139,7 @@ class DatasetJoinFailureTest {
     val killed = checkNotNull(bed.killed)
     bed.fixture.controller.close()
     val restarted = bed.restart(killed.files, killed.record).also(beds::add)
-    restarted.fixture.controller.open(Dataset.Guest)
+    restarted.fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
     assertTrue(
         restarted.withDatabase(DRIVE_DATASET, killed.files) {
           SyncStateStore(it, Dispatchers.Unconfined).appliedFiles().isNotEmpty()

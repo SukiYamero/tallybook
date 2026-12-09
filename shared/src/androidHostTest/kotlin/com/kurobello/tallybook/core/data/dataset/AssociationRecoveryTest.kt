@@ -14,6 +14,7 @@ import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.AssociationState
@@ -410,7 +411,7 @@ class AssociationRecoveryTest {
     writeGuest(directory)
     writeGoogle(directory, TEST_GOOGLE_DATASET, AssociationState.Ready, verified = true)
     val device = device(directory, pendingRecord())
-    device.fixture.controller.open(Dataset.Guest)
+    device.fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
 
     device.eraser.eraseIfBackedUp()
 
@@ -701,7 +702,7 @@ class AssociationRecoveryTest {
     val fixture = TransitionsFixture(this, directory).also(fixtures::add)
     fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
     val harness = AssociationHarness(fixture, fixture.transitions(backgroundScope), this)
-    fixture.controller.open(Dataset.Guest)
+    fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
     harness.seedGuest(ALL_GUEST_ROWS)
     val guestRows = harness.guestRows()
     val files = Files.createTempDirectory("killed").toFile()

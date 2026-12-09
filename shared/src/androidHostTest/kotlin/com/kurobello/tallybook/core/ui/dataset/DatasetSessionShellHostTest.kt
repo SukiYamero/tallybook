@@ -31,6 +31,7 @@ import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.di.datasetScopeModule
 import java.io.File
 import java.nio.file.Files
@@ -215,7 +216,10 @@ private class ShellSuite(val scope: TestScope) {
   private val hosts = mutableListOf<ShellHarness>()
 
   suspend fun openGuest(): DatasetSession =
-      assertIs<DataOutcome.Success<DatasetSession>>(controller.open(Dataset.Guest)).data
+      assertIs<DataOutcome.Success<DatasetSession>>(
+              controller.open(Dataset.Guest, DatasetAccess.Linked)
+          )
+          .data
 
   suspend fun bumpEpoch() {
     assertIs<DataOutcome.Success<DatasetSession>>(controller.bumpEpoch())

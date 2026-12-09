@@ -19,6 +19,7 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.AssociationStep
@@ -87,7 +88,7 @@ class AssociationCheckpointWiringTest {
           it.copy(delayAt = AssociationStep(HELD_STEP), delay = 1.milliseconds)
         }
         runBlocking {
-          application.koin.get<ActiveDatasetController>().open(Dataset.Guest)
+          application.koin.get<ActiveDatasetController>().open(Dataset.Guest, DatasetAccess.Linked)
           val linked = application.koin.get<AccountLinkRepository>().connectDrive(ACCOUNT)
           assertIs<GoogleAccessResult.Success<GoogleAccount>>(linked)
           assertNotNull(application.koin.get<DatasetAssociation>().move().await(), "move")

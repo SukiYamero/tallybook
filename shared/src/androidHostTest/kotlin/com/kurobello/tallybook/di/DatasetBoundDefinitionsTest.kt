@@ -44,6 +44,7 @@ import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
@@ -61,6 +62,7 @@ import kotlinx.coroutines.runBlocking
 import org.koin.core.KoinApplication
 import org.koin.core.annotation.KoinInternalApi
 import org.koin.core.error.NoDefinitionFoundException
+import org.koin.core.module.Module
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 
@@ -135,7 +137,11 @@ private val datasetBoundTypes: List<KClass<*>> =
     )
 
 private fun KoinApplication.open(dataset: Dataset): DatasetSession =
-    when (val outcome = runBlocking { koin.get<ActiveDatasetController>().open(dataset) }) {
+    when (
+        val outcome = runBlocking {
+          koin.get<ActiveDatasetController>().open(dataset, DatasetAccess.Linked)
+        }
+    ) {
       is DataOutcome.Success -> outcome.data
       is DataOutcome.Failure -> throw AssertionError("Opening $dataset failed", outcome.error)
     }
@@ -169,6 +175,7 @@ private fun withApplication(block: (KoinApplication) -> Unit) {
 internal fun datasetApplication(
     directory: Path,
     developmentToolsEnabled: Boolean = false,
+    overrides: List<Module> = emptyList(),
 ): KoinApplication = koinApplication {
   allowOverride(true)
   modules(
@@ -194,6 +201,7 @@ internal fun datasetApplication(
             }
             single { CategorySeedProvider { "Category" } }
             single { CuentaSeedProvider(get()) { "Cash" } }
-          }
+          } +
+          overrides
   )
 }

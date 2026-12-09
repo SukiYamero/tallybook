@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import kotlinx.coroutines.CoroutineScope
 import org.koin.core.qualifier.named
@@ -38,11 +39,15 @@ interface SessionLifecycleListener {
 class DatasetSession
 internal constructor(
     val dataset: Dataset,
+    val access: DatasetAccess,
     val epoch: Long,
     val scope: Scope,
     val jobs: CoroutineScope,
 ) {
   val key: SessionKey = SessionKey(dataset.id, epoch)
+
+  /** Only a linked Google session has a sync coordinator and the pieces built on it. */
+  val syncsToDrive: Boolean = dataset is Dataset.Google && access == DatasetAccess.Linked
 
   internal fun onOpen() = listeners().forEach(SessionLifecycleListener::onOpen)
 

@@ -14,6 +14,7 @@ import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
@@ -115,7 +116,11 @@ class SyncToolsBindingsTest {
 }
 
 private fun KoinApplication.open(dataset: Dataset): DatasetSession =
-    when (val outcome = runBlocking { koin.get<ActiveDatasetController>().open(dataset) }) {
+    when (
+        val outcome = runBlocking {
+          koin.get<ActiveDatasetController>().open(dataset, DatasetAccess.Linked)
+        }
+    ) {
       is DataOutcome.Success -> outcome.data
       is DataOutcome.Failure -> throw AssertionError("Opening $dataset failed", outcome.error)
     }
