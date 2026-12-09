@@ -260,8 +260,10 @@ files are applied.
   plus download and SHA-256 (the device probe in [stage-1/task13](stage-1/task13/task.md) selects the
   branch). Neither is encryption or tamper proof.
 - Size: Drive documents the multipart limit as 5 MB, so a stored file is capped at 5,000,000 bytes
-  minus a 64 KiB margin for the multipart metadata. Measured locally by the user, about 75 B per
-  gzipped movimiento: 10k ≈ 0.75 MB, 50k ≈ 3.75 MB, the cap ≈ 65k movimientos. Over the cap the status
+  minus a 64 KiB margin for the multipart metadata. The user's local estimate was about 75 B per
+  gzipped movimiento; the generated 10k/20k/50k run of [stage-2/task6](stage-2/task6/task.md) measured
+  about 91 B: 10k ≈ 0.92 MB, 50k ≈ 4.54 MB, the cap ≈ 54k movimientos
+  (not 65k or 70k). Over the cap the status
   is Too large and data stays local; resumable upload is a backlog item triggered when a measured base
   passes 4 MiB.
 - Decode validates every enum-like column against this app's known values (including categoría

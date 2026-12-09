@@ -121,6 +121,11 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     // Compose Multiplatform common UI tests need a device or native UI host; Robolectric cannot
     // initialize their v2 test environment. Pure common tests still run in this host task.
     exclude("**/ui/test/**")
+    // The 20k and 50k size cases only run when asked: -Ptallybook.syncSizeFull
+    systemProperty(
+        "tallybook.syncSizeFull",
+        providers.gradleProperty("tallybook.syncSizeFull").isPresent.toString(),
+    )
     jvmArgs(
         "--add-opens=java.base/java.lang=ALL-UNNAMED",
         "--add-opens=java.base/java.util=ALL-UNNAMED",
