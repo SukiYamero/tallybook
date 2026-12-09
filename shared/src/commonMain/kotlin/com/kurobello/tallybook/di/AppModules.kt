@@ -6,6 +6,7 @@ val appModules =
         timeModule,
         localeModule,
         networkMonitorModule,
+        deviceModelModule,
         preferencesModule,
         accountLinkModule,
         datasetModule,
