@@ -4,6 +4,8 @@ import com.kurobello.tallybook.AppDisplayViewModel
 import com.kurobello.tallybook.AppStartupViewModel
 import com.kurobello.tallybook.feature.association.viewmodel.AssociationViewModel
 import com.kurobello.tallybook.feature.association.viewmodel.DatasetAssociationGateway
+import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureViewModel
+import com.kurobello.tallybook.feature.erasure.viewmodel.SessionErasureGateway
 import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingViewModel
 import com.kurobello.tallybook.feature.sync.viewmodel.BackupsMissingViewModel
 import com.kurobello.tallybook.feature.sync.viewmodel.SessionBackupsMissingGateway
@@ -29,6 +31,20 @@ internal val viewModelModule = module {
                 datasets = get(),
                 transitions = get(),
                 erasure = get(),
+            ),
+        foreground = get(),
+    )
+  }
+  viewModel {
+    ErasureViewModel(
+        gateway =
+            SessionErasureGateway(
+                transitions = get(),
+                erasure = get(),
+                reauthentication = get(),
+                retained = get(),
+                accountLinks = get(),
+                network = get(),
             ),
         foreground = get(),
     )
