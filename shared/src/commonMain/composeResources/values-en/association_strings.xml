@@ -17,8 +17,13 @@
         <item quantity="one">%1$d category</item>
         <item quantity="other">%1$d categories</item>
     </plurals>
-    <string name="association_backups_found_title">Your Google account already has Tallybook data</string>
-    <string name="association_backups_found_body">Joining this phone to that data is coming in a later version. Until then, what you recorded here stays saved on this phone.</string>
+    <string name="association_join_title">Join this phone to your Google account?</string>
+    <string name="association_join_body">%1$s already has Tallybook data. The movements, accounts and categories on this phone are added to that data and backed up to your Drive. Guest mode is left empty.</string>
+    <string name="association_join_confirm">Join my account</string>
+    <string name="association_update_required_title">Update Tallybook to join your data</string>
+    <string name="association_update_required_body">Your account’s data was saved by a newer version of the app. What you recorded is still saved on this phone.</string>
+    <string name="association_unreadable_title">We can’t read your account’s data right now</string>
+    <string name="association_unreadable_body">Your data is still saved on this phone.</string>
     <string name="association_too_large_title">Your data is too large to back up for now</string>
     <string name="association_too_large_body">To make sure nothing gets lost, we haven’t moved anything to your account. What you recorded is still saved on this phone.</string>
     <string name="association_understood">Got it</string>

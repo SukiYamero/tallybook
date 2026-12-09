@@ -5,6 +5,7 @@ import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +21,8 @@ internal interface AssociationGateway {
   fun createFromSeeds(): Deferred<Unit?>
 
   fun move(): Deferred<Unit?>
+
+  fun join(datasetId: DatasetId): Deferred<Unit?>
 
   fun mergeGuestInto(dataset: Dataset.Google): Deferred<Unit?>
 }
@@ -37,6 +40,8 @@ internal class DatasetAssociationGateway(
   override fun createFromSeeds(): Deferred<Unit?> = association.createFromSeeds()
 
   override fun move(): Deferred<Unit?> = association.move()
+
+  override fun join(datasetId: DatasetId): Deferred<Unit?> = association.join(datasetId)
 
   override fun mergeGuestInto(dataset: Dataset.Google): Deferred<Unit?> =
       association.mergeGuestInto(dataset)

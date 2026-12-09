@@ -1132,8 +1132,18 @@ Drive persistence; a second device linked to the same account merges the same da
   "Ahora no". Moving empties the guest dataset once the account has its first verified backup (until
   then the guest copy is kept, hidden); "Ahora no" changes nothing and the move stays available from
   Profile. A dataset too large to back up is not offered the move. Guest data created after signing
-  out is offered to move into the retained account data when the same account signs in again. When the account already
-  has a Tallybook dataset, the device joins it and its guest data is moved into it by the same merge.
+  out is offered to move into the retained account data when the same account signs in again.
+- **Joining an account that already has data.** When the account already has a Tallybook dataset, the
+  device joins it and its guest data is moved into it by the same merge. A guest with only predefined
+  data joins directly, with no question. Otherwise the app asks "¿Unir este teléfono a tu cuenta de
+  Google?" — "{email} ya tiene datos de Tallybook. Los movimientos, cuentas y categorías de este
+  teléfono se suman a esos datos y se respaldan en tu Drive. El modo invitado queda vacío." — "Unir a
+  mi cuenta" / "Ahora no", and shows what would move. "Ahora no" leaves the guest data untouched and the
+  join stays available from Profile. Joining empties the guest dataset only once the moved rows are in
+  an acknowledged change file. A guest too large to back up is not offered the join. If the account's
+  files were written by a newer app the sheet says "Actualiza Tallybook para unir tus datos" with the
+  store action; if they cannot be read it says so, keeps the guest data and offers "Reintentar" — a
+  joining device never gets the whole-copy choice.
 - Guest data and retained Google-owned data are isolated. The MVP exposes no multiple-account/profile
   switcher. Its storage ownership must nevertheless support these two access modes without mixing data.
 - A Google-account setting controls local access after explicit sign-out. When enabled, the same
