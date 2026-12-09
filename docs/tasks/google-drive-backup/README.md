@@ -129,7 +129,7 @@ The user decided D1–D4, P1 and P2 on 2026-12-08; the product rules are in
   Retry.
 - A silent erase completion (the person stayed on the guest) records, in the write that clears the
   record, that the platform credential clear is owed; startup recovery retries that local-only clear
-  until it succeeds.
+  until it succeeds or a new sign-in replaces the platform state.
 - `AppDisplayViewModel` keeps only display settings; seeded-category localization runs as a session
   effect keyed by locale and session.
 

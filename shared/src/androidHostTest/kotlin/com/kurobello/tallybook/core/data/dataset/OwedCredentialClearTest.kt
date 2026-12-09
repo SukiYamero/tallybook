@@ -10,11 +10,15 @@ import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
+import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -29,6 +33,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+
+private val ACCOUNT_B = GoogleAccount("subject-B", "b@example.com", "B")
 
 private object CredentialNode : InstallationIdRepository {
   override suspend fun nodeId(): DataOutcome<String> = DataOutcome.Success(OWN_NODE)
@@ -154,6 +160,33 @@ class OwedCredentialClearTest {
 
       assertEquals(0, fixture.links.clearCredentialsCalls)
       assertEquals(DataOutcome.Success(false), repository(store).credentialClearOwed.first())
+    }
+  }
+
+  @Test
+  fun `a person who signed in again after the kill is not cleared and the flag is dropped`() =
+      runTest {
+        withDevice { fixture, store ->
+          silentlyErased(store)
+          fixture.links.state.value = DataOutcome.Success(AccountLink.Google(ACCOUNT_B))
+
+          recoverOver(fixture, store)
+
+          assertEquals(0, fixture.links.clearCredentialsCalls)
+          assertEquals(DataOutcome.Success(false), repository(store).credentialClearOwed.first())
+        }
+      }
+
+  @Test
+  fun `a link that cannot be read keeps the flag and clears nothing`() = runTest {
+    withDevice { fixture, store ->
+      silentlyErased(store)
+      fixture.links.state.value = DataOutcome.Failure(DataError.Local(IOException("link")))
+
+      recoverOver(fixture, store)
+
+      assertEquals(0, fixture.links.clearCredentialsCalls)
+      assertEquals(DataOutcome.Success(true), repository(store).credentialClearOwed.first())
     }
   }
 
