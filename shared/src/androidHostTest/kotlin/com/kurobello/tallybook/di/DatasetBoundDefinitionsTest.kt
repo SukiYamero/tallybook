@@ -29,6 +29,8 @@ import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.legacyMonedaPrincipal
+import com.kurobello.tallybook.core.data.sync.SyncLocalStore
+import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
 import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
@@ -90,6 +92,8 @@ class DatasetBoundDefinitionsTest {
 private val datasetBoundTypes: List<KClass<*>> =
     listOf(
         TallybookDatabase::class,
+        SyncStateStore::class,
+        SyncLocalStore::class,
         MovimientoRepository::class,
         CategoriaRepository::class,
         EtiquetaRepository::class,
