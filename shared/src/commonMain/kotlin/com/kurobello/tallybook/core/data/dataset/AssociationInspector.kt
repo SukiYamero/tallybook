@@ -6,8 +6,11 @@ import com.kurobello.tallybook.core.data.sync.OwnerDrive
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.fold
+import com.kurobello.tallybook.core.model.sync.AssociationCounts
+import com.kurobello.tallybook.core.model.sync.JoinTarget
+import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
+import com.kurobello.tallybook.core.model.sync.joinTarget
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -19,6 +22,7 @@ internal class AssociationInspector(
     private val driveFor: (Dataset.Google) -> OwnerDrive,
     private val storage: AssociationStorage,
     private val sizeCheck: BaseSizeCheck,
+    private val ids: DatasetIdFactory = DatasetIdFactory.Random,
 ) {
   // Not a failure transition: a thrown error would publish a blocking Failed state for a read.
   @Suppress("TooGenericExceptionCaught")
@@ -39,11 +43,14 @@ internal class AssociationInspector(
     } else {
       // Only the subject matters to Drive; the dataset ID of an owner that does not exist yet is
       // a placeholder.
-      val owner = Dataset.Google(DatasetId.random(), account.subject)
-      when (hasBackups(owner)) {
+      val owner = Dataset.Google(ids.next(), account.subject)
+      when (val target = joinTargetOf(owner)) {
         null -> AssociationInspection.Retry
-        true -> AssociationInspection.BackupsFound
-        false -> inspectGuest(owner, account.email)
+        JoinTarget.Empty -> inspectGuest(owner, account.email)
+        JoinTarget.UpdateRequired -> AssociationInspection.UpdateRequired
+        JoinTarget.Unreadable -> AssociationInspection.Unreadable
+        is JoinTarget.Dataset ->
+            inspectJoin(Dataset.Google(target.id, owner.subject), account.email)
       }
     }
   }
@@ -56,6 +63,25 @@ internal class AssociationInspector(
       }
 
   private suspend fun offer(owner: Dataset.Google, email: String): AssociationInspection =
+      sizedGuest(owner) { counts, tooLarge -> AssociationInspection.Offer(counts, email, tooLarge) }
+
+  private suspend fun inspectJoin(target: Dataset.Google, email: String): AssociationInspection =
+      when (val hasData = guestUserData.hasUserData()) {
+        is DataOutcome.Failure -> AssociationInspection.Retry
+        is DataOutcome.Success ->
+            if (hasData.data) {
+              sizedGuest(target) { counts, tooLarge ->
+                AssociationInspection.Join(target.id, email, counts, tooLarge)
+              }
+            } else {
+              AssociationInspection.Join(target.id, email, guestCounts = null, tooLarge = false)
+            }
+      }
+
+  private suspend fun sizedGuest(
+      owner: Dataset.Google,
+      result: (AssociationCounts, tooLarge: Boolean) -> AssociationInspection,
+  ): AssociationInspection =
       storage
           .captureGuest()
           .fold(
@@ -63,9 +89,7 @@ internal class AssociationInspector(
                 sizeCheck
                     .fits(owner, aggregates)
                     .fold(
-                        onSuccess = { fits ->
-                          AssociationInspection.Offer(countsOf(aggregates), email, !fits)
-                        },
+                        onSuccess = { fits -> result(countsOf(aggregates), !fits) },
                         onFailure = { AssociationInspection.Retry },
                     )
               },
@@ -73,13 +97,13 @@ internal class AssociationInspector(
           )
 
   /** `null` when the listing could not be read. */
-  private suspend fun hasBackups(owner: Dataset.Google): Boolean? =
+  private suspend fun joinTargetOf(owner: Dataset.Google): JoinTarget? =
       when (val call = driveFor(owner).call { list(it) }) {
         is DriveCall.NoToken -> null
         is DriveCall.Completed ->
             when (val result = call.result) {
               is GoogleApiResult.Failure -> null
-              is GoogleApiResult.Success -> result.value.files.isNotEmpty()
+              is GoogleApiResult.Success -> joinTarget(result.value.files, SYNC_FILE_FORMAT_VERSION)
             }
       }
 }

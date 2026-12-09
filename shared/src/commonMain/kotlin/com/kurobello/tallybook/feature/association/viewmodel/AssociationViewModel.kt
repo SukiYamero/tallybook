@@ -119,7 +119,10 @@ internal class AssociationViewModel(
   private suspend fun associateSheet(): AssociationSheet? =
       when (val inspection = gateway.inspect()) {
         AssociationInspection.Retry -> AssociationSheet.InspectFailed
-        AssociationInspection.BackupsFound -> AssociationSheet.BackupsFound
+        // Until the join UI exists, an account that already has files offers nothing.
+        is AssociationInspection.Join,
+        AssociationInspection.UpdateRequired,
+        AssociationInspection.Unreadable -> AssociationSheet.BackupsFound
         AssociationInspection.SeedsOnly -> {
           createFromSeeds()
           null

@@ -8,4 +8,10 @@
     <string name="dataset_blocked_body">To keep each account’s data separate, this phone can only use the Google account that first saved it here. Sign out to continue as a guest.</string>
     <string name="dataset_guest_error_title">We couldn’t read your account</string>
     <string name="dataset_guest_error_body">What you recorded is still saved on this phone. Until we can read your account, the app works without Drive backups. Try again.</string>
+    <string name="dataset_working_join">Connecting your phone to your account. What you recorded is still saved on this phone.</string>
+    <string name="dataset_failed_join_title">We couldn’t join your data</string>
+    <string name="dataset_working_converge">Combining your Drive data. What you recorded is still saved on this phone.</string>
+    <string name="dataset_failed_converge_title">We couldn’t combine your Drive data</string>
+    <string name="dataset_working_whole_copy">Switching to the Drive copy. Your previous copy stays saved inside the app.</string>
+    <string name="dataset_failed_whole_copy_title">We couldn’t switch to the Drive copy</string>
 </resources>

@@ -22,8 +22,26 @@ sealed interface AssociationInspection {
   /** Drive or the guest data could not be read; nothing changed and asking again is safe. */
   data object Retry : AssociationInspection
 
-  /** The account already has Tallybook files; guest data and the link stay as they are. */
-  data object BackupsFound : AssociationInspection
+  /**
+   * The account already has a dataset to join. [guestCounts] is `null` when this device holds only
+   * predefined data, so there is nothing to ask about; [tooLarge]: a backup of the guest data would
+   * not fit, so the guest data is not offered the join.
+   */
+  data class Join(
+      val datasetId: DatasetId,
+      val email: String,
+      val guestCounts: AssociationCounts?,
+      val tooLarge: Boolean,
+  ) : AssociationInspection {
+    // The email identifies a person and must not reach logs through the data-class default.
+    override fun toString(): String = "Join(guestCounts=$guestCounts, tooLarge=$tooLarge)"
+  }
+
+  /** The account's files need a newer app; nothing can be joined now and nothing changes. */
+  data object UpdateRequired : AssociationInspection
+
+  /** The account's files cannot be read; nothing can be joined now and nothing changes. */
+  data object Unreadable : AssociationInspection
 
   /** The guest holds only predefined data, so the Google dataset needs no move. */
   data object SeedsOnly : AssociationInspection
@@ -70,6 +88,7 @@ internal constructor(
     private val storage: AssociationStorage,
     private val changeClock: ChangeClock,
     private val checkpoints: SyncCheckpoints = SyncCheckpoints.None,
+    private val ids: DatasetIdFactory = DatasetIdFactory.Random,
 ) {
   /** Reads Drive and the guest data; changes nothing. */
   suspend fun inspect(): AssociationInspection =
@@ -183,8 +202,7 @@ internal constructor(
     datasets.open(dataset).fold(onSuccess = {}, onFailure = { throw OpenFailure(dataset, it) })
   }
 
-  private fun newDataset(account: GoogleAccount) =
-      Dataset.Google(DatasetId.random(), account.subject)
+  private fun newDataset(account: GoogleAccount) = Dataset.Google(ids.next(), account.subject)
 
   private companion object {
     val GUEST_OR_NONE: Set<Dataset?> = setOf(Dataset.Guest, null)

@@ -21,9 +21,7 @@ private sealed class KeptOrphanException(message: String) : IllegalStateExceptio
   class NotBuilding : KeptOrphanException("Kept a dataset that no record names and is not building")
 
   class BuildHasProgress :
-      KeptOrphanException(
-          "Kept a building dataset that has a base, a staged file or an applied file"
-      )
+      KeptOrphanException("Kept a building dataset that has a verified base or a staged file")
 
   class Unreadable : KeptOrphanException("Kept a dataset file that could not be read or deleted")
 }
@@ -75,7 +73,9 @@ internal class DatasetRecovery(
    *    that names it, with or without `guestPendingErase`, is never touched.
    * 2. The guest database still exists.
    * 3. The file is readable and has a `sync_state` row whose association is `building`.
-   * 4. It has no verified base, nothing staged and no applied file.
+   * 4. It has no verified base and nothing staged. Applied files do not count: a join applies
+   *    Drive's files before its record exists, so such a file holds only a copy of Drive plus rows
+   *    the guest still has.
    *
    * A `ready` marker, a missing `sync_state` row and an unreadable file are always kept. A kept
    * orphan is reported once per reason (see [keep]) and the report never names the file.
@@ -89,12 +89,11 @@ internal class DatasetRecovery(
         keep(id, OrphanKeepReason.NoGuest)
         return
       }
-      val (state, applied) =
-          storage.withDatabase(orphan) { it.state.readTransaction { current() to appliedFiles() } }
+      val state = storage.withDatabase(orphan) { it.state.readTransaction { current() } }
       when {
         state == null -> keep(id, OrphanKeepReason.NoSyncState)
         state.association != AssociationState.Building -> keep(id, OrphanKeepReason.NotBuilding)
-        state.verifiedBaseFileId != null || state.staged != null || applied.isNotEmpty() ->
+        state.verifiedBaseFileId != null || state.staged != null ->
             keep(id, OrphanKeepReason.BuildHasProgress)
         else -> storage.delete(orphan)
       }

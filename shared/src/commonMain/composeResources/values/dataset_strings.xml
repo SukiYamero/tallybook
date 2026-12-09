@@ -8,4 +8,10 @@
     <string name="dataset_blocked_body">Para que los datos de cada cuenta no se mezclen, aquí solo puedes usar la cuenta de Google con la que empezaron a guardarse. Cierra sesión para seguir como invitado.</string>
     <string name="dataset_guest_error_title">No pudimos leer tu cuenta</string>
     <string name="dataset_guest_error_body">Lo que registraste sigue guardado en este teléfono. Hasta que podamos leer tu cuenta, la app funciona sin copias en Drive. Inténtalo de nuevo.</string>
+    <string name="dataset_working_join">Uniendo tu teléfono con tu cuenta. Lo que registraste sigue guardado en este teléfono.</string>
+    <string name="dataset_failed_join_title">No pudimos unir tus datos</string>
+    <string name="dataset_working_converge">Uniendo tus datos de Drive. Lo que registraste sigue guardado en este teléfono.</string>
+    <string name="dataset_failed_converge_title">No pudimos unir tus datos de Drive</string>
+    <string name="dataset_working_whole_copy">Cambiando a la copia de Drive. La copia anterior queda guardada dentro de la app.</string>
+    <string name="dataset_failed_whole_copy_title">No pudimos cambiar a la copia de Drive</string>
 </resources>

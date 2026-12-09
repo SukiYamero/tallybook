@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.dataset.AssociationStorage
 import com.kurobello.tallybook.core.data.dataset.BaseSizeCheck
 import com.kurobello.tallybook.core.data.dataset.DatabaseGuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
+import com.kurobello.tallybook.core.data.dataset.DatasetIdFactory
 import com.kurobello.tallybook.core.data.dataset.DatasetRecovery
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.DeviceOrphanReportLedger
@@ -54,6 +55,7 @@ val datasetModule = module {
         failures = get(),
     )
   }
+  single<DatasetIdFactory> { DatasetIdFactory.Random }
   single { AppForeground() }
   single { SessionForegroundRelay(get(), get(), get(named(ScopeQualifier.APPLICATION))) }
   single { VerifiedDriveTokens(client = get(), links = get(), userInfo = get()) }
@@ -118,6 +120,7 @@ val datasetModule = module {
                 // Resolved per call: iOS has no Drive remote and never reaches a Google owner.
                 driveFor = { owner -> OwnerDrive(owner = owner, tokens = get(), remote = get()) },
                 storage = storage,
+                ids = get(),
                 sizeCheck =
                     BaseSizeCheck(
                         codec = SyncCodec(),
@@ -128,6 +131,7 @@ val datasetModule = module {
             ),
         storage = storage,
         changeClock = get(),
+        ids = get(),
     )
   }
   single {

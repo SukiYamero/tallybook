@@ -221,8 +221,41 @@ class AssociationRecoveryTest {
   }
 
   @Test
-  fun `a building file with an applied file is kept and reported`() = runTest {
-    assertKept(AssociationState.Building, Published.AppliedFile)
+  fun `a building file with applied files and nothing else is deleted and not reported`() =
+      runTest {
+        writeGuest(directory)
+        writeGoogle(directory, ORPHAN, AssociationState.Building, published = Published.AppliedFile)
+        val device = device(directory, record = null)
+
+        device.recovery.recover(NoScope)
+
+        assertFalse(device.fixture.factory.fileOf(ORPHAN).exists())
+        assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
+        assertEquals(listOf(ORPHAN.id), device.deletedFiles.map { it.id })
+        assertEquals(0, device.keptOrphanReports)
+      }
+
+  @Test
+  fun `a ready file with an applied file is kept and reported`() = runTest {
+    assertKept(AssociationState.Ready, Published.AppliedFile)
+  }
+
+  @Test
+  fun `a building file with a verified base and an applied file is kept and reported`() = runTest {
+    assertKept(AssociationState.Building, Published.AppliedFile, verified = true)
+  }
+
+  @Test
+  fun `a file with applied files that the record names is never touched`() = runTest {
+    writeGuest(directory)
+    writeGoogle(directory, ORPHAN, AssociationState.Building, published = Published.AppliedFile)
+    val device =
+        device(directory, record = RetainedDatasetRecord(ORPHAN, guestPendingErase = false))
+
+    device.recovery.recover(NoScope)
+
+    assertTrue(device.fixture.factory.fileOf(ORPHAN).exists())
+    assertTrue(device.deletedFiles.isEmpty())
   }
 
   @Test
@@ -592,9 +625,10 @@ class AssociationRecoveryTest {
   private suspend fun TestScope.assertKept(
       association: AssociationState,
       published: Published? = null,
+      verified: Boolean = false,
   ) {
     writeGuest(directory)
-    writeGoogle(directory, ORPHAN, association, published = published)
+    writeGoogle(directory, ORPHAN, association, verified = verified, published = published)
     val device = device(directory, record = null)
 
     device.recovery.recover(NoScope)

@@ -20,6 +20,15 @@ enum class TransitionKind {
 
   /** Deletes the retained Google dataset from this phone after its backups disappeared (D3). */
   EraseGoogleData,
+
+  /** Adopts the account's existing dataset and merges this phone's guest data into it. */
+  AssociationJoin,
+
+  /** Folds this phone's dataset into the account's lower-ID dataset after a two-copies race. */
+  Converge,
+
+  /** Replaces the local rows with Drive's copy after the person chose it. */
+  WholeCopyReplace,
 }
 
 sealed interface TransitionState {

@@ -44,12 +44,18 @@ import tallybook.shared.generated.resources.close
 import tallybook.shared.generated.resources.dataset_blocked_body
 import tallybook.shared.generated.resources.dataset_blocked_title
 import tallybook.shared.generated.resources.dataset_failed_body
+import tallybook.shared.generated.resources.dataset_failed_converge_title
+import tallybook.shared.generated.resources.dataset_failed_join_title
 import tallybook.shared.generated.resources.dataset_failed_sign_out_title
 import tallybook.shared.generated.resources.dataset_failed_title
+import tallybook.shared.generated.resources.dataset_failed_whole_copy_title
 import tallybook.shared.generated.resources.dataset_guest_error_body
 import tallybook.shared.generated.resources.dataset_guest_error_title
+import tallybook.shared.generated.resources.dataset_working_converge
+import tallybook.shared.generated.resources.dataset_working_join
 import tallybook.shared.generated.resources.dataset_working_sign_out
 import tallybook.shared.generated.resources.dataset_working_switch
+import tallybook.shared.generated.resources.dataset_working_whole_copy
 import tallybook.shared.generated.resources.loading
 import tallybook.shared.generated.resources.profile_account_sign_out
 import tallybook.shared.generated.resources.retry
@@ -113,6 +119,9 @@ private fun workingMessage(kind: TransitionKind): StringResource? =
       TransitionKind.AssociationMove -> Res.string.association_working_move
       TransitionKind.AssociationMerge -> Res.string.association_working_merge
       TransitionKind.EraseGoogleData -> Res.string.sync_erase_working
+      TransitionKind.AssociationJoin -> Res.string.dataset_working_join
+      TransitionKind.Converge -> Res.string.dataset_working_converge
+      TransitionKind.WholeCopyReplace -> Res.string.dataset_working_whole_copy
     }
 
 private fun failedTitle(kind: TransitionKind): StringResource =
@@ -125,13 +134,19 @@ private fun failedTitle(kind: TransitionKind): StringResource =
       TransitionKind.AssociationMove,
       TransitionKind.AssociationMerge -> Res.string.association_failed_move_title
       TransitionKind.EraseGoogleData -> Res.string.sync_erase_failed_title
+      TransitionKind.AssociationJoin -> Res.string.dataset_failed_join_title
+      TransitionKind.Converge -> Res.string.dataset_failed_converge_title
+      TransitionKind.WholeCopyReplace -> Res.string.dataset_failed_whole_copy_title
     }
 
 private fun failedBody(kind: TransitionKind): StringResource =
     when (kind) {
       TransitionKind.Startup -> Res.string.startup_error_body
       TransitionKind.Switch,
-      TransitionKind.SignOut -> Res.string.dataset_failed_body
+      TransitionKind.SignOut,
+      TransitionKind.AssociationJoin,
+      TransitionKind.Converge,
+      TransitionKind.WholeCopyReplace -> Res.string.dataset_failed_body
       TransitionKind.AssociationInspect -> Res.string.association_inspect_failed_body
       TransitionKind.AssociationCreate,
       TransitionKind.AssociationMove,
