@@ -46,3 +46,25 @@ task8 · E = task9 · F = task10, task11 (disjoint: route files vs `AppDisplayVi
   [its Evidence section](task13/task.md#evidence-and-fallbacks-fill-in-after-the-run); a behavior that did not hold selects the fallback defined there, which
   [stage-2/task10](../stage-2/task10/task.md) and [stage-2/task15](../stage-2/task15/task.md) apply.
 - Sonnet boundary review of the stage diff, findings resolved; then the parent session's review.
+
+## Boundary review (Sonnet, adversarial) — resolutions
+
+1. Major: close after `bumpEpoch` did not wait for the superseded key's shell → fixed (close waits for
+   every attached key of the session's dataset; test inverted) — 1a2729d5.
+2. Unknown legacy currency code silently replaced by the region and erased → fixed (fails retryably,
+   key kept) — 753ed881.
+3. Guest-session reuse check outside the controller mutex → fixed (`ensureOpen`) — 1a2729d5.
+4. Driver close exception escaped `open`/`close` → fixed (state always reaches `None`) — 1a2729d5.
+5. Probe ClearToken verdict ignored an unchanged token → fixed — 56b83e46 (device evidence had
+   `tokenChanged=true`, so the recorded result stands).
+6. Probe code ships in release builds → rejected: its UI is reachable only when
+   `developmentToolsEnabled` (debug), it logs no identifiers, and stage-2/task10 removes it.
+7. Direct `sqlite-framework` dependency unnecessary → fixed (`AndroidSqliteDriver(…,
+   useNoBackupDirectory = true)`) — 6093cc61.
+8. camelCase names in an `androidHostTest` class → fixed — ce8be21d's sibling commit 1a2729d5.
+9. `Dataset.Google.toString()` exposed the subject → fixed — ce8be21d.
+10. Unneeded deferred reporter for `InstallationIdRepository` → fixed, KDoc names the real cycle —
+    3ee7ee7f.
+Doc drift (README said `DisposableEffect`) fixed. Known test hazard: a filtered run mixing
+Robolectric and plain-JDBC classes can fail with "No suitable driver" (order-dependent; the full suite
+is green).
