@@ -2,9 +2,18 @@ package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import kotlinx.coroutines.flow.Flow
 
-data class RetainedDatasetRecord(val dataset: Dataset.Google, val guestPendingErase: Boolean)
+/**
+ * [convergedFrom] is the former dataset of a convergence whose local file still has to be deleted;
+ * it never equals [dataset]'s own ID.
+ */
+data class RetainedDatasetRecord(
+    val dataset: Dataset.Google,
+    val guestPendingErase: Boolean,
+    val convergedFrom: DatasetId? = null,
+)
 
 /**
  * Device-scoped record of the single Google dataset this installation keeps, with the
@@ -32,6 +41,26 @@ interface RetainedDatasetRepository {
   suspend fun markGuestPendingErase(): DataOutcome<Unit>
 
   suspend fun clearGuestPendingErase(): DataOutcome<Unit>
+
+  /**
+   * Replaces the retained dataset [from] with [to] in one write, keeping `guestPendingErase`, and
+   * records [from] as `convergedFrom` so a crash before its file is deleted is finished by
+   * recovery. Repeating a call that already took effect succeeds without writing.
+   *
+   * Both datasets must belong to the same subject, which must be the stored record's. Any other
+   * record fails and writes nothing: no record or equal IDs with
+   * [com.kurobello.tallybook.core.model.DataError.InvalidInput], a record of another subject or
+   * dataset, or one that still has a pending `convergedFrom`, with
+   * [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict].
+   */
+  suspend fun convergeTo(from: Dataset.Google, to: Dataset.Google): DataOutcome<Unit>
+
+  /**
+   * Clears only `convergedFrom` of the record of [subject]. Without a record it succeeds and writes
+   * nothing; a record of another subject fails with
+   * [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict].
+   */
+  suspend fun clearConvergedFrom(subject: String): DataOutcome<Unit>
 
   /** Frees the slot; reserved for erasing the retained dataset. */
   suspend fun clear(): DataOutcome<Unit>

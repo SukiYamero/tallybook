@@ -114,6 +114,8 @@ enum class DataOperation(
       "retainedDataset.clearGuestPendingErase",
       OperationKind.WRITE,
   ),
+  RETAINED_DATASET_CONVERGE_TO("retainedDataset.convergeTo", OperationKind.WRITE),
+  RETAINED_DATASET_CLEAR_CONVERGED_FROM("retainedDataset.clearConvergedFrom", OperationKind.WRITE),
   RETAINED_DATASET_CLEAR("retainedDataset.clear", OperationKind.WRITE),
   DATASET_HAS_USER_DATA("dataset.hasUserData", OperationKind.READ),
   DATASET_ASSOCIATION_CAPTURE("dataset.associationCapture", OperationKind.READ),

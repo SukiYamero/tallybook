@@ -33,6 +33,7 @@ import okio.IOException
 
 class RetainedDatasetRepositoryTest {
   private val dataset = Dataset.Google(DatasetId.parse("dataset-a")!!, "subject-A")
+  private val former = Dataset.Google(DatasetId.parse("dataset-f")!!, dataset.subject)
   private val otherSubject = Dataset.Google(DatasetId.parse("dataset-b")!!, "subject-B")
 
   @Test
@@ -345,6 +346,220 @@ class RetainedDatasetRepositoryTest {
       factory.close()
       directory.toFile().deleteRecursively()
     }
+  }
+
+  @Test
+  fun `convergeTo replaces the dataset and records the former one in one edit`() = runTest {
+    listOf(true, false).forEach { pending ->
+      withDeviceStore { store ->
+        val repository = repository(store)
+        repository.retain(former, pending)
+        val counting = CountingStore(store)
+
+        assertEquals(
+            DataOutcome.Success(Unit),
+            RetainedDatasetRepositoryImpl(counting).convergeTo(former, dataset),
+        )
+
+        assertEquals(1, counting.updates)
+        assertEquals(
+            DataOutcome.Success(RetainedDatasetRecord(dataset, pending, former.id)),
+            repository.record.first(),
+        )
+      }
+    }
+  }
+
+  @Test
+  fun `convergeTo again after it took effect is a no-op`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      repository.retain(former, true)
+      repository.convergeTo(former, dataset)
+      repository.clearGuestPendingErase()
+      val before = store.data.first()
+
+      assertEquals(DataOutcome.Success(Unit), repository.convergeTo(former, dataset))
+
+      assertEquals(before, store.data.first())
+      assertEquals(
+          DataOutcome.Success(RetainedDatasetRecord(dataset, false, former.id)),
+          repository.record.first(),
+      )
+    }
+  }
+
+  @Test
+  fun `convergeTo fails and writes nothing for a record that does not fit`() = runTest {
+    val third = Dataset.Google(DatasetId.parse("dataset-c")!!, dataset.subject)
+    val foreign = Dataset.Google(DatasetId.parse("dataset-d")!!, otherSubject.subject)
+    val cases =
+        listOf(
+            // Names neither dataset.
+            Triple(third, former, dataset) to DataError.RetainedDatasetConflict::class,
+            // Another subject than the pair's.
+            Triple(foreign, former, dataset) to DataError.RetainedDatasetConflict::class,
+            // Already names the target, but converged from another dataset.
+            Triple(dataset, third, dataset) to DataError.RetainedDatasetConflict::class,
+            // The pair itself spans two subjects.
+            Triple(former, former, otherSubject) to DataError.InvalidInput::class,
+            // Converging a dataset onto itself.
+            Triple(former, former, former) to DataError.InvalidInput::class,
+        )
+    cases.forEach { (case, expected) ->
+      val (stored, from, to) = case
+      withDeviceStore { store ->
+        val repository = repository(store)
+        repository.retain(stored, true)
+        val before = store.data.first()
+
+        val outcome = repository.convergeTo(from, to)
+
+        assertEquals(expected, assertIs<DataOutcome.Failure>(outcome).error::class)
+        assertEquals(before, store.data.first())
+      }
+    }
+  }
+
+  @Test
+  fun `convergeTo without a record fails and writes nothing`() = runTest {
+    withDeviceStore { store ->
+      val outcome = repository(store).convergeTo(former, dataset)
+
+      assertIs<DataError.InvalidInput>(assertIs<DataOutcome.Failure>(outcome).error)
+      assertTrue(store.data.first().asMap().isEmpty())
+    }
+  }
+
+  @Test
+  fun `convergeTo refuses to forget a former dataset whose cleanup is pending`() = runTest {
+    val third = Dataset.Google(DatasetId.parse("dataset-c")!!, dataset.subject)
+    withDeviceStore { store ->
+      val repository = repository(store)
+      repository.retain(former, false)
+      repository.convergeTo(former, dataset)
+      val before = store.data.first()
+
+      val outcome = repository.convergeTo(dataset, third)
+
+      assertIs<DataError.RetainedDatasetConflict>(assertIs<DataOutcome.Failure>(outcome).error)
+      assertEquals(before, store.data.first())
+    }
+  }
+
+  @Test
+  fun `convergeTo refuses an invalid record`() = runTest {
+    withDeviceStore { store ->
+      seed(store, id = "NOT VALID", subject = dataset.subject, pendingErase = false)
+      val before = store.data.first()
+
+      assertIs<DataOutcome.Failure>(repository(store).convergeTo(former, dataset))
+
+      assertEquals(before, store.data.first())
+    }
+  }
+
+  @Test
+  fun `clearConvergedFrom clears only that key`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      repository.retain(former, true)
+      repository.convergeTo(former, dataset)
+
+      assertEquals(DataOutcome.Success(Unit), repository.clearConvergedFrom(dataset.subject))
+
+      assertEquals(
+          DataOutcome.Success(RetainedDatasetRecord(dataset, true, null)),
+          repository.record.first(),
+      )
+      assertEquals(DataOutcome.Success(Unit), repository.clearConvergedFrom(dataset.subject))
+    }
+  }
+
+  @Test
+  fun `clearConvergedFrom of another subject fails and leaves the record`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      repository.retain(former, false)
+      repository.convergeTo(former, dataset)
+      val before = store.data.first()
+
+      val outcome = repository.clearConvergedFrom(otherSubject.subject)
+
+      assertIs<DataError.RetainedDatasetConflict>(assertIs<DataOutcome.Failure>(outcome).error)
+      assertEquals(before, store.data.first())
+    }
+  }
+
+  @Test
+  fun `clearConvergedFrom without a record writes nothing`() = runTest {
+    withDeviceStore { store ->
+      assertEquals(DataOutcome.Success(Unit), repository(store).clearConvergedFrom("subject-A"))
+
+      assertTrue(store.data.first().asMap().isEmpty())
+    }
+  }
+
+  @Test
+  fun `clear removes the convergence marker too`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      repository.retain(former, false)
+      repository.convergeTo(former, dataset)
+
+      repository.clear()
+
+      assertTrue(store.data.first().asMap().isEmpty())
+      assertEquals(DataOutcome.Success(null), repository.record.first())
+    }
+  }
+
+  @Test
+  fun `a stored converged-from that is not a valid former dataset is an invalid record`() =
+      runTest {
+        listOf("NOT VALID", "guest", dataset.id.value).forEach { stored ->
+          withDeviceStore { store ->
+            seed(store, id = "dataset-a", subject = "subject-A", pendingErase = false)
+            store.edit { it[stringPreferencesKey("retained_dataset_converged_from")] = stored }
+
+            assertIs<DataError.Local>(
+                assertIs<DataOutcome.Failure>(repository(store).record.first()).error
+            )
+          }
+        }
+      }
+
+  @Test
+  fun `a wrongly typed converged-from and a lone converged-from are invalid records`() = runTest {
+    withDeviceStore { store ->
+      seed(store, id = "dataset-a", subject = "subject-A", pendingErase = false)
+      store.edit { it[intPreferencesKey("retained_dataset_converged_from")] = 7 }
+
+      assertIs<DataOutcome.Failure>(repository(store).record.first())
+    }
+    withDeviceStore { store ->
+      store.edit { it[stringPreferencesKey("retained_dataset_converged_from")] = "dataset-b" }
+
+      assertIs<DataOutcome.Failure>(repository(store).record.first())
+    }
+  }
+
+  @Test
+  fun `convergeTo write failures are reported as local errors`() = runTest {
+    val reporter = RecordingReporter()
+    val repository = RetainedDatasetRepositoryImpl(FailingStore, reporter)
+
+    assertIs<DataError.Local>(
+        assertIs<DataOutcome.Failure>(repository.convergeTo(former, dataset)).error
+    )
+    assertIs<DataOutcome.Failure>(repository.clearConvergedFrom(dataset.subject))
+    assertEquals(
+        listOf(
+            DataOperation.RETAINED_DATASET_CONVERGE_TO,
+            DataOperation.RETAINED_DATASET_CLEAR_CONVERGED_FROM,
+        ),
+        reporter.failures,
+    )
   }
 
   private suspend fun seed(

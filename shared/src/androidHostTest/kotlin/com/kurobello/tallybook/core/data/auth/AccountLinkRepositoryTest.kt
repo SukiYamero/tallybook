@@ -256,6 +256,13 @@ class AccountLinkRepositoryTest {
 
     override suspend fun clearGuestPendingErase(): DataOutcome<Unit> = error("not used")
 
+    override suspend fun convergeTo(
+        from: Dataset.Google,
+        to: Dataset.Google,
+    ): DataOutcome<Unit> = error("not used")
+
+    override suspend fun clearConvergedFrom(subject: String): DataOutcome<Unit> = error("not used")
+
     override suspend fun clear(): DataOutcome<Unit> = error("not used")
   }
 
