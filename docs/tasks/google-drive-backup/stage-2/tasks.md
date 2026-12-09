@@ -77,3 +77,51 @@ task26 · H = task22 · I = task23, task24, task28 · J = task25 · K = task27.
   - `adb shell run-as com.kurobello.tallybook ls no_backup` lists the Google database (the directory
     Android's Auto Backup never copies).
 - Sonnet boundary review of the stage diff, findings resolved; then the parent session's review.
+
+## Findings during implementation
+
+- task14: before the first verified base every own row is unpublished (a guest whose clock ran ahead
+  could otherwise never publish its first base) — fixed in the task.
+- task22: `captureBase` drops SEED rows, so the move uses `captureForAssociation` (keeps the default
+  cash cuenta, the preference and migration-6 rows; drops SEED system categorías).
+- task24: the orphan-delete rule follows the parent's condition (`DatasetRecovery.kt`,
+  `discardIfAbandonedBuild`): the record read succeeded and does not name the file, the guest
+  database exists, the file's `sync_state` is `building`, and it has no verified base, nothing
+  staged and no applied file; everything else is kept and reported.
+- task28 (simulation, seed 501 of 1500): the clock repair reset the clock to Google's time, below a
+  stamp already published within the tolerance, so a newer edit lost to an older published value —
+  fixed: the repair resets to Google's time plus the tolerance (sound because rule 1 bounds every
+  published stamp by it); 1500 seeds pass.
+
+## Boundary review (Sonnet, adversarial) — resolutions
+
+0 blockers, 1 major, 10 minors; all fixed with a test that failed before the fix.
+
+1. Major: the guest erase only checked that the Google dataset was backed up; guest data added
+   after a sign-out between the move and the first base would be erased → the erase now runs only
+   when merging the guest into the Google dataset changes nothing; otherwise the guest is kept, the
+   flag is cleared and the merge is offered (b67e9271..0ed015c6).
+2. The user-data predicate missed edits to seeded rows and the primary currency → any non-SEED
+   stamp in `categoria`, `cuenta` or `dataset_preference` counts.
+3. The guest-data read recreated an empty, unbootstrapped `tallybook.db` after the erase (seen on
+   the Xiaomi) → a missing guest reads as no data and is never created.
+4. An erase crash between the file delete and the record clear was a dead end → Retry for
+   `RetainedDatasetFileMissing` clears the record (the file is provably gone).
+5. `GuestEraseTrigger` launched one job per cycle → one conflated consumer, skipped when no erase is
+   pending.
+6. Duplicate first base under listing lag → an acknowledged base joins `last_known_bases`
+   (9adea977).
+7. ChoiceRequired after a deleted corrupt upload under listing lag → unapplied files are probed by
+   ID; 404s are ignored.
+8. A write stamped ahead between the clock repair and capture could be published → publishing is
+   held back (Pending) while a captured own stamp is above the limit.
+9. `metadata()` treated trashed files as present → `trashed` requested and mapped to missing.
+10. Rotation counted as a foreground (extra cycles, ON_STOP flush, D3 sheet re-prompt) → app
+    foreground and the session's foreground/ON_STOP follow `ProcessLifecycleOwner` through an
+    app-scope relay (c2509eff).
+11. Foreground cleared every pause → `could_not_verify` and `too_large` are kept until Back up now
+    (re-evaluating them re-downloads or re-encodes everything); Profile offers Back up now for both
+    (ea6e87ce).
+
+Test-quality notes resolved: the nine-minutes clock test now publishes the stamp it checks; the
+recovery tests use the real guest-data source (the stub had hidden finding 3).
