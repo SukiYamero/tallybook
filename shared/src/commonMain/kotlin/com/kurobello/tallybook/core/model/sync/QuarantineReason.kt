@@ -13,6 +13,12 @@ enum class QuarantineReason(val code: String) {
   WrongOwner("wrong_owner"),
 
   /**
+   * A file above the size the codec reads. It is never downloaded again and never deleted, so it is
+   * not a cleanup reason; Back up now clears it and the next apply screens it once more.
+   */
+  TooLarge("too_large"),
+
+  /**
    * A file the person chose to leave out: unlike every other reason it never blocks a compaction or
    * raises a choice.
    */
