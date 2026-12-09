@@ -122,6 +122,9 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     // Compose Multiplatform common UI tests need a device or native UI host; Robolectric cannot
     // initialize their v2 test environment. Pure common tests still run in this host task.
     exclude("**/ui/test/**")
+    // DriverManager discovers drivers through the context class loader of whichever test touches it
+    // first, which inside a Robolectric sandbox is not the loader plain JVM tests see.
+    systemProperty("jdbc.drivers", "org.sqlite.JDBC")
     // The 20k and 50k size cases only run when asked: -Ptallybook.syncSizeFull
     systemProperty(
         "tallybook.syncSizeFull",

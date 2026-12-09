@@ -47,8 +47,6 @@ import com.kurobello.tallybook.di.DispatcherQualifier
 import com.kurobello.tallybook.di.datasetScopeModule
 import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
-import java.sql.Driver
-import java.sql.DriverManager
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -89,13 +87,6 @@ internal class ProfileViewModelGraphHostTest {
             },
             dispatcher,
         )
-    // DriverManager may have initialized under a plain JVM test's different class loader.
-    val jdbc =
-        Class.forName("org.sqlite.JDBC")
-            .asSubclass(Driver::class.java)
-            .getDeclaredConstructor()
-            .newInstance()
-    DriverManager.registerDriver(jdbc)
     val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
     TallybookDatabase.Schema.create(driver)
     val monedaPrincipal =
@@ -190,7 +181,6 @@ internal class ProfileViewModelGraphHostTest {
       context.close()
       factory.close()
       driver.close()
-      DriverManager.deregisterDriver(jdbc)
       directory.toFile().deleteRecursively()
       Dispatchers.resetMain()
     }
