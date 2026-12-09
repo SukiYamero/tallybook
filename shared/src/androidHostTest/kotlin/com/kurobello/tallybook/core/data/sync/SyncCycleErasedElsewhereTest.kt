@@ -34,7 +34,7 @@ private val OWN = CYCLE_OWNER.id
 private val OLD = checkNotNull(DatasetId.parse("dataset-0"))
 private val HIGHER = checkNotNull(DatasetId.parse("dataset-2"))
 private const val DEVICE = "Tablet"
-private const val MARKER_ID = "marker-1"
+private const val CYCLE_MARKER_ID = "marker-1"
 
 private val LOW =
     object : CompactionTuning {
@@ -42,12 +42,12 @@ private val LOW =
       override val forceHashMismatch = false
     }
 
-private fun marker(named: DatasetId, id: String = MARKER_ID, device: String? = DEVICE) =
+private fun marker(named: DatasetId, id: String = CYCLE_MARKER_ID, device: String? = DEVICE) =
     SyncFile.EraseMarker(id, setOf(named), Instant.fromEpochMilliseconds(5), device)
 
 /** The erasing device's finish: its marker is on Drive and everything it named is gone. */
 private fun CycleHarness.eraseOwn() {
-  audited.markers[MARKER_ID] = marker(OWN)
+  audited.markers[CYCLE_MARKER_ID] = marker(OWN)
   audited.stored.clear()
 }
 
@@ -72,7 +72,7 @@ private fun AuditedRemote.atListing(n: Int, action: () -> Unit) {
 
 private fun CycleHarness.assertNoLeak() {
   val text = telemetry.text()
-  listOf(MARKER_ID, DEVICE, OLD.value, OWN.value, "subject-A", "gen-1").forEach {
+  listOf(CYCLE_MARKER_ID, DEVICE, OLD.value, OWN.value, "subject-A", "gen-1").forEach {
     assertTrue(it !in text, "telemetry leaks $it: $text")
   }
 }
@@ -90,7 +90,7 @@ class SyncCycleErasedElsewhereTest {
         val compaction = ProbeCompaction().also { h.compaction = it }
         h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
         ForeignWriter(h.audited).change("chg-1", movimientoAggregate("mov-2", foreignStamp(10)))
-        h.audited.markers[MARKER_ID] = marker(OWN)
+        h.audited.markers[CYCLE_MARKER_ID] = marker(OWN)
 
         assertEquals(SyncStatus.ErasedElsewhere, h.run(mode), "$mode")
 
@@ -110,7 +110,7 @@ class SyncCycleErasedElsewhereTest {
   @Test
   fun `the stop comes before the clock check`() = withCycle { h ->
     h.audited.serverTime = CYCLE_NOW + 2.hours
-    h.audited.markers[MARKER_ID] = marker(OWN)
+    h.audited.markers[CYCLE_MARKER_ID] = marker(OWN)
 
     assertEquals(SyncStatus.ErasedElsewhere, h.run())
 
@@ -123,7 +123,7 @@ class SyncCycleErasedElsewhereTest {
     h.audited.listedOnly += listedFile("old-base", dataset = OLD.value, kind = SyncFileKind.Base)
     h.audited.listedOnly +=
         listedFile("higher-base", dataset = HIGHER.value, kind = SyncFileKind.Base)
-    h.audited.markers[MARKER_ID] = marker(OWN)
+    h.audited.markers[CYCLE_MARKER_ID] = marker(OWN)
 
     assertEquals(SyncStatus.ErasedElsewhere, h.run())
 
@@ -189,7 +189,7 @@ class SyncCycleErasedElsewhereTest {
     assertEquals(SyncStatus.ErasedElsewhere, h.run())
 
     assertEquals(emptyMap(), h.audited.stored)
-    assertEquals(setOf(MARKER_ID), h.audited.markers.keys)
+    assertEquals(setOf(CYCLE_MARKER_ID), h.audited.markers.keys)
     assertTrue("gen-1" in h.audited.deleted)
     assertEquals(listOf(ErasedElsewhereEvidence(h.owner, setOf(OWN), DEVICE)), h.erasures)
     assertNull(h.stateStore.read()?.pause)
@@ -202,7 +202,7 @@ class SyncCycleErasedElsewhereTest {
         h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
         h.audited.onCreate = {
           h.audited.onCreate = {}
-          h.audited.markers[MARKER_ID] = marker(OWN)
+          h.audited.markers[CYCLE_MARKER_ID] = marker(OWN)
         }
         h.audited.atListing(2) { h.audited.unlisted += "gen-1" }
 
@@ -216,7 +216,7 @@ class SyncCycleErasedElsewhereTest {
   fun `a marker that lands after the re-list is handled by the next cycle`() = withCycle { h ->
     h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
     assertIs<SyncStatus.UpToDate>(h.run())
-    h.audited.markers[MARKER_ID] = marker(OWN)
+    h.audited.markers[CYCLE_MARKER_ID] = marker(OWN)
 
     assertEquals(SyncStatus.ErasedElsewhere, h.run(CycleMode.CheckOnly))
 
@@ -262,7 +262,7 @@ class SyncCycleErasedElsewhereTest {
   @Test
   fun `a sweep leaves markers, access checks and files of no dataset and removes the rest`() =
       withCycle { h ->
-        h.audited.markers[MARKER_ID] = marker(OLD)
+        h.audited.markers[CYCLE_MARKER_ID] = marker(OLD)
         h.audited.listedOnly +=
             listOf(
                 SyncFile.UnreadableMarker("corrupt-marker", "invalid:ids"),
@@ -283,7 +283,7 @@ class SyncCycleErasedElsewhereTest {
 
         assertEquals(setOf("bad-base", "newer-change"), h.audited.deleted.toSet())
         assertEquals(2, h.audited.deleted.size)
-        assertTrue(MARKER_ID in h.audited.markers)
+        assertTrue(CYCLE_MARKER_ID in h.audited.markers)
         val kept = h.audited.listedOnly.map { it.fileId }.toSet()
         assertEquals(
             setOf("corrupt-marker", "newer-marker", "access-check", "moneta-style", "orphan"),
@@ -294,7 +294,7 @@ class SyncCycleErasedElsewhereTest {
 
   @Test
   fun `a sweep deletes at most twenty files per cycle and bases first`() = withCycle { h ->
-    h.audited.markers[MARKER_ID] = marker(OLD)
+    h.audited.markers[CYCLE_MARKER_ID] = marker(OLD)
     (1..22).forEach { h.audited.listedOnly += listedFile("c-%02d".format(it), dataset = OLD.value) }
     (1..5).forEach {
       h.audited.listedOnly += listedFile("b-$it", dataset = OLD.value, kind = SyncFileKind.Base)
@@ -315,7 +315,7 @@ class SyncCycleErasedElsewhereTest {
 
   @Test
   fun `the budget of twenty is shared by every listing of the cycle`() = withCycle { h ->
-    h.audited.markers[MARKER_ID] = marker(OLD)
+    h.audited.markers[CYCLE_MARKER_ID] = marker(OLD)
     (1..30).forEach { h.audited.listedOnly += listedFile("c-%02d".format(it), dataset = OLD.value) }
     h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
 
@@ -329,7 +329,7 @@ class SyncCycleErasedElsewhereTest {
   fun `a failing delete changes nothing about the status and is tried again`() = withCycle { h ->
     h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
     assertIs<SyncStatus.UpToDate>(h.run())
-    h.audited.markers[MARKER_ID] = marker(OLD)
+    h.audited.markers[CYCLE_MARKER_ID] = marker(OLD)
     h.audited.listedOnly += listedFile("stray", dataset = OLD.value)
     h.audited.failAlways("delete", GoogleApiError.PermissionDenied)
 
@@ -347,7 +347,7 @@ class SyncCycleErasedElsewhereTest {
 
   @Test
   fun `a stray already gone is done and is not reported as removed`() = withCycle { h ->
-    h.audited.markers[MARKER_ID] = marker(OLD)
+    h.audited.markers[CYCLE_MARKER_ID] = marker(OLD)
     h.audited.listedOnly += listedFile("stray", dataset = OLD.value)
     h.audited.failOnce("delete", GoogleApiError.NotFound)
 
@@ -364,7 +364,7 @@ class SyncCycleErasedElsewhereTest {
     h.tuning = LOW
     val created = h.audited.createdLog.size
     h.audited.log.clear()
-    h.audited.atListing(2) { h.audited.markers[MARKER_ID] = marker(OWN) }
+    h.audited.atListing(2) { h.audited.markers[CYCLE_MARKER_ID] = marker(OWN) }
 
     assertEquals(SyncStatus.ErasedElsewhere, h.run())
 
@@ -383,7 +383,7 @@ class SyncCycleErasedElsewhereTest {
     h.tuning = LOW
     val created = h.audited.createdLog.size
     // The cycle's listing, the one after the upload, then the one that plans the compaction.
-    h.audited.atListing(3) { h.audited.markers[MARKER_ID] = marker(OWN) }
+    h.audited.atListing(3) { h.audited.markers[CYCLE_MARKER_ID] = marker(OWN) }
 
     assertEquals(SyncStatus.ErasedElsewhere, h.run())
 
@@ -419,7 +419,7 @@ class SyncCycleErasedElsewhereTest {
         h.audited.failAlways("delete", null)
         h.tuning = CompactionTuning.Default
         h.audited.log.clear()
-        h.audited.atListing(2) { h.audited.markers[MARKER_ID] = marker(OWN) }
+        h.audited.atListing(2) { h.audited.markers[CYCLE_MARKER_ID] = marker(OWN) }
 
         assertEquals(SyncStatus.ErasedElsewhere, h.run())
 
@@ -436,7 +436,7 @@ class SyncCycleErasedElsewhereTest {
   fun `a marker that names only another dataset changes nothing about the cycle`() =
       withCycle { h ->
         h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
-        h.audited.markers[MARKER_ID] = marker(OLD)
+        h.audited.markers[CYCLE_MARKER_ID] = marker(OLD)
 
         assertIs<SyncStatus.UpToDate>(h.run())
 
