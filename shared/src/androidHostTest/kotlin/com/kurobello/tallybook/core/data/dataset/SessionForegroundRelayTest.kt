@@ -1,8 +1,11 @@
 package com.kurobello.tallybook.core.data.dataset
 
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -134,7 +137,19 @@ private class Rig(private val test: TestScope) {
   val application: KoinApplication = koinApplication {
     modules(
         module {
-          scope(datasetScopeQualifier) { scoped<SessionLifecycleListener> { Recorder(events) } }
+          scope(datasetScopeQualifier) {
+            scoped<SessionLifecycleListener> { Recorder(events) }
+            // The controller reads the sync state of a Google dataset before it opens it.
+            scoped {
+              TallybookDatabase(
+                  JdbcSqliteDriver(
+                      JdbcSqliteDriver.IN_MEMORY,
+                      Properties(),
+                      TallybookDatabase.Schema,
+                  )
+              )
+            }
+          }
         }
     )
   }

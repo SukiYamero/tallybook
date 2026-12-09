@@ -1,9 +1,12 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
+import com.kurobello.tallybook.core.data.sync.SyncStateStore
+import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.sync.AssociationState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -139,6 +142,16 @@ class ActiveDatasetController(
     active.value = ActiveDataset.None
   }
 
+  /**
+   * A `building` Google dataset is never a session: it holds Drive rows plus a copy of the guest,
+   * which is what lets startup recovery delete it. The check runs before the bootstrap so nothing
+   * is written to the file. A dataset without a `sync_state` row opens as any other.
+   */
+  private fun isBuilding(dataset: Dataset, scope: Scope): Boolean =
+      dataset is Dataset.Google &&
+          SyncStateStore(scope.get<TallybookDatabase>(), ioDispatcher).current()?.association ==
+              AssociationState.Building
+
   // A thrown bootstrap becomes a local failure: driver creation errors surface from the scope.
   @Suppress("TooGenericExceptionCaught")
   private suspend fun openLocked(dataset: Dataset): DataOutcome<DatasetSession> {
@@ -153,7 +166,11 @@ class ActiveDatasetController(
             withContext(ioDispatcher) {
               scope.declare<Dataset>(dataset)
               scope.declare<CoroutineScope>(jobs, qualifier = sessionJobsQualifier)
-              bootstrap(scope)
+              if (isBuilding(dataset, scope)) {
+                DataOutcome.Failure(DataError.DatasetBuilding())
+              } else {
+                bootstrap(scope)
+              }
             }
           } catch (error: CancellationException) {
             throw error

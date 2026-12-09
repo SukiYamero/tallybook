@@ -16,5 +16,8 @@ sealed class DataError(message: String, cause: Throwable? = null) : Exception(me
   /** A retained Google dataset names a database file that is not on this device. */
   class RetainedDatasetFileMissing : DataError("The retained Google dataset file is missing")
 
+  /** A Google dataset still in its association `building` phase cannot be opened as a session. */
+  class DatasetBuilding : DataError("The Google dataset is still being built")
+
   class Unknown(cause: Throwable) : DataError("Error inesperado", cause)
 }
