@@ -20,6 +20,9 @@ interface ErrorReportSink {
 
   fun capture(failure: ReportedFailure)
 
+  /** [key] names the signal; [tags] hold only enum names, bucket labels and small integers. */
+  fun captureEvent(key: String, tags: Map<String, String>)
+
   /** Returns whether the report was handed off for delivery. */
   suspend fun sendFeedback(feedback: ProblemReport, includeContext: Boolean): Boolean
 
@@ -33,6 +36,8 @@ interface ErrorReportSink {
           override fun breadcrumb(message: String) = Unit
 
           override fun capture(failure: ReportedFailure) = Unit
+
+          override fun captureEvent(key: String, tags: Map<String, String>) = Unit
 
           override suspend fun sendFeedback(
               feedback: ProblemReport,

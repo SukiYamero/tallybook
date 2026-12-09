@@ -6,6 +6,11 @@ import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.ProblemReport
+import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
+import com.kurobello.tallybook.core.model.sync.SyncEventKey
+import com.kurobello.tallybook.core.model.sync.SyncReasonCode
+import com.kurobello.tallybook.core.model.sync.SyncReport
+import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.reflect.KClass
@@ -28,12 +33,14 @@ class ErrorReporting(
     private val sink: ErrorReportSink,
     preferences: AppPreferencesRepository,
     scope: CoroutineScope,
-) : DataFailureReporter {
+) : DataFailureReporter, SyncTelemetry {
 
   private sealed interface Event {
     data class Breadcrumb(val message: String) : Event
 
     data class Capture(val failure: ReportedFailure) : Event
+
+    data class SyncEvent(val key: String, val tags: Map<String, String>) : Event
   }
 
   private sealed interface State {
@@ -44,6 +51,7 @@ class ErrorReporting(
 
   private val state = AtomicReference<State>(State.Pending(emptyList()))
   private val seen = AtomicReference<Set<Pair<DataOperation, KClass<out Throwable>>>>(emptySet())
+  private val seenSync = AtomicReference<Set<Pair<SyncEventKey, SyncReasonCode?>>>(emptySet())
 
   init {
     scope.launch {
@@ -59,10 +67,20 @@ class ErrorReporting(
 
   override fun onFailure(operation: DataOperation, cause: Throwable) {
     if (state.load() == State.Resolved(enabled = false)) return
-    if (firstOccurrence(operation to cause::class)) {
+    if (seen.firstOccurrence(operation to cause::class)) {
       dispatch(Event.Capture(ReportedFailure(operation, cause)))
     }
   }
+
+  /** Sent once per process for each `(key, reason)`: the first already signals the bug. */
+  override fun event(report: SyncReport) {
+    if (state.load() == State.Resolved(enabled = false)) return
+    if (seenSync.firstOccurrence(report.key to report.reason)) {
+      dispatch(Event.SyncEvent(report.key.key, report.tags()))
+    }
+  }
+
+  override fun breadcrumb(crumb: SyncBreadcrumb) = dispatch(Event.Breadcrumb(crumb.message()))
 
   fun navigated(destination: String) = dispatch(Event.Breadcrumb("screen:$destination"))
 
@@ -124,27 +142,29 @@ class ErrorReporting(
     when (event) {
       is Event.Breadcrumb -> sink.breadcrumb(event.message)
       is Event.Capture -> sink.capture(event.failure)
+      is Event.SyncEvent -> sink.captureEvent(event.key, event.tags)
     }
-  }
-
-  private fun firstOccurrence(key: Pair<DataOperation, KClass<out Throwable>>): Boolean {
-    while (true) {
-      val current = seen.load()
-      if (key in current) return false
-      if (seen.compareAndSet(current, current + key)) return true
-    }
-  }
-
-  @Suppress("TooGenericExceptionCaught") // A failing sink must not surface as an app failure.
-  private inline fun guarded(block: () -> Unit) {
-    try {
-      block()
-    } catch (_: Throwable) {}
   }
 
   private companion object {
     const val MAX_HELD_EVENTS = 50
   }
+}
+
+@OptIn(ExperimentalAtomicApi::class)
+private fun <T> AtomicReference<Set<T>>.firstOccurrence(key: T): Boolean {
+  while (true) {
+    val current = load()
+    if (key in current) return false
+    if (compareAndSet(current, current + key)) return true
+  }
+}
+
+@Suppress("TooGenericExceptionCaught") // A failing sink must not surface as an app failure.
+private inline fun guarded(block: () -> Unit) {
+  try {
+    block()
+  } catch (_: Throwable) {}
 }
 
 /** A failed read counts as off: the choice is unknown, so nothing may leave the device. */
