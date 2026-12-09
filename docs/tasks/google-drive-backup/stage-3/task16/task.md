@@ -142,7 +142,7 @@ Full host suite, detekt, ktfmtCheck, the simulation (`-Ptallybook.simSeeds=20`),
 - **Starvation (item 7).** A foreign file listed while the cycle runs makes the plan `null`; the next cycle
   applies it and compacts. A device that uploads on every cycle can therefore postpone another device's
   compaction; accepted, the uncovered-change count grows meanwhile and the foreground keeps applying.
-- When the verified base was removed by another device's cleanup, the abandoned set ends the cycle with the
-  existing `Failed("cleanup_unverified")` status and one `COMPACTION_ABORTED` event, as in stage 2; the set
-  is cleared, so the next cycle is normal.
+- When the verified base was removed by another device's cleanup and a listed base names it, task21 drops the
+  set quietly (`UpToDate`, no event). Any other abandon ends the cycle with `Failed("cleanup_unverified")` and
+  one `COMPACTION_ABORTED` event, as in stage 2; the set is cleared, so the next cycle is normal.
 - Test infrastructure: `AuditedRemote.onList` (runs when a listing starts) and `CycleHarness.compactor`.

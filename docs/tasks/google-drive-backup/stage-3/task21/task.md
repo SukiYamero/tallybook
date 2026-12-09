@@ -83,3 +83,35 @@ second gets 404.
 
 Full host suite, detekt, ktfmtCheck, the simulation (`-Ptallybook.simSeeds=20`),
 `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. No device-visible change on one device.
+
+## As built
+
+- **The path already held.** Task6's `absorbed`, task16's per-file dataset expectation and task19's recorded
+  applied set were enough: no production change was needed for the absorbed files themselves. The work is
+  the end-to-end proof in `SyncFormerDatasetCleanupTest` (a real convergence through the dataset test bed,
+  then the production cycle over the winner database it leaves, with the fake Drive's delete audit):
+  the first compaction deletes `X`'s base and changes and the winner's own changes, keeps the winner's
+  protection base, and every delete is in the deleting device's verified manifest; a base that fails the
+  hash check leaves every `X` file; an `X` file gone at download time ends the compaction quietly and the next
+  cycle goes on without it; a kill at each checkpoint (both uploads, the acknowledgements, the first and the
+  last cleanup delete) resumes and ends with only the winner's protection base and the new one; a device that
+  has not applied `X`'s files never lists or deletes them; a winner that applies the converger's base lists
+  `X`'s files as absorbed, downloads and folds them, verifies and deletes them, and the converger's resumed
+  cleanup then answers 404 for each (done); two converging devices from the same `X` both delete with the
+  second getting 404; an applied file of another dataset that no convergence recorded is deleted only when its
+  rows are held (a hand-inserted one whose rows are not held ends `CouldNotVerify` with zero deletes).
+- **Superseded verified base (parent review of task16).** `CompactionCleanup` now takes the `ListingInspector`.
+  When `metadata(verifiedBase)` answers 404 it lists once more and, if a listed base of the dataset that is
+  not quarantined or declined names the verified base (its `supersedes`, or the manifest this database
+  recorded when it applied that base), it drops the cleanup set, records the breadcrumb
+  `SyncBreadcrumb.CleanupSuperseded` (`sync:cleanup.superseded`, no IDs), raises no `COMPACTION_ABORTED` and
+  the cycle ends `UpToDate`. Every other abandon (the base listed with another digest, missing with no base
+  naming it, a listing that cannot be read or analysed) keeps `Failed("cleanup_unverified")` and the event.
+  The superseder does not have to be a *current* base: a base a newer base already superseded still proves
+  the verified base was replaced, and the wider rule avoids an error for two quick compactions by another
+  device. This replaces the last bullet of task16's "As built".
+- Test infrastructure: `CycleHarness` takes the dataset it runs for (default the usual one) and exposes
+  `auditDelete`, so two devices on one fake Drive each audit their own deletes; `SyncLocalStoreFixture` can
+  open a database that already holds the schema.
+- Backlog candidate (as in the spec): files of `X` written by a device this database never saw stay on Drive.
+

@@ -129,9 +129,13 @@ private fun openWal(file: File): JdbcSqliteDriver =
         Properties().apply { put("journal_mode", "WAL") },
     )
 
-/** A file-backed WAL database whose [store] runs for [OWN_NODE]. */
-internal class SyncLocalStoreFixture(private val file: File) : AutoCloseable {
-  private val raw = openWal(file).also { TallybookDatabase.Schema.create(it) }
+/**
+ * A file-backed WAL database whose [store] runs for [OWN_NODE]; [create] is `false` for a file that
+ * already holds the schema, such as a dataset's database after a transition.
+ */
+internal class SyncLocalStoreFixture(private val file: File, create: Boolean = true) :
+    AutoCloseable {
+  private val raw = openWal(file).also { if (create) TallybookDatabase.Schema.create(it) }
   private val driver = HookedDriver(raw)
   private val writers = mutableListOf<SqlDriver>()
 

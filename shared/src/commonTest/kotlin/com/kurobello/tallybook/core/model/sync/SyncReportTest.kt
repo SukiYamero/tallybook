@@ -154,6 +154,7 @@ class SyncReportTest {
             SyncBreadcrumb.CompactionVerified,
             SyncBreadcrumb.Join,
             SyncBreadcrumb.Converge,
+            SyncBreadcrumb.CleanupSuperseded,
         ) +
             SyncStep.entries.flatMap { step ->
               SyncOutcome.entries.map { SyncBreadcrumb.CycleEnd(step, it) }
@@ -174,6 +175,7 @@ class SyncReportTest {
     assertEquals("sync:apply.done:applied=4:repaired=0", SyncBreadcrumb.ApplyDone(4, -2).message())
     assertEquals("sync:join", SyncBreadcrumb.Join.message())
     assertEquals("sync:converge", SyncBreadcrumb.Converge.message())
+    assertEquals("sync:cleanup.superseded", SyncBreadcrumb.CleanupSuperseded.message())
     assertEquals("sync:cleanup:deleted=7:pending=0", SyncBreadcrumb.Cleanup(7, -3).message())
     assertEquals(
         "sync:pause:backups_missing",
