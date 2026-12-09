@@ -34,4 +34,5 @@
     <string name="erasure_pending_other_body">Hay un borrado de otra cuenta sin terminar. Inicia sesión con esa cuenta para terminarlo.</string>
     <string name="erasure_pending_sign_in">Iniciar sesión con la cuenta de estos datos</string>
     <string name="erasure_pending_not_now">Ahora no</string>
+    <string name="erased_elsewhere_failed">No pudimos terminar de borrar tus datos. Inténtalo de nuevo.</string>
 </resources>

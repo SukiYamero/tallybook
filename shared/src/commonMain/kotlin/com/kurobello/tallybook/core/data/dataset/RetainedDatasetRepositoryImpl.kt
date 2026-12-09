@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.andThen
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.map
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -79,6 +80,27 @@ class RetainedDatasetRepositoryImpl(
             }
           }
 
+  override val erasedElsewhereNotice: Flow<DataOutcome<ErasedElsewhereNotice?>> =
+      deviceDataStore.data
+          .map { RetainedDocument.readErasedElsewhereNotice(it) }
+          .distinctUntilChanged()
+          .asLocalDataOutcome(
+              failures,
+              DataOperation.RETAINED_DATASET_ERASED_ELSEWHERE_NOTICE_OBSERVE,
+          )
+          .map { outcome ->
+            outcome.andThen { parsed ->
+              parsed.also {
+                if (it is DataOutcome.Failure) {
+                  failures.onFailure(
+                      DataOperation.RETAINED_DATASET_ERASED_ELSEWHERE_NOTICE_OBSERVE,
+                      it.error,
+                  )
+                }
+              }
+            }
+          }
+
   override fun record(subject: String): Flow<DataOutcome<RetainedRecord?>> =
       state.map { outcome -> outcome.map { it.recordOf(subject) } }.distinctUntilChanged()
 
@@ -114,14 +136,42 @@ class RetainedDatasetRepositoryImpl(
         it.markingGoogleErasePending(subject)
       }
 
+  override suspend fun markErasedElsewhere(
+      subject: String,
+      namedIds: Set<DatasetId>,
+      device: String?,
+  ): DataOutcome<ErasedElsewhereMark> {
+    var mark = ErasedElsewhereMark.NotApplicable
+    return write(DataOperation.RETAINED_DATASET_MARK_ERASED_ELSEWHERE) { state ->
+          val after = state.markingErasedElsewhere(subject, namedIds, device)
+          mark =
+              if (after == null) ErasedElsewhereMark.NotApplicable else ErasedElsewhereMark.Marked
+          DataOutcome.Success(after ?: state)
+        }
+        .map { mark }
+  }
+
   override suspend fun clear(subject: String, authority: ClearAuthority): DataOutcome<Unit> =
       writePreferences(DataOperation.RETAINED_DATASET_CLEAR) { preferences ->
-        RetainedDocument.edit(preferences) { it.removing(subject, authority) }
+        var notice: String? = null
+        RetainedDocument.edit(preferences) { state ->
+              notice = state.recordOf(subject)?.erasedElsewhere?.device.orEmpty()
+              state.removing(subject, authority)
+            }
             .also { outcome ->
-              if (outcome is DataOutcome.Success && authority == ClearAuthority.ErasureCompleted) {
+              if (outcome is DataOutcome.Success && authority != ClearAuthority.LocalErase) {
                 preferences[RetainedDocument.SIGN_OUT_PENDING_KEY] = subject
               }
+              if (outcome is DataOutcome.Success && authority == ClearAuthority.ErasedElsewhere) {
+                preferences[RetainedDocument.ERASED_ELSEWHERE_NOTICE_KEY] = notice.orEmpty()
+              }
             }
+      }
+
+  override suspend fun acknowledgeErasedElsewhere(): DataOutcome<Unit> =
+      writePreferences(DataOperation.RETAINED_DATASET_ACKNOWLEDGE_ERASED_ELSEWHERE) { preferences ->
+        preferences.remove(RetainedDocument.ERASED_ELSEWHERE_NOTICE_KEY)
+        DataOutcome.Success(Unit)
       }
 
   override suspend fun clearSignOutPending(): DataOutcome<Unit> =

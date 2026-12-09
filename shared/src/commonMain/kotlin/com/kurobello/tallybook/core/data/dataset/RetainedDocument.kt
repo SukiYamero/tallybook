@@ -26,6 +26,8 @@ private enum class StoredClaim(val claim: GuestClaim) {
   @SerialName("diverged") Diverged(GuestClaim.None),
 }
 
+@Serializable private class StoredIntent(@SerialName("n") val device: String? = null)
+
 @Serializable
 private class StoredRecord(
     @SerialName("s") val subject: String,
@@ -33,6 +35,8 @@ private class StoredRecord(
     @SerialName("g") val claim: StoredClaim,
     @SerialName("c") val convergedFrom: String? = null,
     @SerialName("e") val erasePending: Boolean,
+    // Absent from every document written before the reaction existed.
+    @SerialName("x") val erasedElsewhere: StoredIntent? = null,
 )
 
 @Serializable
@@ -59,6 +63,10 @@ internal object RetainedDocument {
 
   // The same reason: the guest erase starts by setting it, before anything is deleted.
   val GUEST_ERASE_OWED_KEY = booleanPreferencesKey("retained_guest_erase_owed")
+
+  // Written in the same edit that removes the record the reaction erased. Absent is none, empty is
+  // a notice without a device name, anything else is that name.
+  val ERASED_ELSEWHERE_NOTICE_KEY = stringPreferencesKey("retained_erased_elsewhere_notice")
 
   // Unknown keys are a failure on purpose: a newer build's field must not be silently dropped by
   // the next write of this one.
@@ -134,6 +142,19 @@ internal object RetainedDocument {
             )
       }
 
+  /** The pending notice; a value that is not a string is a failure, never "none". */
+  fun readErasedElsewhereNotice(preferences: Preferences): DataOutcome<ErasedElsewhereNotice?> =
+      when (val value = preferences.asMap()[ERASED_ELSEWHERE_NOTICE_KEY]) {
+        null -> DataOutcome.Success(null)
+        is String -> DataOutcome.Success(ErasedElsewhereNotice(value.ifEmpty { null }))
+        else ->
+            DataOutcome.Failure(
+                DataError.Local(
+                    InvalidRetainedStoreException("The erased-elsewhere notice is not a string")
+                )
+            )
+      }
+
   /**
    * Applies [change] to the stored state and stores the result when it differs: the preferences
    * stay untouched for any failure, and a state that is invalid before or after the change is a
@@ -175,6 +196,7 @@ internal object RetainedDocument {
         guestClaim = claim.claim,
         convergedFrom = former,
         googleErasePending = erasePending,
+        erasedElsewhere = erasedElsewhere?.let { ErasedElsewhereIntent(it.device) },
     )
   }
 
@@ -185,6 +207,7 @@ internal object RetainedDocument {
           claim = StoredClaim.entries.first { it.claim == guestClaim },
           convergedFrom = convergedFrom?.value,
           erasePending = googleErasePending,
+          erasedElsewhere = erasedElsewhere?.let { StoredIntent(it.device) },
       )
 
   private fun String.requireSubject(): String =
@@ -204,6 +227,8 @@ internal fun RetainedState.violation(): String? {
     records.map { it.dataset.subject }.distinct().size != records.size ->
         "The retained store holds two records of one subject"
     ids.distinct().size != ids.size -> "The retained store reuses a dataset ID"
+    records.any { it.googleErasePending && it.erasedElsewhere != null } ->
+        "The retained store holds an erase marker and an erased-elsewhere intent on one record"
     records.count { it.guestClaim != GuestClaim.None } > 1 ->
         "The retained store holds more than one guest claim"
     else -> null

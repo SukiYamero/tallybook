@@ -214,5 +214,6 @@ private fun StartupSelection?.offerTarget(): OfferTarget? =
       is StartupSelection.OpenGoogle -> OfferTarget.Merge(dataset).takeIf { offerMergeGuest }
       is StartupSelection.GuestWithError,
       is StartupSelection.ErasePending,
+      is StartupSelection.FinishErasedElsewhere,
       null -> null
     }

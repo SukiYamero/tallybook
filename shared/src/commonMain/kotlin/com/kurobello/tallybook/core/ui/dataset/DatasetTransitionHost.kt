@@ -111,6 +111,7 @@ internal fun DatasetTransitionHost(
             is StartupSelection.OpenGoogle,
             is StartupSelection.OpenGuest,
             is StartupSelection.ErasePending,
+            is StartupSelection.FinishErasedElsewhere,
             null -> Unit
           }
     }
@@ -131,7 +132,8 @@ internal fun workingMessage(kind: TransitionKind): StringResource? =
       TransitionKind.AssociationJoin -> Res.string.dataset_working_join
       TransitionKind.Converge -> Res.string.dataset_working_converge
       TransitionKind.WholeCopyReplace -> Res.string.dataset_working_whole_copy
-      TransitionKind.EraseGuest -> null
+      TransitionKind.EraseGuest,
+      TransitionKind.ErasedElsewhere -> null
       TransitionKind.EraseGoogleAccount -> Res.string.erasure_google_working
     }
 
@@ -149,7 +151,8 @@ internal fun failedTitle(kind: TransitionKind): StringResource? =
       TransitionKind.AssociationJoin -> Res.string.dataset_failed_join_title
       TransitionKind.Converge -> Res.string.dataset_failed_converge_title
       TransitionKind.WholeCopyReplace -> Res.string.dataset_failed_whole_copy_title
-      TransitionKind.EraseGuest -> null
+      TransitionKind.EraseGuest,
+      TransitionKind.ErasedElsewhere -> null
       TransitionKind.EraseGoogleAccount -> Res.string.erasure_google_failed_title
     }
 
@@ -166,7 +169,8 @@ internal fun failedBody(kind: TransitionKind): StringResource? =
       TransitionKind.AssociationMove,
       TransitionKind.AssociationMerge -> Res.string.association_failed_body
       TransitionKind.EraseGoogleData -> Res.string.sync_erase_failed_body
-      TransitionKind.EraseGuest -> null
+      TransitionKind.EraseGuest,
+      TransitionKind.ErasedElsewhere -> null
       TransitionKind.EraseGoogleAccount -> Res.string.erasure_google_failed_body
     }
 

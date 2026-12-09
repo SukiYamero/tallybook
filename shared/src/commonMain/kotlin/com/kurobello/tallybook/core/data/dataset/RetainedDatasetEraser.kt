@@ -50,10 +50,11 @@ internal class RetainedDatasetEraser(
    * is closed before its file is deleted and opened again over a recreated, seed-only file, so no
    * handle keeps showing the deleted rows.
    *
-   * A record that carries the erase marker is erased only with [ClearAuthority.ErasureCompleted];
+   * A record that carries the erase marker is erased only with [ClearAuthority.ErasureCompleted],
+   * and one that carries the erased-elsewhere intent only with [ClearAuthority.ErasedElsewhere];
    * any other [authority] fails with [DataError.ErasePendingException] before anything is deleted.
-   * After that clear, [subject]'s [ErasureGate] is released: the record is gone, so nothing is left
-   * to lock (the repository knows nothing of the gate).
+   * After the clear of either erasure, [subject]'s [ErasureGate] is released: the record is gone,
+   * so nothing is left to lock (the repository knows nothing of the gate).
    */
   suspend fun eraseLocal(
       subject: String,
@@ -63,10 +64,7 @@ internal class RetainedDatasetEraser(
       afterFile: suspend () -> Unit = {},
   ) {
     val state = retained.state.first().orThrow()
-    if (
-        state.recordOf(subject)?.googleErasePending == true &&
-            authority != ClearAuthority.ErasureCompleted
-    ) {
+    if (state.recordOf(subject)?.let { authority.refuses(it) } == true) {
       throw DataError.ErasePendingException()
     }
     val owned = ownedDatasets(state, subject, scope)
@@ -81,7 +79,7 @@ internal class RetainedDatasetEraser(
 
     afterFile()
     retained.clear(subject, authority).orThrow()
-    if (authority == ClearAuthority.ErasureCompleted) gate.release(subject)
+    if (authority != ClearAuthority.LocalErase) gate.release(subject)
     if (guestOpen) {
       datasets
           .ensureOpen(Dataset.Guest)
@@ -113,6 +111,14 @@ internal class RetainedDatasetEraser(
           .map { Dataset.Google(it, subject) }
           .filter { storage.readSyncState(it)?.ownerSubject == subject }
 }
+
+/** Whether [record]'s erase lock is one this authority may not clear. */
+private fun ClearAuthority.refuses(record: RetainedRecord): Boolean =
+    when (this) {
+      ClearAuthority.LocalErase -> record.eraseLocked
+      ClearAuthority.ErasureCompleted -> record.erasedElsewhere != null
+      ClearAuthority.ErasedElsewhere -> record.erasedElsewhere == null
+    }
 
 /** The dataset of the open or closing session, `null` when none is. */
 internal fun ActiveDatasetController.sessionDataset(): Dataset? =

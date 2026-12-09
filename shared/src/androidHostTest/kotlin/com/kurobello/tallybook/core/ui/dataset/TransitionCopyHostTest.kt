@@ -13,8 +13,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-// The guest erase draws its own progress and failure in its dialog.
-private val OWN_PROGRESS = setOf(TransitionKind.EraseGuest)
+// The guest erase draws its own progress and failure in its dialog; the reaction to an erase made
+// elsewhere draws no progress and reports a failure through a snackbar.
+private val OWN_PROGRESS = setOf(TransitionKind.EraseGuest, TransitionKind.ErasedElsewhere)
 private val LOADING_ONLY = setOf(TransitionKind.Startup, TransitionKind.AssociationInspect)
 
 @RunWith(RobolectricTestRunner::class)

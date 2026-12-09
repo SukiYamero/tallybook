@@ -37,8 +37,8 @@ private class KeptGuestWithMoreDataException :
  * claim. It is kept and the claim is released, so the guest data is offered for a merge instead of
  * waiting for an erase that would lose it.
  *
- * Nothing is deleted while the claiming record carries the erase marker: the guest copy of moved
- * data is erased by that account's Google erasure itself.
+ * Nothing is deleted while the claiming record carries an erase lock, its marker or the intent of
+ * an erase made elsewhere: the guest copy of moved data is erased by that erase itself.
  *
  * Callers hold the transition lock, so no session opens or closes meanwhile.
  */
@@ -77,9 +77,7 @@ internal class GuestEraser(
    * says nothing about the guest's data.
    */
   private suspend fun movedRecord(): RetainedRecord? =
-      (retained.state.first() as? DataOutcome.Success)?.data?.claimed?.takeIf {
-        !it.googleErasePending
-      }
+      (retained.state.first() as? DataOutcome.Success)?.data?.claimed?.takeIf { !it.eraseLocked }
 
   private suspend fun isBackedUp(google: Dataset.Google): Boolean =
       readGoogle(google) { it.backsUp(google) } == true

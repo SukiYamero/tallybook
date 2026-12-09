@@ -23,19 +23,31 @@ enum class ClearAuthority {
 
   /** The Google erasure of the account, once every Tallybook file of its Drive is gone. */
   ErasureCompleted,
+
+  /**
+   * The local finish of an erase another device made: only a record that carries the
+   * [ErasedElsewhereIntent] may be cleared with it.
+   */
+  ErasedElsewhere,
 }
 
 /**
  * [convergedFrom] is the former dataset of a convergence whose local file still has to be deleted;
  * it never equals [dataset]'s own ID. [googleErasePending] is the unfinished-erase marker of this
- * account.
+ * account; [erasedElsewhere] is the persisted reaction to an erase another device made. The two are
+ * exclusive.
  */
 data class RetainedRecord(
     val dataset: Dataset.Google,
     val guestClaim: GuestClaim,
     val convergedFrom: DatasetId? = null,
     val googleErasePending: Boolean = false,
+    val erasedElsewhere: ErasedElsewhereIntent? = null,
 )
+
+/** Whether an unfinished erase, the account's own or another device's, locks the record. */
+internal val RetainedRecord.eraseLocked: Boolean
+  get() = googleErasePending || erasedElsewhere != null
 
 data class RetainedState(val records: List<RetainedRecord>) {
   fun recordOf(subject: String): RetainedRecord? = records.firstOrNull {
@@ -90,6 +102,12 @@ interface RetainedDatasetRepository {
    */
   val guestEraseOwed: Flow<DataOutcome<Boolean>>
 
+  /**
+   * The note to show once after another device erased the account's data; `null` when none is
+   * pending. Outside [state] like [signOutPending]: a failed read is a failure, never "none".
+   */
+  val erasedElsewhereNotice: Flow<DataOutcome<ErasedElsewhereNotice?>>
+
   /** The record of [subject], derived from [state]. */
   fun record(subject: String): Flow<DataOutcome<RetainedRecord?>>
 
@@ -142,13 +160,31 @@ interface RetainedDatasetRepository {
   suspend fun markGoogleErasePending(subject: String): DataOutcome<Unit>
 
   /**
+   * Records that another device erased the datasets [namedIds] of [subject]'s account, in one edit
+   * of the record. It changes nothing and answers [ErasedElsewhereMark.NotApplicable] when there is
+   * no record, the record carries the erase marker, or neither its dataset nor its `convergedFrom`
+   * is in [namedIds] (a stale request after the record moved to a newer dataset). The same intent
+   * again is a no-op, and a different [device] keeps the first. [device] is already sanitized.
+   */
+  suspend fun markErasedElsewhere(
+      subject: String,
+      namedIds: Set<DatasetId>,
+      device: String?,
+  ): DataOutcome<ErasedElsewhereMark>
+
+  /**
    * Removes the record of [subject] only. A record that carries the erase marker is removed only
-   * with [ClearAuthority.ErasureCompleted]; any other authority fails with
-   * [com.kurobello.tallybook.core.model.DataError.ErasePendingException] and changes nothing.
-   * [ClearAuthority.ErasureCompleted] also records, in the same write, that [subject]'s sign-out is
-   * owed ([signOutPending]).
+   * with [ClearAuthority.ErasureCompleted], and one that carries the [ErasedElsewhereIntent] only
+   * with [ClearAuthority.ErasedElsewhere], which also needs that intent; any other combination
+   * fails with [com.kurobello.tallybook.core.model.DataError.ErasePendingException] and changes
+   * nothing. Both erasure authorities also record, in the same write, that [subject]'s sign-out is
+   * owed ([signOutPending]); [ClearAuthority.ErasedElsewhere] also records the notice
+   * ([erasedElsewhereNotice]).
    */
   suspend fun clear(subject: String, authority: ClearAuthority): DataOutcome<Unit>
+
+  /** Forgets the notice; succeeds when none is pending. */
+  suspend fun acknowledgeErasedElsewhere(): DataOutcome<Unit>
 
   /** Forgets that a sign-out is owed; succeeds when none is. */
   suspend fun clearSignOutPending(): DataOutcome<Unit>

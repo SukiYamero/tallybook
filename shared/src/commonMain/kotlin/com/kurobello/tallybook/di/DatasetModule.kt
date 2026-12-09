@@ -17,6 +17,9 @@ import com.kurobello.tallybook.core.data.dataset.DatasetJoin
 import com.kurobello.tallybook.core.data.dataset.DatasetRecovery
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.DeviceOrphanReportLedger
+import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereFinisher
+import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereReaction
+import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereSink
 import com.kurobello.tallybook.core.data.dataset.ErasureGate
 import com.kurobello.tallybook.core.data.dataset.ErasureOpenPolicy
 import com.kurobello.tallybook.core.data.dataset.GoogleAccountErasure
@@ -29,6 +32,7 @@ import com.kurobello.tallybook.core.data.dataset.GuestErasure
 import com.kurobello.tallybook.core.data.dataset.GuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.OrphanReportLedger
 import com.kurobello.tallybook.core.data.dataset.OwedGuestErase
+import com.kurobello.tallybook.core.data.dataset.OwedSignOut
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetEraser
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
@@ -84,6 +88,19 @@ val datasetModule = module {
     )
   }
   single { GuestEraser(retained = get(), datasets = get(), storage = get(), failures = get()) }
+  single { OwedSignOut(retained = get(), accountLinks = get(), failures = get()) }
+  single {
+    ErasedElsewhereFinisher(
+        retained = get(),
+        accountLinks = get(),
+        datasets = get(),
+        eraser = { get() },
+        owedSignOut = get(),
+        gate = get(),
+        reporter = get(),
+        checkpoints = get(),
+    )
+  }
   single<OrphanReportLedger> {
     DeviceOrphanReportLedger(deviceDataStore = get(named(PreferencesFile.DEVICE)), failures = get())
   }
@@ -110,6 +127,8 @@ val datasetModule = module {
                 reporter = get(),
                 accountLinks = get(),
                 failures = get(),
+                owedSignOut = get(),
+                erasedElsewhere = get(),
             ),
     )
   }
@@ -126,8 +145,20 @@ val datasetModule = module {
         foreground = get(),
         scope = get(named(ScopeQualifier.APPLICATION)),
         recovery = get(),
+        erasedElsewhere = get(),
+        owedSignOut = get(),
     )
   }
+  single {
+    ErasedElsewhereReaction(
+        retained = get(),
+        gate = get(),
+        finisher = get(),
+        transitions = get(),
+        scope = get(named(ScopeQualifier.APPLICATION)),
+    )
+  }
+  single<ErasedElsewhereSink> { get<ErasedElsewhereReaction>() }
   single<GuestEraseCheck> {
     GuestEraseTrigger(
         transitions = get(),

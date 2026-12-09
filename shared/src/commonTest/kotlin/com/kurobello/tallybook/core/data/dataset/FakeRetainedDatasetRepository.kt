@@ -3,6 +3,7 @@ package com.kurobello.tallybook.core.data.dataset
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.map
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,25 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
   override val state: Flow<DataOutcome<RetainedState>> = store
 
   override val signOutPending: Flow<DataOutcome<String?>> = owedSignOut
+
+  private val notice =
+      MutableStateFlow<DataOutcome<ErasedElsewhereNotice?>>(DataOutcome.Success(null))
+
+  override val erasedElsewhereNotice: Flow<DataOutcome<ErasedElsewhereNotice?>> = notice
+
+  /** The pending notice, `null` when none is. */
+  var pendingNotice: ErasedElsewhereNotice?
+    get() = (notice.value as DataOutcome.Success).data
+    set(value) {
+      notice.value = DataOutcome.Success(value)
+    }
+
+  /** Counts the calls of [markErasedElsewhere], to tell a merged burst from separate writes. */
+  var markErasedElsewhereCalls = 0
+    private set
+
+  /** Fails the next [markErasedElsewhere] calls. */
+  var failErasedElsewhereMarks = false
 
   private val owedGuestErase = MutableStateFlow<DataOutcome<Boolean>>(DataOutcome.Success(false))
 
@@ -107,13 +127,42 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
     it.markingGoogleErasePending(subject)
   }
 
-  override suspend fun clear(subject: String, authority: ClearAuthority): DataOutcome<Unit> =
-      edit { it.removing(subject, authority) }
-          .also {
-            if (it is DataOutcome.Success && authority == ClearAuthority.ErasureCompleted) {
-              signOutOwed = subject
-            }
+  override suspend fun markErasedElsewhere(
+      subject: String,
+      namedIds: Set<DatasetId>,
+      device: String?,
+  ): DataOutcome<ErasedElsewhereMark> {
+    markErasedElsewhereCalls++
+    if (failErasedElsewhereMarks) {
+      return DataOutcome.Failure(DataError.Local(IllegalStateException("write")))
+    }
+    var mark = ErasedElsewhereMark.NotApplicable
+    return edit {
+          val after = it.markingErasedElsewhere(subject, namedIds, device)
+          mark =
+              if (after == null) ErasedElsewhereMark.NotApplicable else ErasedElsewhereMark.Marked
+          DataOutcome.Success(after ?: it)
+        }
+        .map { mark }
+  }
+
+  override suspend fun clear(subject: String, authority: ClearAuthority): DataOutcome<Unit> {
+    val device = current.recordOf(subject)?.erasedElsewhere?.device
+    return edit { it.removing(subject, authority) }
+        .also {
+          if (it is DataOutcome.Success && authority != ClearAuthority.LocalErase) {
+            signOutOwed = subject
           }
+          if (it is DataOutcome.Success && authority == ClearAuthority.ErasedElsewhere) {
+            pendingNotice = ErasedElsewhereNotice(device)
+          }
+        }
+  }
+
+  override suspend fun acknowledgeErasedElsewhere(): DataOutcome<Unit> {
+    pendingNotice = null
+    return DataOutcome.Success(Unit)
+  }
 
   override suspend fun clearSignOutPending(): DataOutcome<Unit> {
     signOutOwed = null

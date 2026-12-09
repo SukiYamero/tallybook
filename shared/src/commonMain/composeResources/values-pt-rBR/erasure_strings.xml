@@ -34,4 +34,5 @@
     <string name="erasure_pending_other_body">Há uma exclusão de outra conta sem terminar. Entre com essa conta para terminá-la.</string>
     <string name="erasure_pending_sign_in">Entrar com a conta dona desses dados</string>
     <string name="erasure_pending_not_now">Agora não</string>
+    <string name="erased_elsewhere_failed">Não conseguimos terminar de apagar seus dados. Tente novamente.</string>
 </resources>

@@ -34,4 +34,5 @@
     <string name="erasure_pending_other_body">Another account’s erasure is unfinished. Sign in with that account to finish it.</string>
     <string name="erasure_pending_sign_in">Sign in with the account that owns this data</string>
     <string name="erasure_pending_not_now">Not now</string>
+    <string name="erased_elsewhere_failed">We couldn’t finish deleting your data. Try again.</string>
 </resources>

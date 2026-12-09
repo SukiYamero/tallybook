@@ -136,6 +136,18 @@ enum class DataOperation(
       OperationKind.READ,
   ),
   RETAINED_DATASET_SET_GUEST_ERASE_OWED("retainedDataset.setGuestEraseOwed", OperationKind.WRITE),
+  RETAINED_DATASET_MARK_ERASED_ELSEWHERE(
+      "retainedDataset.markErasedElsewhere",
+      OperationKind.WRITE,
+  ),
+  RETAINED_DATASET_ERASED_ELSEWHERE_NOTICE_OBSERVE(
+      "retainedDataset.erasedElsewhereNoticeObserve",
+      OperationKind.READ,
+  ),
+  RETAINED_DATASET_ACKNOWLEDGE_ERASED_ELSEWHERE(
+      "retainedDataset.acknowledgeErasedElsewhere",
+      OperationKind.WRITE,
+  ),
   DATASET_HAS_USER_DATA("dataset.hasUserData", OperationKind.READ),
   DATASET_ASSOCIATION_CAPTURE("dataset.associationCapture", OperationKind.READ),
   DATASET_RECOVER_ORPHAN("dataset.recoverOrphan", OperationKind.WRITE),

@@ -44,7 +44,8 @@ private fun OrphanKeepReason.exception(): KeptOrphanException =
  * touched only through [GuestEraser]; a Google file is deleted only under the condition of
  * [discardIfAbandonedBuild]. A retained dataset whose file is missing is not repaired here:
  * selection turns it into an error and never opens a new dataset. It first finishes the sign-out
- * that a Google erasure owed ([finishOwedSignOut]).
+ * that a Google erasure owed ([OwedSignOut]), then the reaction of the linked account to an erase
+ * another device made ([ErasedElsewhereFinisher]).
  */
 @Suppress("LongParameterList")
 internal class DatasetRecovery(
@@ -55,11 +56,14 @@ internal class DatasetRecovery(
     private val reporter: OrphanReporter,
     private val accountLinks: AccountLinkRepository,
     private val failures: DataFailureReporter,
+    private val owedSignOut: OwedSignOut = OwedSignOut(retained, accountLinks, failures),
+    private val erasedElsewhere: ErasedElsewhereFinisher? = null,
 ) : StartupRecovery {
   @Suppress("TooGenericExceptionCaught")
   override suspend fun recover(scope: TransitionScope) {
-    finishOwedSignOut()
+    owedSignOut.finish()
     releaseForeignClaim()
+    finishErasedElsewhere()
     val outcome = retained.state.first()
     // A failed read of the store means no file can be called unrecorded, so nothing is deleted.
     if (outcome !is DataOutcome.Success) return
@@ -102,27 +106,21 @@ internal class DatasetRecovery(
   }
 
   /**
-   * Finishes the sign-out an erasure owed, which its clear recorded in the same write that removed
-   * the account's record: the link is signed out only while it is still that account's. A link that
-   * is a guest, undecided or another account's means the person already signed out or into someone
-   * else, who must not be signed out. A flag or link that cannot be read, and a sign-out that
-   * fails, keep the flag for the next start; it never throws.
+   * Finishes the linked account's reaction to an erase made elsewhere before anything is selected,
+   * so no dataset of that account opens first. The finisher reports its own failure and the intent
+   * makes the selection retry it; this never throws.
    */
-  @Suppress("TooGenericExceptionCaught")
-  private suspend fun finishOwedSignOut() {
+  @Suppress("TooGenericExceptionCaught", "SwallowedException")
+  private suspend fun finishErasedElsewhere() {
+    val finisher = erasedElsewhere ?: return
+    val linked = (accountLinks.link.first() as? DataOutcome.Success)?.data as? AccountLink.Google
+    if (linked == null) return
     try {
-      val owed = (retained.signOutPending.first() as? DataOutcome.Success)?.data
-      val link = (accountLinks.link.first() as? DataOutcome.Success)?.data
-      if (owed != null && link != null) {
-        val stillLinked = link is AccountLink.Google && link.account.subject == owed
-        if (!stillLinked || accountLinks.signOut() is DataOutcome.Success) {
-          retained.clearSignOutPending()
-        }
-      }
+      finisher.finish(linked.account.subject)
     } catch (error: CancellationException) {
       throw error
-    } catch (error: Exception) {
-      failures.onFailure(DataOperation.ACCOUNT_LINK_CLEAR, error)
+    } catch (_: Exception) {
+      // Already reported and signalled by the finisher.
     }
   }
 
@@ -131,9 +129,9 @@ internal class DatasetRecovery(
    * leave (a signed-out account's, or another account's): with the lock, nobody can use the guest
    * while a claim is held, and nothing could finish passing that data on. The guest is never
    * touched, and a claim of the linked account stays, since the lock keeps its guest safe. A claim
-   * on a record whose Google erase is pending also stays: the moved copy is account data, and the
-   * resumed erase deletes it. A store or link that cannot be read releases nothing; it never
-   * throws.
+   * on a record that an erase locks, its own pending erase or the intent of one made elsewhere,
+   * also stays: the moved copy is account data, and finishing that erase deletes it. A store or
+   * link that cannot be read releases nothing; it never throws.
    */
   @Suppress("TooGenericExceptionCaught")
   private suspend fun releaseForeignClaim() {
@@ -141,7 +139,7 @@ internal class DatasetRecovery(
       val holder = (retained.state.first() as? DataOutcome.Success)?.data?.claimed ?: return
       val link = (accountLinks.link.first() as? DataOutcome.Success)?.data ?: return
       val linked = (link as? AccountLink.Google)?.account?.subject == holder.dataset.subject
-      if (!linked && !holder.googleErasePending) {
+      if (!linked && !holder.eraseLocked) {
         retained.clearGuestPendingErase(holder.dataset.subject)
       }
     } catch (error: CancellationException) {

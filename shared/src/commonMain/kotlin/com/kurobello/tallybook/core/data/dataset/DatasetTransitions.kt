@@ -32,7 +32,7 @@ import kotlinx.coroutines.sync.withLock
  * that runs in the background starts a close or a switch: a link or record change seen while the
  * app is in the background is applied at the next foreground.
  */
-@Suppress("TooManyFunctions") // One entry per kind of transition plus the selection helpers.
+@Suppress("TooManyFunctions", "LongParameterList") // One entry per kind of transition.
 class DatasetTransitions(
     private val datasets: ActiveDatasetController,
     private val accountLinks: AccountLinkRepository,
@@ -40,6 +40,8 @@ class DatasetTransitions(
     private val foreground: AppForeground,
     private val scope: CoroutineScope,
     private val recovery: StartupRecovery = StartupRecovery.None,
+    private val erasedElsewhere: ErasedElsewhereFinisher? = null,
+    private val owedSignOut: OwedSignOut = OwedSignOut(sources.retained, accountLinks),
 ) {
   private val runner = TransitionRunner(datasets, scope)
   private val started = MutableStateFlow(false)
@@ -69,6 +71,14 @@ class DatasetTransitions(
   }
 
   /**
+   * Re-runs the selection without forgetting anything, for the retry of the reaction to an erase
+   * made elsewhere: while the intent is still on the record, the selection finishes it again.
+   */
+  internal fun reselect() {
+    reselections.trySend(Unit)
+  }
+
+  /**
    * Signs out through the account link; the change it causes switches the dataset. A sign-out an
    * erasure still owed is then done, so its flag is cleared.
    */
@@ -76,7 +86,7 @@ class DatasetTransitions(
       runTransition(TransitionKind.SignOut) {
         val outcome = accountLinks.signOut()
         if (outcome is DataOutcome.Failure) throw outcome.error
-        sources.retained.clearSignOutPending()
+        owedSignOut.finish()
       }
 
   /**
@@ -131,11 +141,20 @@ class DatasetTransitions(
         startupDone = true
       }
       runner.run(TransitionKind.Startup, startup, startup)
+      // Startup only opens the guest for an intent that recovery could not finish; the reaction
+      // itself runs as its own transition, which draws no blocking screen.
+      if (erasedElsewhere != null && runner.selection is StartupSelection.FinishErasedElsewhere) {
+        reselections.trySend(Unit)
+      }
       return
     }
     if (retryRequested.compareAndSet(expect = true, update = false))
         sources.forgetRetainedWithoutFile(state.value)
     val chosen = select()
+    if (chosen is StartupSelection.FinishErasedElsewhere && erasedElsewhere != null) {
+      finishErasedElsewhere(erasedElsewhere, chosen)
+      return
+    }
     val target = chosen.dataset()
     val session = (datasets.active.value as? ActiveDataset.Open)?.session
     if (session != null && session.dataset == target) {
@@ -145,6 +164,21 @@ class DatasetTransitions(
       val kind = if (signsOut) TransitionKind.SignOut else TransitionKind.Switch
       runner.run(kind, { applySelection(known = null) }, { applySelection(known = chosen) })
     }
+  }
+
+  // Entered only for a selection that names an intent, so a no-op never publishes a state. The
+  // selection is settled first: a failure then leaves it idle on the intent, not on the dataset
+  // that was open before.
+  private suspend fun finishErasedElsewhere(
+      finisher: ErasedElsewhereFinisher,
+      chosen: StartupSelection.FinishErasedElsewhere,
+  ) {
+    val finish: suspend TransitionScope.() -> Unit = {
+      runner.settle(chosen)
+      finisher.finish(chosen.record.dataset.subject)
+      applySelection(known = null)
+    }
+    runner.run(TransitionKind.ErasedElsewhere, finish, finish)
   }
 
   private suspend fun applySelection(known: StartupSelection?) {
@@ -201,7 +235,7 @@ private suspend fun StartupSources.forgetRetainedWithoutFile(state: TransitionSt
       (retained.state.first() as? DataOutcome.Success)
           ?.data
           ?.recordOf(missing.dataset.subject)
-          ?.takeIf { it.dataset == missing.dataset && !it.googleErasePending }
+          ?.takeIf { it.dataset == missing.dataset && !it.eraseLocked }
   // A failed clear leaves the record, and the selection that follows reports the same error.
   if (record != null && !googleFileExists(record.dataset)) {
     retained.clear(record.dataset.subject, ClearAuthority.LocalErase)
@@ -216,5 +250,6 @@ private fun StartupSelection.dataset(): Dataset =
       is StartupSelection.OpenGoogle -> dataset
       is StartupSelection.OpenGuest,
       is StartupSelection.ErasePending,
+      is StartupSelection.FinishErasedElsewhere,
       is StartupSelection.GuestWithError -> Dataset.Guest
     }
