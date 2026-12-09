@@ -144,9 +144,11 @@ val datasetModule = module {
                 changeClock = get(),
                 driveFor = driveFor,
                 codec = SyncCodec(),
+                checkpoints = get(),
                 telemetry = get(),
                 failures = get(),
             ),
+        checkpoints = get(),
         ids = get(),
     )
   }
@@ -159,6 +161,7 @@ val datasetModule = module {
         changeClock = get(),
         driveFor = ownerDrives(),
         codec = SyncCodec(),
+        checkpoints = get(),
         telemetry = get(),
         failures = get(),
     )
