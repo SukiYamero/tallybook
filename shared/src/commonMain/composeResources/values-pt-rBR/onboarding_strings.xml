@@ -19,6 +19,7 @@
     <string name="google_access_error_config_missing">O Google ainda não está configurado nesta versão. Seus dados continuam neste dispositivo e você pode continuar como convidado.</string>
     <string name="google_access_error_cancelled">Você cancelou o acesso. Pode tentar novamente.</string>
     <string name="google_access_error_busy">Há uma solicitação do Google em andamento. Aguarde a conclusão.</string>
+    <string name="google_access_error_consent_required">O Google precisa que você confirme o acesso ao Drive novamente. Seus dados continuam neste dispositivo.</string>
     <string name="google_access_error_unavailable">Não foi possível abrir o Google. Confira se o Google Play Services está disponível e tente novamente.</string>
     <string name="google_access_error_permission_denied">Para guardar seus backups no Drive, essa permissão é necessária. Seus dados continuam neste dispositivo; você pode tentar novamente.</string>
     <string name="google_access_error_identity_mismatch">A conta que autorizou o Drive não é a que você escolheu. Escolha sua conta novamente.</string>

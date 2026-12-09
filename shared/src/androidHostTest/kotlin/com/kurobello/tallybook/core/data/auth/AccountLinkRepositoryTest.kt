@@ -232,6 +232,11 @@ class AccountLinkRepositoryTest {
       return GoogleAccessResult.Success(DriveAccessGrant("token", GoogleScopes.driveAccess))
     }
 
+    override suspend fun driveToken(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant> =
+        GoogleAccessResult.Failure(GoogleAccessError.ConsentRequired)
+
+    override suspend fun invalidate(grant: DriveAccessGrant) = Unit
+
     override suspend fun signOut(): GoogleAccessResult<Unit> {
       signOuts++
       return GoogleAccessResult.Success(Unit)

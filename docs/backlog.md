@@ -146,9 +146,8 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
 
 ## Baja
 
-- **Google linking follow-ups** — Signing out does not wait for a Drive authorization still in
-  flight, so a late grant could land after sign-out. `AndroidGoogleAccessClient` has no unit tests; its
-  flows were verified only by hand on the Xiaomi. The Testing OAuth client shows Google's unverified-app
+- **Google linking follow-ups** — `AndroidGoogleAccessClient` has no unit tests beyond the silent
+  authorization mapping; its flows were verified only by hand on the Xiaomi. The Testing OAuth client shows Google's unverified-app
   warning and expires test-user grants after seven days until branding is verified at Play readiness.
 
 - **Error reporting follow-ups** — Production repositories default `failures` to

@@ -16,6 +16,16 @@ interface GoogleAccessClient {
 
   suspend fun authorizeDrive(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant>
 
+  /**
+   * A Drive token for an account whose consent was already granted. Never presents UI, so it is
+   * safe from the sync path; when consent is missing or stale the result is
+   * [GoogleAccessError.ConsentRequired].
+   */
+  suspend fun driveToken(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant>
+
+  /** Evicts a token the server rejected, so the next [driveToken] issues a fresh one. */
+  suspend fun invalidate(grant: DriveAccessGrant)
+
   suspend fun signOut(): GoogleAccessResult<Unit>
 
   object Unsupported : GoogleAccessClient {
@@ -26,6 +36,11 @@ interface GoogleAccessClient {
     override suspend fun authorizeDrive(
         account: GoogleAccount
     ): GoogleAccessResult<DriveAccessGrant> = unavailable
+
+    override suspend fun driveToken(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant> =
+        unavailable
+
+    override suspend fun invalidate(grant: DriveAccessGrant) = Unit
 
     override suspend fun signOut(): GoogleAccessResult<Unit> = GoogleAccessResult.Success(Unit)
 

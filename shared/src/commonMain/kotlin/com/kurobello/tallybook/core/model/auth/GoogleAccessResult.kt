@@ -21,4 +21,7 @@ enum class GoogleAccessError {
   RemoteFailure,
   CleanupPending,
   LocalStorage,
+
+  /** Drive access needs the person's consent again; only a foreground user action can obtain it. */
+  ConsentRequired,
 }

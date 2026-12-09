@@ -76,6 +76,8 @@ sealed interface SyncCheckpoint {
 
   data object AfterAcknowledge : SyncCheckpoint
 
+  data object AfterStagedDelete : SyncCheckpoint
+
   data object AfterCleanupDelete : SyncCheckpoint
 
   data class AssociationStep(val step: Int) : SyncCheckpoint
