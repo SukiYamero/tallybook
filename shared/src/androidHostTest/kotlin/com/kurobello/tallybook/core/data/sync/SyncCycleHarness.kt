@@ -90,6 +90,14 @@ internal class FakeDriveClient : GoogleAccessClient {
   override suspend fun signOut(): GoogleAccessResult<Unit> = error("not used")
 }
 
+/** What the local database held the moment a delete took effect. */
+internal class DeleteAudit(
+    val id: String,
+    val stagedId: String?,
+    val verifiedBase: String?,
+    val verifiedManifest: Set<String>,
+)
+
 internal class StoredFile(val properties: SyncFileProperties, val bytes: ByteArray)
 
 /** A [SyncRemote] that keeps real bytes and records every request, with injectable failures. */
@@ -100,6 +108,15 @@ internal class AuditedRemote : SyncRemote {
   val unlisted = mutableSetOf<String>()
   var serverTime: Instant? = CYCLE_NOW
   var onCreate: suspend () -> Unit = {}
+
+  /** Runs right before a delete takes effect; a failed delete never reaches it. */
+  var onDelete: (String) -> Unit = {}
+
+  /** The IDs of the files downloaded, in order. */
+  val downloaded = mutableListOf<String>()
+
+  /** The IDs of the delete calls that took effect, in order. */
+  val deleted = mutableListOf<String>()
   var corruptNextCreate = false
   private val queued = mutableMapOf<String, ArrayDeque<GoogleApiError>>()
   private val persistent = mutableMapOf<String, GoogleApiError>()
@@ -192,6 +209,10 @@ internal class AuditedRemote : SyncRemote {
       maxBytes: Long,
   ): GoogleApiResult<ByteArray> {
     log += "download"
+    downloaded += id
+    failure("download")?.let {
+      return it
+    }
     return stored[id]?.let { GoogleApiResult.Success(it.bytes, null) }
         ?: GoogleApiResult.Failure(GoogleApiError.NotFound)
   }
@@ -201,6 +222,8 @@ internal class AuditedRemote : SyncRemote {
     failure("delete")?.let {
       return it
     }
+    onDelete(id)
+    deleted += id
     stored.remove(id)
     return GoogleApiResult.Success(Unit, null)
   }
@@ -231,6 +254,7 @@ internal class CycleHarness(
     get() = remote as AuditedRemote
 
   val wall = WallClock()
+  val deleteAudit = mutableListOf<DeleteAudit>()
   val client = FakeDriveClient()
   val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
   val telemetry = RecordingSyncTelemetry()
@@ -241,10 +265,29 @@ internal class CycleHarness(
 
   var sessionCurrent = true
   var compaction: CompactionHook = CompactionHook.None
+
+  /** Wires the real [SyncCompactor] in place of [compaction]. */
+  var realCompaction = false
+  val relistDelays = mutableListOf<Duration>()
+  var beforeRelist: () -> Unit = {}
   var atCheckpoint: suspend (SyncCheckpoint) -> Unit = {}
 
   val stateStore: SyncStateStore
     get() = fixture.stateStore
+
+  init {
+    (remote as? AuditedRemote)?.onDelete = { id ->
+      val state = fixture.stateStore.current()
+      val verified = state?.verifiedBaseFileId
+      deleteAudit +=
+          DeleteAudit(
+              id = id,
+              stagedId = state?.staged?.fileId,
+              verifiedBase = verified,
+              verifiedManifest = verified?.let(fixture.stateStore::baseManifest).orEmpty(),
+          )
+    }
+  }
 
   private val userInfo: HttpClient =
       createGoogleHttpClient(
@@ -289,11 +332,26 @@ internal class CycleHarness(
             OwnNode::nodeId,
             wall,
         )
+    val publisher = CyclePublisher(drive, preparer, verifier, context)
+    if (realCompaction) {
+      context.compaction =
+          SyncCompactor(
+              drive,
+              inspector,
+              CompactionFold(drive, codec, fixture.store, context),
+              CompactionUpload(preparer, publisher, context),
+              context,
+              pause = {
+                relistDelays += it
+                beforeRelist()
+              },
+          )
+    }
     return SyncCycle(
         checks =
             CycleChecks(drive, ClockGuard(wall, changeClock, fixture.store), verifier, context),
         inspector = inspector,
-        publisher = CyclePublisher(drive, preparer, verifier, context),
+        publisher = publisher,
         maintenance = CycleMaintenance(drive, inspector, context),
         context = context,
     )

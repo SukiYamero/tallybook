@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.sync
 
+import com.kurobello.tallybook.core.model.sync.CompactionPlan
 import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.ListingInput
 import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
@@ -12,6 +13,7 @@ import com.kurobello.tallybook.core.model.sync.SyncReport
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.model.sync.SyncStep
 import com.kurobello.tallybook.core.model.sync.analyze
+import com.kurobello.tallybook.core.model.sync.planCompaction
 
 private const val MISSING_CONFIRMATIONS = 2
 
@@ -64,6 +66,13 @@ internal class ListingInspector(private val drive: OwnerDrive, private val conte
             )
           }
       )
+
+  /** The compaction plan [listing] allows, `null` when it does not allow one. */
+  suspend fun compactionPlan(listing: Listing): CompactionPlan? =
+      (decide(listing) as? ListingDecision.Ready)?.let {
+        val outboxEmpty = stateStore.readTransaction { outboxSize() } == 0
+        planCompaction(it, outboxEmpty = outboxEmpty, onStop = false)
+      }
 
   private suspend fun updateRequired(
       decision: ListingDecision.UpdateRequired,

@@ -10,7 +10,6 @@ import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.model.sync.SyncStep
 import com.kurobello.tallybook.core.model.sync.compactionDue
-import com.kurobello.tallybook.core.model.sync.planCompaction
 
 /** Step 8 of the cycle: cleanup of an earlier compaction, then a compaction when one is due. */
 internal class CycleMaintenance(
@@ -65,16 +64,9 @@ internal class CycleMaintenance(
             } ?: ready
     val due = grown?.let { compactionDue(it, baseBytes(it, analysis.listing)) }
     return if (due == true && stateStore.read()?.pause == null) {
-      planFrom(if (uploaded == null) analysis.listing else relist())
+      (if (uploaded == null) analysis.listing else relist())?.let { inspector.compactionPlan(it) }
     } else {
       null
-    }
-  }
-
-  private suspend fun planFrom(listing: Listing?): CompactionPlan? = listing?.let { fresh ->
-    (inspector.decide(fresh) as? ListingDecision.Ready)?.let {
-      val outboxEmpty = stateStore.readTransaction { outboxSize() } == 0
-      planCompaction(it, outboxEmpty = outboxEmpty, onStop = false)
     }
   }
 

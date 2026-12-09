@@ -126,8 +126,11 @@ internal class CycleContext(
     val checkpoints: SyncCheckpoints = SyncCheckpoints.None,
     val clock: Clock = Clock.System,
     val sessionIsCurrent: () -> Boolean = { true },
-    val compaction: CompactionHook = CompactionHook.None,
+    compaction: CompactionHook = CompactionHook.None,
 ) {
+  /** Set once when the cycle is assembled: the compactor is built over this context. */
+  var compaction: CompactionHook = compaction
+
   var step: SyncStep = SyncStep.TOKEN
 
   suspend fun pause(reason: SyncPause, detail: String? = null) {

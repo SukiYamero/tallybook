@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.CanonicalContent
+import com.kurobello.tallybook.core.model.sync.CompactionPhase
 import com.kurobello.tallybook.core.model.sync.Digests
 import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.StagedFile
@@ -28,6 +29,9 @@ import kotlin.time.Clock
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+internal const val UPLOAD_MISMATCH = "upload_mismatch"
+internal const val UPLOAD_MISSING = "upload_missing"
+
 /** What a capture turned into: nothing to publish, a file ready to stage, or why it cannot be. */
 internal sealed interface Prepared {
   data object NothingToPublish : Prepared
@@ -44,7 +48,11 @@ internal sealed interface Prepared {
       val digests: Digests,
       val keys: Map<AggregateKey, ChangeStamp>,
       val plan: StagedPlan?,
-  ) : Prepared
+  ) : Prepared {
+    /** A base that supersedes others is a compaction's; the first base supersedes nothing. */
+    val compaction: Boolean
+      get() = plan?.supersedes?.isNotEmpty() == true
+  }
 }
 
 /**
@@ -107,6 +115,16 @@ internal class PublicationPreparer(
         }
       }
 
+  /** A base folded from Drive's own files: it captures no outbox key, so none leaves the outbox. */
+  suspend fun compactedBase(
+      aggregates: List<SyncAggregate>,
+      info: SyncBaseInfo,
+      plan: StagedPlan,
+  ): Prepared {
+    val installation = (node() as? DataOutcome.Success)?.data ?: return Prepared.LocalFailure
+    return encode(aggregates, info, emptyMap(), plan, installation)
+  }
+
   private fun encode(
       aggregates: List<SyncAggregate>,
       base: SyncBaseInfo?,
@@ -168,28 +186,32 @@ internal class CyclePublisher(
   /** The stored size of the file uploaded and acknowledged, `null` when nothing was published. */
   suspend fun publish(decision: ListingDecision): Step<Long?> {
     context.step = SyncStep.CAPTURE
-    return when (val prepared = preparer.prepare(decision)) {
-      Prepared.NothingToPublish -> Step.Ok(null)
-      Prepared.LocalFailure -> Step.Stop(SyncStatus.Failed("local_storage", retryable = true))
-      is Prepared.TooLarge -> {
-        context.step = SyncStep.ENCODE
-        context.pause(SyncPause.TooLarge)
-        Step.Stop(SyncStatus.TooLarge)
-      }
-      is Prepared.NotRestorable -> {
-        context.step = SyncStep.ENCODE
-        context.telemetry.event(
-            SyncReport(
-                SyncEventKey.UPLOAD_VERIFY_FAILED,
-                reason = SyncReasonCode.NOT_RESTORABLE,
-                step = SyncStep.ENCODE,
-            )
-        )
-        Step.Stop(SyncStatus.Failed("not_restorable:${prepared.reason.code}", retryable = false))
-      }
-      is Prepared.Ready -> upload(prepared)
-    }
+    return publishPrepared(preparer.prepare(decision))
   }
+
+  /** Uploads a file that is already prepared: the compaction's base takes the same path. */
+  suspend fun publishPrepared(prepared: Prepared): Step<Long?> =
+      when (prepared) {
+        Prepared.NothingToPublish -> Step.Ok(null)
+        Prepared.LocalFailure -> Step.Stop(SyncStatus.Failed("local_storage", retryable = true))
+        is Prepared.TooLarge -> {
+          context.step = SyncStep.ENCODE
+          context.pause(SyncPause.TooLarge)
+          Step.Stop(SyncStatus.TooLarge)
+        }
+        is Prepared.NotRestorable -> {
+          context.step = SyncStep.ENCODE
+          context.telemetry.event(
+              SyncReport(
+                  SyncEventKey.UPLOAD_VERIFY_FAILED,
+                  reason = SyncReasonCode.NOT_RESTORABLE,
+                  step = SyncStep.ENCODE,
+              )
+          )
+          Step.Stop(SyncStatus.Failed("not_restorable:${prepared.reason.code}", retryable = false))
+        }
+        is Prepared.Ready -> upload(prepared)
+      }
 
   private suspend fun upload(prepared: Prepared.Ready): Step<Long?> {
     context.step = SyncStep.UPLOAD
@@ -214,6 +236,7 @@ internal class CyclePublisher(
   private suspend fun stage(id: String, prepared: Prepared.Ready) {
     val file = StagedFile(id, prepared.properties.kind, prepared.digests)
     context.stateStore.stage(file, prepared.keys, prepared.plan)
+    if (prepared.compaction) context.stateStore.setCompactionPhase(CompactionPhase.Uploading)
     context.checkpoints.reached(SyncCheckpoint.AfterStage)
   }
 
@@ -252,8 +275,8 @@ internal class CyclePublisher(
       is Granted.Value ->
           when (val result = granted.value) {
             VerifyResult.Match -> acknowledge(prepared)
-            VerifyResult.Mismatch -> discard("upload_mismatch")
-            VerifyResult.Missing -> discard("upload_missing")
+            VerifyResult.Mismatch -> discard(UPLOAD_MISMATCH)
+            VerifyResult.Missing -> discard(UPLOAD_MISSING)
             is VerifyResult.Failed -> Step.Stop(context.stopFor(result.error))
           }
     }
