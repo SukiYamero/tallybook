@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.reporting
 
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
+import com.kurobello.tallybook.core.data.dataset.OrphanKeepReason
 import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.AppPreferences
 import com.kurobello.tallybook.core.model.AppPreferencesState
@@ -367,6 +368,52 @@ class ErrorReportingTest {
     surroundingState.forEach { secret ->
       assertTrue(everythingSent.none { secret in it }, "$secret reached a payload")
     }
+  }
+
+  @Test
+  fun anOrphanReportIsHandedOnWhenTheSwitchIsOn() = runTest {
+    val reporting = reporting()
+
+    assertTrue(reporting.report(OrphanKeepReason.NotBuilding, IllegalStateException("kept")))
+
+    assertEquals(
+        listOf(DataOperation.DATASET_RECOVER_ORPHAN),
+        sink.captured.map { it.operation },
+    )
+  }
+
+  @Test
+  fun anOrphanReportHeldUntilTheChoiceResolvesCountsAsHandedOn() = runTest {
+    preferences.value = ready(enabled = true)
+    val reporting = deferredReporting()
+
+    assertTrue(reporting.report(OrphanKeepReason.NotBuilding, IllegalStateException("kept")))
+    assertTrue(sink.captured.isEmpty())
+    runCurrent()
+
+    assertEquals(1, sink.captured.size)
+  }
+
+  @Test
+  fun anOrphanReportIsNotHandedOnWhenTheSwitchIsOffAndDoesNotSpendItsKey() = runTest {
+    preferences.value = ready(enabled = false)
+    val reporting = reporting()
+
+    assertFalse(reporting.report(OrphanKeepReason.NotBuilding, IllegalStateException("kept")))
+    preferences.value = ready(enabled = true)
+
+    assertTrue(reporting.report(OrphanKeepReason.NotBuilding, IllegalStateException("kept")))
+    assertEquals(1, sink.captured.size)
+  }
+
+  @Test
+  fun aRepeatedOrphanExceptionTypeIsNotHandedOnButAnotherTypeIs() = runTest {
+    val reporting = reporting()
+
+    assertTrue(reporting.report(OrphanKeepReason.NotBuilding, IllegalStateException("kept")))
+    assertFalse(reporting.report(OrphanKeepReason.NotBuilding, IllegalStateException("kept")))
+    assertTrue(reporting.report(OrphanKeepReason.NoGuest, IllegalArgumentException("kept")))
+    assertEquals(2, sink.captured.size)
   }
 
   @Test

@@ -82,7 +82,8 @@ private class Device(test: TestScope, files: File, record: RetainedDatasetRecord
       AssociationStorage(fixture.controller, fixture.factory, Node, dispatcher, failures)
   val recordReads = CountingRetained(fixture.retained)
   val eraser = GuestEraser(recordReads, fixture.controller, storage, failures)
-  val recovery = DatasetRecovery(fixture.retained, storage, eraser, failures)
+  val orphanReporter = RecordingOrphanReporter()
+  val recovery = DatasetRecovery(fixture.retained, storage, eraser, NoOrphanLedger, orphanReporter)
   val transitions = fixture.transitions(test.backgroundScope, recovery)
   val trigger = GuestEraseTrigger(transitions, eraser, test.backgroundScope)
 
@@ -98,7 +99,7 @@ private class Device(test: TestScope, files: File, record: RetainedDatasetRecord
     get() = (fixture.retained.state.value as DataOutcome.Success).data
 
   val keptOrphanReports: Int
-    get() = failures.failures.count { it.first == DataOperation.DATASET_RECOVER_ORPHAN }
+    get() = orphanReporter.reports.size
 
   val deletedFiles: List<Dataset>
     get() = fixture.factory.deleted
