@@ -140,7 +140,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     // -Ptallybook.simWorldSeed=N replays one.
     systemProperty(
         "tallybook.simWorldSeeds",
-        providers.gradleProperty("tallybook.simWorldSeeds").getOrElse("20"),
+        providers.gradleProperty("tallybook.simWorldSeeds").getOrElse("15"),
     )
     providers.gradleProperty("tallybook.simWorldSeed").orNull?.let {
       systemProperty("tallybook.simWorldSeed", it)

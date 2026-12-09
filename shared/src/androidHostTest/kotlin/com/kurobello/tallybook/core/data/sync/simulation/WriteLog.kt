@@ -49,9 +49,12 @@ internal class WriteLog {
   val occurrences: List<ConfirmedOccurrence>
     get() = confirmations.toList()
 
-  /** Logs the rows of [device]'s open Google dataset that carry its node. */
+  /**
+   * Logs the rows of [device]'s open Google dataset that carry its node. A device a kill fired on
+   * and nobody restarted yet has nothing to read: its drivers answer with cancellation.
+   */
   fun record(device: SimDevice) {
-    if (!device.isBooted || !device.isGoogleOpen) return
+    if (!device.isBooted || device.killed || !device.isGoogleOpen) return
     val own =
         device.inSession<TallybookDatabase>().selectAllAggregates().filter {
           it.stamp.value.endsWith(device.identity.node)
