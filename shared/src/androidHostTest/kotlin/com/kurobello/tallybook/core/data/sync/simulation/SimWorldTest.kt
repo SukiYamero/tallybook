@@ -243,11 +243,13 @@ private fun playSmokeWorld(seed: Long): SmokeWorld {
   val random = Random(seed)
   val deviceCount = 2 + random.nextInt(2)
   return runWorld(deviceCount, seed = seed) {
+    val writes = WriteLog()
     associateFirst(
         if (random.nextBoolean()) Association.Move else Association.Seeds,
         guestMovimientos = random.nextInt(0, 3),
     )
     (1 until deviceCount).forEach { join(it, guestMovimientos = random.nextInt(0, 2)) }
+    writes.recordAll(this)
     repeat(SMOKE_STEPS) {
       val device = devices[random.nextInt(deviceCount)]
       val live = device.liveMovimientos().keys.sorted()
@@ -261,10 +263,11 @@ private fun playSmokeWorld(seed: Long): SmokeWorld {
         8 -> device.foreground()
         else -> Unit
       }
+      writes.record(device)
       advance(listOf(2.seconds, 40.seconds, 3.minutes, 8.minutes)[random.nextInt(4)])
+      writes.recordAll(this)
     }
-    settleToIdle("the end of the smoke world")
-    checkNoFailures()
+    WorldInvariants(this, writes).check()
     SmokeWorld(
         log.text(),
         devices.map { device -> device.datasetIds.issued.map { it.value } },
