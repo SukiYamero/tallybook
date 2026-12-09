@@ -612,6 +612,12 @@ Home total, History, Search, Statistics or CSV export until it becomes a movimie
   undone), Pagado revives it with the content confirmed here and offers Undo as usual. Pagado on one
   device and Saltar on another merge to the Pagado's movimiento. Movimientos confirmed before this
   rule keep their random IDs.
+- **Stale confirm from an offline device (accepted limit).** `proximaFecha` follows the last write,
+  not the furthest date: if one device confirmed several occurrences while another was offline, and
+  the offline one then confirms an occurrence that is already paid, its later write moves the template
+  back on every device and an occurrence already paid shows as pending again. Confirming it again is
+  harmless: it is `AlreadyConfirmed`, adds no movimiento and advances the date. No movimiento is lost
+  or duplicated.
 - **Undo** of Pagado or Saltar restores `proximaFecha` and the amount and tombstones the created
   movimiento, only while neither the recurrencia nor that movimiento changed since (compared by
   stamp); otherwise nothing is written and the conflict feedback says so.

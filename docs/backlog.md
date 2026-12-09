@@ -208,6 +208,11 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   - Background upload with WorkManager (today: foreground, ON_STOP flush and reopen).
   - A local redacted sync log for "Report a problem"; trigger: a sync problem report that the
     breadcrumbs could not explain.
+  - Low priority — recurrencia template moving back after a stale offline confirm (accepted in
+    stage 3; see [Recurrentes](business-logic.md#recurrentes)). Proposed fix: a merge repair
+    "`proximaFecha` ≥ the day after the latest occurrence whose derived movimiento exists (live or
+    tombstoned)", deterministic from merged rows like the other repairs; trigger: a person confused by
+    a paid occurrence asking to be paid again.
 
 - **Sentence amount above the cap** — The phrase parser still detects amounts above
   `Money.MAX_MINOR_UNITS`; only Save routes them to the form's amount error. Reject or flag them at
