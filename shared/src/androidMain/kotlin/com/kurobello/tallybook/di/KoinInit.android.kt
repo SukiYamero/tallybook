@@ -9,8 +9,9 @@ fun initKoinAndroid(
     context: Context,
     config: ErrorReportingConfig,
     googleAccess: GoogleAccessConfig,
+    developmentToolsEnabled: Boolean = false,
 ) {
-  initKoin {
+  initKoin(developmentToolsEnabled) {
     androidContext(context)
     modules(
         module {

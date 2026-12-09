@@ -49,6 +49,7 @@ internal class CompactionFold(
     private val codec: SyncCodec,
     private val localStore: SyncLocalStore,
     private val context: CycleContext,
+    private val tuning: CompactionTuning = CompactionTuning.Default,
 ) {
   suspend fun attempt(plan: CompactionPlan, listing: Listing): Attempt =
       when (val folded = fold(plan, listing)) {
@@ -68,7 +69,7 @@ internal class CompactionFold(
     return when {
       local.outboxSize > 0 ->
           Attempt.Stopped(context.abortCompaction(SyncReasonCode.OUTBOX_CHANGED).status)
-      hash == local.hash -> Attempt.Verified(aggregates, hash)
+      hash == local.hash && !tuning.forceHashMismatch -> Attempt.Verified(aggregates, hash)
       else -> Attempt.Mismatch
     }
   }

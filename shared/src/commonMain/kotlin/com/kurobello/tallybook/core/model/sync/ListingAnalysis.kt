@@ -76,14 +76,37 @@ fun analyze(input: ListingInput): ListingDecision =
         ?: input.ready()
 
 /**
- * Uncovered changes reach 50, or their bytes reach half the base (at least 256 KiB). A change of
- * unknown size counts as zero bytes: the count rule still bounds it.
+ * When a compaction is due. Production always uses [Default]; a debug build may lower it to
+ * exercise a compaction with a handful of files.
  */
-fun compactionDue(ready: ListingDecision.Ready, baseBytes: Long): Boolean {
+data class CompactionThresholds(
+    val changeCount: Int = COMPACTION_CHANGE_COUNT,
+    val minBytes: Long = COMPACTION_MIN_BYTES,
+) {
+  init {
+    require(changeCount >= 1) { "A compaction needs at least one change" }
+    require(minBytes >= 0) { "The byte threshold cannot be negative" }
+  }
+
+  companion object {
+    val Default = CompactionThresholds()
+  }
+}
+
+/**
+ * Uncovered changes reach [CompactionThresholds.changeCount] (50), or their bytes reach half the
+ * base (at least 256 KiB). A change of unknown size counts as zero bytes: the count rule still
+ * bounds it.
+ */
+fun compactionDue(
+    ready: ListingDecision.Ready,
+    baseBytes: Long,
+    thresholds: CompactionThresholds = CompactionThresholds.Default,
+): Boolean {
   val uncovered = ready.uncoveredChanges
   val bytes = uncovered.sumOf { it.size ?: 0L }
-  return uncovered.size >= COMPACTION_CHANGE_COUNT ||
-      bytes >= maxOf(COMPACTION_MIN_BYTES, baseBytes / 2)
+  return uncovered.size >= thresholds.changeCount ||
+      bytes >= maxOf(thresholds.minBytes, baseBytes / 2)
 }
 
 /**

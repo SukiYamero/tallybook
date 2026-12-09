@@ -241,10 +241,31 @@ internal class PrimaryNavigationTest {
   }
 
   @Test
+  fun developmentToolsAreReachableOnlyWhenEnabled() {
+    val modals = PrimaryModalCoordinator(AddMovimientoSheetSession()) { false }
+    val release =
+        PrimaryNavigator(
+            mutableStateOf(PrimaryNavigationState()),
+            modals,
+            developmentToolsEnabled = false,
+        )
+    val navigation = mutableStateOf(PrimaryNavigationState())
+    val debug = PrimaryNavigator(navigation, modals, developmentToolsEnabled = true)
+
+    assertNull(release.openSyncTools)
+    assertNull(release.openCatalog)
+    checkNotNull(debug.openSyncTools)()
+
+    assertEquals(SyncTools, navigation.value.secondary)
+    assertEquals(Home, navigation.value.back().selected)
+    assertNull(navigation.value.back().secondary)
+  }
+
+  @Test
   fun viewingATagsMovimientosLeavesTagsForSearchWithAPendingTagFilter() {
     val navigation = mutableStateOf(PrimaryNavigationState())
     val modals = PrimaryModalCoordinator(AddMovimientoSheetSession()) { false }
-    val navigator = PrimaryNavigator(navigation, modals, catalogEnabled = false)
+    val navigator = PrimaryNavigator(navigation, modals, developmentToolsEnabled = false)
     navigator.select(Profile)
     navigator.openSecondary(Tags)
     assertEquals(Tags, navigator.state.secondary)
@@ -262,7 +283,7 @@ internal class PrimaryNavigationTest {
   fun aFilterRequestCarriesItsRangeAndTipoToSearch() {
     val navigation = mutableStateOf(PrimaryNavigationState())
     val modals = PrimaryModalCoordinator(AddMovimientoSheetSession()) { false }
-    val navigator = PrimaryNavigator(navigation, modals, catalogEnabled = false)
+    val navigator = PrimaryNavigator(navigation, modals, developmentToolsEnabled = false)
     val range = MovimientoDateRange(LocalDate(2026, 9, 1), LocalDate(2026, 9, 30))
 
     navigator.showSearchFilter(
@@ -297,7 +318,7 @@ internal class PrimaryNavigationTest {
   fun aStatisticsGroupOpensSearchOverItsGastosWhileItsSelectionStays() {
     val navigation = mutableStateOf(PrimaryNavigationState())
     val modals = PrimaryModalCoordinator(AddMovimientoSheetSession()) { false }
-    val navigator = PrimaryNavigator(navigation, modals, catalogEnabled = false)
+    val navigator = PrimaryNavigator(navigation, modals, developmentToolsEnabled = false)
     val range = MovimientoDateRange(LocalDate(2026, 10, 1), LocalDate(2026, 10, 24))
     navigator.select(Statistics)
 
@@ -348,7 +369,7 @@ internal class PrimaryNavigationTest {
   fun aMedioOpensNoSearch() {
     val navigation = mutableStateOf(PrimaryNavigationState().select(Statistics))
     val modals = PrimaryModalCoordinator(AddMovimientoSheetSession()) { false }
-    val navigator = PrimaryNavigator(navigation, modals, catalogEnabled = false)
+    val navigator = PrimaryNavigator(navigation, modals, developmentToolsEnabled = false)
     val range = MovimientoDateRange(LocalDate(2026, 10, 1), LocalDate(2026, 10, 24))
 
     navigator.showStatisticsFilter(StatisticsKey.Medio(MedioPago.EFECTIVO), Moneda.COP, range)

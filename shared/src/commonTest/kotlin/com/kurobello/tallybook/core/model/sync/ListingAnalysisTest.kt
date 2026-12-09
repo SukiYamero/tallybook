@@ -375,6 +375,21 @@ class ListingAnalysisTest {
   }
 
   @Test
+  fun aLoweredChangeCountMakesACompactionDueSooner() {
+    val three = CompactionThresholds(changeCount = 3)
+
+    assertFalse(compactionDue(readyWithChanges(2), baseBytes = 1_000_000_000, thresholds = three))
+    assertTrue(compactionDue(readyWithChanges(3), baseBytes = 1_000_000_000, thresholds = three))
+    assertFalse(compactionDue(readyWithChanges(3), baseBytes = 1_000_000_000))
+  }
+
+  @Test
+  fun theDefaultThresholdsAreTheDocumentedOnes() {
+    assertEquals(50, CompactionThresholds.Default.changeCount)
+    assertEquals(256L * 1024, CompactionThresholds.Default.minBytes)
+  }
+
+  @Test
   fun changesOfUnknownSizeCountOnlyByNumber() {
     assertFalse(compactionDue(readyWithChanges(10, size = null), baseBytes = 0))
     assertTrue(compactionDue(readyWithChanges(50, size = null), baseBytes = 0))

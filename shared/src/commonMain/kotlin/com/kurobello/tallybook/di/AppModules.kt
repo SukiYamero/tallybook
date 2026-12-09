@@ -16,6 +16,7 @@ val appModules =
         reportingModule,
         databaseDriverModule,
         repositoryModule,
+        syncHooksModule,
         syncScopeModule,
         entryModule,
         viewModelModule,

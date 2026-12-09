@@ -8,6 +8,7 @@ import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.dataset.sessionJobsQualifier
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.sync.CompactionFold
+import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.data.sync.CompactionUpload
 import com.kurobello.tallybook.core.data.sync.CycleChecks
 import com.kurobello.tallybook.core.data.sync.CycleContext
@@ -25,10 +26,20 @@ import com.kurobello.tallybook.core.data.sync.SyncSources
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.data.sync.UploadVerifier
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 private val syncLifecycleQualifier = named("SyncLifecycle")
+
+/**
+ * The seams a debug build replaces (see [syncDebugModule]); a release build keeps these, which do
+ * nothing and change no threshold.
+ */
+internal val syncHooksModule = module {
+  single<SyncCheckpoints> { SyncCheckpoints.None }
+  single<CompactionTuning> { CompactionTuning.Default }
+}
 
 /**
  * The publish cycle and its coordinator, bound to the open dataset. Only a Google dataset has a
@@ -43,6 +54,7 @@ val syncScopeModule = module {
           remote = get(),
           stateStore = get(),
           telemetry = get(),
+          checkpoints = get(),
           clock = get(),
       )
     }
@@ -52,6 +64,7 @@ val syncScopeModule = module {
       CycleContext(
           stateStore = get(),
           telemetry = get(),
+          checkpoints = get(),
           clock = get(),
           sessionIsCurrent = session::isCurrent,
       )
@@ -69,12 +82,19 @@ val syncScopeModule = module {
     scoped { ListingInspector(drive = get(), context = get()) }
     scoped { CycleChecks(drive = get(), clockGuard = get(), verifier = get(), context = get()) }
     scoped { CyclePublisher(drive = get(), preparer = get(), verifier = get(), context = get()) }
-    scoped { CycleMaintenance(drive = get(), inspector = get(), context = get()) }
+    scoped { CycleMaintenance(drive = get(), inspector = get(), context = get(), tuning = get()) }
     scoped {
       SyncCompactor(
           drive = get(),
           inspector = get(),
-          fold = CompactionFold(drive = get(), codec = get(), localStore = get(), context = get()),
+          fold =
+              CompactionFold(
+                  drive = get(),
+                  codec = get(),
+                  localStore = get(),
+                  context = get(),
+                  tuning = get(),
+              ),
           upload = CompactionUpload(preparer = get(), publisher = get(), context = get()),
           context = get(),
       )

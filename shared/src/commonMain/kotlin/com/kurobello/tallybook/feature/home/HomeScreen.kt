@@ -23,6 +23,7 @@ import com.kurobello.tallybook.core.ui.component.TallybookText
 import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.layout.TallybookScreenFrame
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import com.kurobello.tallybook.feature.synctools.ui.SYNC_TOOLS_TITLE
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import tallybook.shared.generated.resources.Res
@@ -43,6 +44,7 @@ internal fun HomeRoute(
     onOpenStatistics: (() -> Unit)? = null,
     onOpenRecurrentes: (() -> Unit)? = null,
     onOpenBudgets: (() -> Unit)? = null,
+    onOpenSyncTools: (() -> Unit)? = null,
 ) {
   val state = rememberHomeRouteState(viewModel)
   HomeScreen(
@@ -58,6 +60,7 @@ internal fun HomeRoute(
       onOpenStatistics = onOpenStatistics,
       onOpenRecurrentes = onOpenRecurrentes,
       onOpenBudgets = onOpenBudgets,
+      onOpenSyncTools = onOpenSyncTools,
   )
 }
 
@@ -76,6 +79,7 @@ internal fun HomeScreen(
     onOpenStatistics: (() -> Unit)? = null,
     onOpenRecurrentes: (() -> Unit)? = null,
     onOpenBudgets: (() -> Unit)? = null,
+    onOpenSyncTools: (() -> Unit)? = null,
 ) {
   val presentation by rememberHomePresentation(uiState)
   val renderedState = presentation.state
@@ -120,7 +124,7 @@ internal fun HomeScreen(
           homePopulated(renderedState, onOpenMovimiento, onSearch)
         }
       }
-      homeDevelopmentTools(onOpenCatalog)
+      homeDevelopmentTools(onOpenCatalog, onOpenSyncTools)
     }
   }
 }
@@ -232,11 +236,21 @@ internal fun HomePopulatedPreview() {
   }
 }
 
-private fun LazyListScope.homeDevelopmentTools(onOpenCatalog: (() -> Unit)?) {
+private fun LazyListScope.homeDevelopmentTools(
+    onOpenCatalog: (() -> Unit)?,
+    onOpenSyncTools: (() -> Unit)?,
+) {
   onOpenCatalog?.let { open ->
     item {
       TallybookButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
         TallybookText(text = stringResource(Res.string.ui_catalog_title))
+      }
+    }
+  }
+  onOpenSyncTools?.let { open ->
+    item {
+      TallybookButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
+        TallybookText(text = SYNC_TOOLS_TITLE)
       }
     }
   }
