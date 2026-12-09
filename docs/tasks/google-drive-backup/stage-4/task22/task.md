@@ -16,7 +16,7 @@ right after. No marker exists on Drive until task25, so nothing is reachable by 
 
 ## Behavior
 
-- `SyncStatus.ErasedElsewhere` (+ `SyncOutcome.ERASED_ELSEWHERE`; its `when` branches in `SyncPolicy.listed()` (true), `toOutcome`, and Profile's status text, a short neutral line, es "Actualizando tus datos." in `sync_strings.xml`, four locales, **PROPOSED**; it is visible only for the seconds before the reaction).
+- `SyncStatus.ErasedElsewhere` (+ `SyncOutcome.ERASED_ELSEWHERE`; its `when` branches in `SyncPolicy.listed()` (true), `toOutcome`, and Profile's status text, a short neutral line, es "Actualizando tus datos." in `sync_strings.xml`, four locales, approved; it is visible only for the seconds before the reaction).
 - One function `CycleContext.listing(drive): Step<Listing>` used by **all five** sites (`CycleChecks.list`, the `CycleApply` 404 re-list, `CycleMaintenance`, `SyncCompactor`, `CompactionCleanup`). It calls `drive.listing()` and then, in this order: (1) **own dataset named** (`erasure.names(drive.owner.id)`): sweep the strays, call
   `sink.requested(drive.owner, erasure.erasedIds, erasure.deviceFor(drive.owner.id))`, return `Step.Stop(SyncStatus.ErasedElsewhere)`; no pause is persisted; (2) otherwise sweep and return the hidden listing. The stop is **before** `releaseFutureStamps`, the clock check, `ListingInspector.inspect`, apply, publish and
   compaction, in every `CycleMode`, and before D3's `confirmBasesMissing`.
