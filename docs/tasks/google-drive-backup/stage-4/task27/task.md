@@ -35,6 +35,19 @@ After another device erased the account's data and this device reacted (task23),
 - End to end with the real reaction (task23): a reacting device lands on the welcome screen and the dialog shows; after "Entendido" the dialog never returns on a restart.
 - Previews: both bodies, light/dark, large font.
 
+## Approved addition (user decision after the spec)
+
+**The account-keyed "erase completed" notice** (from the silent completion in task25):
+- It is shown only when the person next signs in with that same account, from the welcome screen or Profile.
+- It is the modal "Tus datos fueron borrados" / "Terminamos de borrar tus datos de este teléfono y de tu Drive." / "Entendido" (PROPOSED copy), built with `TallybookNoticeDialog`.
+- Then the sign-in continues normally: a fresh dataset, and the guest offer as usual.
+- It is persisted until "Entendido". Signing in with another account never shows it and never consumes it.
+
+**Tests.**
+- The notice appears on a sign-in with A, and never with B.
+- It survives a kill before "Entendido".
+- The sign-in continues to the normal association after "Entendido".
+
 ## Checks
 
 detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. Device: exit steps 6 and 7.

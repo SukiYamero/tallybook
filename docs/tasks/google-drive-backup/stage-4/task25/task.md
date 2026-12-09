@@ -45,12 +45,31 @@ re-authentication or a tap; offline it waits and resumes when the network return
 - **Recovery**: the guest-copy step runs from `DatasetRecovery` with the network down; the window after the clear (kills at `RecordCleared` and `SignedOut`) lands on the welcome screen with `OpenGuest(false)`, no association offer, zero Drive calls from recovery.
 - Preflight: `Ready(owner)` with no facts; offline is not a preflight answer; refusals as before. Telemetry privacy fixture as task11.
 
+## Approved addition (user decisions after the spec; supersede the redesign where they differ)
 
-## Approved addition (offline-wait completion)
+**Errors.** The Google erase has no failure screen.
+- During the first run (dialog 2 busy), an error is a snackbar above the dialog, and "Borrar" is enabled again.
+- During an online auto-resume, a failure is a snackbar with a "Reintentar" action. That tap may run the one interactive re-authentication fallback of redesign 5.3.
+- The text is shared with the reaction's snackbar (one string, PROPOSED copy): "No pudimos terminar de borrar tus datos. Inténtalo de nuevo."
 
-When an offline-wait resume completes, the person is moved from the working guest to the welcome screen through the same
-blocking progress, then the welcome screen, with no snackbar. Test that guest edits made during the wait survive: the guest
-is untouched by the resume.
+**Online resume on reopen** (A linked, network up). The working text "Estamos borrando tus datos de este teléfono y de tu Drive." shows, then the welcome screen.
+
+**Offline wait, then silent completion.** This replaces the earlier "blocking progress, then welcome" addition and the waiting strip, which is removed with its strings.
+1. While the erase waits offline, the guest opens and is used normally. Nothing about the erase is shown.
+2. When the network returns, `PendingErasureResumer` finishes the erase silently in the background:
+   - no blocking progress and no modal;
+   - the person is never taken off the guest;
+   - at the end, A is signed out and the link becomes the **guest** link, not `Undecided`, so there is no welcome screen;
+   - the open guest session is never closed or reopened. Use the transition's "already open" settle path. If that is not possible, report the cost before choosing another path.
+3. A notice keyed by A's subject is persisted in the same edit that clears A's record. It is shown only when the person next signs in with A (see task27). Signing in with another account never shows it.
+4. A non-network failure during the silent resume shows no snackbar while in guest. The persisted intent stays and retries on the next foreground with the network. A persistent consent failure is resolved by the interactive fallback when the person next signs in with A.
+
+**Tests.**
+- Silent completion keeps the guest session open (same session, same epoch), with no welcome screen and no modal.
+- The link ends as `Guest`, and the notice keyed by A is persisted.
+- A kill mid-silent-resume is resumed on the next start.
+- Guest edits made during the wait survive.
+- A non-network failure while in guest shows nothing and retries later.
 
 ## Checks
 

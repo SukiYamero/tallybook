@@ -55,11 +55,14 @@ comes from string resources in four locales.
 - Host graph: real `GoogleAccountErasure` with `FakeDrive`: the full flow from a linked session ends on the welcome screen (`AppStartupUiState.Onboarding`), Drive holds only the marker; a delete failure then the network → the automatic resume completes with no user action.
 - Previews: both dialogs, the info row and the strip, light/dark, large font.
 
+## Approved addition (user decisions after the spec; supersede the redesign where they differ)
 
-## Approved addition (offline-wait completion)
-
-The UI side of task25's addition: the offline-wait resume ends with the same blocking progress, then the welcome screen,
-and no snackbar. A UI or view-model test covers the transition from the waiting strip to the welcome screen.
+- **Errors.** The Google erase has no failure screen.
+  - First run: a snackbar above dialog 2 (the `TallybookConfirmationDialog` `overlay`), with "Borrar" enabled again.
+  - Online auto-resume: a snackbar with "Reintentar".
+  - One shared string (PROPOSED): "No pudimos terminar de borrar tus datos. Inténtalo de nuevo."
+- **No waiting strip.** The offline-wait completion is silent (see task25). This task draws nothing for it.
+- **Kept, pending the user's OK:** Profile's "Actualizando tus datos." status (task22).
 
 ## Checks
 
