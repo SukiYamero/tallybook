@@ -15,7 +15,7 @@ data class ListingInput(
     val files: List<SyncFile>,
     val datasetId: DatasetId,
     val applied: Set<String>,
-    val quarantined: Set<String>,
+    val quarantined: Map<String, QuarantineReason>,
     val knownManifests: Map<String, Set<String>>,
     val lastKnownBases: Set<String>,
     val stagedFileId: String?,
@@ -23,15 +23,20 @@ data class ListingInput(
 )
 
 enum class ChoiceReason {
-  OtherDataset,
   UnreadableBase,
-  NotYetMergeable,
+  OtherOwner,
 }
 
 /** What this device may do after reading one listing. */
 sealed interface ListingDecision {
   /** [fileIds] are the files this app cannot read; no publish, compaction or delete follows. */
   data class UpdateRequired(val fileIds: List<String>) : ListingDecision
+
+  /**
+   * A file of a lower dataset this database has not applied is listed: this dataset must converge
+   * into [winner]. Files of a higher dataset are ignored, that device converges into this one.
+   */
+  data class ConvergeTo(val winner: DatasetId) : ListingDecision
 
   data class ChoiceRequired(val reason: ChoiceReason) : ListingDecision
 
@@ -41,15 +46,24 @@ sealed interface ListingDecision {
    */
   data class ConfirmBasesMissing(val baseIds: Set<String>) : ListingDecision
 
-  /** The dataset has no base: [manifest] names only listed files this database applied. */
-  data class NeedsFirstBase(val manifest: List<String>) : ListingDecision
+  /**
+   * The dataset has no base: [manifest] names only listed dataset files this database applied,
+   * never a file of [toApply] (see [Ready.toApply]), which the caller applies before publishing
+   * anything.
+   */
+  data class NeedsFirstBase(val manifest: List<String>, val toApply: List<SyncFile.Recognized>) :
+      ListingDecision
 
   /**
-   * [toApply] lists unapplied files, current bases first; [unreadableChanges] are skipped and kept;
-   * [datasetFiles] is every listed file of the dataset, the manifest of a compaction.
+   * [toApply] lists the unapplied, unquarantined dataset files except protection bases (a current
+   * base contains them), current bases first and then changes, each group by file ID. [absorbed]
+   * are listed files of other datasets whose rows this database holds. [unreadableChanges] are
+   * skipped and kept, and name pending future-stamped files too; [datasetFiles] is every listed,
+   * unquarantined dataset file, the manifest of a compaction before the [absorbed] ones.
    */
   data class Ready(
       val toApply: List<SyncFile.Recognized>,
+      val absorbed: List<SyncFile.Recognized>,
       val currentBases: List<String>,
       val protectionBases: List<String>,
       val uncoveredChanges: List<SyncFile.Recognized>,
@@ -67,13 +81,15 @@ data class CompactionPlan(
 )
 
 /** Rules in precedence order; the first that applies decides. Pure: no I/O, no clock. */
-fun analyze(input: ListingInput): ListingDecision =
-    input.updateRequired()
-        ?: input.choiceRequired()
-        ?: input.confirmBasesMissing()
-        ?: input.notYetMergeable()
-        ?: input.needsFirstBase()
-        ?: input.ready()
+fun analyze(listed: ListingInput): ListingDecision {
+  val input = listed.withoutDeclined()
+  return input.updateRequired()
+      ?: input.convergeTo()
+      ?: input.choiceRequired()
+      ?: input.confirmBasesMissing()
+      ?: input.needsFirstBase()
+      ?: input.ready()
+}
 
 /**
  * When a compaction is due. Production always uses [Default]; a debug build may lower it to
@@ -96,7 +112,9 @@ data class CompactionThresholds(
 /**
  * Uncovered changes reach [CompactionThresholds.changeCount] (50), or their bytes reach half the
  * base (at least 256 KiB). A change of unknown size counts as zero bytes: the count rule still
- * bounds it.
+ * bounds it. Absorbed files of a former dataset and more than [MAX_CURRENT_BASES] current bases
+ * make it due whatever the changes: the leftovers of a round that superseded only eight would
+ * otherwise sit below the thresholds for good.
  */
 fun compactionDue(
     ready: ListingDecision.Ready,
@@ -105,15 +123,21 @@ fun compactionDue(
 ): Boolean {
   val uncovered = ready.uncoveredChanges
   val bytes = uncovered.sumOf { it.size ?: 0L }
-  return uncovered.size >= thresholds.changeCount ||
+  return ready.absorbed.isNotEmpty() ||
+      ready.currentBases.size > MAX_CURRENT_BASES ||
+      uncovered.size >= thresholds.changeCount ||
       bytes >= maxOf(thresholds.minBytes, baseBytes / 2)
 }
 
 /**
- * `null` unless the device is caught up, its outbox is empty, this is not the ON_STOP flush and the
- * listing has one to [MAX_CURRENT_BASES] current bases. The pause and fresh-listing preconditions
- * belong to the caller; the plan never downloads a protection base because a current one already
- * contains it.
+ * `null` unless the device is caught up (nothing to apply, no unreadable or pending change), its
+ * outbox is empty, this is not the ON_STOP flush and the listing has a current base. The pause and
+ * fresh-listing preconditions belong to the caller; the plan never downloads a protection base
+ * because a current one already contains it.
+ *
+ * A base file lists at most [MAX_CURRENT_BASES] superseded bases, so with more current bases the
+ * plan supersedes the first eight by file ID, still downloads and folds all of them (the local rows
+ * contain them) and deletes none; a later round supersedes the rest.
  */
 fun planCompaction(
     ready: ListingDecision.Ready,
@@ -121,15 +145,17 @@ fun planCompaction(
     onStop: Boolean,
 ): CompactionPlan? {
   val caughtUp = ready.toApply.isEmpty() && ready.unreadableChanges.isEmpty()
-  val basesFit = ready.currentBases.size in 1..MAX_CURRENT_BASES
   val allowed = outboxEmpty && !onStop
-  if (!allowed || !caughtUp || !basesFit) return null
+  if (!allowed || !caughtUp || ready.currentBases.isEmpty()) return null
 
-  val current = ready.currentBases.toSet()
+  val bases = ready.currentBases.sorted()
+  val absorbed = ready.absorbed.map { it.fileId }
+  val manifest = ready.datasetFiles + absorbed
+  val current = bases.toSet()
   return CompactionPlan(
-      manifest = ready.datasetFiles,
-      download = ready.currentBases + ready.uncoveredChanges.map { it.fileId },
-      supersedes = ready.currentBases,
-      cleanup = ready.datasetFiles.filter { it !in current },
+      manifest = manifest,
+      download = bases + ready.uncoveredChanges.map { it.fileId } + absorbed,
+      supersedes = bases.take(MAX_CURRENT_BASES),
+      cleanup = manifest.filter { it !in current },
   )
 }
