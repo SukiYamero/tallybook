@@ -68,3 +68,24 @@ task8 · E = task9 · F = task10, task11 (disjoint: route files vs `AppDisplayVi
 Doc drift (README said `DisposableEffect`) fixed. Known test hazard: a filtered run mixing
 Robolectric and plain-JDBC classes can fail with "No suitable driver" (order-dependent; the full suite
 is green).
+
+## Exit evidence
+
+- Checks at be998203: `detekt ktfmtCheck`, `:shared:testAndroidHostTest` (1864 tests, 0 failures),
+  `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`, `:shared:compileAndroidDeviceTest` —
+  all green.
+- Xiaomi (alioth, single device), debug build of be998203 installed in place over the increment-A
+  install, 2026-12-08:
+  - upgrade: `tallybook.db` kept (schema 14, `dataset_preference` = USD with the `SEED` stamp, 59
+    categories), the legacy `moneda_principal` DataStore key removed (APP preferences file empty), no
+    `no_backup/` directory;
+  - add (sentence "Spent 12 on lunch" → review → save), edit (expense → income), delete + Undo
+    restored it; Home, History, Search (1 result), Statistics and Profile render;
+  - language English → Español: system category names re-localized in SQL (Food → Comida);
+  - currency USD → COP stored in SQL with a real HLC stamp, then back to USD;
+  - export opens the share sheet with `tallybook-2026-12-08.csv` (dismissed, nothing shared);
+  - background → foreground returns to Home with data; no app errors in Logcat.
+  - Not run on the device: rotation with a draft open (auto-rotate is off on the phone and turning
+    it on changes a system setting; covered on the host by `DatasetSessionShellHostTest`'s
+    `activity.recreate()` case) and a cleared-install onboarding (would wipe the linked account).
+- task13 probe evidence: [task13](task13/task.md#evidence-and-fallbacks).
