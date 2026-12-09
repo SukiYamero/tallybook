@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
+import com.kurobello.tallybook.core.data.sync.simulation.isolatedCopy
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
@@ -43,7 +44,10 @@ internal class TransitionsFixture(
   var guestHasUserData: suspend () -> DataOutcome<Boolean> = { DataOutcome.Success(false) }
 
   private val application: KoinApplication = koinApplication {
-    modules(module { single<DatabaseDriverFactory> { factory } }, datasetScopeModule)
+    modules(
+        module { single<DatabaseDriverFactory> { factory } },
+        datasetScopeModule.isolatedCopy(),
+    )
   }
 
   val controller =

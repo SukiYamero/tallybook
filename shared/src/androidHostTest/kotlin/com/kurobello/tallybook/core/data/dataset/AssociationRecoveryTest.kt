@@ -715,6 +715,7 @@ class AssociationRecoveryTest {
     }
 
     assertNull(harness.association.move().await())
+    fixture.close()
 
     return Killed(files, record, guestRows)
   }
