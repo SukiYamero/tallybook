@@ -256,6 +256,21 @@ internal class SyncFileFetcherTest {
   }
 
   @Test
+  fun aDownloadThatOverrunsTheCapIsUnreadableAsTooLargeAndTheNextOneStillFetches() = runTest {
+    val big = file("chg-big", SyncFileKind.Change, sha256 = "0".repeat(64))
+    remote.respond("chg-big", GoogleApiResult.Failure(GoogleApiError.InvalidResponse))
+    val good = stored("chg-2", changeEnvelope(), SyncFileKind.Change)
+
+    val results = fetched(listOf(big, good))
+
+    val unreadable = assertIs<FetchResult.Unreadable>(results[0])
+    assertEquals(QuarantineReason.TooLarge, unreadable.reason)
+    assertNull(unreadable.code)
+    assertIs<FetchResult.Ok>(results[1])
+    assertEquals(listOf("chg-big", "chg-2"), remote.downloads)
+  }
+
+  @Test
   fun aMissingTokenIsADriveFailure() = runTest {
     client.token = GoogleAccessResult.Failure(GoogleAccessError.ConsentRequired)
     val file = stored("chg-1", changeEnvelope(), SyncFileKind.Change)

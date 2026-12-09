@@ -20,5 +20,7 @@ class QuarantineReasonTest {
     assertEquals("future_stamp", QuarantineReason.FutureStamp.code)
     assertEquals("wrong_owner", QuarantineReason.WrongOwner.code)
     assertEquals("declined", QuarantineReason.Declined.code)
+    assertEquals("too_large", QuarantineReason.TooLarge.code)
+    assertEquals("too_large", SyncReasonCode.TOO_LARGE.code)
   }
 }

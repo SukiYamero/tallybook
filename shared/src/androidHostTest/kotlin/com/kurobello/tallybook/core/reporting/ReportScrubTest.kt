@@ -136,6 +136,20 @@ class ReportScrubTest {
   }
 
   @Test
+  fun `the too large reason survives on an unreadable file event`() {
+    val event = syncEvent(SyncEventKey.FILE_UNREADABLE.key)
+    val allowed =
+        mapOf(
+            "reason" to SyncReasonCode.TOO_LARGE.code,
+            "step" to SyncStep.APPLY.code,
+            "count.quarantined" to "1",
+        )
+    allowed.forEach(event::setTag)
+
+    assertEquals(allowed, ReportScrub.scrub(event).tags)
+  }
+
+  @Test
   fun `a non allow-listed tag key is dropped from a sync event`() {
     val event = syncEvent(SyncEventKey.DRIVE_FULL.key)
     event.setTag("reason", "unknown")

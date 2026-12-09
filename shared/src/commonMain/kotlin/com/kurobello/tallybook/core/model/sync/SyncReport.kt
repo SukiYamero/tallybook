@@ -35,6 +35,7 @@ enum class SyncReasonCode(val code: String) {
   FUTURE_STAMP("future_stamp"),
   WRONG_OWNER("wrong_owner"),
   DECODE_FAILED("decode_failed"),
+  TOO_LARGE("too_large"),
   OUTBOX_CHANGED("outbox_changed"),
   VERIFY_FAILED("verify_failed"),
   PERMISSION_DENIED("permission_denied"),

@@ -69,7 +69,7 @@ internal class SyncFileFetcher(private val drive: OwnerDrive, private val codec:
   private sealed interface Download {
     class Bytes(val bytes: ByteArray) : Download
 
-    class Gone(val result: FetchResult.Missing) : Download
+    class Settled(val result: FetchResult) : Download
 
     class Failed(val call: DriveCall<*>) : Download
   }
@@ -88,7 +88,7 @@ internal class SyncFileFetcher(private val drive: OwnerDrive, private val codec:
   private suspend fun attempt(file: SyncFile.Recognized, serverTime: Instant): Read =
       when (val downloaded = download(file)) {
         is Download.Bytes -> decode(file, downloaded.bytes, serverTime)
-        is Download.Gone -> Read.Done(downloaded.result)
+        is Download.Settled -> Read.Done(downloaded.result)
         is Download.Failed -> Read.Stop(FetchOutcome.DriveFailure(downloaded.call))
       }
 
@@ -98,7 +98,10 @@ internal class SyncFileFetcher(private val drive: OwnerDrive, private val codec:
     return when {
       result is GoogleApiResult.Success -> Download.Bytes(result.value)
       result is GoogleApiResult.Failure && result.error == GoogleApiError.NotFound ->
-          Download.Gone(FetchResult.Missing(file))
+          Download.Settled(FetchResult.Missing(file))
+      // A media download is never parsed, so its only InvalidResponse is a body above the cap.
+      result is GoogleApiResult.Failure && result.error == GoogleApiError.InvalidResponse ->
+          Download.Settled(FetchResult.Unreadable(file, QuarantineReason.TooLarge))
       else -> Download.Failed(call)
     }
   }
