@@ -12,6 +12,7 @@ import com.kurobello.tallybook.core.data.dataset.DatabaseGuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
 import com.kurobello.tallybook.core.data.dataset.DatasetRecovery
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.GoogleDataErasure
 import com.kurobello.tallybook.core.data.dataset.GuestEraseCheck
 import com.kurobello.tallybook.core.data.dataset.GuestEraseTrigger
 import com.kurobello.tallybook.core.data.dataset.GuestEraser
@@ -111,6 +112,14 @@ val datasetModule = module {
             ),
         storage = storage,
         changeClock = get(),
+    )
+  }
+  single {
+    GoogleDataErasure(
+        transitions = get(),
+        datasets = get(),
+        retained = get(),
+        storage = get(),
     )
   }
 }

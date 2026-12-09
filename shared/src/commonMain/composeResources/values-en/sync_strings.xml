@@ -1,0 +1,13 @@
+<resources>
+    <string name="sync_backups_missing_title">Your backups are no longer in Drive</string>
+    <string name="sync_backups_missing_body">Your data is still on this phone.</string>
+    <string name="sync_backups_missing_back_up_again">Back up again</string>
+    <string name="sync_backups_missing_not_now">Not now</string>
+    <string name="sync_backups_missing_erase">Erase from this phone</string>
+    <string name="sync_backups_missing_erase_confirm_title">Erase your data from this phone?</string>
+    <string name="sync_backups_missing_erase_confirm_body">This erases your data from this phone and can’t be undone.</string>
+    <string name="sync_backups_missing_erase_confirm_action">Erase</string>
+    <string name="sync_erase_working">Erasing your data from this phone.</string>
+    <string name="sync_erase_failed_title">We couldn’t erase your data from this phone</string>
+    <string name="sync_erase_failed_body">Try again.</string>
+</resources>
