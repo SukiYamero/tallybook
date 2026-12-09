@@ -108,13 +108,16 @@ internal class FileDatabaseDriverFactory(private val directory: File) : Database
   val deleted = mutableListOf<Dataset>()
   var failDeletes = false
 
+  /** Only the delete of this dataset fails. */
+  var failDeletesOf: Dataset? = null
+
   override fun exists(dataset: Dataset): Boolean = fileOf(dataset).exists()
 
   override fun googleDatasetIds(): List<DatasetId> =
       directory.listFiles().orEmpty().mapNotNull { googleDatasetIdOf(it.name) }
 
   override fun deleteDatabase(dataset: Dataset) {
-    if (failDeletes) throw IOException("The file cannot be removed")
+    if (failDeletes || dataset == failDeletesOf) throw IOException("The file cannot be removed")
     deleted += dataset
     deleteDatabaseFiles(FileSystem.SYSTEM, fileOf(dataset).toOkioPath())
   }

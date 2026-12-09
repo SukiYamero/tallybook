@@ -42,6 +42,7 @@ sealed interface ActiveDataset {
 class ActiveDatasetController(
     private val koin: Koin,
     private val ioDispatcher: CoroutineDispatcher,
+    private val openPolicy: OpenPolicy = OpenPolicy.AllowAll,
     private val bootstrap: suspend (Scope) -> DataOutcome<Unit> = {
       it.get<LocalDataBootstrapper>().initialize()
     },
@@ -83,11 +84,11 @@ class ActiveDatasetController(
 
   /**
    * Closes the current session, then opens and bootstraps [dataset] with [access]. A combination
-   * that cannot exist fails before anything is closed.
+   * that cannot exist, and a dataset the [OpenPolicy] refuses, fail before anything is closed.
    */
   suspend fun open(dataset: Dataset, access: DatasetAccess): DataOutcome<DatasetSession> =
       operations.withLock {
-        invalidAccess(dataset, access)?.let {
+        openPolicy.refusing(dataset, access)?.let {
           return@withLock it
         }
         closeCurrent()
@@ -101,7 +102,7 @@ class ActiveDatasetController(
    */
   suspend fun ensureOpen(dataset: Dataset, access: DatasetAccess): DataOutcome<DatasetSession> =
       operations.withLock {
-        invalidAccess(dataset, access)?.let {
+        openPolicy.refusing(dataset, access)?.let {
           return@withLock it
         }
         val current = (active.value as? ActiveDataset.Open)?.session
@@ -213,6 +214,12 @@ class ActiveDatasetController(
     }
   }
 }
+
+private suspend fun OpenPolicy.refusing(
+    dataset: Dataset,
+    access: DatasetAccess,
+): DataOutcome.Failure? =
+    invalidAccess(dataset, access) ?: refusal(dataset)?.let { DataOutcome.Failure(it) }
 
 // The guest has no account to be signed out of; it is `Linked` by convention.
 private fun invalidAccess(dataset: Dataset, access: DatasetAccess): DataOutcome.Failure? =

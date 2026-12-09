@@ -17,6 +17,17 @@ enum class GuestClaim {
 }
 
 /**
+ * Who is clearing a record: only [ErasureCompleted] may remove one that carries the erase marker.
+ */
+enum class ClearAuthority {
+  /** A local removal (the D3 erase, forgetting a record whose file is gone). */
+  LocalErase,
+
+  /** The Google erasure of the account, once every Tallybook file of its Drive is gone. */
+  ErasureCompleted,
+}
+
+/**
  * [convergedFrom] is the former dataset of a convergence whose local file still has to be deleted;
  * it never equals [dataset]'s own ID. [googleErasePending] is the unfinished-erase marker of this
  * account.
@@ -62,12 +73,19 @@ data class RetainedState(val records: List<RetainedRecord>, val lastActive: Stri
  * guest claim that survives a crash between linking and erasing the guest data. Every operation is
  * one atomic write.
  */
+@Suppress("TooManyFunctions") // One atomic write per operation of the single store.
 interface RetainedDatasetRepository {
   /**
    * A read failure, a document that is not valid or one that breaks an invariant is a
    * [DataOutcome.Failure], so a caller never mistakes an unreadable store for an empty one.
    */
   val state: Flow<DataOutcome<RetainedState>>
+
+  /**
+   * The subject whose Google erasure owes a sign-out, `null` when none does. It is not part of
+   * [state]: a failed read is a failure, never "none".
+   */
+  val signOutPending: Flow<DataOutcome<String?>>
 
   /** The record of [subject], derived from [state]. */
   fun record(subject: String): Flow<DataOutcome<RetainedRecord?>>
@@ -77,7 +95,9 @@ interface RetainedDatasetRepository {
    * is already stored leaves its flags alone and only sets the last active. Another ID for the same
    * subject, or an ID that another record uses, fails with
    * [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict]; so does
-   * [guestPendingErase] while another subject holds the guest claim.
+   * [guestPendingErase] while another subject holds the guest claim; a record that carries the
+   * erase marker is refused with
+   * [com.kurobello.tallybook.core.model.DataError.ErasePendingException].
    */
   suspend fun retain(dataset: Dataset.Google, guestPendingErase: Boolean): DataOutcome<Unit>
 
@@ -105,7 +125,9 @@ interface RetainedDatasetRepository {
    * and writes nothing: equal IDs or no record with
    * [com.kurobello.tallybook.core.model.DataError.InvalidInput]; a record that names neither
    * dataset, one that still has a pending `convergedFrom`, or a [to] that another record uses, with
-   * [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict].
+   * [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict]. A record that carries
+   * the erase marker is refused with
+   * [com.kurobello.tallybook.core.model.DataError.ErasePendingException].
    */
   suspend fun convergeTo(from: Dataset.Google, to: Dataset.Google): DataOutcome<Unit>
 
@@ -115,8 +137,25 @@ interface RetainedDatasetRepository {
   /** [subject] must name a record, or be `null` to leave none active. */
   suspend fun setLastActive(subject: String?): DataOutcome<Unit>
 
-  /** Removes the record of [subject] only, and the last active when it named that subject. */
-  suspend fun clear(subject: String): DataOutcome<Unit>
+  /**
+   * Marks [subject]'s Google erasure as unfinished, in the record itself so no state "record gone,
+   * marker alive" exists. Idempotent; without a record it fails with
+   * [com.kurobello.tallybook.core.model.DataError.InvalidInput]. The marker leaves only with the
+   * record, through [clear] with [ClearAuthority.ErasureCompleted].
+   */
+  suspend fun markGoogleErasePending(subject: String): DataOutcome<Unit>
+
+  /**
+   * Removes the record of [subject] only, and the last active when it named that subject. A record
+   * that carries the erase marker is removed only with [ClearAuthority.ErasureCompleted]; any other
+   * authority fails with [com.kurobello.tallybook.core.model.DataError.ErasePendingException] and
+   * changes nothing. [ClearAuthority.ErasureCompleted] also records, in the same write, that
+   * [subject]'s sign-out is owed ([signOutPending]).
+   */
+  suspend fun clear(subject: String, authority: ClearAuthority): DataOutcome<Unit>
+
+  /** Forgets that a sign-out is owed; succeeds when none is. */
+  suspend fun clearSignOutPending(): DataOutcome<Unit>
 }
 
 /**

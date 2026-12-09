@@ -1,6 +1,10 @@
 package com.kurobello.tallybook.core.data.dataset
 
+import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationState
@@ -39,17 +43,22 @@ private fun OrphanKeepReason.exception(): KeptOrphanException =
  * Startup recovery after a crash or failure during association (decision D2). The guest file is
  * touched only through [GuestEraser]; a Google file is deleted only under the condition of
  * [discardIfAbandonedBuild]. A retained dataset whose file is missing is not repaired here:
- * selection turns it into an error and never opens a new dataset.
+ * selection turns it into an error and never opens a new dataset. It first finishes the sign-out
+ * that a Google erasure owed ([finishOwedSignOut]).
  */
+@Suppress("LongParameterList")
 internal class DatasetRecovery(
     private val retained: RetainedDatasetRepository,
     private val storage: AssociationStorage,
     private val eraser: GuestEraser,
     private val ledger: OrphanReportLedger,
     private val reporter: OrphanReporter,
+    private val accountLinks: AccountLinkRepository,
+    private val failures: DataFailureReporter,
 ) : StartupRecovery {
   @Suppress("TooGenericExceptionCaught")
   override suspend fun recover(scope: TransitionScope) {
+    finishOwedSignOut()
     val outcome = retained.state.first()
     // A failed read of the store means no file can be called unrecorded, so nothing is deleted.
     if (outcome !is DataOutcome.Success) return
@@ -72,6 +81,31 @@ internal class DatasetRecovery(
     ids.filter { it !in recorded }.forEach { discardIfAbandonedBuild(it) }
     forgetDeletedOrphans()
     eraser.eraseIfBackedUp()
+  }
+
+  /**
+   * Finishes the sign-out an erasure owed, which its clear recorded in the same write that removed
+   * the account's record: the link is signed out only while it is still that account's. A link that
+   * is a guest, undecided or another account's means the person already signed out or into someone
+   * else, who must not be signed out. A flag or link that cannot be read, and a sign-out that
+   * fails, keep the flag for the next start; it never throws.
+   */
+  @Suppress("TooGenericExceptionCaught")
+  private suspend fun finishOwedSignOut() {
+    try {
+      val owed = (retained.signOutPending.first() as? DataOutcome.Success)?.data
+      val link = (accountLinks.link.first() as? DataOutcome.Success)?.data
+      if (owed != null && link != null) {
+        val stillLinked = link is AccountLink.Google && link.account.subject == owed
+        if (!stillLinked || accountLinks.signOut() is DataOutcome.Success) {
+          retained.clearSignOutPending()
+        }
+      }
+    } catch (error: CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      failures.onFailure(DataOperation.ACCOUNT_LINK_SET_GUEST, error)
+    }
   }
 
   /**

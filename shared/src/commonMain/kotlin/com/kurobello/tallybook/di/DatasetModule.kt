@@ -17,6 +17,8 @@ import com.kurobello.tallybook.core.data.dataset.DatasetJoin
 import com.kurobello.tallybook.core.data.dataset.DatasetRecovery
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.DeviceOrphanReportLedger
+import com.kurobello.tallybook.core.data.dataset.ErasureGate
+import com.kurobello.tallybook.core.data.dataset.ErasureOpenPolicy
 import com.kurobello.tallybook.core.data.dataset.GoogleDataErasure
 import com.kurobello.tallybook.core.data.dataset.GuestEraseCheck
 import com.kurobello.tallybook.core.data.dataset.GuestEraseTrigger
@@ -26,6 +28,7 @@ import com.kurobello.tallybook.core.data.dataset.OrphanReportLedger
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetEraser
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
+import com.kurobello.tallybook.core.data.dataset.RetainedFactsReader
 import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
 import com.kurobello.tallybook.core.data.dataset.StartupRecovery
 import com.kurobello.tallybook.core.data.dataset.StartupSources
@@ -41,10 +44,12 @@ import org.koin.core.scope.Scope
 import org.koin.dsl.module
 
 val datasetModule = module {
+  single { ErasureGate() }
   single {
     ActiveDatasetController(
         koin = getKoin(),
         ioDispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+        openPolicy = ErasureOpenPolicy(retained = get(), gate = get()),
     )
   }
   single<RetainedDatasetRepository> {
@@ -86,6 +91,8 @@ val datasetModule = module {
         eraser = get(),
         ledger = get(),
         reporter = get(),
+        accountLinks = get(),
+        failures = get(),
     )
   }
   single {
@@ -183,9 +190,19 @@ val datasetModule = module {
         storage = get(),
         artifacts = get(),
         protectedCopies = get(),
+        gate = get(),
     )
   }
-  single { GoogleDataErasure(transitions = get(), datasets = get(), eraser = get()) }
+  single { RetainedFactsReader(protectedCopies = get(), guestEraser = get()) }
+  single {
+    GoogleDataErasure(
+        transitions = get(),
+        datasets = get(),
+        eraser = get(),
+        retained = get(),
+        guestEraser = get(),
+    )
+  }
 }
 
 // Resolved per call: iOS has no Drive remote and never reaches a Google owner.

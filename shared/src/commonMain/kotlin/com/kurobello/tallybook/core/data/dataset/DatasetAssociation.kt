@@ -134,6 +134,7 @@ internal constructor(
   fun createFromSeeds(): Deferred<Unit?> =
       transitions.runTransition(TransitionKind.AssociationCreate) {
         val account = linkedAccount()
+        retained.requireNotErasing(account.subject)
         if (!openRetained(account)) {
           val owner = newDataset(account)
           var retainedOwner = false
@@ -154,6 +155,7 @@ internal constructor(
   fun move(): Deferred<Unit?> =
       transitions.runTransition(TransitionKind.AssociationMove) {
         val account = linkedAccount()
+        retained.requireNotErasing(account.subject)
         if (!openRetained(account)) {
           // The guest data waits for its claimant, so no other account moves it.
           if (retained.claimedBesides(account.subject)) throw DataError.RetainedDatasetConflict()
@@ -171,6 +173,7 @@ internal constructor(
   fun join(datasetId: DatasetId): Deferred<Unit?> =
       transitions.runTransition(TransitionKind.AssociationJoin) {
         val account = linkedAccount()
+        retained.requireNotErasing(account.subject)
         if (!openRetained(account)) {
           try {
             joiner.run(
@@ -193,6 +196,7 @@ internal constructor(
   fun mergeGuestInto(dataset: Dataset.Google): Deferred<Unit?> =
       transitions.runTransition(TransitionKind.AssociationMerge) {
         val account = linkedAccount()
+        retained.requireNotErasing(dataset.subject)
         if (dataset.subject != account.subject || retained.claimedBesides(account.subject)) {
           throw DataError.RetainedDatasetConflict()
         }
@@ -261,6 +265,13 @@ internal constructor(
 
   private companion object {
     val GUEST_OR_NONE: Set<Dataset?> = setOf(Dataset.Guest, null)
+  }
+}
+
+/** Typed refusal for an account whose erasure is unfinished; the open policy would refuse too. */
+internal suspend fun RetainedDatasetRepository.requireNotErasing(subject: String) {
+  if (state.first().orThrow().recordOf(subject)?.googleErasePending == true) {
+    throw DataError.ErasePendingException()
   }
 }
 

@@ -105,6 +105,7 @@ internal fun DatasetTransitionHost(
             is StartupSelection.GuestWithError -> GuestErrorDialog(selection, onRetrySelection)
             is StartupSelection.OpenGoogle,
             is StartupSelection.OpenGuest,
+            is StartupSelection.ErasePending,
             null -> Unit
           }
     }

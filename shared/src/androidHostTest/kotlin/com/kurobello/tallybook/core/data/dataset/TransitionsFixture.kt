@@ -52,9 +52,14 @@ internal class TransitionsFixture(
     )
   }
 
+  val gate = ErasureGate()
+
   val controller =
-      ActiveDatasetController(application.koin, StandardTestDispatcher(scope.testScheduler)) {
-          session ->
+      ActiveDatasetController(
+          application.koin,
+          StandardTestDispatcher(scope.testScheduler),
+          ErasureOpenPolicy(retained, gate),
+      ) { session ->
         session.get<TallybookDatabase>()
         bootstrapped += session.get<Dataset>()
         bootstrap(session.get<Dataset>(), bootstrapped.size)

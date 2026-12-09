@@ -68,11 +68,15 @@ class DatasetTransitions(
     reselections.trySend(Unit)
   }
 
-  /** Signs out through the account link; the change it causes switches the dataset. */
+  /**
+   * Signs out through the account link; the change it causes switches the dataset. A sign-out an
+   * erasure still owed is then done, so its flag is cleared.
+   */
   fun signOut(): Job =
       runTransition(TransitionKind.SignOut) {
         val outcome = accountLinks.signOut()
         if (outcome is DataOutcome.Failure) throw outcome.error
+        sources.retained.clearSignOutPending()
       }
 
   /**
@@ -156,12 +160,15 @@ class DatasetTransitions(
   private suspend fun select(): StartupSelection {
     val link = accountLinks.link.first()
     val store = sources.retained.state.first()
+    val signOutPending = sources.retained.signOutPending.first()
     sources.mirrorLastActive(link, store)
+    sources.forgetStaleSignOut(link, signOutPending)
     // The setting is read only while signed out, so a broken one never blocks a linked device.
     val localAccess =
         if (link.accountLink() == AccountLink.Guest) sources.localAccess.enabled.first()
         else DataOutcome.Success(false)
-    val withoutGuestData = selectStartup(link, store, false, localAccess, sources.googleFileExists)
+    val withoutGuestData =
+        selectStartup(link, store, false, localAccess, signOutPending, sources.googleFileExists)
     val linkedOpen =
         withoutGuestData is StartupSelection.OpenGoogle &&
             withoutGuestData.access == DatasetAccess.Linked
@@ -169,7 +176,14 @@ class DatasetTransitions(
     // A failed read is already reported by the source and only decides the merge offer, so it
     // never blocks opening the Google dataset.
     val guestHasUserData = sources.guestUserData.hasUserData().fold({ it }, { false })
-    return selectStartup(link, store, guestHasUserData, localAccess, sources.googleFileExists)
+    return selectStartup(
+        link,
+        store,
+        guestHasUserData,
+        localAccess,
+        signOutPending,
+        sources.googleFileExists,
+    )
   }
 }
 
@@ -191,6 +205,20 @@ private suspend fun StartupSources.mirrorLastActive(
   }
 }
 
+/**
+ * A sign-out that an erasure owed is stale once the link is no longer that account's: the person
+ * signed out, or into another account, and must never be signed out of that one. A failed clear
+ * leaves the flag and is reported by the repository.
+ */
+private suspend fun StartupSources.forgetStaleSignOut(
+    link: DataOutcome<AccountLink>,
+    signOutPending: DataOutcome<String?>,
+) {
+  val owed = (signOutPending as? DataOutcome.Success)?.data ?: return
+  val current = link.accountLink() ?: return
+  if ((current as? AccountLink.Google)?.account?.subject != owed) retained.clearSignOutPending()
+}
+
 private suspend fun StartupSources.forgetRetainedWithoutFile(state: TransitionState) {
   val current = (state as? TransitionState.Idle)?.selection as? StartupSelection.GuestWithError
   val missing = current?.reason as? DataError.RetainedDatasetFileMissing ?: return
@@ -203,7 +231,7 @@ private suspend fun StartupSources.forgetRetainedWithoutFile(state: TransitionSt
           ?.takeIf { it.dataset == missing.dataset && !it.googleErasePending }
   // A failed clear leaves the record, and the selection that follows reports the same error.
   if (record != null && !googleFileExists(record.dataset)) {
-    retained.clear(record.dataset.subject)
+    retained.clear(record.dataset.subject, ClearAuthority.LocalErase)
   }
 }
 
@@ -214,6 +242,7 @@ private fun StartupSelection.dataset(): Dataset =
     when (this) {
       is StartupSelection.OpenGoogle -> dataset
       is StartupSelection.OpenGuest,
+      is StartupSelection.ErasePending,
       is StartupSelection.GuestWithError -> Dataset.Guest
     }
 
@@ -221,5 +250,6 @@ private fun StartupSelection.access(): DatasetAccess =
     when (this) {
       is StartupSelection.OpenGoogle -> access
       is StartupSelection.OpenGuest,
+      is StartupSelection.ErasePending,
       is StartupSelection.GuestWithError -> DatasetAccess.Linked
     }

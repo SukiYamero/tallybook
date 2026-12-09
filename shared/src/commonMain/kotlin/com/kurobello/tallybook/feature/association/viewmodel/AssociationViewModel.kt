@@ -229,5 +229,6 @@ private fun StartupSelection?.offerTarget(): OfferTarget? =
             else -> null
           }
       is StartupSelection.GuestWithError,
+      is StartupSelection.ErasePending,
       null -> null
     }

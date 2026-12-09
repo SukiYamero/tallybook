@@ -431,8 +431,9 @@ class DatasetAccessTransitionsTest {
     runCurrent()
 
     assertEquals(listOf(recordOf(DATASET_A, erasePending = true)), fixture.retained.current.records)
-    assertIs<StartupSelection.GuestWithError>(
-        assertIs<TransitionState.Idle>(transitions.state.value).selection
+    assertEquals(
+        StartupSelection.ErasePending(DATASET_A),
+        assertIs<TransitionState.Idle>(transitions.state.value).selection,
     )
 
     fixture.retained.set(stateOf(recordOf(DATASET_A), last = DATASET_A))

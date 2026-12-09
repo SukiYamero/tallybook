@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.sync
 
 import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.data.dataset.ErasureGate
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.model.sync.SyncPause
@@ -78,7 +79,7 @@ class BackUpAgainTest {
       withCycle { h ->
         runTest {
           val jobs = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-          val session = SyncSession(jobs) { 1L }
+          val session = SyncSession(jobs, "subject-A", ErasureGate()) { 1L }
           session.pin()
           h.sessionGuard = session::isCurrent
           h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))

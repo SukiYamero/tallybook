@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.sync
 
 import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.data.dataset.ErasureGate
 import com.kurobello.tallybook.core.data.dataset.GuestEraseCheck
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
@@ -76,7 +77,8 @@ private class Rig(val h: CycleHarness, private val test: TestScope) {
   val connectivity = MutableStateFlow(true)
   val failures = RecordingFailures()
   val guestErase = CountingGuestErase()
-  val session = SyncSession(jobs) { epoch }
+  val erasureGate = ErasureGate()
+  val session = SyncSession(jobs, "subject-A", erasureGate) { epoch }
   var epoch: Long? = 1L
   lateinit var coordinator: SyncCoordinator
   private var edits = 0
@@ -881,6 +883,69 @@ class SyncCoordinatorTest {
         passes(2.seconds)
         assertEquals(2, changes())
       }
+
+  // ---- the erasure gate --------------------------------------------------------------------
+
+  @Test
+  fun `a gated account starts no cycle from any trigger`() = coordinatorTest {
+    val hook = CountingCompaction()
+    h.compaction = hook
+    baseline()
+    val published = kinds
+    passes(2.minutes)
+    edit()
+    erasureGate.hold("subject-A")
+
+    foreground()
+    background()
+    connectivity(false)
+    connectivity(true)
+    passes(10.minutes)
+    coordinator.backUpNow()
+
+    assertEquals(published, kinds)
+    assertEquals(emptyList(), h.audited.log)
+    assertEquals(emptyList(), hook.calls)
+  }
+
+  @Test
+  fun `a cycle paused between the stage and the create sees the gate and creates nothing`() =
+      coordinatorTest {
+        edit()
+        open()
+        h.atCheckpoint = { if (it == SyncCheckpoint.AfterStage) erasureGate.hold("subject-A") }
+
+        foreground()
+
+        assertEquals(SyncStatus.Pending, coordinator.status.value)
+        assertEquals(emptyList(), kinds)
+        assertNotNull(h.stateStore.read()?.staged)
+      }
+
+  @Test
+  fun `the cycle publishes again once the gate is released`() = coordinatorTest {
+    edit()
+    open()
+    erasureGate.hold("subject-A")
+    foreground()
+    assertEquals(emptyList(), kinds)
+
+    erasureGate.release("subject-A")
+    foreground()
+
+    assertEquals(listOf(SyncFileKind.Base), kinds)
+  }
+
+  @Test
+  fun `another account's gate does not stop this coordinator`() = coordinatorTest {
+    edit()
+    open()
+    erasureGate.hold("subject-B")
+
+    foreground()
+
+    assertEquals(listOf(SyncFileKind.Base), kinds)
+  }
 
   private fun Rig.changedMovimientos(): Set<String> =
       h.audited.stored.values

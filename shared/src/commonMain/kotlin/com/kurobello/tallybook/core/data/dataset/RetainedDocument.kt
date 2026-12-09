@@ -44,10 +44,15 @@ private class StoredDocument(
  * The single versioned document that holds every retained record: one key, so every change is one
  * atomic edit, and a document that cannot be trusted whole is not trusted in part.
  */
+@Suppress("TooManyFunctions")
 internal object RetainedDocument {
   const val VERSION = 2
 
   val KEY = stringPreferencesKey("retained_datasets")
+
+  // Outside the document on purpose: it is written in the same edit that removes the record, and
+  // a document that cannot be read must not hide that a sign-out is owed.
+  val SIGN_OUT_PENDING_KEY = stringPreferencesKey("retained_sign_out_pending")
 
   // Unknown keys are a failure on purpose: a newer build's field must not be silently dropped by
   // the next write of this one.
@@ -88,6 +93,26 @@ internal object RetainedDocument {
         }
       } catch (error: InvalidRetainedStoreException) {
         DataOutcome.Failure(DataError.Local(error))
+      }
+
+  /** The subject whose sign-out is owed; a value that is not a non-blank string is a failure. */
+  fun readSignOutPending(preferences: Preferences): DataOutcome<String?> =
+      when (val value = preferences.asMap()[SIGN_OUT_PENDING_KEY]) {
+        null -> DataOutcome.Success(null)
+        is String ->
+            if (value.isBlank()) {
+              DataOutcome.Failure(
+                  DataError.Local(InvalidRetainedStoreException("The pending sign-out is blank"))
+              )
+            } else {
+              DataOutcome.Success(value)
+            }
+        else ->
+            DataOutcome.Failure(
+                DataError.Local(
+                    InvalidRetainedStoreException("The pending sign-out is not a string")
+                )
+            )
       }
 
   /**

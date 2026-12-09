@@ -336,7 +336,16 @@ class OrphanReportingTest {
         reporter.also {
           val eraser =
               GuestEraser(fixture.retained, fixture.controller, storage, DataFailureReporter.None)
-          DatasetRecovery(fixture.retained, storage, eraser, ledger, it).recover(OrphanTestScope)
+          DatasetRecovery(
+                  fixture.retained,
+                  storage,
+                  eraser,
+                  ledger,
+                  it,
+                  fixture.links,
+                  DataFailureReporter.None,
+              )
+              .recover(OrphanTestScope)
         }
   }
 

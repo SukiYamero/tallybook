@@ -40,6 +40,13 @@ sealed class DataError(message: String, cause: Throwable? = null) : Exception(me
     override fun hashCode(): Int = error.hashCode()
   }
 
+  /**
+   * The account's Google erasure is unfinished, so its dataset cannot be opened, changed or cleared
+   * except by finishing that erasure. The message stays fixed: a report of it must not carry a
+   * subject or dataset ID.
+   */
+  class ErasePendingException : DataError("The Google erasure of this account is unfinished")
+
   /** A Google dataset still in its association `building` phase cannot be opened as a session. */
   class DatasetBuilding : DataError("The Google dataset is still being built")
 

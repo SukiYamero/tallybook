@@ -181,7 +181,7 @@ class RetainedDatasetRepositoryTest {
               repository.convergeTo(a, aFormer),
               repository.clearConvergedFrom(a.subject),
               repository.setLastActive(null),
-              repository.clear(a.subject),
+              repository.clear(a.subject, ClearAuthority.LocalErase),
           )
           .forEach { assertIs<DataOutcome.Failure>(it) }
 
@@ -260,7 +260,7 @@ class RetainedDatasetRepositoryTest {
       assertIs<DataOutcome.Failure>(failing.convergeTo(a, aFormer))
       assertIs<DataOutcome.Failure>(failing.clearConvergedFrom(a.subject))
       assertIs<DataOutcome.Failure>(failing.setLastActive(null))
-      assertIs<DataOutcome.Failure>(failing.clear(a.subject))
+      assertIs<DataOutcome.Failure>(failing.clear(a.subject, ClearAuthority.LocalErase))
 
       assertEquals(
           listOf(
@@ -294,7 +294,7 @@ class RetainedDatasetRepositoryTest {
               { repository.clearConvergedFrom(a.subject) },
               { repository.retain(b, false) },
               { repository.setLastActive(a.subject) },
-              { repository.clear(b.subject) },
+              { repository.clear(b.subject, ClearAuthority.LocalErase) },
           )
 
       operations.forEach { operation ->
@@ -332,7 +332,7 @@ class RetainedDatasetRepositoryTest {
       val repository = repository(store)
       repository.retain(a, false)
 
-      repository.clear(a.subject)
+      repository.clear(a.subject, ClearAuthority.LocalErase)
 
       assertEquals(
           mapOf("account_link_mode" to "guest"),
@@ -663,17 +663,20 @@ class RetainedDatasetRepositoryTest {
       repository.retain(b, false)
       val untouched = repository.current().recordOf(b.subject)
 
-      assertEquals(DataOutcome.Success(Unit), repository.clear(a.subject))
+      assertEquals(
+          DataOutcome.Success(Unit),
+          repository.clear(a.subject, ClearAuthority.LocalErase),
+      )
 
       assertEquals(listOf(untouched), repository.current().records)
       assertEquals(b.subject, repository.current().lastActive)
 
       repository.retain(a, false)
       repository.setLastActive(b.subject)
-      repository.clear(a.subject)
+      repository.clear(a.subject, ClearAuthority.LocalErase)
 
       assertEquals(b.subject, repository.current().lastActive)
-      repository.clear(b.subject)
+      repository.clear(b.subject, ClearAuthority.LocalErase)
       assertEquals(RetainedState.Empty, repository.current())
     }
   }
@@ -685,7 +688,10 @@ class RetainedDatasetRepositoryTest {
       repository.retain(a, false)
       val before = store.data.first()
 
-      assertEquals(DataOutcome.Success(Unit), repository.clear(b.subject))
+      assertEquals(
+          DataOutcome.Success(Unit),
+          repository.clear(b.subject, ClearAuthority.LocalErase),
+      )
 
       assertEquals(before, store.data.first())
     }
@@ -696,7 +702,7 @@ class RetainedDatasetRepositoryTest {
     withDeviceStore { store ->
       val repository = repository(store)
       repository.retain(a, true)
-      repository.clear(a.subject)
+      repository.clear(a.subject, ClearAuthority.LocalErase)
 
       assertEquals(DataOutcome.Success(Unit), repository.retain(b, true))
     }
@@ -866,7 +872,7 @@ class RetainedDatasetRepositoryTest {
         listOf(
                 repository.retain(a, false),
                 repository.markGuestPendingErase(a.subject),
-                repository.clear(a.subject),
+                repository.clear(a.subject, ClearAuthority.LocalErase),
                 repository.setLastActive(null),
             )
             .forEach { assertIs<DataError.Local>(assertIs<DataOutcome.Failure>(it, name).error) }

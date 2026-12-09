@@ -77,11 +77,12 @@ private class EraserWorld(
   val fixture = TransitionsFixture(test, bed.directory, requireGoogleFile = requireGoogleFile)
   val artifacts = FakeLocalArtifacts()
   val copies = FailingCopies(bed.protectedCopies)
+  val gate = ErasureGate()
   private val dispatcher: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler)
   private val storage =
       AssociationStorage(fixture.controller, fixture.factory, EraserNode, dispatcher)
   val eraser =
-      RetainedDatasetEraser(fixture.controller, fixture.retained, storage, artifacts, copies)
+      RetainedDatasetEraser(fixture.controller, fixture.retained, storage, artifacts, copies, gate)
 
   val state: RetainedState
     get() = fixture.retained.current
@@ -139,7 +140,7 @@ class RetainedDatasetEraserTest {
         // Two databases with three sidecars each, and two copies.
         assertEquals(10, bBefore.size)
 
-        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData)
+        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
 
         assertFalse(bed.exists(A_DATASET))
         assertFalse(bed.exists(A_FORMER))
@@ -159,7 +160,7 @@ class RetainedDatasetEraserTest {
   fun `erasing the last active account leaves none active`() = runTest {
     val world = twoAccounts(last = SUBJECT_A)
 
-    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset)
+    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, ClearAuthority.LocalErase)
 
     assertNull(world.state.lastActive)
   }
@@ -168,7 +169,7 @@ class RetainedDatasetEraserTest {
   fun `erasing another account keeps the last active one`() = runTest {
     val world = twoAccounts(last = SUBJECT_B)
 
-    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset)
+    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, ClearAuthority.LocalErase)
 
     assertEquals(SUBJECT_B, world.state.lastActive)
   }
@@ -193,7 +194,11 @@ class RetainedDatasetEraserTest {
         bed.saveCopy(A_DATASET)
         bed.saveCopy(B_DATASET)
 
-        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset)
+        world.eraser.eraseLocal(
+            SUBJECT_A,
+            LocalEraseScope.RetainedDataset,
+            ClearAuthority.LocalErase,
+        )
 
         assertTrue(bed.copiesOf(SUBJECT_A).isEmpty())
         assertEquals(1, bed.copiesOf(SUBJECT_B).size)
@@ -206,12 +211,16 @@ class RetainedDatasetEraserTest {
         val world = twoAccounts()
         bed.writeDatabase(A_ORPHAN)
 
-        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset)
+        world.eraser.eraseLocal(
+            SUBJECT_A,
+            LocalEraseScope.RetainedDataset,
+            ClearAuthority.LocalErase,
+        )
 
         assertTrue(bed.exists(A_ORPHAN))
         assertNull(world.state.recordOf(SUBJECT_A))
 
-        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData)
+        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
 
         assertFalse(bed.exists(A_ORPHAN))
       }
@@ -226,7 +235,7 @@ class RetainedDatasetEraserTest {
     val kept = listOf(OTHERS_ORPHAN, NO_STATE_ORPHAN, UNREADABLE_ORPHAN)
     val before = kept.associateWith { bed.databaseFile(it).readBytes().toList() }
 
-    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData)
+    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
 
     assertFalse(bed.exists(A_ORPHAN))
     kept.forEach { assertEquals(before.getValue(it), bed.databaseFile(it).readBytes().toList()) }
@@ -241,7 +250,7 @@ class RetainedDatasetEraserTest {
         val world =
             world(RetainedState(listOf(recordA.copy(convergedFrom = null), recordB), SUBJECT_A))
 
-        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData)
+        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
 
         assertTrue(bed.exists(B_FORMER))
         assertEquals(recordB, world.state.recordOf(SUBJECT_B))
@@ -253,7 +262,7 @@ class RetainedDatasetEraserTest {
     bed.writeDatabase(A_ORPHAN, sidecars = false)
     val before = bed.databaseFile(A_ORPHAN).readBytes().toList()
 
-    world.eraser.eraseLocal(SUBJECT_B, LocalEraseScope.AllGoogleData)
+    world.eraser.eraseLocal(SUBJECT_B, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
 
     assertEquals(before, bed.databaseFile(A_ORPHAN).readBytes().toList())
     assertNotNull(world.state.recordOf(SUBJECT_A))
@@ -273,7 +282,11 @@ class RetainedDatasetEraserTest {
         val unknown = File(bed.copiesDirectory, "dddd0001-dddd-20260304T050607.tallybook.gz")
         listOf(named, foreign, unknown).forEach { it.writeText("x") }
 
-        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset)
+        world.eraser.eraseLocal(
+            SUBJECT_A,
+            LocalEraseScope.RetainedDataset,
+            ClearAuthority.LocalErase,
+        )
 
         assertFalse(named.exists())
         assertTrue(foreign.exists())
@@ -286,7 +299,7 @@ class RetainedDatasetEraserTest {
     seedGuest(world)
     val before = bed.databaseFile(Dataset.Guest).readBytes().toList()
 
-    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset)
+    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, ClearAuthority.LocalErase)
 
     assertEquals(before, bed.databaseFile(Dataset.Guest).readBytes().toList())
     assertTrue(Dataset.Guest !in world.fixture.factory.deleted)
@@ -304,7 +317,12 @@ class RetainedDatasetEraserTest {
                 .data
         assertEquals(1, rowsOf(before).size)
 
-        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, alsoGuestCopy = true)
+        world.eraser.eraseLocal(
+            SUBJECT_A,
+            LocalEraseScope.RetainedDataset,
+            ClearAuthority.LocalErase,
+            alsoGuestCopy = true,
+        )
 
         val after =
             checkNotNull((world.fixture.controller.active.value as? ActiveDataset.Open)).session
@@ -326,7 +344,12 @@ class RetainedDatasetEraserTest {
         seedGuest(world)
         world.fixture.controller.open(A_DATASET, DatasetAccess.Linked)
 
-        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, alsoGuestCopy = true)
+        world.eraser.eraseLocal(
+            SUBJECT_A,
+            LocalEraseScope.RetainedDataset,
+            ClearAuthority.LocalErase,
+            alsoGuestCopy = true,
+        )
 
         assertFalse(bed.exists(Dataset.Guest))
         assertEquals(ActiveDataset.None, world.fixture.controller.active.value)
@@ -341,7 +364,7 @@ class RetainedDatasetEraserTest {
             )
             .data
 
-    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset)
+    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, ClearAuthority.LocalErase)
 
     assertTrue(world.fixture.factory.driversOf(A_DATASET).single().isClosed)
     assertEquals(ActiveDataset.None, world.fixture.controller.active.value)
@@ -353,7 +376,12 @@ class RetainedDatasetEraserTest {
     val world = twoAccounts()
     world.fixture.controller.open(B_DATASET, DatasetAccess.Linked)
 
-    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, alsoGuestCopy = false)
+    world.eraser.eraseLocal(
+        SUBJECT_A,
+        LocalEraseScope.RetainedDataset,
+        ClearAuthority.LocalErase,
+        alsoGuestCopy = false,
+    )
 
     assertEquals(B_DATASET, world.fixture.openDataset())
   }
@@ -368,6 +396,7 @@ class RetainedDatasetEraserTest {
       world.eraser.eraseLocal(
           SUBJECT_A,
           LocalEraseScope.AllGoogleData,
+          ClearAuthority.LocalErase,
           afterFile = { throw interrupted },
       )
     }
@@ -376,8 +405,8 @@ class RetainedDatasetEraserTest {
     assertTrue(bed.copiesOf(SUBJECT_A).isEmpty())
     assertNotNull(world.state.recordOf(SUBJECT_A))
 
-    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData)
-    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData)
+    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
+    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
 
     assertNull(world.state.recordOf(SUBJECT_A))
     assertEquals(recordB, world.state.recordOf(SUBJECT_B))
@@ -389,13 +418,13 @@ class RetainedDatasetEraserTest {
     world.fixture.factory.failDeletes = true
 
     assertFailsWith<IOException> {
-      world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData)
+      world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
     }
 
     assertNotNull(world.state.recordOf(SUBJECT_A))
 
     world.fixture.factory.failDeletes = false
-    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData)
+    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
 
     assertNull(world.state.recordOf(SUBJECT_A))
     assertFalse(bed.exists(A_DATASET))
@@ -409,14 +438,18 @@ class RetainedDatasetEraserTest {
         world.copies.failing = true
 
         assertFailsWith<DataError.Local> {
-          world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData)
+          world.eraser.eraseLocal(
+              SUBJECT_A,
+              LocalEraseScope.AllGoogleData,
+              ClearAuthority.LocalErase,
+          )
         }
 
         assertNotNull(world.state.recordOf(SUBJECT_A))
         assertEquals(3, bed.copiesOf(SUBJECT_A).size)
 
         world.copies.failing = false
-        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData)
+        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
 
         assertNull(world.state.recordOf(SUBJECT_A))
         assertTrue(bed.copiesOf(SUBJECT_A).isEmpty())
@@ -427,7 +460,7 @@ class RetainedDatasetEraserTest {
     val world = twoAccounts()
     world.artifacts.failing = true
 
-    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset)
+    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, ClearAuthority.LocalErase)
 
     assertEquals(1, world.artifacts.clears)
     assertNull(world.state.recordOf(SUBJECT_A))
@@ -442,7 +475,11 @@ class RetainedDatasetEraserTest {
         bed.saveCopy(A_DATASET)
         bed.saveCopy(B_DATASET)
 
-        world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset)
+        world.eraser.eraseLocal(
+            SUBJECT_A,
+            LocalEraseScope.RetainedDataset,
+            ClearAuthority.LocalErase,
+        )
 
         assertTrue(bed.copiesOf(SUBJECT_A).isEmpty())
         assertEquals(1, bed.copiesOf(SUBJECT_B).size)
@@ -457,7 +494,7 @@ class RetainedDatasetEraserTest {
     world.fixture.retained.failReads(DataError.Local(IOException("store")))
 
     assertFailsWith<DataError.Local> {
-      world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData)
+      world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
     }
 
     assertTrue(bed.exists(A_DATASET))
@@ -466,7 +503,9 @@ class RetainedDatasetEraserTest {
 
   @Test
   fun `the copies listing reads back what an erase leaves for another account`() = runTest {
-    twoAccounts().eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset)
+    twoAccounts()
+        .eraser
+        .eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, ClearAuthority.LocalErase)
     bed.saveCopy(B_DATASET)
 
     val listed = (bed.protectedCopies.list() as DataOutcome.Success).data
@@ -481,6 +520,66 @@ class RetainedDatasetEraserTest {
         ),
         listed,
     )
+  }
+
+  @Test
+  fun `a marked record is erased only with the completed erasure and nothing changes otherwise`() =
+      runTest {
+        val world = twoAccounts()
+        saveCopies()
+        val marked = recordA.copy(googleErasePending = true)
+        world.fixture.retained.set(RetainedState(listOf(marked, recordB), SUBJECT_A))
+        val before = bed.snapshot(SUBJECT_A, listOf(A_DATASET, A_FORMER))
+
+        assertFailsWith<DataError.ErasePendingException> {
+          world.eraser.eraseLocal(
+              SUBJECT_A,
+              LocalEraseScope.AllGoogleData,
+              ClearAuthority.LocalErase,
+          )
+        }
+
+        assertEquals(before, bed.snapshot(SUBJECT_A, listOf(A_DATASET, A_FORMER)))
+        assertEquals(listOf(marked, recordB), world.state.records)
+        assertEquals(0, world.artifacts.clears)
+        assertTrue(world.fixture.factory.deleted.isEmpty())
+      }
+
+  @Test
+  fun `the completed erasure removes the marked record, owes the sign-out and releases the gate`() =
+      runTest {
+        val world = twoAccounts()
+        saveCopies()
+        world.fixture.retained.set(
+            RetainedState(listOf(recordA.copy(googleErasePending = true), recordB), SUBJECT_A)
+        )
+        world.gate.hold(SUBJECT_A)
+        world.gate.hold(SUBJECT_B)
+        val bBefore = bed.snapshot(SUBJECT_B, accountB)
+
+        world.eraser.eraseLocal(
+            SUBJECT_A,
+            LocalEraseScope.AllGoogleData,
+            ClearAuthority.ErasureCompleted,
+        )
+
+        assertNull(world.state.recordOf(SUBJECT_A))
+        assertEquals(recordB, world.state.recordOf(SUBJECT_B))
+        assertEquals(SUBJECT_A, world.fixture.retained.signOutOwed)
+        assertFalse(world.gate.isHeld(SUBJECT_A))
+        assertTrue(world.gate.isHeld(SUBJECT_B))
+        assertEquals(bBefore, bed.snapshot(SUBJECT_B, accountB))
+      }
+
+  @Test
+  fun `a local erase neither releases the gate nor owes a sign-out`() = runTest {
+    val world = twoAccounts()
+    world.gate.hold(SUBJECT_A)
+
+    world.eraser.eraseLocal(SUBJECT_A, LocalEraseScope.RetainedDataset, ClearAuthority.LocalErase)
+
+    assertTrue(world.gate.isHeld(SUBJECT_A))
+    assertNull(world.fixture.retained.signOutOwed)
   }
 
   private fun seedGuest(world: EraserWorld) {
