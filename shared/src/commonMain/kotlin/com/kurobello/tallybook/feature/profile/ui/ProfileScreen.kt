@@ -151,6 +151,7 @@ internal fun ProfileScreen(
           )
         }
         ExportCard(uiState.export, actions)
+        if (uiState.guestErase.isOffered) GuestEraseCard(uiState.guestErase, actions)
       }
       ProfileSection(stringResource(Res.string.profile_section_preferences)) {
         PreferenceFields(uiState, actions)
@@ -165,6 +166,7 @@ internal fun ProfileScreen(
     }
   }
   ProfileSheetHost(uiState, actions)
+  GuestEraseDialog(uiState.guestErase, actions)
 }
 
 private class DataDestinationCard(

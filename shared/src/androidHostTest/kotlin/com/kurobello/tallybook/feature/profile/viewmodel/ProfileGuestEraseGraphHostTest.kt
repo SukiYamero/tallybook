@@ -1,0 +1,173 @@
+package com.kurobello.tallybook.feature.profile.viewmodel
+
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import com.kurobello.tallybook.core.data.AppInfo
+import com.kurobello.tallybook.core.data.EtiquetaRepository
+import com.kurobello.tallybook.core.data.StoreLink
+import com.kurobello.tallybook.core.data.dataset.ActiveDataset
+import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
+import com.kurobello.tallybook.core.data.dataset.DatasetSession
+import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
+import com.kurobello.tallybook.core.data.dataset.hasUserData
+import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
+import com.kurobello.tallybook.core.data.export.LocalArtifacts
+import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
+import com.kurobello.tallybook.core.database.DatabaseDriverFactory
+import com.kurobello.tallybook.core.database.TallybookDatabase
+import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.di.datasetApplication
+import kotlin.io.path.createTempDirectory
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import org.junit.runner.RunWith
+import org.koin.core.KoinApplication
+import org.koin.core.annotation.KoinInternalApi
+import org.koin.core.scope.Scope
+import org.koin.dsl.module
+import org.koin.viewmodel.defaultExtras
+import org.koin.viewmodel.resolveViewModel
+import org.robolectric.RobolectricTestRunner
+
+private const val WAIT_MS = 10_000L
+
+private class TestOwner : ViewModelStoreOwner {
+  override val viewModelStore = ViewModelStore()
+}
+
+@OptIn(ExperimentalCoroutinesApi::class, KoinInternalApi::class)
+@RunWith(RobolectricTestRunner::class)
+internal class ProfileGuestEraseGraphHostTest {
+  @Test
+  fun `a Profile confirmation erases the file backed guest and the reopened session is empty`() =
+      withApplication { application ->
+        val controller = application.koin.get<ActiveDatasetController>()
+        val files = application.koin.get<DatabaseDriverFactory>()
+        val retained = application.koin.get<RetainedDatasetRepository>()
+        val other = Dataset.Google(DatasetId.random(), "subject-other")
+        assertEquals(DataOutcome.Success(Unit), runBlocking { retained.retain(other, false) })
+        application.open(other)
+        val first = application.open(Dataset.Guest)
+        assertIs<DataOutcome.Success<*>>(
+            runBlocking { first.scope.get<EtiquetaRepository>().create("tag") }
+        )
+        assertEquals(DataOutcome.Success(true), runBlocking { first.hasUserData() })
+        val owner = TestOwner()
+        val vm = owner.profileViewModel(first.scope)
+        assertTrue(vm.uiState.value.guestErase.isOffered)
+
+        vm.onGuestEraseRequested()
+        vm.onGuestEraseConfirmed()
+
+        val second = runBlocking { controller.awaitSessionAfter(first) }
+        assertEquals(Dataset.Guest, second.dataset)
+        assertEquals(DataOutcome.Success(false), runBlocking { second.hasUserData() })
+        assertTrue(files.exists(other), "Another account's database stays on the phone")
+        val records = (runBlocking { retained.state.first() } as DataOutcome.Success).data.records
+        assertEquals(listOf(other), records.map { it.dataset })
+        owner.viewModelStore.clear()
+      }
+
+  @Test
+  fun `with no account on the phone the confirmation does not mention accounts`() =
+      withApplication { application ->
+        val owner = TestOwner()
+        val vm = owner.profileViewModel(application.open(Dataset.Guest).scope)
+
+        runBlocking {
+          withTimeout(WAIT_MS) { vm.uiState.first { !it.guestErase.phoneHoldsAccounts } }
+        }
+
+        owner.viewModelStore.clear()
+      }
+
+  @Test
+  fun `a Google session never sees the entry and a confirmation does nothing`() =
+      withApplication { application ->
+        val files = application.koin.get<DatabaseDriverFactory>()
+        val google = application.open(Dataset.Google(DatasetId.random(), "subject-a"))
+        val owner = TestOwner()
+        val vm = owner.profileViewModel(google.scope)
+
+        vm.onGuestEraseRequested()
+        vm.onGuestEraseConfirmed()
+
+        assertEquals(ProfileGuestErase(), vm.uiState.value.guestErase)
+        val active = application.koin.get<ActiveDatasetController>().active.value
+        assertEquals(google, assertIs<ActiveDataset.Open>(active).session)
+        assertFalse(files.exists(Dataset.Guest))
+        owner.viewModelStore.clear()
+      }
+
+  private fun ViewModelStoreOwner.profileViewModel(scope: Scope): ProfileViewModel =
+      resolveViewModel(
+          vmClass = ProfileViewModel::class,
+          viewModelStore = viewModelStore,
+          extras = defaultExtras(this),
+          scope = scope,
+      )
+
+  private suspend fun DatasetSession.hasUserData(): DataOutcome<Boolean> =
+      scope.get<TallybookDatabase>().hasUserData(Dispatchers.Unconfined)
+
+  private suspend fun ActiveDatasetController.awaitSessionAfter(
+      previous: DatasetSession
+  ): DatasetSession =
+      withTimeout(WAIT_MS) {
+        val open = active.first { it is ActiveDataset.Open && it.session.epoch != previous.epoch }
+        (open as ActiveDataset.Open).session
+      }
+
+  private fun withApplication(block: (KoinApplication) -> Unit) {
+    val directory = createTempDirectory("tallybook-profile-guest-erase-")
+    Dispatchers.setMain(Dispatchers.Unconfined)
+    val application =
+        datasetApplication(
+            directory,
+            overrides =
+                listOf(
+                    module {
+                      single<LocalArtifacts> { FakeLocalArtifacts() }
+                      single<MovimientoExportSharer> {
+                        object : MovimientoExportSharer {
+                          override suspend fun share(fileName: String, csv: String) =
+                              DataOutcome.Success(Unit)
+                        }
+                      }
+                      single<AppInfo> { AppInfo { "1.0" } }
+                      single<StoreLink> {
+                        object : StoreLink {
+                          override fun detailsUri(): String? = null
+                        }
+                      }
+                    }
+                ),
+        )
+    try {
+      block(application)
+    } finally {
+      runBlocking { application.koin.get<ActiveDatasetController>().close() }
+      application.close()
+      directory.toFile().deleteRecursively()
+      Dispatchers.resetMain()
+    }
+  }
+
+  private fun KoinApplication.open(dataset: Dataset): DatasetSession =
+      when (val outcome = runBlocking { koin.get<ActiveDatasetController>().open(dataset) }) {
+        is DataOutcome.Success -> outcome.data
+        is DataOutcome.Failure -> throw AssertionError("Opening $dataset failed", outcome.error)
+      }
+}

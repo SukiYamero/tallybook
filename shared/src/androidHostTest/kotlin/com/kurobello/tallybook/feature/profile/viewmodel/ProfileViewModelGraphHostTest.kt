@@ -38,6 +38,8 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.MedioPago
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.ThemeMode
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.reporting.ErrorReportSink
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.di.DispatcherQualifier
@@ -147,7 +149,10 @@ internal class ProfileViewModelGraphHostTest {
               vmClass = ProfileViewModel::class,
               viewModelStore = owner.viewModelStore,
               extras = defaultExtras(owner),
-              scope = context.koin.testDatasetScope(),
+              // A Google session: a guest one also needs the erasure graph, covered by
+              // ProfileGuestEraseGraphHostTest.
+              scope =
+                  context.koin.testDatasetScope(Dataset.Google(DatasetId.random(), "subject-a")),
           )
       runCurrent()
       assertEquals(Moneda.COP, vm.uiState.value.stored?.monedaPrincipal)
