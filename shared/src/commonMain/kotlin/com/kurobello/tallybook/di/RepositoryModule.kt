@@ -16,6 +16,7 @@ import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.DeviceLocaleProvider
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepositoryImpl
+import com.kurobello.tallybook.core.data.IdGenerator
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
@@ -32,6 +33,7 @@ import com.kurobello.tallybook.core.data.StatisticsRepository
 import com.kurobello.tallybook.core.data.StatisticsRepositoryImpl
 import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.TransferenciaRepositoryImpl
+import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.export.DatabaseMovimientoExportSource
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.initialMonedaPrincipal
@@ -40,143 +42,162 @@ import com.kurobello.tallybook.core.data.maxStoredChangeStamp
 import com.kurobello.tallybook.core.data.removeLegacyMonedaPrincipal
 import com.kurobello.tallybook.core.data.seedDefaultCuenta
 import com.kurobello.tallybook.core.database.TallybookDatabase
+import com.kurobello.tallybook.core.model.dataset.Dataset
 import kotlinx.coroutines.CoroutineDispatcher
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
+/**
+ * Everything that reads or writes the open dataset's database lives in the dataset scope. The seed
+ * providers hold no dataset state, so they stay global and tests swap their resource lookup once.
+ */
 val repositoryModule = module {
-  single<MovimientoRepository> {
-    MovimientoRepositoryImpl(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        changeClock = get(),
-        failures = get(),
-    )
-  }
-  single<CategoriaRepository> {
-    CategoriaRepositoryImpl(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        idGenerator = get(),
-        changeClock = get(),
-        failures = get(),
-    )
-  }
-  single<EtiquetaRepository> {
-    EtiquetaRepositoryImpl(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        idGenerator = get(),
-        clock = get(),
-        changeClock = get(),
-        failures = get(),
-    )
-  }
-  single<CuentaRepository> {
-    CuentaRepositoryImpl(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        idGenerator = get(),
-        clock = get(),
-        changeClock = get(),
-        failures = get(),
-    )
-  }
-  single<TransferenciaRepository> {
-    TransferenciaRepositoryImpl(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        clock = get(),
-        timeZoneProvider = get(),
-        changeClock = get(),
-        failures = get(),
-    )
-  }
-  single<RecurrenciaRepository> {
-    RecurrenciaRepositoryImpl(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        idGenerator = get(),
-        clock = get(),
-        changeClock = get(),
-        failures = get(),
-    )
-  }
-  single<PresupuestoRepository> {
-    PresupuestoRepositoryImpl(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        idGenerator = get(),
-        clock = get(),
-        changeClock = get(),
-        failures = get(),
-    )
-  }
-  single<CorreccionFraseRepository> {
-    CorreccionFraseRepositoryImpl(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        changeClock = get(),
-        failures = get(),
-    )
-  }
-  single<MonedaPrincipalRepository> {
-    MonedaPrincipalRepositoryImpl(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        changeClock = get(),
-        failures = DeferredDataFailureReporter(inject<DataFailureReporter>()),
-    )
-  }
   single { CategorySeedProvider() }
-  single { SeedLocalizer(categoriaRepository = get(), categorySeedProvider = get()) }
   single { CuentaSeedProvider(clock = get()) }
-  single {
-    val database = get<TallybookDatabase>()
-    val dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO))
-    val failures = get<DataFailureReporter>()
-    val localeProvider = get<DeviceLocaleProvider>()
-    val legacyDataStore = get<DataStore<Preferences>>()
-    LocalDataBootstrapper(
-        monedaPrincipal = get(),
-        initialMoneda =
-            initialMonedaPrincipal(legacyDataStore::legacyMonedaPrincipal, localeProvider),
-        removeLegacyMoneda = legacyDataStore::removeLegacyMonedaPrincipal,
-        categoriaRepository = get(),
-        categorySeedProvider = get(),
-        cuentaSeedProvider = get(),
-        seedDefaultCuenta = { database.seedDefaultCuenta(it, get(), dispatcher, failures) },
-        changeClock = get(),
-        storedMaxChangeStamp = { database.maxStoredChangeStamp(dispatcher, failures) },
-        failures = failures,
-    )
-  }
-  single<SaldoRepository> {
-    SaldoRepositoryImpl(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        failures = get(),
-    )
-  }
-  single<ActividadRepository> {
-    ActividadRepositoryImpl(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        failures = get(),
-    )
-  }
-  single<StatisticsRepository> {
-    StatisticsRepositoryImpl(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        failures = get(),
-    )
-  }
-  single<MovimientoExportSource> {
-    DatabaseMovimientoExportSource(
-        database = get(),
-        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
-        failures = get(),
-    )
+
+  scope(datasetScopeQualifier) {
+    scoped<MovimientoRepository> {
+      MovimientoRepositoryImpl(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          changeClock = get(),
+          failures = get(),
+      )
+    }
+    scoped<CategoriaRepository> {
+      CategoriaRepositoryImpl(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          idGenerator = get(),
+          changeClock = get(),
+          failures = get(),
+      )
+    }
+    scoped<EtiquetaRepository> {
+      EtiquetaRepositoryImpl(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          idGenerator = get(),
+          clock = get(),
+          changeClock = get(),
+          failures = get(),
+      )
+    }
+    scoped<CuentaRepository> {
+      CuentaRepositoryImpl(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          idGenerator = get(),
+          clock = get(),
+          changeClock = get(),
+          failures = get(),
+      )
+    }
+    scoped<TransferenciaRepository> {
+      TransferenciaRepositoryImpl(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          clock = get(),
+          timeZoneProvider = get(),
+          changeClock = get(),
+          failures = get(),
+      )
+    }
+    scoped<RecurrenciaRepository> {
+      RecurrenciaRepositoryImpl(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          idGenerator = get(),
+          clock = get(),
+          changeClock = get(),
+          failures = get(),
+      )
+    }
+    scoped<PresupuestoRepository> {
+      PresupuestoRepositoryImpl(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          idGenerator = get(),
+          clock = get(),
+          changeClock = get(),
+          failures = get(),
+      )
+    }
+    scoped<CorreccionFraseRepository> {
+      CorreccionFraseRepositoryImpl(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          changeClock = get(),
+          failures = get(),
+      )
+    }
+    scoped<MonedaPrincipalRepository> {
+      MonedaPrincipalRepositoryImpl(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          changeClock = get(),
+          failures = get(),
+      )
+    }
+    scoped { SeedLocalizer(categoriaRepository = get(), categorySeedProvider = get()) }
+    scoped {
+      val database = get<TallybookDatabase>()
+      val dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO))
+      val failures = get<DataFailureReporter>()
+      val idGenerator = get<IdGenerator>()
+      val localeProvider = get<DeviceLocaleProvider>()
+      val legacyDataStore = get<DataStore<Preferences>>()
+      // The pre-dataset currency belongs to the install's first dataset; any other one starts from
+      // the region default and must leave the legacy value for the guest to migrate.
+      val ownsLegacyMoneda = get<Dataset>() == Dataset.Guest
+      LocalDataBootstrapper(
+          monedaPrincipal = get(),
+          initialMoneda =
+              initialMonedaPrincipal(
+                  legacyMoneda = {
+                    if (ownsLegacyMoneda) legacyDataStore.legacyMonedaPrincipal() else null
+                  },
+                  localeProvider = localeProvider,
+              ),
+          removeLegacyMoneda = {
+            if (ownsLegacyMoneda) legacyDataStore.removeLegacyMonedaPrincipal()
+          },
+          categoriaRepository = get(),
+          categorySeedProvider = get(),
+          cuentaSeedProvider = get(),
+          seedDefaultCuenta = { database.seedDefaultCuenta(it, idGenerator, dispatcher, failures) },
+          changeClock = get(),
+          storedMaxChangeStamp = { database.maxStoredChangeStamp(dispatcher, failures) },
+          failures = failures,
+      )
+    }
+    scoped<SaldoRepository> {
+      SaldoRepositoryImpl(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          failures = get(),
+      )
+    }
+    scoped<ActividadRepository> {
+      ActividadRepositoryImpl(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          failures = get(),
+      )
+    }
+    scoped<StatisticsRepository> {
+      StatisticsRepositoryImpl(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          failures = get(),
+      )
+    }
+    scoped<MovimientoExportSource> {
+      DatabaseMovimientoExportSource(
+          database = get(),
+          dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+          failures = get(),
+      )
+    }
   }
 }

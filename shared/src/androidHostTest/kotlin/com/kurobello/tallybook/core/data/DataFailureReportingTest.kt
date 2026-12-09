@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
+import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
 import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
@@ -148,12 +149,17 @@ class DataFailureReportingTest {
     }
 
     try {
-      assertIs<DataOutcome.Success<*>>(
-          runBlocking { application.koin.get<ActiveDatasetController>().open(Dataset.Guest) }
-      )
-      val movimientos = application.koin.get<MovimientoRepository>()
-      val transferencias = application.koin.get<TransferenciaRepository>()
-      val recurrencias = application.koin.get<RecurrenciaRepository>()
+      val scope =
+          assertIs<DataOutcome.Success<DatasetSession>>(
+                  runBlocking {
+                    application.koin.get<ActiveDatasetController>().open(Dataset.Guest)
+                  }
+              )
+              .data
+              .scope
+      val movimientos = scope.get<MovimientoRepository>()
+      val transferencias = scope.get<TransferenciaRepository>()
+      val recurrencias = scope.get<RecurrenciaRepository>()
       driver.close()
 
       movimientos.insert(movimiento())

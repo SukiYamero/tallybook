@@ -4,7 +4,6 @@ import com.kurobello.tallybook.core.data.LocalDataBootstrapper
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -53,8 +52,6 @@ class ActiveDatasetController(
   // Only read and written under [operations]; epochs never repeat so a key identifies one shell.
   private var lastEpoch = 0L
 
-  @Volatile private var openingScope: Scope? = null
-
   /**
    * Holds the session for a shell host; true only while the session with [key] is
    * [ActiveDataset.Open]. A false result leaves nothing to release and the shell must not resolve
@@ -101,13 +98,6 @@ class ActiveDatasetController(
     operations.withLock { closeCurrent() }
   }
 
-  internal fun currentScope(): Scope =
-      openingScope
-          ?: when (val current = active.value) {
-            is ActiveDataset.Open -> current.session.scope
-            else -> error("No dataset scope is open")
-          }
-
   // Every step is idempotent: a cancelled close leaves Closing and the next call resumes it here.
   private suspend fun closeCurrent() {
     val session =
@@ -127,7 +117,6 @@ class ActiveDatasetController(
   private suspend fun openLocked(dataset: Dataset): DataOutcome<DatasetSession> {
     val epoch = ++lastEpoch
     val scope = koin.createScope("dataset-${dataset.id}-$epoch", datasetScopeQualifier)
-    openingScope = scope
     var opened = false
     try {
       val outcome =
@@ -152,7 +141,6 @@ class ActiveDatasetController(
         }
       }
     } finally {
-      openingScope = null
       if (!opened) withContext(NonCancellable + ioDispatcher) { scope.close() }
     }
   }

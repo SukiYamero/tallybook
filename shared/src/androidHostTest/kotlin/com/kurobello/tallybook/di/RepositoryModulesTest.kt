@@ -24,6 +24,7 @@ import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
+import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.entry.CategorySuggester
 import com.kurobello.tallybook.core.data.entry.MovimientoPhraseParser
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
@@ -50,7 +51,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlinx.coroutines.runBlocking
-import org.koin.core.error.InstanceCreationException
+import org.koin.core.error.NoDefinitionFoundException
 import org.koin.core.parameter.parametersOf
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -82,31 +83,35 @@ class RepositoryModulesTest {
     }
 
     try {
-      assertFailsWith<InstanceCreationException> { application.koin.get<TallybookDatabase>() }
+      assertFailsWith<NoDefinitionFoundException> { application.koin.get<TallybookDatabase>() }
       assertNotNull(application.koin.get<AppDisplayViewModel>())
       assertNotNull(application.koin.get<ErrorReporting>())
       assertNotNull(application.koin.get<AccountLinkRepository>())
       val controller = application.koin.get<ActiveDatasetController>()
-      assertIs<DataOutcome.Success<*>>(runBlocking { controller.open(Dataset.Guest) })
-      assertNotNull(application.koin.get<MovimientoRepository>())
-      assertNotNull(application.koin.get<CategoriaRepository>())
-      assertNotNull(application.koin.get<EtiquetaRepository>())
-      assertNotNull(application.koin.get<CuentaRepository>())
-      assertNotNull(application.koin.get<TransferenciaRepository>())
-      assertNotNull(application.koin.get<RecurrenciaRepository>())
-      assertNotNull(application.koin.get<PresupuestoRepository>())
-      assertNotNull(application.koin.get<SaldoRepository>())
-      assertNotNull(application.koin.get<ActividadRepository>())
-      assertNotNull(application.koin.get<StatisticsRepository>())
-      assertNotNull(application.koin.get<MovimientoExportSource>())
+      val datasetScope =
+          assertIs<DataOutcome.Success<DatasetSession>>(
+                  runBlocking { controller.open(Dataset.Guest) }
+              )
+              .data
+              .scope
+      assertNotNull(datasetScope.get<MovimientoRepository>())
+      assertNotNull(datasetScope.get<CategoriaRepository>())
+      assertNotNull(datasetScope.get<EtiquetaRepository>())
+      assertNotNull(datasetScope.get<CuentaRepository>())
+      assertNotNull(datasetScope.get<TransferenciaRepository>())
+      assertNotNull(datasetScope.get<RecurrenciaRepository>())
+      assertNotNull(datasetScope.get<PresupuestoRepository>())
+      assertNotNull(datasetScope.get<SaldoRepository>())
+      assertNotNull(datasetScope.get<ActividadRepository>())
+      assertNotNull(datasetScope.get<StatisticsRepository>())
+      assertNotNull(datasetScope.get<MovimientoExportSource>())
       assertNotNull(application.koin.get<CategorySeedProvider>())
-      assertNotNull(application.koin.get<SeedLocalizer>())
-      assertNotNull(application.koin.get<LocalDataBootstrapper>())
+      assertNotNull(datasetScope.get<SeedLocalizer>())
+      assertNotNull(datasetScope.get<LocalDataBootstrapper>())
       assertNotNull(application.koin.get<AppStartupViewModel>())
       assertNotNull(
           application.koin.get<OnboardingViewModel> { parametersOf(OnboardingEntry.FirstLaunch) }
       )
-      val datasetScope = controller.currentScope()
       assertNotNull(datasetScope.get<HomeViewModel>())
       assertNotNull(application.koin.get<MovimientoPhraseParser>())
       assertNotNull(application.koin.get<CategorySuggester>())
