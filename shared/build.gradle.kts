@@ -136,6 +136,15 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     providers.gradleProperty("tallybook.simSeed").orNull?.let {
       systemProperty("tallybook.simSeed", it)
     }
+    // The multi-device simulation worlds: -Ptallybook.simWorldSeeds=200 at the stage exit,
+    // -Ptallybook.simWorldSeed=N replays one.
+    systemProperty(
+        "tallybook.simWorldSeeds",
+        providers.gradleProperty("tallybook.simWorldSeeds").getOrElse("20"),
+    )
+    providers.gradleProperty("tallybook.simWorldSeed").orNull?.let {
+      systemProperty("tallybook.simWorldSeed", it)
+    }
     jvmArgs(
         "--add-opens=java.base/java.lang=ALL-UNNAMED",
         "--add-opens=java.base/java.util=ALL-UNNAMED",
