@@ -1,0 +1,726 @@
+package com.kurobello.tallybook.core.data.sync
+
+import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.model.DataOperation
+import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
+import com.kurobello.tallybook.core.model.sync.CompactionPlan
+import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
+import com.kurobello.tallybook.core.model.sync.SyncCountKey
+import com.kurobello.tallybook.core.model.sync.SyncEventKey
+import com.kurobello.tallybook.core.model.sync.SyncFileKind
+import com.kurobello.tallybook.core.model.sync.SyncPause
+import com.kurobello.tallybook.core.model.sync.SyncReasonCode
+import com.kurobello.tallybook.core.model.sync.SyncStatus
+import com.kurobello.tallybook.core.network.google.GoogleApiError
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+
+private class RecordingFailures : DataFailureReporter {
+  val failures = mutableListOf<Pair<DataOperation, Throwable>>()
+
+  override fun onWrite(operation: DataOperation) = Unit
+
+  override fun onFailure(operation: DataOperation, cause: Throwable) {
+    failures += operation to cause
+  }
+}
+
+private class CountingCompaction : CompactionHook {
+  val calls = mutableListOf<String>()
+
+  override suspend fun cleanUp(grant: DriveAccessGrant): SyncStatus {
+    calls += "cleanUp"
+    return SyncStatus.UpToDate(CYCLE_NOW)
+  }
+
+  override suspend fun compact(grant: DriveAccessGrant, plan: CompactionPlan): SyncStatus {
+    calls += "compact"
+    return SyncStatus.UpToDate(CYCLE_NOW)
+  }
+}
+
+/** A coordinator over a real file-backed dataset, a fake Drive and the test scheduler's clock. */
+private class Rig(val h: CycleHarness, private val test: TestScope) {
+  val jobs = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
+  val connectivity = MutableStateFlow(true)
+  val failures = RecordingFailures()
+  val session = SyncSession(jobs) { epoch }
+  var epoch: Long? = 1L
+  lateinit var coordinator: SyncCoordinator
+  private var edits = 0
+  private var primed = false
+
+  init {
+    h.wall.elapsed = { test.testScheduler.currentTime.milliseconds }
+    h.sessionGuard = session::isCurrent
+    session.pin()
+  }
+
+  val kinds: List<SyncFileKind>
+    get() = h.audited.createdKinds()
+
+  val lists: Int
+    get() = h.audited.count("list")
+
+  /**
+   * The first token check crosses to the HTTP engine's real threads, which virtual time cannot wait
+   * for; one check up front caches the verified token for the rest of the test.
+   */
+  private suspend fun primeToken() {
+    if (primed) return
+    primed = true
+    h.run(CycleMode.CheckOnly)
+    h.audited.log.clear()
+  }
+
+  suspend fun open(): SyncCoordinator {
+    primeToken()
+    coordinator =
+        SyncCoordinator(
+            cycle = h.cycle(),
+            stateStore = h.stateStore,
+            sources = SyncSources(connectivity, h.stateStore.changes()),
+            session = session,
+            clock = h.wall,
+            reporting = SyncReporting(h.telemetry, failures),
+        )
+    coordinator.onOpen()
+    test.runCurrent()
+    return coordinator
+  }
+
+  fun edit(id: String = "mov-${++edits}") {
+    h.fixture.write(movimientoAggregate(id, ownStamp(++edits)))
+  }
+
+  /** Lets [duration] of virtual time pass, running everything due at its end. */
+  fun passes(duration: Duration) {
+    test.advanceTimeBy(duration)
+    test.runCurrent()
+  }
+
+  fun foreground() {
+    coordinator.onForeground()
+    test.runCurrent()
+  }
+
+  fun background() {
+    coordinator.onBackground()
+    test.runCurrent()
+  }
+
+  fun connectivity(available: Boolean) {
+    connectivity.value = available
+    test.runCurrent()
+  }
+
+  /** One row published as the first base at virtual time zero, the log cleared. */
+  suspend fun baseline() {
+    edit("baseline")
+    open()
+    foreground()
+    assertEquals(listOf(SyncFileKind.Base), kinds)
+    h.audited.log.clear()
+  }
+
+  fun close() {
+    jobs.cancel()
+  }
+}
+
+private fun coordinatorTest(block: suspend Rig.(TestScope) -> Unit) = withCycle { h ->
+  runTest {
+    val rig = Rig(h, this)
+    try {
+      rig.block(this)
+    } finally {
+      rig.close()
+    }
+  }
+}
+
+class SyncCoordinatorTest {
+
+  @Test
+  fun `a repository write wakes the debounce and a cycle follows five seconds later`() =
+      coordinatorTest {
+        edit()
+        open()
+        edit()
+
+        passes(4.seconds + 900.milliseconds)
+        assertEquals(0, lists)
+
+        passes(200.milliseconds)
+        assertEquals(1, lists)
+        assertEquals(listOf(SyncFileKind.Base), kinds)
+      }
+
+  @Test
+  fun `a burst of edits coalesces into one cycle`() = coordinatorTest {
+    open()
+    repeat(6) {
+      edit()
+      passes(1.seconds)
+    }
+    assertEquals(0, lists)
+
+    passes(5.seconds)
+
+    assertEquals(1, lists)
+    assertEquals(listOf(SyncFileKind.Base), kinds)
+  }
+
+  @Test
+  fun `triggers during a cycle schedule exactly one more`() = coordinatorTest { scope ->
+    edit()
+    open()
+    val gate = CompletableDeferred<Unit>()
+    h.audited.onCreate = { gate.await() }
+    foreground()
+    assertEquals(SyncStatus.BackingUp, coordinator.status.value)
+
+    repeat(3) { foreground() }
+    val first = scope.async { coordinator.backUpNow() }
+    val second = scope.async { coordinator.backUpNow() }
+    background()
+    gate.complete(Unit)
+    passes(1.seconds)
+
+    assertEquals(2, lists)
+    assertIs<SyncStatus.UpToDate>(first.await())
+    assertEquals(first.await(), second.await())
+  }
+
+  @Test
+  fun `the throttle holds a second change upload and runs it at the window end`() =
+      coordinatorTest {
+        baseline()
+        passes(10.seconds)
+        edit()
+
+        passes(4.minutes + 49.seconds)
+        assertEquals(listOf(SyncFileKind.Base), kinds)
+        assertEquals(0, lists)
+
+        passes(2.seconds)
+        assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), kinds)
+        assertEquals(1, lists)
+      }
+
+  @Test
+  fun `a held foreground only checks and the change still publishes at the window end`() =
+      coordinatorTest {
+        baseline()
+        passes(10.seconds)
+        edit()
+        passes(10.seconds)
+
+        foreground()
+
+        assertEquals(1, lists)
+        assertEquals(listOf(SyncFileKind.Base), kinds)
+        passes(5.minutes)
+        assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), kinds)
+      }
+
+  @Test
+  fun `ON_STOP and Back up now bypass the throttle`() = coordinatorTest {
+    baseline()
+    passes(70.seconds)
+    edit()
+    passes(1.seconds)
+
+    background()
+    assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), kinds)
+
+    passes(10.seconds)
+    edit()
+    passes(10.seconds)
+    assertIs<SyncStatus.UpToDate>(coordinator.backUpNow())
+    assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change, SyncFileKind.Change), kinds)
+  }
+
+  @Test
+  fun `ON_STOP never compacts but a full cycle cleans up`() = coordinatorTest {
+    val hook = CountingCompaction()
+    h.compaction = hook
+    baseline()
+    h.fixture.database.syncQueries.insertCleanup("old-file")
+    passes(70.seconds)
+    edit()
+    passes(1.seconds)
+
+    background()
+
+    assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), kinds)
+    assertEquals(emptyList(), hook.calls)
+    coordinator.backUpNow()
+    assertEquals(listOf("cleanUp"), hook.calls)
+  }
+
+  @Test
+  fun `ON_STOP when clean runs nothing`() = coordinatorTest {
+    baseline()
+    passes(2.minutes)
+
+    background()
+
+    assertEquals(0, lists)
+  }
+
+  @Test
+  fun `a dataset right after association with no verified base flushes on ON_STOP`() =
+      coordinatorTest {
+        edit()
+        open()
+        assertNull(h.stateStore.read()?.verifiedBaseFileId)
+
+        background()
+
+        assertEquals(listOf(SyncFileKind.Base), kinds)
+        assertNotNull(h.stateStore.read()?.verifiedBaseFileId)
+      }
+
+  @Test
+  fun `ten connectivity flips on a clean recently listed dataset make no Drive call`() =
+      coordinatorTest {
+        baseline()
+
+        repeat(10) {
+          connectivity(false)
+          connectivity(true)
+        }
+
+        assertEquals(emptyList(), h.audited.log)
+      }
+
+  @Test
+  fun `a connectivity flip runs a cycle for a dirty dataset`() = coordinatorTest {
+    baseline()
+    passes(10.seconds)
+    edit()
+    passes(10.seconds)
+
+    connectivity(false)
+    connectivity(true)
+
+    assertEquals(1, lists)
+    assertEquals(listOf(SyncFileKind.Base), kinds)
+  }
+
+  @Test
+  fun `a connectivity flip runs a cycle after one that ended offline`() = coordinatorTest {
+    edit()
+    open()
+    h.audited.failAlways("list", GoogleApiError.Network)
+    foreground()
+    assertEquals(SyncStatus.Offline, coordinator.status.value)
+    h.audited.failAlways("list", null)
+    h.audited.log.clear()
+
+    connectivity(false)
+    connectivity(true)
+
+    assertEquals(1, lists)
+    assertIs<SyncStatus.UpToDate>(coordinator.status.value)
+  }
+
+  @Test
+  fun `a connectivity flip runs a cycle when the last listing is stale`() = coordinatorTest {
+    baseline()
+    passes(6.minutes)
+
+    connectivity(false)
+    connectivity(true)
+
+    assertEquals(1, lists)
+  }
+
+  @Test
+  fun `a connectivity flip before any listing of this process runs a cycle`() = coordinatorTest {
+    edit()
+    h.run()
+    h.audited.log.clear()
+    open()
+
+    connectivity(false)
+    connectivity(true)
+
+    assertEquals(1, lists)
+  }
+
+  @Test
+  fun `edit then ON_STOP then edit then ON_STOP within 60 seconds of an upload makes one change`() =
+      coordinatorTest {
+        baseline()
+        passes(10.seconds)
+        edit("first-edit")
+        passes(1.seconds)
+        background()
+        passes(9.seconds)
+        edit("second-edit")
+        passes(1.seconds)
+        background()
+
+        passes(38.seconds)
+        assertEquals(listOf(SyncFileKind.Base), kinds)
+
+        passes(2.seconds)
+        assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), kinds)
+        assertEquals(setOf("first-edit", "second-edit"), changedMovimientos())
+        assertEquals(emptySet(), h.fixture.outbox())
+        assertEquals(1, lists)
+      }
+
+  @Test
+  fun `ON_STOP more than 60 seconds after the last upload publishes at once`() = coordinatorTest {
+    baseline()
+    passes(70.seconds)
+    edit()
+    passes(1.seconds)
+
+    background()
+
+    assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), kinds)
+  }
+
+  @Test
+  fun `an earlier cycle cancels the 60 second mark`() = coordinatorTest {
+    baseline()
+    passes(10.seconds)
+    edit()
+    passes(1.seconds)
+    background()
+    passes(10.seconds)
+    assertIs<SyncStatus.UpToDate>(coordinator.backUpNow())
+    h.audited.log.clear()
+
+    passes(2.minutes)
+
+    assertEquals(emptyList(), h.audited.log)
+    assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), kinds)
+  }
+
+  @Test
+  fun `a paused coordinator ignores change network and background triggers`() = coordinatorTest {
+    baseline()
+    h.stateStore.pause(SyncPause.TooLarge)
+    passes(70.seconds)
+
+    edit()
+    passes(10.seconds)
+    connectivity(false)
+    connectivity(true)
+    background()
+    passes(6.minutes)
+
+    assertEquals(emptyList(), h.audited.log)
+    assertEquals(SyncPause.TooLarge, h.stateStore.read()?.pause)
+  }
+
+  @Test
+  fun `Back up now re-evaluates a pause`() = coordinatorTest {
+    baseline()
+    h.stateStore.pause(SyncPause.TooLarge)
+    edit()
+
+    val result = coordinator.backUpNow()
+
+    assertIs<SyncStatus.UpToDate>(result)
+    assertNull(h.stateStore.read()?.pause)
+    assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), kinds)
+  }
+
+  @Test
+  fun `foreground re-evaluates a pause`() = coordinatorTest {
+    baseline()
+    h.stateStore.pause(SyncPause.CheckDate)
+
+    foreground()
+
+    assertNull(h.stateStore.read()?.pause)
+    assertEquals(1, lists)
+  }
+
+  @Test
+  fun `a pause that still holds is set again by the cycle`() = coordinatorTest {
+    baseline()
+    h.stateStore.pause(SyncPause.CheckDate)
+    h.audited.serverTime = CYCLE_NOW + 60.minutes
+
+    foreground()
+
+    assertEquals(SyncStatus.CheckDate, coordinator.status.value)
+    assertEquals(SyncPause.CheckDate, h.stateStore.read()?.pause)
+  }
+
+  @Test
+  fun `drive full resumes on connectivity and foreground but not on edits`() = coordinatorTest {
+    edit()
+    open()
+    h.audited.failOnce("create", GoogleApiError.StorageFull)
+    foreground()
+    assertEquals(SyncStatus.DriveFull, coordinator.status.value)
+    assertEquals(SyncPause.DriveFull, h.stateStore.read()?.pause)
+    h.audited.log.clear()
+
+    edit()
+    passes(10.seconds)
+    background()
+    assertEquals(emptyList(), h.audited.log)
+
+    connectivity(false)
+    connectivity(true)
+
+    assertIs<SyncStatus.UpToDate>(coordinator.status.value)
+    assertNull(h.stateStore.read()?.pause)
+    assertEquals(listOf(SyncFileKind.Base), kinds)
+  }
+
+  @Test
+  fun `drive full also resumes on foreground`() = coordinatorTest {
+    edit()
+    open()
+    h.audited.failOnce("create", GoogleApiError.StorageFull)
+    foreground()
+    assertEquals(SyncStatus.DriveFull, coordinator.status.value)
+
+    foreground()
+
+    assertIs<SyncStatus.UpToDate>(coordinator.status.value)
+  }
+
+  @Test
+  fun `a drive full that persists pauses again on connectivity`() = coordinatorTest {
+    edit()
+    open()
+    h.audited.failAlways("create", GoogleApiError.StorageFull)
+    foreground()
+
+    connectivity(false)
+    connectivity(true)
+
+    assertEquals(SyncStatus.DriveFull, coordinator.status.value)
+    assertEquals(SyncPause.DriveFull, h.stateStore.read()?.pause)
+  }
+
+  @Test
+  fun `session close cancels an in-flight cycle and its waiters`() = coordinatorTest { scope ->
+    edit()
+    open()
+    h.audited.onCreate = { awaitCancellation() }
+    foreground()
+    val waiting = scope.async { runCatching { coordinator.backUpNow() } }
+    passes(1.seconds)
+
+    close()
+    passes(1.seconds)
+
+    assertTrue(waiting.await().exceptionOrNull() is CancellationException)
+    assertEquals(emptyList(), kinds)
+    assertNotNull(h.stateStore.read()?.staged)
+  }
+
+  @Test
+  fun `no Drive call per mutation while the device is offline`() = coordinatorTest {
+    baseline()
+    connectivity(false)
+
+    repeat(3) {
+      edit()
+      passes(10.seconds)
+    }
+    passes(6.minutes)
+    background()
+
+    assertEquals(emptyList(), h.audited.log)
+    assertEquals(SyncStatus.Offline, coordinator.status.value)
+
+    connectivity(true)
+
+    assertEquals(1, lists)
+    assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), kinds)
+  }
+
+  @Test
+  fun `Back up now runs even when the platform says offline`() = coordinatorTest {
+    baseline()
+    connectivity(false)
+    edit()
+
+    assertIs<SyncStatus.UpToDate>(coordinator.backUpNow())
+
+    assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), kinds)
+  }
+
+  @Test
+  fun `a closed session runs no cycle and Back up now answers with the status`() = coordinatorTest {
+    edit()
+    open()
+    epoch = null
+
+    val result = coordinator.backUpNow()
+
+    assertEquals(SyncStatus.Pending, result)
+    assertEquals(emptyList(), h.audited.log)
+  }
+
+  @Test
+  fun `a session bumped during a cycle never creates the file`() = coordinatorTest {
+    edit()
+    open()
+    h.atCheckpoint = { if (it == SyncCheckpoint.AfterStage) epoch = 2L }
+
+    foreground()
+
+    assertEquals(SyncStatus.Pending, coordinator.status.value)
+    assertEquals(emptyList(), kinds)
+    assertNotNull(h.stateStore.read()?.staged)
+  }
+
+  @Test
+  fun `the same non-retryable failure three times reports once and a success ends the streak`() =
+      coordinatorTest {
+        edit()
+        open()
+        h.audited.failAlways("list", GoogleApiError.PermissionDenied)
+
+        repeat(2) { coordinator.backUpNow() }
+        assertEquals(emptyList(), h.telemetry.events)
+        assertEquals(2, h.stateStore.read()?.failure?.streak)
+
+        assertEquals(
+            SyncStatus.Failed("permission_denied", retryable = false),
+            coordinator.backUpNow(),
+        )
+        coordinator.backUpNow()
+
+        val event = h.telemetry.events.single()
+        assertEquals(SyncEventKey.REPEATED_FAILURE, event.key)
+        assertEquals(SyncReasonCode.PERMISSION_DENIED, event.reason)
+        assertEquals(mapOf(SyncCountKey.FAILURE_STREAK to 3), event.counts)
+
+        h.audited.failAlways("list", null)
+        assertIs<SyncStatus.UpToDate>(coordinator.backUpNow())
+        assertNull(h.stateStore.read()?.failure)
+      }
+
+  @Test
+  fun `a retryable failure does not count toward the streak`() = coordinatorTest {
+    edit()
+    open()
+    h.audited.failAlways("list", GoogleApiError.Transient)
+
+    repeat(4) { coordinator.backUpNow() }
+
+    assertNull(h.stateStore.read()?.failure)
+    assertEquals(emptyList(), h.telemetry.events)
+  }
+
+  @Test
+  fun `a local storage failure inside a cycle is reported and the loop survives`() =
+      coordinatorTest {
+        edit()
+        open()
+        h.audited.onCreate = { error("disk is full") }
+
+        val failed = coordinator.backUpNow()
+
+        assertEquals(SyncStatus.Failed("local_storage", retryable = true), failed)
+        assertEquals(DataOperation.SYNC_CYCLE, failures.failures.single().first)
+        h.audited.onCreate = {}
+        assertIs<SyncStatus.UpToDate>(coordinator.backUpNow())
+      }
+
+  @Test
+  fun `Back up again forgets the verified base and uploads a fresh one`() = coordinatorTest {
+    baseline()
+    h.audited.stored.clear()
+    h.stateStore.pause(SyncPause.BackupsMissing)
+
+    val result = coordinator.backUpAgain()
+
+    assertIs<SyncStatus.UpToDate>(result)
+    assertEquals(listOf(SyncFileKind.Base), kinds)
+    assertNull(h.stateStore.read()?.pause)
+  }
+
+  @Test
+  fun `status starts as pending for a dataset with no verified base`() = coordinatorTest {
+    open()
+    assertEquals(SyncStatus.Pending, coordinator.status.value)
+  }
+
+  @Test
+  fun `status starts as up to date for a clean dataset and as the pause for a paused one`() =
+      coordinatorTest {
+        edit()
+        assertIs<SyncStatus.UpToDate>(h.run())
+        open()
+        val published = checkNotNull(h.stateStore.read()?.lastPublishAt)
+        assertEquals(SyncStatus.UpToDate(published), coordinator.status.value)
+
+        h.stateStore.pause(SyncPause.DriveFull)
+        open()
+        assertEquals(SyncStatus.DriveFull, coordinator.status.value)
+      }
+
+  @Test
+  fun `an edit turns an up to date status into pending once the debounce settles`() =
+      coordinatorTest {
+        baseline()
+        assertIs<SyncStatus.UpToDate>(coordinator.status.value)
+
+        edit()
+        passes(6.seconds)
+
+        assertEquals(SyncStatus.Pending, coordinator.status.value)
+      }
+
+  @Test
+  fun `the first foreground of a recently published dataset only checks`() = coordinatorTest {
+    baseline()
+    passes(10.seconds)
+    edit()
+    passes(10.seconds)
+
+    foreground()
+
+    assertEquals(listOf(SyncFileKind.Base), kinds)
+    assertEquals(1, lists)
+  }
+
+  private fun Rig.changedMovimientos(): Set<String> =
+      h.audited.stored.values
+          .filter { it.properties.kind == SyncFileKind.Change }
+          .flatMap { file ->
+            val expectation =
+                SyncExpectation(CYCLE_OWNER.subject, CYCLE_OWNER.id, file.properties.sha256)
+            val decoded =
+                assertIs<SyncDecodeResult.Decoded>(SyncCodec().decode(file.bytes, expectation))
+            decoded.envelope.aggregates.map { it.key.id }
+          }
+          .toSet()
+}

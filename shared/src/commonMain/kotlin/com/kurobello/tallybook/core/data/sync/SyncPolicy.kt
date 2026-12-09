@@ -1,0 +1,129 @@
+package com.kurobello.tallybook.core.data.sync
+
+import com.kurobello.tallybook.core.model.sync.SyncPause
+import com.kurobello.tallybook.core.model.sync.SyncState
+import com.kurobello.tallybook.core.model.sync.SyncStatus
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** Quiet time after the last table change before the outbox is read. */
+internal val CHANGE_DEBOUNCE = 5.seconds
+
+/** At most one upload per window from change triggers. */
+internal val CHANGE_WINDOW = 5.minutes
+
+/** An upload this recent absorbs the ON_STOP flush of a few more edits into one later file. */
+internal val FLUSH_HOLD = 60.seconds
+
+/** A successful listing older than this is stale for a connectivity trigger. */
+internal val LISTING_FRESH = 5.minutes
+
+/** Consecutive identical non-retryable failures that are worth an event. */
+internal const val REPEATED_FAILURE_STREAK = 3
+
+/** The sync tables of a dataset, read in one snapshot. */
+internal class SyncSnapshot(val state: SyncState, val outbox: Int) {
+  /** Something is not backed up: an unpublished edit or no verified base yet. */
+  val dirty: Boolean
+    get() = state.verifiedBaseFileId == null || outbox > 0
+
+  val paused: Boolean
+    get() = state.pause != null
+}
+
+/** The time left until [window] has passed since [since], `null` when it already has. */
+internal fun Instant.remainingOf(window: Duration, now: Instant): Duration? =
+    (this + window - now).takeIf { it.isPositive() && now >= this }
+
+/** The status a session starts with, before any cycle of this process has run. */
+internal fun SyncSnapshot.initialStatus(now: Instant): SyncStatus =
+    when (state.pause) {
+      SyncPause.UpdateRequired -> SyncStatus.UpdateRequired
+      SyncPause.ChoiceRequired -> SyncStatus.ChoiceRequired
+      SyncPause.BackupsMissing -> SyncStatus.BackupsMissing
+      SyncPause.TooLarge -> SyncStatus.TooLarge
+      SyncPause.CouldNotVerify -> SyncStatus.CouldNotVerify
+      SyncPause.CheckDate -> SyncStatus.CheckDate
+      SyncPause.DriveFull -> SyncStatus.DriveFull
+      null -> if (dirty) SyncStatus.Pending else SyncStatus.UpToDate(state.lastPublishAt ?: now)
+    }
+
+/**
+ * Whether a cycle that ended with this status got as far as a successful listing, which is what the
+ * connectivity trigger's freshness rule measures.
+ */
+internal fun SyncStatus.listed(): Boolean =
+    when (this) {
+      is SyncStatus.UpToDate,
+      SyncStatus.Pending,
+      SyncStatus.UpdateRequired,
+      SyncStatus.ChoiceRequired,
+      SyncStatus.BackupsMissing,
+      SyncStatus.TooLarge,
+      SyncStatus.CouldNotVerify,
+      SyncStatus.CheckDate -> true
+      SyncStatus.BackingUp,
+      SyncStatus.ConsentRequired,
+      SyncStatus.Offline,
+      is SyncStatus.Failed,
+      SyncStatus.DriveFull -> false
+    }
+
+/** Of two cycle modes, the one that does more. */
+internal fun CycleMode.orStronger(other: CycleMode?): CycleMode =
+    if (other == null || rank() >= other.rank()) this else other
+
+internal suspend fun SyncStateStore.snapshot(): SyncSnapshot? = readTransaction {
+  current()?.let { SyncSnapshot(it, outboxSize()) }
+}
+
+/**
+ * What one coordinator remembers about this process: [status], what the platform last said about
+ * connectivity, how the last cycle ended and when a listing last succeeded. None of it is
+ * persisted: a new process knows nothing and treats its first listing as overdue. Used from the
+ * coordinator's loop only, apart from reading [status].
+ */
+internal class SyncMemory(private val clock: Clock) {
+  val status: StateFlow<SyncStatus>
+    field = MutableStateFlow<SyncStatus>(SyncStatus.Pending)
+
+  /** `null` until the platform has reported once; then the last reported value. */
+  var online: Boolean? = null
+
+  private var lastResult: SyncStatus? = null
+  private var lastListingAt: Instant? = null
+
+  fun show(initial: SyncStatus) {
+    status.value = initial
+  }
+
+  /** An edit made an up-to-date dataset out of date; a pause or a running cycle stays shown. */
+  fun markPending() {
+    if (status.value is SyncStatus.UpToDate) status.value = SyncStatus.Pending
+  }
+
+  fun markOffline() = record(SyncStatus.Offline)
+
+  fun record(result: SyncStatus) {
+    status.value = result
+    lastResult = result
+    if (result.listed()) lastListingAt = clock.now()
+  }
+
+  fun endedUnreachable(): Boolean =
+      lastResult == SyncStatus.Offline || lastResult == SyncStatus.DriveFull
+
+  fun listingIsStale(): Boolean = lastListingAt?.let { clock.now() - it > LISTING_FRESH } ?: true
+}
+
+private fun CycleMode.rank(): Int =
+    when (this) {
+      CycleMode.CheckOnly -> 0
+      CycleMode.PublishOnly -> 1
+      CycleMode.Full -> 2
+    }

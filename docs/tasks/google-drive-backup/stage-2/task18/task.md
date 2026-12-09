@@ -80,3 +80,24 @@ The app is unchanged for the user (no Google dataset exists until task22).
   cycle's `Failed(reason, retryable = false)` results.
 - A local database exception propagates out of `SyncCycle.run`; the coordinator catches it (never
   `CancellationException`), reports it and maps it to `Failed`.
+
+## As built
+
+- `SyncCoordinator` (internal) is a `SessionLifecycleListener` run by one loop over a `Channel` of
+  `SyncEvent`s on the session's `jobs`: cycles never overlap and everything that arrives while one
+  runs (or in the same instant) becomes exactly one more cycle of the strongest mode asked. Rules live
+  in `SyncTriggers`, timers (debounce 5 s, upload window 5 min, ON_STOP hold 60 s) in `SyncTimers`,
+  process memory (status, connectivity, last result, last listing) in `SyncMemory`, pure rules in
+  `SyncPolicy.kt`, the failure streak in `FailureStreak`.
+- `SessionLifecycleListener.onOpen()` is called by `ActiveDatasetController.openLocked` after `Open`
+  is published (not by `bumpEpoch`). The controller now creates the session `jobs` before the
+  bootstrap and declares them in the scope under `sessionJobsQualifier`; `openEpoch(scope)` answers
+  the epoch of the open session owning a scope.
+- The listener binding is `scoped<SessionLifecycleListener>(named("SyncLifecycle"))`: the coordinator
+  for `Dataset.Google`, `SessionLifecycleListener.None` for a guest. `getAll` does not match the
+  coordinator's own definition by subtype, so a guest scope never builds it.
+- `SyncStateStore.changes()` is the `Sync.sq` `changeSignal` flow (never executed, first emission
+  dropped). `GoogleApiTransport` is an app-level Android binding next to `SyncRemote`; iOS has none.
+- Automatic triggers make no Drive call while the platform reports offline (status `Offline`);
+  `backUpNow` and `backUpAgain` always run. A cycle is skipped when the session is not open, and
+  `SyncSession.pin()` fixes the epoch the cycle's `sessionIsCurrent` compares against.

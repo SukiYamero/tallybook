@@ -19,11 +19,13 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -636,7 +638,46 @@ class ActiveDatasetControllerTest {
     val bumped = assertIs<DataOutcome.Success<DatasetSession>>(fixture.controller.bumpEpoch()).data
     bumped.onForeground()
 
-    assertEquals(listOf("foreground", "background", "foreground"), fixture.listenerEvents)
+    assertEquals(listOf("open", "foreground", "background", "foreground"), fixture.listenerEvents)
+  }
+
+  @Test
+  fun `onOpen runs once after the session is published open and a bump does not repeat it`() =
+      runTest {
+        val fixture = fixture()
+
+        val session = fixture.openSession(Dataset.Guest)
+        val bumped =
+            assertIs<DataOutcome.Success<DatasetSession>>(fixture.controller.bumpEpoch()).data
+
+        assertEquals(listOf("open"), fixture.listenerEvents)
+        assertEquals(
+            listOf<ActiveDataset>(ActiveDataset.Open(session)),
+            fixture.stateAtOpen,
+        )
+        assertEquals(bumped.epoch, fixture.controller.openEpoch(session.scope))
+      }
+
+  @Test
+  fun `a failed bootstrap never calls onOpen`() = runTest {
+    val fixture = fixture(bootstrap = { DataOutcome.Failure(DataError.InvalidInput("no")) })
+
+    fixture.controller.open(Dataset.Guest)
+
+    assertEquals(emptyList(), fixture.listenerEvents)
+  }
+
+  @Test
+  fun `the session jobs scope is declared in the scope and cancelled with the session`() = runTest {
+    val fixture = fixture()
+    val session = fixture.openSession(Dataset.Guest)
+    val jobs = session.scope.get<CoroutineScope>(sessionJobsQualifier)
+
+    assertSame(session.jobs, jobs)
+    fixture.controller.close()
+
+    assertFalse(jobs.isActive)
+    assertNull(fixture.controller.openEpoch(session.scope))
   }
 
   private fun TestScope.fixture(
@@ -651,6 +692,7 @@ class ActiveDatasetControllerTest {
   ) {
     val factory = FileDatabaseDriverFactory(directory).also(factories::add)
     val listenerEvents = mutableListOf<String>()
+    val stateAtOpen = mutableListOf<ActiveDataset>()
     private val application =
         koinApplication {
               modules(
@@ -670,14 +712,16 @@ class ActiveDatasetControllerTest {
                           }
                       scoped { TallybookDatabase(get()) }
                       scoped { NoteRepository(get(), get()) }
-                      scoped<SessionLifecycleListener> { RecordingListener(listenerEvents) }
+                      scoped<SessionLifecycleListener> {
+                        RecordingListener(listenerEvents) { stateAtOpen += controller.active.value }
+                      }
                     }
                   }
               )
             }
             .also(koinApplications::add)
     // Like the real bootstrapper, opening the database is part of the bootstrap.
-    val controller =
+    val controller: ActiveDatasetController =
         ActiveDatasetController(application.koin, dispatcher) { scope ->
           scope.get<TallybookDatabase>()
           bootstrap(scope)
@@ -697,8 +741,15 @@ class ActiveDatasetControllerTest {
   }
 }
 
-private class RecordingListener(private val events: MutableList<String>) :
-    SessionLifecycleListener {
+private class RecordingListener(
+    private val events: MutableList<String>,
+    private val opened: () -> Unit = {},
+) : SessionLifecycleListener {
+  override fun onOpen() {
+    events += "open"
+    opened()
+  }
+
   override fun onForeground() {
     events += "foreground"
   }

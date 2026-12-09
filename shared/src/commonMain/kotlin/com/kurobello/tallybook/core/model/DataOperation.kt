@@ -112,4 +112,5 @@ enum class DataOperation(
   ),
   RETAINED_DATASET_CLEAR("retainedDataset.clear", OperationKind.WRITE),
   DATASET_HAS_USER_DATA("dataset.hasUserData", OperationKind.READ),
+  SYNC_CYCLE("sync.cycle", OperationKind.WRITE),
 }
