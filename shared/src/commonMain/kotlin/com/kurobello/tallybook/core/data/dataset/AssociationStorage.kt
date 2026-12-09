@@ -14,6 +14,8 @@ import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.fold
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
+import com.kurobello.tallybook.core.model.sync.SyncState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -99,3 +101,14 @@ internal class AssociationStorage(
 }
 
 internal fun <T> DataOutcome<T>.orThrow(): T = fold(onSuccess = { it }, onFailure = { throw it })
+
+/** The `sync_state` of [dataset]'s file; `null` when it has none or cannot be read. */
+@Suppress("TooGenericExceptionCaught")
+internal suspend fun AssociationStorage.readSyncState(dataset: Dataset.Google): SyncState? =
+    try {
+      withDatabase(dataset) { it.state.readTransaction { current() } }
+    } catch (error: CancellationException) {
+      throw error
+    } catch (_: Exception) {
+      null
+    }

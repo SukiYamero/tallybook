@@ -4,6 +4,7 @@ import com.kurobello.tallybook.core.data.ChangeClock
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncEncodeResult
+import com.kurobello.tallybook.core.data.sync.SyncRepairs
 import com.kurobello.tallybook.core.data.sync.isSystemCategoria
 import com.kurobello.tallybook.core.data.sync.restamped
 import com.kurobello.tallybook.core.data.sync.selectAllAggregates
@@ -20,6 +21,7 @@ import com.kurobello.tallybook.core.model.sync.MovimientoRow
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import com.kurobello.tallybook.core.model.sync.SyncBaseInfo
 import com.kurobello.tallybook.core.model.sync.SyncEnvelope
+import com.kurobello.tallybook.core.model.sync.SyncMerge
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -42,6 +44,28 @@ internal suspend fun copyGuestInto(
   val restamped = destination.local.restampForSync(clock).orThrow()
   verifyCopy(captured, restamped, destination, storage.dispatcher)
   return countsOf(captured)
+}
+
+/**
+ * Merges [captured] (a guest's or a former dataset's rows) into [destination], which already holds
+ * a dataset's rows, and repairs the result. The merge is verified before the repairs rewrite
+ * anything: the destination must hold exactly the merge of what it held and what was captured, with
+ * only the `SEED` rows restamped. The merged keys stay in the outbox, so they are published
+ * whichever installation stamped the rows.
+ */
+internal suspend fun mergeCapturedInto(
+    captured: List<SyncAggregate>,
+    destination: AssociationDb,
+    storage: AssociationStorage,
+    clock: ChangeClock,
+) {
+  val held = withContext(storage.dispatcher) { destination.database.selectAllAggregates() }
+  val expected = SyncMerge.merge(held.associateBy { it.key }, captured.asSequence()).aggregates
+  destination.local.mergeIn(captured.asSequence()).orThrow()
+  storage.prepare(clock, destination).orThrow()
+  val restamped = destination.local.restampForSync(clock).orThrow()
+  verifyCopy(expected.values.toList(), restamped, destination, storage.dispatcher)
+  destination.local.runRepairs(clock, SyncRepairs::run).orThrow()
 }
 
 /**

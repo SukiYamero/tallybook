@@ -107,6 +107,7 @@ internal class JoinTestBed(
     record: RetainedDatasetRecord? = null,
     val remote: AuditedRemote = AuditedRemote(),
     codec: SyncCodec = SyncCodec(),
+    private val ids: DatasetIdFactory = DatasetIdFactory.Random,
 ) {
   val clock = HybridChangeClock(WallClock(), JoinNode)
   val fixture = TransitionsFixture(test, directory, requireGoogleFile = true)
@@ -128,6 +129,7 @@ internal class JoinTestBed(
           changeClock = clock,
           failures = failures,
           remote = remote,
+          ids = ids,
       )
   val drive = ForeignWriter(remote, codec, DRIVE_DATASET.id, DRIVE_DATASET.subject, FOREIGN_NODE)
 
@@ -144,6 +146,9 @@ internal class JoinTestBed(
 
   val association: DatasetAssociation
     get() = harness.association
+
+  val convergence: DatasetConvergence
+    get() = harness.convergence
 
   val reachedSteps: List<Int>
     get() = harness.reached.filterIsInstance<SyncCheckpoint.AssociationStep>().map { it.step }
@@ -180,7 +185,7 @@ internal class JoinTestBed(
   /** The app after a restart: every store, driver and controller built anew over the same files. */
   fun restart(files: File = directory, from: RetainedDatasetRecord? = record): JoinTestBed {
     fixture.close()
-    return JoinTestBed(test, files, from, remote)
+    return JoinTestBed(test, files, from, remote, ids = ids)
   }
 
   /** Runs startup selection and recovery. */

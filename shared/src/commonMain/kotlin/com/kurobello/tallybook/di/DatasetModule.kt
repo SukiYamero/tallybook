@@ -10,6 +10,8 @@ import com.kurobello.tallybook.core.data.dataset.AssociationStorage
 import com.kurobello.tallybook.core.data.dataset.BaseSizeCheck
 import com.kurobello.tallybook.core.data.dataset.DatabaseGuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
+import com.kurobello.tallybook.core.data.dataset.DatasetConvergence
+import com.kurobello.tallybook.core.data.dataset.DatasetConvergenceTrigger
 import com.kurobello.tallybook.core.data.dataset.DatasetIdFactory
 import com.kurobello.tallybook.core.data.dataset.DatasetJoin
 import com.kurobello.tallybook.core.data.dataset.DatasetRecovery
@@ -34,6 +36,7 @@ import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.core.reporting.OrphanReporter
 import kotlinx.coroutines.CoroutineDispatcher
 import org.koin.core.qualifier.named
+import org.koin.core.scope.Scope
 import org.koin.dsl.module
 
 val datasetModule = module {
@@ -110,10 +113,7 @@ val datasetModule = module {
     val io = get<CoroutineDispatcher>(named(DispatcherQualifier.IO))
     val installation = get<InstallationIdRepository>()
     val storage = get<AssociationStorage>()
-    // Resolved per call: iOS has no Drive remote and never reaches a Google owner.
-    val driveFor = { owner: Dataset.Google ->
-      OwnerDrive(owner = owner, tokens = get(), remote = get())
-    }
+    val driveFor = ownerDrives()
     DatasetAssociation(
         transitions = get(),
         datasets = get(),
@@ -151,6 +151,26 @@ val datasetModule = module {
     )
   }
   single {
+    DatasetConvergence(
+        transitions = get(),
+        datasets = get(),
+        retained = get(),
+        storage = get(),
+        changeClock = get(),
+        driveFor = ownerDrives(),
+        codec = SyncCodec(),
+        telemetry = get(),
+        failures = get(),
+    )
+  }
+  single {
+    DatasetConvergenceTrigger(
+        converge = get<DatasetConvergence>()::converge,
+        foreground = get(),
+        scope = get(named(ScopeQualifier.APPLICATION)),
+    )
+  }
+  single {
     GoogleDataErasure(
         transitions = get(),
         datasets = get(),
@@ -158,4 +178,9 @@ val datasetModule = module {
         storage = get(),
     )
   }
+}
+
+// Resolved per call: iOS has no Drive remote and never reaches a Google owner.
+private fun Scope.ownerDrives(): (Dataset.Google) -> OwnerDrive = { owner ->
+  OwnerDrive(owner = owner, tokens = get(), remote = get())
 }
