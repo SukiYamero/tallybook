@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.model.CategoriaOrigen
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.andThen
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.CanonicalContent
 import com.kurobello.tallybook.core.model.sync.CapturedContent
@@ -32,6 +33,25 @@ import kotlinx.coroutines.withContext
 private const val NODE_LENGTH = 16
 private const val LOOKUP_CHUNK = 400
 private const val MERGE_CHUNK = 200
+private const val MAX_NODE = "ffffffffffffffff"
+
+/**
+ * This node's rows stamped after a millisecond limit, from one snapshot. [unpublished] are the ones
+ * still in the outbox with the stamp they carry; [published] are the ones that are not, or whose
+ * stamp is staged for upload, so a copy of them may have left the device. [floor] is the highest
+ * stamp of every row outside [unpublished], or `null` for an empty dataset.
+ */
+private data class FutureStampScan(
+    val unpublished: Map<AggregateKey, ChangeStamp>,
+    val published: Map<AggregateKey, ChangeStamp>,
+    val floor: ChangeStamp?,
+)
+
+/** Raised inside the restamp transaction, so a published row is never rewritten. */
+class FutureStampViolation(val keys: Set<AggregateKey>) :
+    IllegalStateException(
+        "Rows stamped ahead of Google's time were already published: ${keys.size}"
+    )
 
 /**
  * Reads coherent sets of one dataset's aggregates for publication and verification, and prepares
@@ -131,6 +151,45 @@ class SyncLocalStore(
   }
 
   /**
+   * Gives this node's unpublished rows stamped after [limitMillis] a fresh stamp from [clock], one
+   * per row, in ascending order of their old stamps so their relative order is kept; a tombstone
+   * moves `updated_at` and `deleted_at` together. Returns how many rows it restamped.
+   *
+   * Runs in two steps: a read of those rows, then [resetClock] with the highest stamp of every row
+   * that stays (suspending, so it cannot run inside a transaction), then one write transaction that
+   * rereads the rows and restamps them. Nothing is reset when no row is ahead, and a failure in
+   * between leaves the rows as they were for the next run.
+   *
+   * Rows that are not in the outbox, or whose stamp is staged for upload, may already have left the
+   * device: finding one fails with a [FutureStampViolation] and nothing is reset or rewritten (the
+   * write transaction checks again, for a row published meanwhile). Rows still `SEED` are never
+   * touched. [clock] must be prepared.
+   */
+  suspend fun restampFutureStamps(
+      clock: ChangeClock,
+      limitMillis: Long,
+      resetClock: suspend (floor: ChangeStamp?) -> Unit,
+  ): DataOutcome<Int> {
+    val owner =
+        when (val outcome = node()) {
+          is DataOutcome.Success -> outcome.data
+          is DataOutcome.Failure -> return outcome
+        }
+    return inTransaction { futureStamps(database, stateStore, owner, limitMillis) }
+        .andThen { scan ->
+          when {
+            scan.published.isNotEmpty() ->
+                DataOutcome.Failure(DataError.Local(FutureStampViolation(scan.published.keys)))
+            scan.unpublished.isEmpty() -> DataOutcome.Success(0)
+            else -> {
+              resetClock(scan.floor)
+              inTransaction { database.restampAhead(stateStore, clock, owner, limitMillis) }
+            }
+          }
+        }
+  }
+
+  /**
    * Merges [aggregates] into the dataset: per key the higher root stamp wins whole (root and child
    * set), equal stamps are the same write, a `SEED` aggregate only fills an absent key, and a
    * system categoría keeps the local `nombre`, which each device localizes.
@@ -189,6 +248,50 @@ class SyncLocalStore(
           DataOutcome.Failure(DataError.Local(error))
         }
       }
+}
+
+private fun futureStamps(
+    database: TallybookDatabase,
+    stateStore: SyncStateStore,
+    owner: String,
+    limitMillis: Long,
+): FutureStampScan {
+  val bound = ChangeStamp.of(limitMillis, ChangeStamp.MAX_COUNTER, MAX_NODE).value
+  val outbox = stateStore.outboxKeys().toSet()
+  val staged = stateStore.stagedKeys()
+  val ahead =
+      database.changeStampQueries.selectStampsAbove(bound).executeAsList().map {
+        AggregateKey(it.table_name, it.row_id) to ChangeStamp.parse(it.stamp)
+      }
+  val (own, foreign) = ahead.partition { (_, stamp) -> stamp.isFrom(owner) }
+  val (unpublished, published) =
+      own.partition { (key, stamp) -> key in outbox && staged[key] != stamp }
+  val below = database.changeStampQueries.selectMaxStampAtOrBelow(bound).executeAsOne().max_stamp
+  return FutureStampScan(
+      unpublished = unpublished.toMap(),
+      published = published.toMap(),
+      floor =
+          (listOfNotNull(below?.let(ChangeStamp::parse)) + foreign.map { it.second }).maxOrNull(),
+  )
+}
+
+private fun TallybookDatabase.restampAhead(
+    stateStore: SyncStateStore,
+    clock: ChangeClock,
+    owner: String,
+    limitMillis: Long,
+): Int {
+  val scan = futureStamps(this, stateStore, owner, limitMillis)
+  if (scan.published.isNotEmpty()) throw FutureStampViolation(scan.published.keys)
+  return scan.unpublished.keys
+      .groupBy({ it.table }, { it.id })
+      .flatMap { (tableName, ids) ->
+        val table = checkNotNull(SyncTables.byName(tableName)) { "Unknown table $tableName" }
+        ids.chunked(LOOKUP_CHUNK).flatMap { selectRawByIds(table, it).filterIsInstance<SyncRoot>() }
+      }
+      .sortedWith(compareBy({ it.updatedAt }, { it.key }))
+      .onEach { upsertRaw(it.restamped(clock.next())) }
+      .size
 }
 
 private fun ChangeStamp.isFrom(node: String): Boolean =
