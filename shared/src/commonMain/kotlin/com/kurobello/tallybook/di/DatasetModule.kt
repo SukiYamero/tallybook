@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.data.dataset.BaseSizeCheck
 import com.kurobello.tallybook.core.data.dataset.DatabaseGuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
 import com.kurobello.tallybook.core.data.dataset.DatasetIdFactory
+import com.kurobello.tallybook.core.data.dataset.DatasetJoin
 import com.kurobello.tallybook.core.data.dataset.DatasetRecovery
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.DeviceOrphanReportLedger
@@ -28,6 +29,7 @@ import com.kurobello.tallybook.core.data.dataset.StartupSources
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
+import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.core.reporting.OrphanReporter
 import kotlinx.coroutines.CoroutineDispatcher
@@ -108,6 +110,10 @@ val datasetModule = module {
     val io = get<CoroutineDispatcher>(named(DispatcherQualifier.IO))
     val installation = get<InstallationIdRepository>()
     val storage = get<AssociationStorage>()
+    // Resolved per call: iOS has no Drive remote and never reaches a Google owner.
+    val driveFor = { owner: Dataset.Google ->
+      OwnerDrive(owner = owner, tokens = get(), remote = get())
+    }
     DatasetAssociation(
         transitions = get(),
         datasets = get(),
@@ -117,8 +123,7 @@ val datasetModule = module {
             AssociationInspector(
                 accountLinks = get(),
                 guestUserData = get(),
-                // Resolved per call: iOS has no Drive remote and never reaches a Google owner.
-                driveFor = { owner -> OwnerDrive(owner = owner, tokens = get(), remote = get()) },
+                driveFor = driveFor,
                 storage = storage,
                 ids = get(),
                 sizeCheck =
@@ -131,6 +136,17 @@ val datasetModule = module {
             ),
         storage = storage,
         changeClock = get(),
+        joiner =
+            DatasetJoin(
+                datasets = get(),
+                retained = get(),
+                storage = storage,
+                changeClock = get(),
+                driveFor = driveFor,
+                codec = SyncCodec(),
+                telemetry = get(),
+                failures = get(),
+            ),
         ids = get(),
     )
   }

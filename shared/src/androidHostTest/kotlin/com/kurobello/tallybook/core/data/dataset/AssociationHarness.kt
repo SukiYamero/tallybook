@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.sync.AuditedRemote
 import com.kurobello.tallybook.core.data.sync.FakeDriveClient
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
+import com.kurobello.tallybook.core.data.sync.RecordingSyncTelemetry
 import com.kurobello.tallybook.core.data.sync.SEED_STAMP
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.WallClock
@@ -20,6 +21,7 @@ import com.kurobello.tallybook.core.data.sync.ownStamp
 import com.kurobello.tallybook.core.data.sync.selectAllAggregates
 import com.kurobello.tallybook.core.data.sync.upsertAggregateRaw
 import com.kurobello.tallybook.core.database.TallybookDatabase
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.DatasetPreferenceRow
@@ -72,8 +74,10 @@ internal class AssociationHarness(
     codec: SyncCodec = SyncCodec(),
     changeClock: ChangeClock = HybridChangeClock(WallClock(), OwnNode),
     ids: DatasetIdFactory = DatasetIdFactory.Random,
+    val telemetry: RecordingSyncTelemetry = RecordingSyncTelemetry(),
+    val failures: RecordingDataFailures = RecordingDataFailures(),
+    val remote: AuditedRemote = AuditedRemote(),
 ) {
-  val remote = AuditedRemote()
   val client = FakeDriveClient()
   val reached = mutableListOf<SyncCheckpoint>()
   var atCheckpoint: suspend (SyncCheckpoint) -> Unit = {}
@@ -94,6 +98,13 @@ internal class AssociationHarness(
 
   private val storage = AssociationStorage(fixture.controller, fixture.factory, OwnNode, dispatcher)
 
+  private val checkpoints = SyncCheckpoints {
+    reached += it
+    atCheckpoint(it)
+  }
+
+  private val driveFor = { owner: Dataset.Google -> OwnerDrive(owner, tokens, remote, pause = {}) }
+
   val association =
       DatasetAssociation(
           transitions = transitions,
@@ -110,19 +121,27 @@ internal class AssociationHarness(
                           dispatcher,
                           DataFailureReporter.None,
                       ),
-                  driveFor = { owner -> OwnerDrive(owner, tokens, remote, pause = {}) },
+                  driveFor = driveFor,
                   storage = storage,
                   sizeCheck = BaseSizeCheck(codec, OwnNode, wall, dispatcher),
                   ids = ids,
               ),
           storage = storage,
           changeClock = changeClock,
+          joiner =
+              DatasetJoin(
+                  datasets = fixture.controller,
+                  retained = fixture.retained,
+                  storage = storage,
+                  changeClock = changeClock,
+                  driveFor = driveFor,
+                  codec = codec,
+                  checkpoints = checkpoints,
+                  telemetry = telemetry,
+                  failures = failures,
+              ),
           ids = ids,
-          checkpoints =
-              SyncCheckpoints {
-                reached += it
-                atCheckpoint(it)
-              },
+          checkpoints = checkpoints,
       )
 
   /** Writes [rows] into the guest file through a connection of its own. */
@@ -146,5 +165,15 @@ internal class AssociationHarness(
     } finally {
       driver.close()
     }
+  }
+}
+
+internal class RecordingDataFailures : DataFailureReporter {
+  val failures = mutableListOf<Pair<DataOperation, Throwable>>()
+
+  override fun onWrite(operation: DataOperation) = Unit
+
+  override fun onFailure(operation: DataOperation, cause: Throwable) {
+    failures += operation to cause
   }
 }

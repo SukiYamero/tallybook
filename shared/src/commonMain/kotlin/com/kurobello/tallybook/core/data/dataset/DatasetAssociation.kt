@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.ChangeClock
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.data.sync.SyncRepairs
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.auth.AccountLink
@@ -87,6 +88,7 @@ internal constructor(
     private val inspector: AssociationInspector,
     private val storage: AssociationStorage,
     private val changeClock: ChangeClock,
+    private val joiner: DatasetJoin,
     private val checkpoints: SyncCheckpoints = SyncCheckpoints.None,
     private val ids: DatasetIdFactory = DatasetIdFactory.Random,
 ) {
@@ -117,7 +119,7 @@ internal constructor(
           storage.withDatabase(owner) { it.state.create(owner.subject, AssociationState.Ready) }
           retained.retain(owner, guestPendingErase = false).orThrow()
           retainedOwner = true
-          openOrThrow(owner)
+          datasets.openOrThrow(owner)
         }
       }
 
@@ -134,8 +136,24 @@ internal constructor(
       }
 
   /**
+   * Adopts the dataset [datasetId] that the account's Drive already holds (the one inspection
+   * offered): applies every file into a new local copy, merges this phone's guest data into it,
+   * repairs what the merge brought, and opens it. Nothing changes on a failure. The guest erase is
+   * armed only when guest data moved, and happens once the moved rows are in an acknowledged change
+   * file.
+   */
+  fun join(datasetId: DatasetId): Deferred<Unit?> =
+      transitions.runTransition(TransitionKind.AssociationJoin) {
+        val account = linkedAccount()
+        if (!openRetained(account)) {
+          joiner.run(this, Dataset.Google(datasetId, account.subject))
+        }
+      }
+
+  /**
    * Merges the guest data into the open Google [dataset] and arms the guest erase. The session
-   * stays open, and its change triggers enqueue the moved rows.
+   * stays open, and its change triggers enqueue the moved rows, which can bring a duplicate
+   * presupuesto or a cuenta the dataset deleted: the repairs run before the transition ends.
    */
   fun mergeGuestInto(dataset: Dataset.Google): Deferred<Unit?> =
       transitions.runTransition(TransitionKind.AssociationMerge) {
@@ -148,6 +166,7 @@ internal constructor(
         google.local.mergeIn(captured.asSequence()).orThrow()
         storage.prepare(changeClock, google).orThrow()
         google.local.restampForSync(changeClock).orThrow()
+        google.local.runRepairs(changeClock, SyncRepairs::run).orThrow()
         retained.markGuestPendingErase().orThrow()
       }
 
@@ -175,7 +194,7 @@ internal constructor(
     retained.retain(owner, guestPendingErase = true).orThrow()
     retainedOwner = true
     checkpoints.reached(RETAINED)
-    openOrThrow(owner)
+    datasets.openOrThrow(owner)
     checkpoints.reached(OPENED)
   }
 
@@ -193,13 +212,9 @@ internal constructor(
       if (record.dataset.subject != account.subject) throw DataError.RetainedDatasetConflict()
       // Opening a file that is gone would create a new, empty dataset under the retained ID.
       if (!storage.exists(record.dataset)) throw DataError.RetainedDatasetFileMissing()
-      openOrThrow(record.dataset)
+      datasets.openOrThrow(record.dataset)
     }
     return record != null
-  }
-
-  private suspend fun openOrThrow(dataset: Dataset.Google) {
-    datasets.open(dataset).fold(onSuccess = {}, onFailure = { throw OpenFailure(dataset, it) })
   }
 
   private fun newDataset(account: GoogleAccount) = Dataset.Google(ids.next(), account.subject)
@@ -207,4 +222,8 @@ internal constructor(
   private companion object {
     val GUEST_OR_NONE: Set<Dataset?> = setOf(Dataset.Guest, null)
   }
+}
+
+internal suspend fun ActiveDatasetController.openOrThrow(dataset: Dataset.Google) {
+  open(dataset).fold(onSuccess = {}, onFailure = { throw OpenFailure(dataset, it) })
 }
