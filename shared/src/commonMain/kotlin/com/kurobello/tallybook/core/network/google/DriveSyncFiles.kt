@@ -7,7 +7,7 @@ import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import kotlinx.serialization.Serializable
 
-internal const val DRIVE_FILE_FIELDS = "id,appProperties,size,md5Checksum,sha256Checksum"
+internal const val DRIVE_FILE_FIELDS = "id,appProperties,size,md5Checksum,sha256Checksum,trashed"
 internal val driveFileIdPattern = Regex("[A-Za-z0-9_-]{1,256}")
 
 private const val MAX_PROPERTIES = 30

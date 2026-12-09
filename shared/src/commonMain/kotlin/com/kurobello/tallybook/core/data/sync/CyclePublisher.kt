@@ -26,6 +26,7 @@ import com.kurobello.tallybook.core.model.sync.SyncStep
 import com.kurobello.tallybook.core.network.google.GoogleApiError
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -54,6 +55,9 @@ internal sealed interface Prepared {
       get() = plan?.supersedes?.isNotEmpty() == true
   }
 }
+
+private fun Prepared.carriesStampAbove(limitMillis: Long): Boolean =
+    this is Prepared.Ready && keys.values.any { it.epochMillis > limitMillis }
 
 /**
  * Turns the dataset's unpublished rows into the file to upload: the first base when the dataset has
@@ -183,10 +187,24 @@ internal class CyclePublisher(
     private val verifier: UploadVerifier,
     private val context: CycleContext,
 ) {
-  /** The stored size of the file uploaded and acknowledged, `null` when nothing was published. */
-  suspend fun publish(decision: ListingDecision): Step<Long?> {
+  /**
+   * The stored size of the file uploaded and acknowledged, `null` when nothing was published.
+   *
+   * A stamp above [serverTime] plus the tolerance never leaves the device. The repair at the start
+   * of the cycle restamps such rows, but a write that drew its stamp before the repair's clock
+   * reset can commit after it; the cycle then ends as [SyncStatus.Pending] before anything is
+   * staged and the next repair restamps the row, which is still unpublished.
+   */
+  suspend fun publish(decision: ListingDecision, serverTime: Instant?): Step<Long?> {
     context.step = SyncStep.CAPTURE
-    return publishPrepared(preparer.prepare(decision))
+    val prepared = preparer.prepare(decision)
+    return if (
+        serverTime != null && prepared.carriesStampAbove(ClockGuard.limitMillis(serverTime))
+    ) {
+      Step.Stop(SyncStatus.Pending)
+    } else {
+      publishPrepared(prepared)
+    }
   }
 
   /** Uploads a file that is already prepared: the compaction's base takes the same path. */

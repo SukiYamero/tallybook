@@ -272,7 +272,7 @@ internal class DriveSyncRemoteTest {
     assertEquals("/upload/drive/v3/files", request.url.encodedPath)
     assertEquals("multipart", request.url.parameters["uploadType"])
     assertEquals(
-        "id,appProperties,size,md5Checksum,sha256Checksum",
+        "id,appProperties,size,md5Checksum,sha256Checksum,trashed",
         request.url.parameters["fields"],
     )
     assertEquals("Bearer $TOKEN", request.headers[HttpHeaders.Authorization])
@@ -454,7 +454,7 @@ internal class DriveSyncRemoteTest {
     assertEquals(HttpMethod.Get, request.method)
     assertEquals("/drive/v3/files/file-1", request.url.encodedPath)
     assertEquals(
-        "id,appProperties,size,md5Checksum,sha256Checksum",
+        "id,appProperties,size,md5Checksum,sha256Checksum,trashed",
         request.url.parameters["fields"],
     )
   }
@@ -463,6 +463,13 @@ internal class DriveSyncRemoteTest {
   fun metadataOfAMissingFileIsNull() = runTest {
     val result =
         remote(engine { respond("{}", HttpStatusCode.NotFound) }).use { it.metadata(grant, "gone") }
+    assertEquals(GoogleApiResult.Success(null, null), result)
+  }
+
+  @Test
+  fun metadataOfATrashedFileIsNull() = runTest {
+    val engine = engine { respondJson(driveFile("file-1", changeProperties(), trashed = true)) }
+    val result = remote(engine).use { it.metadata(grant, "file-1") }
     assertEquals(GoogleApiResult.Success(null, null), result)
   }
 

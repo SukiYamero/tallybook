@@ -61,23 +61,24 @@ class ClockGuard(
    * base, on a row that is not in the outbox, means the publishing gate failed once: the call fails
    * with a [FutureStampViolation] (inside `DataError.Local`) and rewrites nothing. A concurrent
    * write that issued its stamp before the reset and commits after the transaction keeps its stamp
-   * until the next run.
+   * until the next run; the publisher holds such a row back (see [CyclePublisher.publish]).
    */
   suspend fun repairFutureStamps(serverTime: Instant): DataOutcome<Int> {
-    val limitMillis = serverTime.limitMillis()
+    val limitMillis = limitMillis(serverTime)
     return localStore.restampFutureStamps(changeClock, limitMillis) { floor ->
       changeClock.resetTo(Instant.fromEpochMilliseconds(limitMillis), floor)
     }
   }
 
-  private fun Instant.limitMillis(): Long =
-      (toEpochMilliseconds() + TOLERANCE.inWholeMilliseconds).coerceIn(
-          0L,
-          ChangeStamp.MAX_EPOCH_MILLIS,
-      )
-
   companion object {
     const val TOLERANCE_MINUTES = 10
     private val TOLERANCE = TOLERANCE_MINUTES.minutes
+
+    /** The latest stamp millis a row may carry and be published at [serverTime]. */
+    internal fun limitMillis(serverTime: Instant): Long =
+        (serverTime.toEpochMilliseconds() + TOLERANCE.inWholeMilliseconds).coerceIn(
+            0L,
+            ChangeStamp.MAX_EPOCH_MILLIS,
+        )
   }
 }

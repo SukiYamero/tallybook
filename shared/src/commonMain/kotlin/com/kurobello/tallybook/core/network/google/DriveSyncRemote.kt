@@ -145,6 +145,8 @@ internal class DriveSyncRemote(client: HttpClient, private val supportedFormatVe
           result.decode<DriveFileDto>().flatMap { file ->
             if (file.id != id) {
               invalidResponse()
+            } else if (file.trashed) {
+              GoogleApiResult.Success(null, null)
             } else {
               // Asked for by ID, so a file without a kind is reported rather than treated as
               // absent.

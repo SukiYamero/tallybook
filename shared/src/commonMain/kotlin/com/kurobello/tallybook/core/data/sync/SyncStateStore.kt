@@ -174,6 +174,10 @@ class SyncStateStore(
    * joins the applied set, a base becomes the verified base and installs the plan's cleanup set,
    * and the staged state and plan are cleared. Returns the settled file, or `null` when nothing was
    * staged.
+   *
+   * A base also joins the known bases (less those it supersedes) in the same transaction: a listing
+   * that has not caught up with it is then told apart from a missing one by asking Drive for its
+   * ID, rather than read as a dataset with no base.
    */
   fun TransactionWithoutReturn.acknowledgeStaged(publishedAt: Instant): StagedFile? {
     val staged = requireState().toStagedFile() ?: return null
@@ -187,6 +191,8 @@ class SyncStateStore(
       }
       plan.cleanup.forEach { queries.insertCleanup(it) }
       queries.updateVerifiedBase(staged.fileId)
+      val known = Json.decodeFromString(idListSerializer, requireState().last_known_bases)
+      this.recordListing(known.filterNot { it in plan.supersedes } + staged.fileId)
       queries.updateCompactionPhase(
           if (queries.selectCleanup().executeAsList().isEmpty()) CompactionPhase.None.code
           else CompactionPhase.Cleaning.code

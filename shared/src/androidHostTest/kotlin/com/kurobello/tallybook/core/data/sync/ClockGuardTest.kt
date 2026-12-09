@@ -243,15 +243,17 @@ class ClockGuardTest {
   fun `a stamp published nine minutes ahead is below every stamp after a repair`() =
       withLocalStore { fixture ->
         val published = at(SERVER_TIME + 9.minutes)
-        fixture.write(
-            movimientoAggregate("mov-edited", at(SERVER_TIME + 25.minutes)),
-        )
+        fixture.write(movimientoAggregate("mov-published", published))
+        fixture.clearOutbox()
+        fixture.write(movimientoAggregate("mov-edited", at(SERVER_TIME + 25.minutes)))
         val wall = ControllableClock(SERVER_TIME)
         val clock = preparedClock(wall, fixture)
 
         assertEquals(1, success(guard(fixture, clock, wall).repairFutureStamps(SERVER_TIME)))
 
-        val restamped = ChangeStamp.parse(fixture.stamps().getValue("movimiento:mov-edited"))
+        val stamps = fixture.stamps()
+        assertEquals(published, stamps.getValue("movimiento:mov-published"))
+        val restamped = ChangeStamp.parse(stamps.getValue("movimiento:mov-edited"))
         assertTrue(restamped > ChangeStamp.parse(published), "$restamped is above $published")
         assertTrue(clock.next() > ChangeStamp.parse(published))
       }

@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.sync
 
+import com.kurobello.tallybook.core.model.sync.ChoiceReason
 import com.kurobello.tallybook.core.model.sync.CompactionPlan
 import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.ListingInput
@@ -14,8 +15,12 @@ import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.model.sync.SyncStep
 import com.kurobello.tallybook.core.model.sync.analyze
 import com.kurobello.tallybook.core.model.sync.planCompaction
+import com.kurobello.tallybook.core.model.sync.unapplied
 
 private const val MISSING_CONFIRMATIONS = 2
+
+private fun ListingDecision.isNotYetMergeable(): Boolean =
+    this is ListingDecision.ChoiceRequired && reason == ChoiceReason.NotYetMergeable
 
 /** A listing and what it allows: the decision is [ListingDecision.NeedsFirstBase] or `Ready`. */
 internal class Analysis(val listing: Listing, val decision: ListingDecision)
@@ -27,9 +32,20 @@ internal class Analysis(val listing: Listing, val decision: ListingDecision)
 internal class ListingInspector(private val drive: OwnerDrive, private val context: CycleContext) {
   private val stateStore = context.stateStore
 
-  suspend fun inspect(listing: Listing): Step<Analysis> {
+  suspend fun inspect(listed: Listing): Step<Analysis> {
     context.step = SyncStep.ANALYZE
-    return when (val decision = decide(listing)) {
+    var listing = listed
+    var decision = decide(listing)
+    if (decision.isNotYetMergeable()) {
+      when (val live = withoutVanished(listing)) {
+        is Step.Stop -> return live
+        is Step.Ok -> {
+          listing = live.value
+          decision = decide(listing)
+        }
+      }
+    }
+    return when (decision) {
       is ListingDecision.UpdateRequired -> Step.Stop(updateRequired(decision, listing.files))
       is ListingDecision.ChoiceRequired -> {
         context.pause(SyncPause.ChoiceRequired, decision.reason.name)
@@ -45,27 +61,44 @@ internal class ListingInspector(private val drive: OwnerDrive, private val conte
   }
 
   /** The decision alone, with no pause, write or event: for a listing the cycle took itself. */
-  suspend fun decide(listing: Listing): ListingDecision =
-      analyze(
-          stateStore.readTransaction {
-            val state = checkNotNull(current()) { "The dataset has no sync state" }
-            val applied = appliedFiles()
-            ListingInput(
-                files = listing.files,
-                datasetId = drive.owner.id,
-                applied = applied.keys,
-                quarantined = quarantined().keys,
-                knownManifests =
-                    applied
-                        .filterValues { it == SyncFileKind.Base }
-                        .keys
-                        .associateWith(::baseManifest),
-                lastKnownBases = state.lastKnownBases.toSet(),
-                stagedFileId = state.staged?.fileId,
-                maxFormatVersion = SYNC_FILE_FORMAT_VERSION,
-            )
-          }
-      )
+  suspend fun decide(listing: Listing): ListingDecision = analyze(input(listing))
+
+  private suspend fun input(listing: Listing): ListingInput = stateStore.readTransaction {
+    val state = checkNotNull(current()) { "The dataset has no sync state" }
+    val applied = appliedFiles()
+    ListingInput(
+        files = listing.files,
+        datasetId = drive.owner.id,
+        applied = applied.keys,
+        quarantined = quarantined().keys,
+        knownManifests =
+            applied.filterValues { it == SyncFileKind.Base }.keys.associateWith(::baseManifest),
+        lastKnownBases = state.lastKnownBases.toSet(),
+        stagedFileId = state.staged?.fileId,
+        maxFormatVersion = SYNC_FILE_FORMAT_VERSION,
+    )
+  }
+
+  /**
+   * [listing] without the files it still shows although Drive no longer has them, when no file the
+   * decision waits on is left: a corrupt upload this device deleted, or one another device did, can
+   * linger in a listing. Each unapplied file is asked for by ID, stopping at the first that
+   * answers, and the listing is returned as it is then.
+   */
+  private suspend fun withoutVanished(listing: Listing): Step<Listing> {
+    val unapplied = input(listing).unapplied().map { it.fileId }
+    val vanished = mutableSetOf<String>()
+    var stopped: Step<Listing>? = null
+    for (id in unapplied) {
+      if (stopped != null) break
+      when (val probe = context.settle(drive.call { metadata(it, id) })) {
+        is Step.Stop -> stopped = probe
+        is Step.Ok -> if (probe.value == null) vanished += id else stopped = Step.Ok(listing)
+      }
+    }
+    return stopped
+        ?: Step.Ok(Listing(listing.files.filterNot { it.fileId in vanished }, listing.serverTime))
+  }
 
   /** The compaction plan [listing] allows, `null` when it does not allow one. */
   suspend fun compactionPlan(listing: Listing): CompactionPlan? =
