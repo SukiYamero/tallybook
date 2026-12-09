@@ -35,7 +35,8 @@ fun interface StartupRecovery {
 
 /**
  * Reads the open guest session's database, or a short-lived private driver when another dataset is
- * open, so a second long-lived connection never holds the guest file next to a session.
+ * open, so a second long-lived connection never holds the guest file next to a session. A guest
+ * file that was erased reads as no data and is never recreated by the read.
  */
 internal class DatabaseGuestUserDataSource(
     private val datasets: ActiveDatasetController,
@@ -51,6 +52,8 @@ internal class DatabaseGuestUserDataSource(
             }
         if (guest != null) {
           guest.scope.get<TallybookDatabase>().readHasUserData()
+        } else if (!driverFactory.exists(Dataset.Guest)) {
+          false
         } else {
           val driver = driverFactory.createDriver(Dataset.Guest)
           try {

@@ -11,6 +11,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -68,6 +69,19 @@ class DatabaseGuestUserDataSourceTest {
     val guestDrivers = fixture.factory.driversOf(Dataset.Guest)
     assertEquals(2, guestDrivers.size)
     assertTrue(guestDrivers.all { it.isClosed })
+  }
+
+  @Test
+  fun `an erased guest file reads as no data and is not created again`() = runTest {
+    val fixture = fixture()
+    val source = source(fixture)
+
+    assertEquals(DataOutcome.Success(false), source.hasUserData())
+    assertFalse(fixture.factory.exists(Dataset.Guest))
+
+    fixture.controller.open(TEST_GOOGLE_DATASET)
+    assertEquals(DataOutcome.Success(false), source.hasUserData())
+    assertFalse(fixture.factory.exists(Dataset.Guest))
   }
 
   @Test

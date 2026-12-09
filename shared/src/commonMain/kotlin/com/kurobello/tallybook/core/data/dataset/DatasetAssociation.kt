@@ -80,7 +80,7 @@ internal constructor(
   @Suppress("TooGenericExceptionCaught")
   suspend fun guestCounts(): AssociationCounts? =
       try {
-        storage.withGuest { storage.capture(it) }.fold(onSuccess = ::countsOf, onFailure = { null })
+        storage.captureGuest().fold(onSuccess = ::countsOf, onFailure = { null })
       } catch (error: CancellationException) {
         throw error
       } catch (_: Exception) {
@@ -125,7 +125,7 @@ internal constructor(
               it.dataset == dataset
             } ?: throw DataError.InvalidInput("The Google dataset to merge into is not open")
         val google = storage.of(session.scope.get<TallybookDatabase>())
-        val captured = storage.withGuest { storage.capture(it) }.orThrow()
+        val captured = storage.captureGuest().orThrow()
         google.local.mergeIn(captured.asSequence()).orThrow()
         storage.prepare(changeClock, google).orThrow()
         google.local.restampForSync(changeClock).orThrow()
@@ -143,9 +143,12 @@ internal constructor(
     storage.withDatabase(owner) { destination ->
       destination.state.create(owner.subject, AssociationState.Building)
       checkpoints.reached(BUILDING)
-      val counts = storage.withGuest { guest ->
-        copyGuestInto(guest, destination, storage, changeClock)
-      }
+      val counts =
+          storage.withGuest(
+              ifMissing = { throw DataError.InvalidInput("The guest dataset to move is missing") }
+          ) { guest ->
+            copyGuestInto(guest, destination, storage, changeClock)
+          }
       checkpoints.reached(COPIED)
       destination.state.markAssociationReady(counts)
     }

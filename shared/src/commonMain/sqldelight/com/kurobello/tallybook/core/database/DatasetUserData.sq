@@ -1,7 +1,9 @@
--- Row identity, never a stamp: a migration-6 custom categoria carries SEED, and an edit to a seeded
--- row does not make it the user's. Tombstones count because their rows were once the user's, and
--- only the default cash cuenta of its own currency is predefined (Cuenta.defaultCashId). EXISTS
--- stops at the first row, so a large dataset costs one index probe per table.
+-- A row is the person's when its identity says so (a migration-6 custom categoria carries SEED, a
+-- cuenta other than the default cash cuenta of its own currency, Cuenta.defaultCashId) or when its
+-- stamp says it was written after seeding: guest seeds keep SEED, so an edit to a seeded categoria,
+-- the default cash cuenta or the primary currency is the person's. Tombstones count because their
+-- rows were once the user's. EXISTS stops at the first row, so a large dataset costs one index
+-- probe per table.
 hasUserData:
 SELECT
     EXISTS (SELECT 1 FROM movimiento)
@@ -12,4 +14,9 @@ SELECT
     OR EXISTS (SELECT 1 FROM correccion_frase)
     OR EXISTS (SELECT 1 FROM categoria WHERE origen = 'usuario')
     OR EXISTS (SELECT 1 FROM cuenta WHERE id <> 'cuenta_efectivo_' || lower(moneda))
+    OR EXISTS (SELECT 1 FROM categoria WHERE updated_at <> '0000000000000-0000-0000000000000000')
+    OR EXISTS (SELECT 1 FROM cuenta WHERE updated_at <> '0000000000000-0000-0000000000000000')
+    OR EXISTS (
+        SELECT 1 FROM dataset_preference WHERE updated_at <> '0000000000000-0000-0000000000000000'
+    )
     AS has_user_data;

@@ -29,6 +29,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -90,6 +91,15 @@ class DatasetAssociationTest {
 
     assertEquals(before, harness.guestRows())
     assertIs<TransitionState.Idle>(harness.transitions.state.value)
+  }
+
+  @Test
+  fun `guest counts of an erased guest are empty and the file is not created again`() = runTest {
+    val harness = harness()
+
+    assertEquals(AssociationCounts(0, 0, 0), harness.association.guestCounts())
+
+    assertFalse(harness.fixture.factory.exists(Dataset.Guest))
   }
 
   @Test

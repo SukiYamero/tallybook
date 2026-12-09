@@ -42,6 +42,7 @@ class DatasetTransitions(
   private val runner = TransitionRunner(datasets, scope)
   private val started = MutableStateFlow(false)
   private val reselections = Channel<Unit>(Channel.CONFLATED)
+  private val retryRequested = MutableStateFlow(false)
 
   // Only touched under the runner's lock.
   private var startupDone = false
@@ -54,8 +55,14 @@ class DatasetTransitions(
     if (started.compareAndSet(expect = false, update = true)) scope.launch { observeChanges() }
   }
 
-  /** Re-runs startup selection, for the user's retry of an unreadable account. */
+  /**
+   * Re-runs startup selection, for the user's retry of an unreadable account. When the error is a
+   * retained dataset whose file is gone, the retry first forgets that record: selection can never
+   * recover from it otherwise, the guest data is untouched and the account link stays, so the
+   * association offer follows.
+   */
   fun retrySelection() {
+    retryRequested.value = true
     reselections.trySend(Unit)
   }
 
@@ -117,6 +124,8 @@ class DatasetTransitions(
       runner.run(TransitionKind.Startup, startup, startup)
       return
     }
+    if (retryRequested.compareAndSet(expect = true, update = false))
+        sources.forgetRetainedWithoutFile(state.value)
     val chosen = select()
     val target = chosen.dataset()
     val open = (datasets.active.value as? ActiveDataset.Open)?.session?.dataset
@@ -151,6 +160,14 @@ class DatasetTransitions(
           selectStartup(link, record, sources.guestUserData.hasUserData().fold({ it }, { false }))
     }
   }
+}
+
+private suspend fun StartupSources.forgetRetainedWithoutFile(state: TransitionState) {
+  val current = (state as? TransitionState.Idle)?.selection as? StartupSelection.GuestWithError
+  if (current?.reason !is DataError.RetainedDatasetFileMissing) return
+  val record = (retained.record.first() as? DataOutcome.Success)?.data ?: return
+  // A failed clear leaves the record, and the selection that follows reports the same error.
+  if (!googleFileExists(record.dataset)) retained.clear()
 }
 
 private fun StartupSelection.dataset(): Dataset =

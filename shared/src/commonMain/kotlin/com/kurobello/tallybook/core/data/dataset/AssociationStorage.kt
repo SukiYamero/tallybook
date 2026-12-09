@@ -36,7 +36,10 @@ internal class AssociationStorage(
     val dispatcher: CoroutineDispatcher,
     private val failures: DataFailureReporter = DataFailureReporter.None,
 ) {
-  /** Opens [dataset]'s file privately; it is created when it does not exist. */
+  /**
+   * Opens [dataset]'s file privately; it is created when it does not exist, so the guest goes
+   * through [withGuest] instead.
+   */
   suspend fun <T> withDatabase(dataset: Dataset, block: suspend (AssociationDb) -> T): T {
     val driver = withContext(dispatcher) { driverFactory.createDriver(dataset) }
     try {
@@ -46,18 +49,26 @@ internal class AssociationStorage(
     }
   }
 
-  /** The open guest session's database when there is one, else a private one. */
-  suspend fun <T> withGuest(block: suspend (AssociationDb) -> T): T {
+  /**
+   * The open guest session's database when there is one, else a private one. The guest file is
+   * never created here: once it was erased, [ifMissing] stands in for it, because an empty file
+   * without a bootstrapped schema is not a guest dataset.
+   */
+  suspend fun <T> withGuest(ifMissing: () -> T, block: suspend (AssociationDb) -> T): T {
     val guest =
         (datasets.active.value as? ActiveDataset.Open)?.session?.takeIf {
           it.dataset == Dataset.Guest
         }
-    return if (guest != null) {
-      block(of(guest.scope.get<TallybookDatabase>()))
-    } else {
-      withDatabase(Dataset.Guest, block)
+    return when {
+      guest != null -> block(of(guest.scope.get<TallybookDatabase>()))
+      !driverFactory.exists(Dataset.Guest) -> ifMissing()
+      else -> withDatabase(Dataset.Guest, block)
     }
   }
+
+  /** What the guest holds, as [capture] reads it; nothing when the guest file does not exist. */
+  suspend fun captureGuest(): DataOutcome<List<SyncAggregate>> =
+      withGuest(ifMissing = { DataOutcome.Success(emptyList()) }) { capture(it) }
 
   fun of(database: TallybookDatabase): AssociationDb {
     val state = SyncStateStore(database, dispatcher)
