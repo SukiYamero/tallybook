@@ -19,3 +19,24 @@ updateMonedaPrincipal:
 UPDATE dataset_preference
 SET moneda_principal = ?, updated_at = ?
 WHERE id = 1;
+
+-- Raw sync access: every column as stored, stamps preserved. The repositories never use these: they
+-- issue stamps and apply creation rules.
+
+selectAllDatasetPreferenceRawOrdered:
+SELECT *
+FROM dataset_preference
+ORDER BY id;
+
+selectDatasetPreferenceRawByIds:
+SELECT *
+FROM dataset_preference
+WHERE CAST(id AS TEXT) IN :ids
+ORDER BY id;
+
+upsertDatasetPreferenceRaw:
+INSERT OR REPLACE INTO dataset_preference(id, moneda_principal, updated_at)
+VALUES (?, ?, ?);
+
+deleteAllDatasetPreference:
+DELETE FROM dataset_preference;
