@@ -155,8 +155,10 @@ class ClockGuardTest {
       }
 
   @Test
-  fun `a future row that is not in the outbox fails the repair and rewrites nothing`() =
+  fun `with a verified base a future row outside the outbox fails the repair and rewrites nothing`() =
       withLocalStore { fixture ->
+        fixture.stateStore.create("subject-1", AssociationState.Ready)
+        fixture.database.syncQueries.updateVerifiedBase("base-1")
         val published = SERVER_TIME + 365.days
         fixture.write(
             movimientoAggregate("mov-published", at(published)),
@@ -174,6 +176,47 @@ class ClockGuardTest {
         assertEquals(emptyList(), clock.resets)
         assertEquals(emptyList(), clock.issuedStamps)
       }
+
+  @Test
+  fun `before the first verified base future rows outside the outbox are restamped`() =
+      withLocalStore { fixture ->
+        val yearAhead = SERVER_TIME + 365.days
+        fixture.write(
+            movimientoAggregate("mov-b", at(yearAhead + 1_000.milliseconds)),
+            movimientoAggregate("mov-a", at(yearAhead)),
+            categoriaAggregate("cat-sys", SEED_STAMP, origen = "sistema"),
+        )
+        fixture.clearOutbox()
+        fixture.stateStore.create("subject-1", AssociationState.Ready)
+        val wall = ControllableClock(SERVER_TIME)
+        val clock = preparedClock(wall, fixture)
+
+        val restamped = success(guard(fixture, clock, wall).repairFutureStamps(SERVER_TIME))
+
+        assertEquals(2, restamped)
+        val stamps = fixture.stamps()
+        val ceiling = ChangeStamp.of(SERVER_TIME.toEpochMilliseconds() + TOLERANCE_MS, 0, OWN_NODE)
+        val fresh =
+            listOf("movimiento:mov-a", "movimiento:mov-b").map {
+              ChangeStamp.parse(stamps.getValue(it))
+            }
+        assertTrue(fresh[0] < fresh[1] && fresh.all { it < ceiling }, "$fresh")
+        assertEquals(SEED_STAMP, stamps.getValue("categoria:cat-sys"))
+        assertEquals(
+            setOf(AggregateKey("movimiento", "mov-a"), AggregateKey("movimiento", "mov-b")),
+            fixture.outbox(),
+            "the restamped rows join the outbox for the first base",
+        )
+        assertTrue(clock.next() < ceiling)
+      }
+
+  @Test
+  fun `a dataset without sync state has no verified base`() = withLocalStore { fixture ->
+    fixture.write(movimientoAggregate("mov-a", at(SERVER_TIME + 365.days)))
+    fixture.clearOutbox()
+
+    assertEquals(1, success(guard(fixture).repairFutureStamps(SERVER_TIME)))
+  }
 
   @Test
   fun `a future row whose stamp is staged for upload is not rewritten`() =

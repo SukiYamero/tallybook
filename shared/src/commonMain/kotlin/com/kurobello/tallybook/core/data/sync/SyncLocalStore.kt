@@ -36,10 +36,12 @@ private const val MERGE_CHUNK = 200
 private const val MAX_NODE = "ffffffffffffffff"
 
 /**
- * This node's rows stamped after a millisecond limit, from one snapshot. [unpublished] are the ones
- * still in the outbox with the stamp they carry; [published] are the ones that are not, or whose
- * stamp is staged for upload, so a copy of them may have left the device. [floor] is the highest
- * stamp of every row outside [unpublished], or `null` for an empty dataset.
+ * This node's rows stamped after a millisecond limit, from one snapshot. [published] are the ones a
+ * copy of may have left the device: any row whose stamp is staged for upload and, once the dataset
+ * has a verified base, any row outside the outbox. Before the first verified base nothing was
+ * published, so every other row is [unpublished] whether or not it is in the outbox (association
+ * empties it). [floor] is the highest stamp of every row outside [unpublished], or `null` for an
+ * empty dataset.
  */
 private data class FutureStampScan(
     val unpublished: Map<AggregateKey, ChangeStamp>,
@@ -160,10 +162,11 @@ class SyncLocalStore(
    * rereads the rows and restamps them. Nothing is reset when no row is ahead, and a failure in
    * between leaves the rows as they were for the next run.
    *
-   * Rows that are not in the outbox, or whose stamp is staged for upload, may already have left the
-   * device: finding one fails with a [FutureStampViolation] and nothing is reset or rewritten (the
-   * write transaction checks again, for a row published meanwhile). Rows still `SEED` are never
-   * touched. [clock] must be prepared.
+   * Rows whose stamp is staged for upload, and, once the dataset has a verified base, rows that are
+   * not in the outbox, may already have left the device: finding one fails with a
+   * [FutureStampViolation] and nothing is reset or rewritten (the write transaction checks again,
+   * for a row published meanwhile). Before the first verified base every other own row counts as
+   * unpublished. Rows still `SEED` are never touched. [clock] must be prepared.
    */
   suspend fun restampFutureStamps(
       clock: ChangeClock,
@@ -259,13 +262,14 @@ private fun futureStamps(
   val bound = ChangeStamp.of(limitMillis, ChangeStamp.MAX_COUNTER, MAX_NODE).value
   val outbox = stateStore.outboxKeys().toSet()
   val staged = stateStore.stagedKeys()
+  val hasVerifiedBase = stateStore.current()?.verifiedBaseFileId != null
   val ahead =
       database.changeStampQueries.selectStampsAbove(bound).executeAsList().map {
         AggregateKey(it.table_name, it.row_id) to ChangeStamp.parse(it.stamp)
       }
   val (own, foreign) = ahead.partition { (_, stamp) -> stamp.isFrom(owner) }
   val (unpublished, published) =
-      own.partition { (key, stamp) -> key in outbox && staged[key] != stamp }
+      own.partition { (key, stamp) -> staged[key] != stamp && (!hasVerifiedBase || key in outbox) }
   val below = database.changeStampQueries.selectMaxStampAtOrBelow(bound).executeAsOne().max_stamp
   return FutureStampScan(
       unpublished = unpublished.toMap(),

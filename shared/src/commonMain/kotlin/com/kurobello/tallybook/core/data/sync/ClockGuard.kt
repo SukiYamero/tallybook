@@ -52,10 +52,11 @@ class ClockGuard(
    * it runs just before that transaction rather than inside it; a failure in between leaves the
    * rows unrepaired for the next run, never half-restamped.
    *
-   * A future stamp on a row that is not in the outbox, or whose stamp is staged for upload, means
-   * the publishing gate failed once: the call fails with a [FutureStampViolation] (inside
-   * `DataError.Local`) and rewrites nothing. A concurrent write that issued its stamp before the
-   * reset and commits after the transaction keeps its stamp until the next run.
+   * A future stamp on a row whose stamp is staged for upload, or, once the dataset has a verified
+   * base, on a row that is not in the outbox, means the publishing gate failed once: the call fails
+   * with a [FutureStampViolation] (inside `DataError.Local`) and rewrites nothing. A concurrent
+   * write that issued its stamp before the reset and commits after the transaction keeps its stamp
+   * until the next run.
    */
   suspend fun repairFutureStamps(serverTime: Instant): DataOutcome<Int> {
     val limitMillis = serverTime.limitMillis()
