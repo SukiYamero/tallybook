@@ -69,3 +69,21 @@ Backlog item "iOS guest `deleteDatabase`" is closed by this task.
 detekt, ktfmtCheck, `:shared:compileKotlinIosArm64`, `:shared:testAndroidHostTest` (nothing regresses),
 `:androidApp:assembleDebug`; `xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -sdk iphoneos
 build` when the toolchain is available.
+
+## As built
+
+- Resolved from the Gradle graph: `app.cash.sqldelight:native-driver` 2.3.2 → `co.touchlab:sqliter-driver`
+  1.3.3 (iosarm64 and iossimulatorarm64 klibs). `klib dump-metadata` shows a public
+  `DatabaseFileContext.databasePath(databaseName, datapathPath)` and `deleteDatabase(name, basePath)`;
+  `dump-ir` shows the driver opens `databasePath(name, extendedConfig.basePath)` and that
+  `NativeSqliteDriver(schema, name)` leaves `basePath` null, so the file is
+  `<NSApplicationSupportDirectory>/databases/<name>`.
+- The factory takes the path from `databasePath(name, null)` (never a copied formula). The library's own
+  `deleteDatabase` is not used: it deletes the main file before `-journal`/`-shm`/`-wal` and ignores failures, which
+  breaks the sidecars-first rule and cannot prove the result.
+- The verified delete is `ResolvedDatabaseFile` (commonMain, so `commonTest` runs it on the host); the iOS factory
+  owns one for the guest and calls `markOpened()` in `createDriver(Guest)`. Tests use okio `FileSystem.SYSTEM` on a
+  temporary directory with `ForwardingFileSystem`, as `DatabaseFilesTest` does (`okio-fakefilesystem` is not a
+  dependency). `NativeDatabasePathTest` (iosTest) pins the path to the Application Support formula; it needs a
+  simulator to run and none is installed here.
+- Not run: the iPhone acceptance, which belongs to the orchestrator.
