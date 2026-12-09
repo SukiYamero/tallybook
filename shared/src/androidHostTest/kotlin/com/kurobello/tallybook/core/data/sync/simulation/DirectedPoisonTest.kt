@@ -65,9 +65,6 @@ class DirectedPoisonTest {
         assertEquals(emptyList(), drive.deletedFrom(fromSeq), "nothing is deleted meanwhile")
         assertTrue(b.liveMovimientos().keys.containsAll(later + own), "the other files apply")
         scene.invariants.assertHolds()
-        // Right after the release a compaction would fold a row stamped the full receive bound
-        // ahead into a new base, which the stamp-bound invariant (10 minutes) reads as a bad stamp.
-        a.tuning.thresholds = QUIET_THRESHOLDS
 
         val calls = b.view.calls.size
         run(b) { backUpNow() }
@@ -130,6 +127,46 @@ class DirectedPoisonTest {
               "device ${it.index} applied the released base",
           )
         }
+        scene.advance(6.minutes)
+        scene.check()
+        checkNoFailures()
+      }
+
+  @Test
+  fun `a compaction folding a released row at the edge of the receive bound passes`() =
+      runWorld(2) {
+        joinedPair()
+        val scene = Scene(this)
+        val (a, b) = devices
+        val plantedAt = drive.serverTime()
+        val tag = forgedEtiqueta("folded-tag", forgedStamp(plantedAt, FUTURE_OFFSET))
+        val poison = scene.forge(a, listOf(tag))
+        val fromSeq = drive.audit.size
+        a.tuning.thresholds = EAGER_THRESHOLDS
+        repeat(3) { number ->
+          scene.add(a, 4_000L + number, 4 + number)
+          run(a) { backUpNow() }
+          scene.advance(1.minutes)
+        }
+        run(b) { backUpNow() }
+        assertEquals(QuarantineReason.FutureStamp, a.quarantineOf(poison))
+
+        advanceTo(plantedAt + FUTURE_OFFSET - StampBound.RECEIVE_TOLERANCE)
+        foregroundAll()
+        settle()
+
+        val base =
+            drive.createdFrom(fromSeq).single {
+              it.device == a.index && it.properties.kind == SyncFileKind.Base
+            }
+        val folded = DriveReader(drive).envelope(base).aggregates.single { it.key == tag.key }.stamp
+        val ahead = Instant.fromEpochMilliseconds(folded.epochMillis) - base.serverTime
+        assertTrue(
+            ahead in 12.minutes..StampBound.RECEIVE_TOLERANCE,
+            "the base republishes a received row $ahead ahead of Google's time",
+        )
+        // The final compaction writes a row, which a device that applied this stamp may only
+        // publish once Google's time is within the tolerance of it.
         scene.advance(6.minutes)
         scene.check()
         checkNoFailures()

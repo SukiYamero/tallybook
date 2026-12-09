@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.OccurrenceResult
 import com.kurobello.tallybook.core.model.sync.MovimientoRow
+import com.kurobello.tallybook.core.model.sync.RecurrenciaRow
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,6 +15,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlinx.datetime.LocalDate
 
 /**
  * Scenarios 4, 5, 7 and 9: a device that was away, clocks that are wrong, an erased and rejoined
@@ -230,6 +232,92 @@ class DirectedDevicesTest {
         scene.assertConverged()
         checkNoFailures()
       }
+
+  /**
+   * Accepted under last-writer-wins: a device whose template is behind confirms an occurrence the
+   * others already confirmed, and its template write, the newest, wins everywhere. The occurrence
+   * after it shows pending again; nothing is duplicated or lost, and confirming it is one more
+   * `AlreadyConfirmed` that only moves the schedule.
+   */
+  @Test
+  fun `a stale offline confirm moves the template back without duplicating an occurrence`() =
+      runWorld(2) {
+        joinedPair()
+        val scene = Scene(this)
+        val (a, b) = devices
+        val template = a.newRecurrencia()
+        repeat(2) { devices.forEach { run(it) { backUpNow() } } }
+        b.setNetwork(false)
+
+        val first = templateOf(a.index, template.id).proximaFecha
+        assertIs<OccurrenceResult.Done>(a.confirmDue(this, template.id, 5_000))
+        val second = templateOf(a.index, template.id).proximaFecha
+        assertIs<OccurrenceResult.Done>(a.confirmDue(this, template.id, 5_100))
+        val third = templateOf(a.index, template.id).proximaFecha
+        listOf(first, second).forEach {
+          scene.writes.confirmed(template.id, template.fechaAncla, LocalDate.parse(it))
+        }
+        scene.writes.recordAll(this)
+        run(a) { backUpNow() }
+        scene.advance(1.minutes)
+
+        assertEquals(first, templateOf(b.index, template.id).proximaFecha, "B's template is stale")
+        // Done, not AlreadyConfirmed: B cannot see the movimiento yet, and both derive the same id.
+        assertIs<OccurrenceResult.Done>(b.confirmDue(this, template.id, 5_500))
+        scene.writes.recordAll(this)
+        b.setNetwork(true)
+        settleToIdle("the reconnection")
+
+        devices.forEach { device ->
+          assertEquals(
+              second,
+              templateOf(device.index, template.id).proximaFecha,
+              "the template of device ${device.index} is at the second occurrence",
+          )
+          val live =
+              aggregates(device.index)
+                  .map { it.root }
+                  .filterIsInstance<MovimientoRow>()
+                  .filter { it.recurrenciaId == template.id && it.deletedAt == null }
+          assertEquals(
+              listOf("2026-01-10", first, second),
+              live.map { it.fecha }.sorted(),
+              "the seed movimiento and one per occurrence on device ${device.index}",
+          )
+        }
+        scene.check()
+        scene.assertConverged()
+
+        assertEquals(OccurrenceResult.AlreadyConfirmed, a.confirmDue(this, template.id, 5_200))
+        assertEquals(third, templateOf(a.index, template.id).proximaFecha, "and it moves on")
+        scene.writes.recordAll(this)
+        settleToIdle("the second confirm")
+        devices.forEach { run(it) { backUpNow() } }
+        devices.forEach { device ->
+          assertEquals(third, templateOf(device.index, template.id).proximaFecha)
+          assertEquals(
+              3,
+              aggregates(device.index)
+                  .map { it.root }
+                  .filterIsInstance<MovimientoRow>()
+                  .count { it.recurrenciaId == template.id && it.deletedAt == null },
+          )
+        }
+        scene.check()
+        scene.assertConverged()
+        checkNoFailures()
+      }
+
+  private fun SimWorld.templateOf(index: Int, id: String): RecurrenciaRow =
+      aggregates(index).map { it.root }.filterIsInstance<RecurrenciaRow>().single { it.id == id }
+
+  /** Confirms the occurrence the template is due on, as the Recurrentes screen does. */
+  private suspend fun SimDevice.confirmDue(
+      world: SimWorld,
+      id: String,
+      minor: Long,
+  ): OccurrenceResult =
+      confirmOccurrenceOf(id, LocalDate.parse(world.templateOf(index, id).proximaFecha), minor)
 
   private fun SimWorld.stampOf(index: Int, movimiento: String): ChangeStamp =
       aggregates(index).first { it.root is MovimientoRow && it.root.id == movimiento }.stamp

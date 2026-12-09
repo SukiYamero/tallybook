@@ -110,9 +110,25 @@ Full host suite (this class runs in under a minute), detekt, ktfmtCheck, `:andro
   it cannot read as typed (a newer format or a missing property listed as unrecognized or unreadable). The
   harness binds a file-backed `ProtectedCopyStore` per device. "Delete poison files" is a delete no manifest
   covers, so the scenarios run `check()` first and then assert that the only violations left are those removals.
-- A compaction that folds a released future-stamped file at the instant of release puts a stamp 15 minutes ahead
-  in a base, which the 10-minute stamp invariant of task25 reads as a bad stamp (a copied row is not one a device
-  stamped); the scenarios keep compaction off until the time has passed. Candidate refinement of the invariant:
-  allow a stamp copied from a marked poison file while it is within the receive bound.
-- "The unreadable base was the only base" is a dataset that has not published its first base yet; the case of a
-  base lost on Drive after it was published is not simulated.
+- Stamp bound (`WorldInvariants`, invariant 5): per created file, a stamp of the publishing device's own node is at
+  most 10 minutes ahead of Google's time at the upload, with no allowance; a stamp of another node (received, then
+  folded or republished) may be up to `StampBound.RECEIVE_TOLERANCE` ahead. A device never holds a row beyond the
+  receive bound, and a marked poison file still beyond it is neither applied nor folded. So compaction no longer has
+  to be kept off after a release: `a compaction folding a released row at the edge of the receive bound passes`
+  folds a row 12-15 minutes ahead, and `WorldInvariantsTest` damages a world with an own stamp 11 minutes ahead.
+  A final compaction on a device that applied such a stamp still needs Google's time to pass it first (it writes a
+  row, which the device may only publish within the publish tolerance of the stamp).
+- "The unreadable base was the only base" before the first base was published is one scenario; the other is a first
+  base lost on Drive (`FakeDrive.lose`) behind an unreadable base. The listing rules put the unreadable base before
+  the missing-bases check: both devices ask for the choice and never probe the lost base. Keeping a phone declines the
+  unreadable file, two cycles of 404s on the lost base then pause it with Backups missing, and "back up again"
+  publishes a new first base the other device receives after its own choice. With no readable file left on Drive,
+  `useDriveCopy` is refused (`DriveUnreadable`) and nothing changes.
+- Stale confirms are accepted: a device whose template is behind confirms an occurrence another already confirmed,
+  and under last-writer-wins its template write moves the schedule back (the later occurrence shows pending again;
+  confirming it is an `AlreadyConfirmed` that only advances the template). The random worlds generate them
+  (`WorldFacts.staleConfirms`), and invariant 7 keeps one live movimiento per occurrence, no lost confirmed
+  occurrence and one template value on every device, without requiring the template to sit past every confirmed
+  occurrence. `a stale offline confirm moves the template back without duplicating an occurrence` pins it: the
+  offline device's confirm is `Done` (it cannot see the movimiento yet) and both devices derive the same ID, so the
+  rows merge into one.

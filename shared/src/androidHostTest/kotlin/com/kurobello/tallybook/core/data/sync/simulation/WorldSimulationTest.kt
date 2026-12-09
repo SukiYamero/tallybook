@@ -51,6 +51,7 @@ class WorldSimulationTest {
         "No seed killed a device at AfterApply",
     )
     assertTrue(facts.any { it.foreignBaseApplied }, "No seed applied a foreign base")
+    assertTrue(facts.any { it.staleConfirms > 0 }, "No seed confirmed a stale occurrence")
     assertTrue(facts.any { it.skewBeyondTolerance }, "No seed ran a clock beyond 10 minutes")
     val raced = sweep.mapNotNull { it.scenario.setup.race?.lowerOn }.toSet()
     assertEquals(setOf(0, 1), raced, "A race was not played in each direction")

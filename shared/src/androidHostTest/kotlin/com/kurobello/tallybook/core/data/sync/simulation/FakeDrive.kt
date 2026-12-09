@@ -182,6 +182,11 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
     stored.clear()
   }
 
+  /** Makes the file [id] vanish without an audit entry, as if someone deleted it in Drive. */
+  fun lose(id: String) {
+    check(stored.remove(id) != null) { "$id is not on Drive" }
+  }
+
   /** The next call of [op] of the first device fails with [fault], once. */
   fun failNext(op: DriveOp, fault: DriveFault) = single.failNext(op, fault)
 

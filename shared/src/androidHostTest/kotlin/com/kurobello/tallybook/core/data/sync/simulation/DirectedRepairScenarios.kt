@@ -165,6 +165,16 @@ internal suspend fun SimDevice.confirmOccurrence(id: String, minor: Long): Occur
         .confirm(id, FIRST_OCCURRENCE, Money(minor, Moneda.COP), FIRST_OCCURRENCE)
         .value("confirm $id")
 
+/** Confirms the occurrence of [due], which the device's template is due on. */
+internal suspend fun SimDevice.confirmOccurrenceOf(
+    id: String,
+    due: LocalDate,
+    minor: Long,
+): OccurrenceResult =
+    inSession<RecurrenciaRepository>()
+        .confirm(id, due, Money(minor, Moneda.COP), due)
+        .value("confirm $id")
+
 /** Skips ("Saltar") the oldest pending occurrence. */
 internal suspend fun SimDevice.skipOccurrence(id: String): OccurrenceResult =
     inSession<RecurrenciaRepository>().skip(id, FIRST_OCCURRENCE).value("skip $id")

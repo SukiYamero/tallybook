@@ -77,7 +77,6 @@ internal fun <T> Attempt<T>.valueOrNull(): T? = (this as? Attempt.Done)?.value
  */
 internal class WorldActions(private val world: SimWorld, private val writes: WriteLog) {
   private val undo = HashMap<Int, ArrayDeque<Movimiento>>()
-  private val firstOccurrence = HashMap<String, LocalDate>()
   private var counter = 0
 
   fun rows(device: SimDevice): List<SyncAggregate> =
@@ -359,18 +358,18 @@ internal class WorldActions(private val world: SimWorld, private val writes: Wri
   }
 
   /**
-   * Confirms the occurrence a recurrencia is due on. Every recurrencia has one occurrence that
-   * devices confirm, the first one any of them reaches: a device that has already heard of its
-   * confirmation, or of a later one, leaves it alone. That keeps the rule the world checks (the
-   * template ends past every confirmed occurrence) true under last-writer-wins, where a device
-   * confirming an older occurrence after another advanced further would move the template back.
+   * Confirms the occurrence a recurrencia is due on, whatever this device has heard of: a device
+   * whose template is behind confirms an occurrence another already did, which moves the template
+   * back under last-writer-wins. That outcome is accepted; the world only checks that no occurrence
+   * is duplicated or lost and that the devices agree on the template. Returns whether the
+   * occurrence was behind one some device had already confirmed.
    */
-  suspend fun confirm(device: SimDevice, step: WorldStep.ConfirmOccurrence) {
+  suspend fun confirm(device: SimDevice, step: WorldStep.ConfirmOccurrence): Boolean {
     val template =
-        device.live<RecurrenciaRow>().pick(step.pick) ?: return skipped(device, "no recurrencia")
+        device.live<RecurrenciaRow>().pick(step.pick)
+            ?: return false.also { skipped(device, "no recurrencia") }
     val due = LocalDate.parse(template.proximaFecha)
-    val occurrence = firstOccurrence.getOrPut(template.id) { due }
-    if (due != occurrence) return skipped(device, "${template.id} is past $occurrence here")
+    val stale = writes.occurrences.any { it.recurrenciaId == template.id && it.occurrence > due }
     val result =
         device
             .attempt(
@@ -384,6 +383,7 @@ internal class WorldActions(private val world: SimWorld, private val writes: Wri
     if (result is OccurrenceResult.Done || result is OccurrenceResult.AlreadyConfirmed) {
       writes.confirmed(template.id, LocalDate.parse(template.fechaAncla), due)
     }
+    return stale
   }
 
   // Repair probes
