@@ -64,3 +64,19 @@ status per Google session; flush a dirty dataset when the app leaves the foregro
 
 Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.
 The app is unchanged for the user (no Google dataset exists until task22).
+
+## Inputs as built (tasks 11, 15, 16, 17)
+
+- Bindings this task adds to the dataset scope: `VerifiedDriveTokens` (needs a `GoogleApiTransport`
+  over `createGoogleHttpClient`; Android only, iOS keeps the unsupported client), the `SyncRemote`
+  binding already exists app-level on Android (`GoogleAccessModule.android.kt`), `UploadVerifier`,
+  `OwnerDrive`, `CycleContext` (with `sessionIsCurrent` checking this session's epoch and the
+  `SyncCompactor` as `CompactionHook`), `PublicationPreparer`, `ListingInspector`, `CycleChecks`,
+  `CyclePublisher`, `CycleMaintenance`, `SyncCycle`, `SyncCompactor`, `SyncCoordinator`
+  (`ClockGuard`, `SyncStateStore`, `SyncLocalStore`, `SyncCodec` are already bound).
+- `SyncCycle` never clears a persisted pause: the coordinator clears it before a re-evaluating run
+  (`backUpNow`, foreground, connectivity for `drive_full`).
+- `recordFailure` / `clearFailure` and the `REPEATED_FAILURE` event (streak 3) live here, keyed on the
+  cycle's `Failed(reason, retryable = false)` results.
+- A local database exception propagates out of `SyncCycle.run`; the coordinator catches it (never
+  `CancellationException`), reports it and maps it to `Failed`.
