@@ -6,14 +6,13 @@ import com.kurobello.tallybook.core.data.dataset.AppForeground
 import com.kurobello.tallybook.core.data.dataset.ErasePreflight
 import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.dataset.StartupSelection
+import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,10 +22,19 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+private sealed interface HostRetry {
+  data object None : HostRetry
+
+  /** The run failed and the host shows its retry screen. */
+  data class Failed(val owner: Dataset.Google) : HostRetry
+
+  /** The host's retry is running. */
+  data class Running(val owner: Dataset.Google) : HostRetry
+}
 
 private data class PendingProblem(val id: DatasetId, val problem: ErasureProblem)
 
@@ -50,12 +58,12 @@ internal class ErasureViewModel(
     private val gateway: ErasureGateway,
     private val foreground: AppForeground,
     scope: CoroutineScope? = null,
-) : ViewModel(), ErasureActions {
+) : ViewModel(), ErasureActions, ErasureEntry {
 
   private val coroutineScope = scope ?: viewModelScope
   private val step = MutableStateFlow<ErasureStep>(ErasureStep.Idle)
   private val holds = MutableStateFlow(PendingHolds())
-  private val effectChannel = Channel<ErasureEffect>(Channel.BUFFERED)
+  private var hostRetry: HostRetry = HostRetry.None
 
   // The preflight, the authentication and the erasure: at most one runs, so a tap fires once.
   private var work: Job? = null
@@ -68,14 +76,12 @@ internal class ErasureViewModel(
           .map { it.selection }
           .stateIn(coroutineScope, SharingStarted.Eagerly, null)
 
-  val pending: StateFlow<List<PendingErase>> =
+  override val pending: StateFlow<List<PendingErase>> =
       combine(gateway.markedOwners, gateway.linkedSubject, selection) { owners, linked, selection ->
             val active = (selection as? StartupSelection.ErasePending)?.dataset?.subject
             owners.map { PendingErase(it, it.subject == linked, it.subject == active) }
           }
           .stateIn(coroutineScope, SharingStarted.Eagerly, emptyList())
-
-  val effects: Flow<ErasureEffect> = effectChannel.receiveAsFlow()
 
   val uiState: StateFlow<ErasureUiState> =
       combine(step, holds, pending, foreground.isForeground, gateway.transition) {
@@ -106,11 +112,12 @@ internal class ErasureViewModel(
       }
     }
     coroutineScope.launch { gateway.online.distinctUntilChanged().collect { refreshExplain() } }
+    coroutineScope.launch { gateway.transition.collect { observeHostRetry(it) } }
   }
 
   override fun start() {
     if (step.value != ErasureStep.Idle || isBusy()) return
-    work = coroutineScope.launch { step.value = gateway.preflight().toStep() }
+    work = coroutineScope.launch { step.value = preflightStep() }
   }
 
   override fun continueToFinal() {
@@ -151,7 +158,8 @@ internal class ErasureViewModel(
   override fun retry() {
     if (step.value != ErasureStep.Idle || isBusy()) return
     val entry = pending.value.firstOrNull { it.ownerSignedIn } ?: return
-    holds.update { it.copy(problem = null) }
+    // A tap from Profile after "Ahora no" brings the sheet back, so a failure is never silent.
+    holds.update { it.copy(postponed = it.postponed - entry.owner.id, problem = null) }
     step.value = ErasureStep.Authenticating
     work = coroutineScope.launch {
       when (val result = gateway.reauthenticate(entry.owner)) {
@@ -173,11 +181,11 @@ internal class ErasureViewModel(
   }
 
   override fun signInAsOwner() {
-    if (step.value != ErasureStep.Idle) return
-    val entry = signInTarget() ?: return
-    // The sign-in flow opens over the sheet, so it stays closed until the next foreground.
+    val entry = signInTarget()?.takeIf { step.value == ErasureStep.Idle && !isBusy() } ?: return
+    // Signing out is the way to sign in with the owner: the welcome screen offers every account.
+    // The sheet stays closed until the next foreground.
     holds.update { it.copy(postponed = it.postponed + entry.owner.id) }
-    effectChannel.trySend(ErasureEffect.OpenSignIn)
+    work = coroutineScope.launch { gateway.signOutLinkedAccount() }
   }
 
   override fun notNow() {
@@ -194,7 +202,7 @@ internal class ErasureViewModel(
     if (fresh is ErasePreflight.Ready && fresh.owner == owner && fresh.facts == confirmed.facts) {
       erase(owner)
     } else {
-      step.value = fresh.toStep()
+      step.value = fresh.toStep().withEmail(gateway.linkedEmail())
     }
   }
 
@@ -204,8 +212,32 @@ internal class ErasureViewModel(
     if (outcome is ErasureOutcome.Incomplete) {
       holds.update { it.copy(postponed = it.postponed - owner.id, problem = null) }
     }
+    // A failed run is the host's retry screen: its retry resumes the erasure without this flow.
+    if (outcome == null) hostRetry = HostRetry.Failed(owner)
     val message = outcome?.message()
     step.value = if (message != null) ErasureStep.Done(message) else ErasureStep.Idle
+  }
+
+  // The host's retry of a failed run is not seen by [erase]. When it ends with the account signed
+  // out and no marker left, the erasure did complete, and the person still gets its message.
+  private suspend fun observeHostRetry(state: TransitionState) {
+    val failed = hostRetry as? HostRetry.Failed
+    val running = hostRetry as? HostRetry.Running
+    when {
+      failed != null &&
+          state is TransitionState.Working &&
+          state.kind == TransitionKind.EraseGoogleAccount ->
+          hostRetry = HostRetry.Running(failed.owner)
+      running != null && state is TransitionState.Idle -> {
+        hostRetry = HostRetry.None
+        val owner = running.owner
+        val erased =
+            owner !in gateway.markedOwners.first() && gateway.linkedSubject.first() != owner.subject
+        if (erased && step.value == ErasureStep.Idle) {
+          step.value = ErasureStep.Done(ErasureMessage.Erased)
+        }
+      }
+    }
   }
 
   // Offline is re-read while the confirmation is open: the preflight reads nothing offline, so its
@@ -214,10 +246,13 @@ internal class ErasureViewModel(
     val current = step.value as? ErasureStep.Explain ?: return
     refresh?.cancel()
     refresh = coroutineScope.launch {
-      val next = gateway.preflight().toStep()
+      val next = preflightStep()
       if (step.value == current) step.value = next
     }
   }
+
+  private suspend fun preflightStep(): ErasureStep =
+      gateway.preflight().toStep().withEmail(gateway.linkedEmail())
 
   private fun signInTarget(): PendingErase? =
       currentSheet()?.entry?.takeIf { !it.ownerSignedIn }

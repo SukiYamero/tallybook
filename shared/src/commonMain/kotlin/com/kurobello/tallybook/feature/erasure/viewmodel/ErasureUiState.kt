@@ -46,13 +46,15 @@ internal sealed interface ErasureStep {
 
   /**
    * [facts] is what the erasure deletes besides the dataset, known only while [block] is `null`
-   * (the preflight reads nothing while offline). [owner] is the account that must authenticate.
+   * (the preflight reads nothing while offline). [owner] is the account that must authenticate and
+   * [email] names its Drive, `null` when the link could not be read.
    */
   data class Explain(
       val owner: Dataset.Google?,
       val facts: RetainedFacts?,
       val block: ErasureBlock?,
       val problem: ErasureProblem? = null,
+      val email: String? = null,
   ) : ErasureStep {
     val canContinue: Boolean
       get() = block == null
@@ -129,5 +131,8 @@ internal fun ErasePreflight.toStep(): ErasureStep =
       ErasePreflight.NoRetained -> blocked(ErasureBlock.NoRetained)
       ErasePreflight.LocalStorage -> ErasureStep.Done(ErasureMessage.CouldNotStart)
     }
+
+internal fun ErasureStep.withEmail(email: String?): ErasureStep =
+    if (this is ErasureStep.Explain) copy(email = email) else this
 
 private fun blocked(block: ErasureBlock) = ErasureStep.Explain(owner = null, facts = null, block)

@@ -21,8 +21,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -43,13 +41,6 @@ class ErasurePendingTest {
   private fun TestScope.setForeground(value: Boolean) {
     foreground.set(value)
     runCurrent()
-  }
-
-  private fun TestScope.effectsOf(viewModel: ErasureViewModel): List<ErasureEffect> {
-    val received = mutableListOf<ErasureEffect>()
-    viewModel.effects.onEach { received += it }.launchIn(backgroundScope)
-    runCurrent()
-    return received
   }
 
   @Test
@@ -121,12 +112,11 @@ class ErasurePendingTest {
       }
 
   @Test
-  fun `with the owner not signed in retry does nothing and signInAsOwner opens the sign-in`() =
+  fun `with the owner not signed in retry does nothing and signInAsOwner signs the other account out`() =
       runTest {
         gateway.linkedSubject.value = B_DATASET.subject
         gateway.markedOwners.value = listOf(A_DATASET)
         val viewModel = viewModel()
-        val effects = effectsOf(viewModel)
         assertNotNull(sheetOf(viewModel))
 
         viewModel.retry()
@@ -134,12 +124,12 @@ class ErasurePendingTest {
         assertEquals(0, gateway.reauthOwners.size)
         assertEquals(0, gateway.eraseCalls)
         assertEquals(ErasureStep.Idle, viewModel.uiState.value.step)
-        assertTrue(effects.isEmpty())
+        assertEquals(0, gateway.signOuts)
 
         viewModel.signInAsOwner()
         runCurrent()
 
-        assertEquals(listOf<ErasureEffect>(ErasureEffect.OpenSignIn), effects)
+        assertEquals(1, gateway.signOuts)
         // The sign-in opens over the sheet, so the sheet waits for the next foreground.
         assertNull(sheetOf(viewModel))
         assertEquals(0, gateway.eraseCalls)
@@ -149,12 +139,11 @@ class ErasurePendingTest {
   fun `signInAsOwner does nothing when the linked account is the pending one`() = runTest {
     gateway.markedOwners.value = listOf(A_DATASET)
     val viewModel = viewModel()
-    val effects = effectsOf(viewModel)
 
     viewModel.signInAsOwner()
     runCurrent()
 
-    assertTrue(effects.isEmpty())
+    assertEquals(0, gateway.signOuts)
     assertNotNull(sheetOf(viewModel))
   }
 

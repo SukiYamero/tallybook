@@ -136,6 +136,7 @@ private fun GoogleAccount(
       )
     }
   }
+  entries.eraseGoogle?.let { GoogleEraseButton(it) }
 }
 
 @Composable

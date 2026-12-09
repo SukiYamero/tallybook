@@ -35,6 +35,16 @@ internal class FakeErasureGateway : ErasureGateway {
   var eraseCalls = 0
     private set
 
+  var email: String? = "a@example.com"
+  var signOuts = 0
+    private set
+
+  override suspend fun linkedEmail(): String? = email
+
+  override suspend fun signOutLinkedAccount() {
+    if (linkedSubject.value != null) signOuts++
+  }
+
   override suspend fun preflight(): ErasePreflight {
     preflightCalls++
     preflightResult?.let {
