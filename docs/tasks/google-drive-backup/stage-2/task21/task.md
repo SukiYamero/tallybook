@@ -19,6 +19,9 @@ cancels the operation that closed it.
     fun <T> runTransition(kind: TransitionKind, block: suspend TransitionScope.() -> T): Job // used by task22/task25
   }
   ```
+  - Inputs from task20: `selectStartup(link, retained, guestHasUserData: Boolean)` and
+    `TallybookDatabase.hasUserData(...)`: a failed guest-data read counts as `false` (it only decides
+    `offerMergeGuest` and must never block opening the Google dataset), and is reported.
   - `start()` runs recovery (task24 adds it), then `StartupSelection`, then opens the dataset through
     `ActiveDatasetController`; it keeps collecting the link and the record and re-runs selection on
     every change: sign-out closes the Google session and opens the guest; a link without a record
