@@ -1,87 +1,75 @@
-# Stage 4 / Task 17 — Erasure and local-removal UI, Profile wiring, pending sheet
+# Stage 4 / Task 17 — After-erasure scenarios in the multi-device simulation
 
-Blocks: task19. Blocked by: task14, task15, task16.
+Blocks: task18. Blocked by: task11, stage-3 simulation tasks 23–27.
 
 ## Goal
 
-The person can erase their Google data from the phone and from Drive, understands exactly what that does
-before it happens, proves they own the account, always sees an unfinished erasure and how to finish or
-knowingly abandon it, and can remove hidden or signed-out account data from this phone with an honest
-warning.
+The deterministic multi-device simulation proves the protocol-level promises of the Google erasure across
+devices: other devices end in the D3 choice and never upload by themselves, interrupted erasures converge,
+and no sync file is created while an erasure is unfinished.
 
 ## Context
 
-- `ErasureViewModel` and `LocalRemovalViewModel` (task16), the sheet pattern of `BackupsMissingSheetHost`
-  (an app-level view model and a sheet rendered by the shell host outside `key(sessionKey)`), the Profile
-  card and entries (`AccountCard`, `AccountEntries`, `ProfileRoute`; edited after tasks 13 and 14),
-  `App.kt` (edited after task15), `erasure_strings.xml` (created by task3).
-- This is the in-app deletion pathway the Play-readiness increment will point to.
-- Copy proposals below are es base; en, es-AR, pt-BR adapted per [wording](../../../wording.md).
+- Stage-3 harness (stage-3 tasks 23–27): `SimWorld` (two and three `SimDevice`s over one `FakeDrive` and a virtual clock;
+  `associateFirst`, `join(device, guestMovimientos)`, `associateBoth`, `suspendAt` gates, `WriteLog`),
+  `WorldScenario` (seeded steps incl. `ArmKill`, `ProcessDeath`, `Interleave`), `WorldRunner` (restarts killed
+  devices, quiesces), `WorldInvariants`, `DirectedWorldScenarios`/`DirectedWorldTest`, and the properties
+  `-Ptallybook.simWorldSeeds` (default 15) / `-Ptallybook.simWorldSeed=S`. Single-device: `-Ptallybook.simSeeds`.
+- Task11's `SimDevice` binding of the erasure pieces and `device.erase(...)` helper (the only place the graph
+  binding lives) (the single-device matrix is task12); stage 4 adds nothing to `FakeDrive` except what an assertion below needs.
+- **Kills are `KillPlan` on a `SyncCheckpoint` followed by `restart()`** (a process death through the
+  harness's mechanism), including `ErasureStep(n)`; a throwing hook would trigger the transition runner's
+  rollback and prove nothing.
+- The reauthentication's access-check file (task9) carries `tallybookKind: access-check` and is listed, but
+  is not a sync file: in this task a **sync file** is a created file whose `tallybookKind` is `base` or `change`,
+  and "no upload" assertions are about sync files only; the erasure's own oracle is zero files with any `tallybookKind` (a stranded check file included; files without one are never touched). There is no revoke operation in this stage (the grant is kept so other devices see D3);
+  the fake client implements only `signOut`.
 
-## Behavior
+## Behavior (named scenarios in a new `ErasureWorldScenarios.kt`, driven by `WorldRunner`; world seeds in the exit)
 
-- `feature/erasure/ui`: `ErasureSheetHost` rendered by the shell host (like the other app-level sheets),
-  provided to Profile through `LocalErasureEntry`/`LocalRemovalEntry`. Profile rows:
-  - linked Google card: "Borrar mis datos de Google" (destructive text button, below sign out);
-  - signed-out card (task13): "Quitar de este teléfono";
-  - guest card while `hiddenRetained` is true (the setting is off and account data is hidden on the phone):
-    "Quitar los datos de la cuenta guardados en este teléfono";
-  - guest with `ErasePending`: the status "El borrado de tus datos de Google no terminó." with "Reintentar".
-- Full erase flow:
-  1. Sheet "¿Borrar tus datos de Google?" with the preflight's facts: "Se borran tus datos de este teléfono y
-     todos los respaldos de Tallybook en el Drive de {email}." / **the other-phones line, plain and always
-     shown**: "Los otros teléfonos con esta cuenta conservan su propia copia de los datos. Allí cada uno verá
-     “Tus respaldos ya no están en Drive” y elegirá qué hacer; borrar aquí no los borra." / "No se borra tu cuenta de Google ni otros
-     archivos de tu Drive." / when `hasProtectedCopy`: "También se borran las copias de seguridad guardadas
-     solo en este teléfono." / when `guestCopy != NotPending`: "También se borra la copia del modo invitado que
-     quedaba de estos datos" (`Diverged`: "…, con los datos que agregaste después de pasarlos a tu cuenta.") /
-     "Los archivos que ya compartiste y las copias del sistema no se borran." Offline: action disabled with
-     "Necesitas conexión para borrar los respaldos de tu Drive." Actions "Continuar" / "Cancelar".
-  2. Final dialog "Esto borra tus datos de Google y no se puede deshacer." / "Borrar" / "Cancelar".
-  3. Account chooser and Drive consent (`Authenticating`). Cancelled → back to step 1; wrong account → "Esa no es
-     la cuenta de estos datos. Elige la misma cuenta."; `CleanupPending` → "No pudimos terminar la
-     comprobación. Inténtalo de nuevo."; other failures by the existing Google access error copy.
-  4. Running: the host's blocking progress. `Erased` → an empty guest and the one-time message "Tus datos de
-     Google se borraron de este teléfono y de tu Drive. Tus otros teléfonos con esta cuenta siguen teniendo sus
-     datos; allí verán “Tus respaldos ya no están en Drive” y elegirán qué hacer." and the note "Tallybook sigue teniendo permiso en tu cuenta de Google. Puedes quitarlo
-     en la página de permisos de tu cuenta; si lo haces, tus otros dispositivos te pedirán permiso otra vez."
-     and an action opening Google's account permissions page through `LocalUriHandler` (URL confirmed at
-     implementation, as "Liberar espacio" does). `Refused` → the matching message, nothing changed.
-     `Incomplete` → the pending sheet.
-- Pending sheet (once per foreground while `ErasePending`, never blocking the guest dataset): "El borrado de tus
-  datos de Google no terminó" / "Mientras tanto, nada se respalda. Lo que falta se borrará cuando lo termines."
-  Actions: "Reintentar" (reauthentication then resume) or, when the stored link is not the owner's,
-  "Iniciar sesión con la cuenta de estos datos"; "Ahora no"; and **"Quitar de este teléfono (se pierden los
-  cambios sin respaldar)"**, the explicit destructive exit, always offered here, with its second confirmation
-  ("Se pierde lo que no se respaldó y no se puede deshacer. Lo que haya quedado en tu Drive no se borra.").
-- Local removal and the pending sheet's exit **list the facts** (`RetainedFacts`): "También se borran las copias de
-  seguridad guardadas solo en este teléfono." when `hasProtectedCopy`; "También se borra la copia del modo invitado
-  de esos datos" when `Moved` and, when `Diverged`, "…, con los datos que agregaste después de pasarlos a tu
-  cuenta"; an unknown facts read shows "puede que se borren otras copias guardadas en este teléfono".
-- Local removal (`LocalRemovalViewModel` variants): `Protected` → "Se respaldaron en tu Drive el {fecha} y podrás
-  recuperarlos iniciando sesión con la misma cuenta."; `Unprotected`/`Unreadable`/`Pending` → "Hay cambios que no
-  están respaldados y se pierden. No se puede deshacer."; always a second confirmation; actions "Quitar" /
-  "Cancelar"; Drive is never touched and the copy says remnants there stay.
-- Never starts from a background path; each action fires once per tap; progress and failure copy come from the
-  host (`EraseGoogleAccount`, `EraseGoogleData`).
-- Strings appended to `erasure_strings.xml` (four locales); TalkBack labels on the destructive buttons and a
-  live-region announcement for the outcome message.
+1. `EraseThenOthersPause`: devices A, B converged (three devices with `join(C, guestMovimientos = 3)` after
+   A's first base, the production join path, then converged again); A erases (`device.erase()`); B and C each
+   run two cycles → both `BackupsMissing`, zero sync-file `create` from either, B's local data intact;
+   "Volver a respaldar" on B uploads a fresh base and C, after a foreground, applies it (C remains a device
+   of the dataset because it never erased or replaced anything); erasing on B afterward leaves Drive empty again.
+2. `EraseWithUnsentEdits`: C has unsent edits when A erases and syncs after: it pauses, keeps its edits locally,
+   uploads nothing until the D3 choice.
+3. `EraseInterrupted`: A is killed (`KillPlan` + `restart`) at each `ErasureStep(1..7)` and at each delete;
+   after restart `erase()` completes; Drive ends with zero `tallybookKind` files, A holds no dataset, protected copy or leftover, A made
+   zero sync-file creates at any point, A's guest data is unchanged, B and C reach `BackupsMissing`.
+4. `EraseRaceUpload`: B publishes a change during A's erasure (before and between the two verification
+   listings) and, separately, a publish of A itself is suspended after its create was sent and accepted only
+   after the cancel: either the file is deleted by a verification round or by its staged ID, or the erasure
+   reports `Incomplete` with the marker kept and a retry removes it; never `Erased` with a Tallybook file in
+   Drive.
+5. `EraseLeavesNoOtherDataset`: Drive holds files of two datasets (leftover of a convergence) and a stray
+   newer-format file, ordered deterministically with the stage-3 `SimDatasetIds` (stage-3 task23, the per-device
+   `DatasetIdFactory` of stage-3 task12, so the lower ID wins and the leftover is the higher one); after the erase none remains, and a device that joins the account afterwards sees an
+   empty Drive and creates a fresh dataset.
+6. `EraseBackgroundWindow`: the person taps Borrar and presses Home between the marker and the session close
+   (gate scenario of task12, with a second device present): the open coordinator creates nothing, the other
+   device is unaffected until the files go.
+7. Random walk: `EraseAccount(device)` joins the seeded action set at low probability.
+   - Exemptions in `WorldRunner`'s quiesce and in `WorldInvariants`: a device that **deliberately erased**
+     is excluded from convergence, "outbox empty" and "no pause" checks and from the final compaction round
+     from the moment it erased; a device that then reaches `BackupsMissing` is a **deliberately paused**
+     device (the same exemption class as `CheckDate` caused by a scenario step) until a scenario step picks
+     "Volver a respaldar" or erase on it. The remaining devices must still satisfy every stage-3 invariant
+     on the files that exist after the erase (an empty Drive and devices that backed up again count as a new
+     dataset epoch).
+   - New invariants: "no delete by the erasing device precedes its marker" and "no sync-file create by a
+     device whose record carries the marker or whose gate is held". Erasure deletes are the explicit
+     exception to the stage-3 "no unproven delete" invariant and are asserted separately (they are the
+     erasing device's, after its marker, bases first).
 
 ## Tests
 
-- The confirmation sheet and the completion message both carry the other-phones sentence in every locale and
-  reuse the D3 sheet's title text (`sync_backups_missing_title`) rather than retyping it.
-- Typed mappings: every `ErasureOutcome`, refusal, protection variant, wrong-account and `CleanupPending` state
-  has a string in four locales; the confirmations show exactly the lines the facts flag (preflight for the erasure, `RetainedFactsReader` for the
-  removals), including a Diverged guest copy and protected copies.
-- Host graph: real `GoogleAccountErasure` with FakeDrive: the full flow from a linked session ends with a clean
-  guest and an empty drive; after an injected delete failure the pending sheet shows, Retry completes; with the
-  wrong-account state the explicit exit removes the Google dataset and the marker and leaves Drive alone; the
-  Profile rows appear in exactly the states above (linked, signed-out, guest with hidden data, guest pending).
-- Previews: sheets and dialogs, light/dark, large font.
+- Each scenario as a named host test in `ErasureWorldTest`; the walk at the default world seeds and at 200
+  (`-Ptallybook.simWorldSeeds=200`); the single-device suite unchanged (`-Ptallybook.simSeeds=200` at the stage
+  exit); a regression test for any seed that fails.
+- Checker self-test: a hand-made create-after-marker and a delete-before-marker are flagged.
 
 ## Checks
 
-detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`; Xiaomi
-(Google consent by hand): the Exit sequences "Google erasure" and "Destructive exit" and, with the tablet linked,
-the D3 sheet on the tablet.
+Full host suite, the 200-seed world run, detekt, ktfmtCheck, `:androidApp:assembleDebug`,
+`:shared:compileKotlinIosArm64`. No device.

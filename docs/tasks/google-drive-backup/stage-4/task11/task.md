@@ -1,109 +1,123 @@
-# Stage 4 / Task 11 — `GoogleAccountErasure`: gate, marker, stop, Drive, local, sign out; resumable
+# Stage 4 / Task 11 — `GoogleAccountErasure`: gate, marker, stop, Drive, local, sign out; resumable; owner-scoped
 
-Blocks: task12, task16, task18. Blocked by: task3, task7, task9, task10.
+Blocks: task12, task15, task17. Blocked by: task3, task8, task9, task10.
 
 ## Goal
 
-Erasing the Google data removes the retained dataset from the phone and every Tallybook file from the
-account's Drive, in an order that is safe to interrupt at any step, never re-uploads while unfinished, and
-leaves the device as a clean guest. Its crash and block matrix is task12.
+Erasing the signed-in owner's Google data removes that account's dataset from the phone and every Tallybook file
+from that account's Drive, in an order that is safe to interrupt at any step, never re-uploads while unfinished,
+leaves every other account's data and the guest untouched, and ends signed out on a clean guest. Its crash and
+block matrix is task12.
 
 ## Context
 
 - D3's local erase (`GoogleDataErasure`) removes only the phone's copy and never touches Drive; this is the
-  full-account version and reuses the local half (`RetainedDatasetEraser`, task3), the marker, gate and open
-  choke point (task7), fresh owner authentication (task9, the caller's step) and the Drive half (task10).
-- Other devices of the same account get no erasure record (D3): after this erase their next two cycles find
-  no base and pause `backups_missing`, and they show the D3 choice; nothing here changes that. Because a
-  device that still holds data can "Volver a respaldar", erasing here does not stop another phone from
-  recreating backups; the confirmation copy says so (task17).
-- Decisions (tasks.md, for the user): after the erase the device signs out and lands on a fresh guest; the
-  Drive grant is **not** revoked (account-wide, it would turn other devices' D3 choice into a permission
-  prompt); the flagged guest copy is erased with the account's data.
+  full-account version and reuses the local half (`RetainedDatasetEraser`, task3, scope `OwnerData(subject)`), the
+  marker, gate and open policy (task8), fresh owner authentication (task9, the caller's step) and the Drive half
+  (task10).
+- **Scope**: the signed-in owner's data only. Locally: that subject's record, dataset, `convergedFrom` leftover,
+  protected copies of those IDs, orphan databases **proven** to be that subject's (their `sync_state.ownerSubject`,
+  task3), and that record's flagged guest copy. Never another subject's record, database or copy; the guest only
+  when the owner's record is flagged. On Drive: the owner's own `appDataFolder`, as `DriveErasure` already does.
+- Other devices of the same account get no erasure record (D3): after this erase their next two cycles find no base
+  and pause `backups_missing`, and they show the D3 choice; nothing here changes that. Because a device that still
+  holds data can "Volver a respaldar", erasing here does not stop another phone from recreating backups; the
+  confirmation says so (task16).
+- Decisions (tasks.md, for the user): after the erase the device signs out and lands on a fresh guest; the Drive
+  grant is **not** revoked (account-wide, it would turn other devices' D3 choice into a permission prompt); the
+  flagged guest copy is erased with the account's data; there is no local exit that skips this order.
 - The window between the record's clear and the sign-out is **not** left open: `clear(ErasureCompleted)` sets the
-  persisted `signOutPending` flag in the same edit (task7), and startup recovery finishes the sign-out before
+  persisted `signOutPending` flag in the same edit (task8), and startup recovery finishes the sign-out before
   selection, so a kill there restarts signed out on an empty guest with no association offer and no create.
+- After the erase `last` is cleared if it named the owner (task2 invariant); another account's dataset can then be
+  the one a later sign-in opens, and the setting reopens nothing until an account is active again.
 
 ## Behavior
 
 - `core/data/dataset/GoogleAccountErasure.kt` (app-level, bound in `datasetModule`):
   ```kotlin
-  suspend fun preflight(): ErasePreflight  // read-only, no Drive call: NoRetained | NotSignedInAsOwner | Offline | Ready(owner, guestCopy: GuestCopyState, hasProtectedCopy: Boolean)
+  suspend fun preflight(): ErasePreflight  // read-only, no Drive call: NoRetained | NotSignedInAsOwner | Offline | Ready(owner, facts: RetainedFacts)
   fun erase(): Deferred<ErasureOutcome?>  // runTransition(EraseGoogleAccount); also resumes a pending one
   ```
   `ErasureOutcome`: `Erased` | `Incomplete(reason)` | `Refused(reason)` (`NotSignedInAsOwner`, `Offline`,
-  `DriveUnavailable(GoogleAccessError)`). `preflight` reads the record, the link, the network hint and
-  `RetainedFactsReader` (task7: `hasProtectedCopy` and `guestCopyState`, `Moved`/`Diverged`/unreadable-as-diverged) so the confirmation
-  can name what will be deleted: with the flag set the guest copy is erased in either case (Diverged says "con
-  los datos que agregaste después"); the confirmation is the person's consent. Preconditions checked before
-  anything changes: the record is readable and present; the stored link is `Google` with the owner's subject;
-  the network monitor reports available (a hint: a real Drive failure is still handled); and the first
-  `list` through `VerifiedDriveTokens.forOwner` succeeds, which proves owner, Drive access and connectivity in
-  one request. A failure returns `Refused`, with no gate, no marker, nothing deleted. The fresh interactive
-  owner authentication (task9) is the caller's step right before `erase()`; this class relies on the silent
-  verified token it leaves behind and never opens UI.
+  `DriveUnavailable(GoogleAccessError)`). The owner is the linked `Google` account; its record must exist.
+  `preflight` reads that record, the link, the network hint and `RetainedFactsReader` (task8: `hasProtectedCopy`
+  of **this account's** IDs and `guestCopyState`) so the confirmation can name what will be deleted: with the flag
+  set the guest copy is erased in either case (Diverged says "con los datos que agregaste después"); the
+  confirmation is the person's consent. Preconditions checked before anything changes: the record is readable and
+  present; the stored link is `Google` with the owner's subject; the network monitor reports available (a hint:
+  a real Drive failure is still handled); and the first `list` through `VerifiedDriveTokens.forOwner` succeeds,
+  which proves owner, Drive access and connectivity in one request. A failure returns `Refused`, with no gate, no
+  marker, nothing deleted. The fresh interactive owner authentication (task9) is the caller's step right before
+  `erase()`; this class relies on the silent verified token it leaves behind and never opens UI.
 - Steps, each followed by `checkpoints.reached(ErasureStep(n))` where numbered:
-  0. `ErasureGate.hold()` (task7): from now no cycle of the still-open coordinator can start or create or
-     compact (an ON_STOP flush after the person taps Borrar publishes nothing). **The gate is scoped to this
-     transition**: a `finally` releases it on any exit before the marker is persisted (failed marker write,
-     refusal, cancellation) and, once the marker is persisted, as soon as the retained session is no longer
-     `Open` (step 2); from then on the persisted marker is the lock. It is never held across an `Incomplete`
-     outcome, so a later `discard()` and a new account's association open normally;
-  1. marker: `retained.markGoogleErasePending()` (skipped on resume) → n=1;
-  2. stop everything that could upload: `datasets.close()` when the retained dataset is the open session
-     (cancels and joins the coordinator's jobs), then `ensureOpen(Guest, Linked)` → n=2. Completes at the
-     next foreground if the Activity is stopped; only the person's confirmation starts it;
-  3. **in-flight create**: read the retained database's `SyncState.staged` through a private driver (the
-     file ID is persisted before the create request, so a create accepted by Drive after the cancel is known
-     by ID) → `extraIds`; then `DriveErasure.erase(extraIds)` (task10): delete every Tallybook file, n=3 after
-     the first delete, n=4 when the clean result is confirmed. `Incomplete` ends the transition with
+  0. `ErasureGate.hold(subject)` (task8): from now no cycle of the owner's still-open coordinator can start or
+     create or compact (an ON_STOP flush after the person taps Borrar publishes nothing). **The gate is scoped to
+     this transition and this account**: a `finally` releases it on any exit before the marker is persisted (failed
+     marker write, refusal, cancellation) and, once the marker is persisted, as soon as the owner's session is no
+     longer `Open` (step 2); from then on the persisted marker is the lock. It is never held across an
+     `Incomplete` outcome;
+  1. marker: `retained.markGoogleErasePending(subject)` (skipped on resume) → n=1;
+  2. stop everything that could upload: `datasets.close()` when the owner's dataset is the open session (cancels
+     and joins the coordinator's jobs), then `ensureOpen(Guest, Linked)` → n=2. Completes at the next foreground
+     if the Activity is stopped; only the person's confirmation starts it;
+  3. **in-flight create**: read the owner's database `SyncState.staged` through a private driver (the file ID is
+     persisted before the create request, so a create accepted by Drive after the cancel is known by ID) →
+     `extraIds`; then `DriveErasure.erase(extraIds)` (task10): delete every Tallybook file of the owner's Drive,
+     n=3 after the first delete, n=4 when the clean result is confirmed. `Incomplete` ends the transition with
      `Incomplete(reason)`, **keeps the marker** (not the gate), reports `ERASE_INCOMPLETE` (counts only); the
-     transition is `Idle`, the selection is `ErasePending` and the pending sheet (task17) is the visible
-     state. A missing or unreadable dataset file (a resume) gives no extra IDs and is not an error;
-  4. local: `RetainedDatasetEraser.eraseLocal(record, AllGoogleData, alsoGuestCopy = record.guestPendingErase,
-     authority = ErasureCompleted, afterFile = { reached(ErasureStep(5)) })` deletes every Google database
-     (the retained one, a `convergedFrom` leftover, kept orphans), the protected copies, the guest copy when
-     flagged, the exports and then **clears the record including the marker and sets `signOutPending` in the same
-     edit** (authority `ErasureCompleted`, task7) → n=6;
+     transition is `Idle`, the owner's pending state is shown by the pending sheet (task16). A missing or
+     unreadable dataset file (a resume) gives no extra IDs and is not an error;
+  4. local: `RetainedDatasetEraser.eraseLocal(subject, OwnerData, alsoGuestCopy = record.guestPendingErase,
+     authority = ErasureCompleted, afterFile = { reached(ErasureStep(5)) })` deletes the owner's databases (dataset,
+     `convergedFrom`, proven orphans), their protected copies, the guest copy when this record is flagged, the
+     exports, and then **clears that record including the marker and sets `signOutPending` in the same edit**
+     (authority `ErasureCompleted`) → n=6;
   5. sign out locally: `accountLinks.signOut()` (link `guest`, this device's token cleared, the SDK credential
-     state cleared) → n=7, then `clearSignOutPending()`. **No revocation** (see Context). A sign-out failure
-     after a successful erase is reported and leaves the flag set: startup recovery retries it before selection;
-     the data is already gone.
-- Resume: the whole function is idempotent from the top. Marker already set → skip step 1; Google session not
-  open → skip the close; listing empty → step 3 verifies and passes; dataset files already gone →
-  `eraseLocal` is a no-op; record already cleared → only the owed sign-out remains (recovery's job, task7). Resuming requires the stored
-  link to be the owner's; otherwise `Refused(NotSignedInAsOwner)` and task17 sends the person to sign in with
-  that account (or to the explicit exit).
-- Never uploads sync files: while the gate or marker holds there is no coordinator and no session; this class
-  itself only lists, probes and deletes. A **sync file** in the "no upload" oracles of this task means a created file
-  whose `tallybookKind` is `base` or `change`; the reauthentication's access-check file (task9) is not one and is
-  the only create the flow may make. The **erasure's own oracle is wider**: Drive must end with zero files
-  carrying any `tallybookKind` (task10), while files without one are never touched.
-- Debug: `SyncDebugControls.DelayableCheckpoints` gains `ErasureStep(1)` … `ErasureStep(7)` (key
-  `erasure_step_<n>`), so the Xiaomi acceptance can hold and kill the app at a step, including between the
-  marker and the session close.
-- Last checkpoint: a kill at `ErasureStep(6)` (record cleared, sign-out owed) restarts through recovery to link
-  `guest`, flag cleared, empty guest open, **no association offer, no sync-file create** (test below and in task12).
-- Telemetry: counts and enums only (task10's keys); no ID, email, subject or token anywhere, including
-  `toString` of the outcome types.
+     state cleared) → n=7, then `clearSignOutPending()`. **No revocation** (see Context). A sign-out failure after a
+     successful erase is reported and leaves the flag set: startup recovery retries it before selection; the data
+     is already gone.
+- Resume: the whole function is idempotent from the top. Marker already set → skip step 1; session not open → skip
+  the close; listing empty → step 3 verifies and passes; dataset files already gone → `eraseLocal` is a no-op;
+  record already cleared → only the owed sign-out remains (recovery's job, task8). Resuming requires the stored
+  link to be the owner's; otherwise `Refused(NotSignedInAsOwner)` and task16 tells the person to sign in with that
+  account. With the owner not signed in (another account linked, or signed out) the pending erase simply waits: it
+  never blocks other accounts and has no local exit.
+- Never uploads sync files: while the gate or marker holds there is no coordinator and no session **for the
+  owner**; this class itself only lists, probes and deletes. A **sync file** in the "no upload" oracles of this
+  task means a created file whose `tallybookKind` is `base` or `change`; the reauthentication's access-check file
+  (task9) is not one and is the only create the flow may make. The **erasure's own oracle is wider**: the owner's
+  Drive must end with zero files carrying any `tallybookKind` (task10), while files without one are never touched.
+- Debug: `SyncDebugControls.DelayableCheckpoints` gains `ErasureStep(1)` … `ErasureStep(7)` (key `erasure_step_<n>`),
+  so the Xiaomi acceptance can hold and kill the app at a step, including between the marker and the session close.
+- Simulation seam (this task is the only owner of it): `SimDevice`'s graph binds `GoogleAccountErasure`,
+  `ErasureGate` and the pieces it needs, and a helper `device.erase(reauthenticated = true)` runs `preflight` then
+  `erase()`; one smoke test uses it (the matrix is task12).
+- Telemetry: counts and enums only (task10's keys); no ID, email, subject or token anywhere, including `toString`
+  of the outcome types.
 
 ## Tests (androidHostTest, real controller and file-backed datasets, MockEngine/FakeDrive; the crash matrix is task12)
 
-- Happy path from a linked, open, dirty dataset: gate held before the marker, coordinator stopped before the
-  first delete (order recorded), zero Drive files with any `tallybookKind` (check files counted apart), files, protected copies, record and marker gone, exports cleared,
-  link `guest`, no revoke call exists, guest open and fresh; a Moneta-style file survives; gate released.
-- Preconditions: offline, wrong or missing link, unreadable record, failing first `list` (401 twice, 403) →
+- Happy path from a linked, open, dirty dataset: gate held before the marker, coordinator stopped before the first
+  delete (order recorded), zero Drive files with any `tallybookKind` (check files counted apart), files, protected
+  copies, record and marker gone, exports cleared, link `guest`, no revoke call exists, guest open and fresh; a
+  Moneta-style file survives; gate released.
+- **Other accounts untouched**: with a second account B's record, dataset, `convergedFrom` leftover and protected
+  copies on the phone, erasing A leaves every B file and the B record byte-identical, B's dataset is still openable
+  and syncs once B signs in, and `last` is cleared only if it named A; an orphan proven B's and an unprovable
+  orphan survive; the guest survives unless A's record was flagged.
+- Preconditions: offline, wrong or missing link, unreadable store, failing first `list` (401 twice, 403) →
   `Refused`, gate not held, marker not set, nothing deleted, session still open and linked.
-- Preflight reports `Moved` / `Diverged` / `NotPending` and `hasProtectedCopy` from real files.
+- Preflight reports `Moved` / `Diverged` / `NotPending` and `hasProtectedCopy` from real files, for this account only.
 - Staged ID read: a dataset with a staged file ID gives that ID to `DriveErasure` even though no listing shows it.
-- Partial failure: delete #k fails → `Incomplete`, marker kept and **gate released**, `ERASE_INCOMPLETE` raised
-  once; `erase()` again finishes.
-- Gate scope (see task7's tests, repeated through the real class): a failing marker write → `Failed`, gate
-  released, session still linked and publishing; **Retry after `Failed`** re-holds the gate and completes;
-  cancellation before the marker releases it.
-- Kill at `ErasureStep(6)` and at `(7)` (`KillPlan` + restart, as in task12): the restart ends signed out on an
-  empty guest, the flag cleared, the selection `OpenGuest(offerAssociation = false)`, no association sheet state
-  and no Drive create.
+- Partial failure: delete #k fails → `Incomplete`, marker kept and **gate released**, `ERASE_INCOMPLETE` raised once;
+  `erase()` again finishes; meanwhile B's dataset opens and publishes (the pending erase blocks only A).
+- Gate scope (see task8's tests, repeated through the real class): a failing marker write → `Failed`, gate released,
+  session still linked and publishing; **Retry after `Failed`** re-holds the gate and completes; cancellation before
+  the marker releases it.
+- Kill at `ErasureStep(6)` and at `(7)` (`KillPlan` + restart, as in task12): the restart ends signed out on an empty
+  guest, the flag cleared, the selection `OpenGuest(offerAssociation = false)`, no association sheet state and no
+  Drive create.
 - Telemetry privacy fixture as task10, for every event this class raises.
 
 ## Checks

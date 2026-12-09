@@ -1,6 +1,6 @@
 # Stage 4 / Task 9 — `OwnerReauthentication`
 
-Blocks: task11, task16. Blocked by: —.
+Blocks: task11, task15. Blocked by: —.
 
 ## Goal
 
@@ -22,7 +22,7 @@ data's owner account; it stores no token and does not change the link.
   "access-check", formatVersion = null)`, for as long as it exists (normally well under a second; longer when
   its delete is unconfirmed: the verifier remembers it per account and retries before the next check,
   reporting `GoogleAccessError.CleanupPending`). Consequences, stated once for every later task:
-  (a) in every oracle of tasks 7, 11, 12 and 18 a **sync file** means a created or listed file whose
+  (a) in every oracle of tasks 8, 11, 12 and 17 a **sync file** means a created or listed file whose
   `tallybookKind` is `base` or `change`; the access-check file is not one, and the reauthentication is the only
   flow allowed to create one while an erasure is pending; (b) it needs connectivity; (c) `CleanupPending`
   means "the check passed but its temporary file could not be removed yet": the erasure flow treats it as

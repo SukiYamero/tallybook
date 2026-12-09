@@ -65,7 +65,7 @@ and reports counts only; it is the Drive half of the Google erasure.
   Failures map to reasons (`Offline`, `ConsentRequired`, `PermissionDenied`, `RateLimited`, `Unknown`)
   through the same classification the cycle uses (`toStatus()`); the first failure stops the pass and returns
   `Incomplete` with how many were deleted; nothing is ever created.
-- Limit, stated in the class doc and task19: no distributed lock exists, so a device that uploads in the
+- Limit, stated in the class doc and task18: no distributed lock exists, so a device that uploads in the
   instant after the second empty listing can leave one file behind. That device's next cycle finds no base
   and pauses `backups_missing`, and repeating the erasure removes the stray.
 - Telemetry (privacy by construction, stage-2 task19 types): `SyncEventKey.ERASE_INCOMPLETE

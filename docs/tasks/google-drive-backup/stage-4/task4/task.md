@@ -1,84 +1,71 @@
-# Stage 4 / Task 4 — Retained-data protection
+# Stage 4 / Task 4 — iOS guest database path: `exists` and `deleteDatabase`
 
-Blocks: task8, task16. Blocked by: stage 3.
+Blocks: task14. Blocked by: —.
 
 ## Goal
 
-One pure rule says whether the retained Google dataset's data is protected by a verified backup, with the
-reason when it is not, so account replacement and the removal warnings never guess.
+On iOS the guest database can be found and deleted, sidecars first, so guest erasure works there.
+Backlog item "iOS guest `deleteDatabase`" is closed by this task.
 
 ## Context
 
-- Account replacement is "allowed only when A's data is protected by a verified backup". At that moment
-  the person is signed in as B or signed out, so **no Drive call as A is possible** (B's token cannot read
-  A's `appDataFolder`, and A's silent token is gone after sign-out). Protection therefore is evidence
-  persisted in the dataset's own `sync_state` and outbox at its last contact with Drive, not a live check.
-  It never needs the network, so offline changes nothing about the decision (B's sign-in and association
-  inspection need it separately).
-- Every acknowledged upload already passed the integrity chain (stage-2 task15: `md5Checksum` + size, or
-  `sha256Checksum` + size, or download + SHA-256). The canonical hash is compared only inside a compaction
-  (stage-2 task17) and is not persisted, so "matching captured hash" is **not** part of the rule: equality
-  of local and remote content is exactly what an empty outbox plus acknowledged uploads asserts.
-- `SyncState` (`association`, `verifiedBaseFileId`, `lastKnownBases`, `missingStreak`, `staged`, `pause`,
-  `lastPublishAt`) and stage 3's `SyncState.hasBase` (a base is listed or this device uploaded one; it is
-  the property the cycle uses for "dirty"), `SyncStateStore.snapshot()`/`readTransaction`,
-  `GuestEraser.backsUp` and `readGoogle` (the same shape of check and the rule for a closing session).
+- `IosDatabaseDriverFactory` opens the guest with `NativeSqliteDriver(TallybookDatabase.Schema,
+  databaseFileName(dataset))`; the native driver chooses its own directory, so `deleteDatabase` throws
+  `UnsupportedOperationException` and `exists(dataset)` answers `true` for the guest without looking.
+- `deleteDatabaseFiles(fileSystem, path)` (commonMain, `DatabaseFiles.kt`) already deletes `-wal`,
+  `-shm`, `-journal` before the main file with okio; Android uses it.
+- External-API gate ([docs/README.md](../../../../README.md)): resolve the SQLDelight native driver and
+  its `co.touchlab:sqliter-driver` version from the resolved dependency graph (not memory), read that
+  artifact's public API (sources jar or klib metadata) for how a database file's directory is chosen and
+  whether it exposes a public path or delete function, and record both in the task's As built.
 
 ## Behavior
 
-- `core/data/dataset/RetainedProtection.kt`:
-  ```kotlin
-  sealed interface Protection {
-    data class Protected(val lastBackupAt: Instant?) : Protection  // the dataset's lastPublishAt, null when unknown
-    data class Unprotected(val reason: UnprotectedReason, val pause: SyncPause? = null) : Protection
-    data object Absent : Protection  // the record's file is gone: nothing local to lose
-    data class Unreadable(val error: DataError) : Protection  // never treated as protected
-  }
-  enum class UnprotectedReason { NotAssociated, OtherOwner, NoBase, UnsentChanges, UploadInProgress, BackupsMissing, Paused }
-  ```
-  `pause` is set only for `Paused` (an enum, reportable); task7 adds the `ErasePending` reason when the marker
-  exists.
-- Pure core `assess(state: SyncState?, outboxSize: Int, owner: Dataset.Google): Protection`, protected only
-  when **all** hold, evaluated on one consistent read (`readTransaction { current() to outboxSize() }`):
-  1. `state != null` and `state.ownerSubject == owner.subject` (else `OtherOwner`, or `NotAssociated` for a
-     missing row);
-  2. `state.association == Ready` (`Building` → `NotAssociated`);
-  3. `state.hasBase` — **reuse stage 3's property**, do not re-derive it (a joined device that never
-     uploaded a base passes through `lastKnownBases`); otherwise `NoBase`;
-  4. `state.missingStreak == 0`: a first confirmation that the known bases are gone (the D3 detector's
-     streak, before it becomes a pause) already means Drive no longer demonstrably holds the data →
-     `Unprotected(BackupsMissing)`;
-  5. `staged == null` (an upload in flight or unreconciled → `UploadInProgress`);
-  6. `outboxSize == 0` (every local write acknowledged → `UnsentChanges`);
-  7. `pause == null` (any pause, including `BackupsMissing`, `CouldNotVerify`, `ChoiceRequired`,
-     `UpdateRequired`, `TooLarge`, `CheckDate`, `DriveFull`, means Drive does not demonstrably hold the data
-     → `Unprotected(Paused, pause)`; a `BackupsMissing` pause maps to the `BackupsMissing` reason).
-  A recorded `failure` streak does not matter: acknowledged data stays acknowledged.
-- Reader `RetainedProtectionReader.protectionOf(record)` (internal, in `core/data/dataset`): reads from the
-  open session's database when the record's dataset is the open one, else through
-  `AssociationStorage.withDatabase` (a private short-lived driver); a missing file is `Absent` (checked
-  through `storage.exists`, never creating it); **a Closing session is `Unreadable`** (never read a dataset
-  that is being closed; the caller's Retry reads again), as `GuestEraser.readGoogle` answers `null` there;
-  any exception other than cancellation is `Unreadable`. Binding line for the orchestrator.
-- The presented date is `lastPublishAt`. Copy (tasks 15 and 17) says "se respaldaron el {fecha}", never
-  "siguen respaldados": Drive may have changed after that contact (for example the person deleted
-  Tallybook's hidden data from Drive settings while signed out), and an offline phone cannot know. When
-  `lastBackupAt` is null the copy omits the date ("se respaldaron en el Drive de esa cuenta") and still
-  never claims they remain there. This residual risk is accepted and documented in task19, because the
-  alternative (never allowing replacement) contradicts the product rule.
+- Resolve the directory the native driver really uses for a database name, preferring the library's
+  own public API (its path or `deleteDatabase` helper) over a hard-coded `NSSearchPath` guess; if it
+  exposes none, compute the path exactly as that version does and pin it with a test of the formula
+  plus the device evidence below. The existing installs' database must not move: the path is derived,
+  never changed (no `extendedConfig` base path override).
+- `IosDatabaseDriverFactory.exists(Guest)` checks the real file; `deleteDatabase(Guest)` deletes the
+  sidecars and then the main file through `deleteDatabaseFiles` with an okio `FileSystem.SYSTEM` path
+  (iOS is a Native target; okio supports it). A Google dataset still throws the unsupported error (iOS
+  holds none); `googleDatasetIds()` stays empty.
+- **A wrong path must never report success.** `deleteDatabase(Guest)` resolves the main file's path and
+  records whether it existed, deletes sidecars then the main file, and then checks: it throws (so the guest
+  erase fails visibly and is retried) when the file still exists afterwards, and also when it did not exist
+  beforehand although this factory opened the guest and has not deleted it since (a path that never held
+  the opened database). The factory keeps an `openedGuest` flag: **set by `createDriver(Guest)`, cleared by
+  a `deleteDatabase(Guest)` that succeeded** (the file is gone) — so a retry of the guest erase, when step 2
+  already deleted the file and a later step failed, finds the file absent with the flag clear and succeeds,
+  and a later `createDriver(Guest)` sets it again. A process that never opened the guest may also find the
+  file absent and succeed (already deleted). `exists(Guest)` uses the same resolved path. Prefer the
+  library's own delete API (it knows its own directory) and still make the same before/after assertions; the
+  iPhone evidence below confirms the resolved path is the real one.
+- The caller closes the driver first (the controller already does, `scope.close()`); deleting an open
+  database is not attempted.
+- Path resolution lives in a small internal function with a host-testable pure part (formula from a
+  base directory and a name) so the iOS test source set can assert it without a simulator.
 
 ## Tests
 
-- `assess` table: one case per condition above failing alone, plus fully clean → `Protected(lastBackupAt)`;
-  `building` with a base; `ready` with a base but outbox 1; `missingStreak == 1` with no pause →
-  `Unprotected(BackupsMissing)`; a staged file; each `SyncPause` (with the `pause` field); owner mismatch;
-  absent state row; `lastKnownBases` non-empty with `verifiedBaseFileId == null` (joined device) is
-  protected; both empty is `NoBase`; null `lastPublishAt` → `Protected(null)`.
-- Reader (real file-backed dataset): open-session path and private-driver path agree; missing file →
-  `Absent` and the file is not created; a corrupt file → `Unreadable`; a Closing session → `Unreadable`; a
-  write racing the read is either fully before or fully after (one transaction).
-- No network seam is touched: the reader is constructed without a remote or a network monitor.
+- iOS/common test source with okio's `FakeFileSystem` (commonTest, runs on the host): `deleteDatabase` throws
+  when the main file survives the delete, throws when it was absent although the factory opened the guest,
+  succeeds when it was present and is gone, succeeds when absent in a process that never opened it; **delete → a later step fails → retry**: the second
+  `deleteDatabase` succeeds (flag cleared by the first) and a `createDriver` afterwards re-arms the check;
+  sidecars go first.
+- iOS test source (compiles under `:shared:compileKotlinIosArm64` and the iOS test compile; no simulator
+  run, per AGENTS.md): the pure path formula and the sidecar list.
+- Host (`androidHostTest`) tests of `deleteDatabaseFiles` already cover the sidecar order; add none.
+- iPhone acceptance (the user's device, one confirmed device; Xcode run with the shared `TEAM_ID`): launch
+  with some guest data, erase through task14's entry (until then, call the factory from a temporary
+  debug hook that is removed before the task is reported), relaunch → empty guest; Xcode › Window ›
+  Devices and Simulators › the iPhone › app › Download Container shows no `tallybook.db`, `-wal` or
+  `-shm` before the reopen and one fresh `tallybook.db` after. If the iOS 26.5 platform or the iPhone
+  is missing (backlog "iOS physical end-to-end"), stop that step, report it, and keep the compile and
+  unit evidence; task14's iPhone step inherits the same stop.
 
 ## Checks
 
-Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.
+detekt, ktfmtCheck, `:shared:compileKotlinIosArm64`, `:shared:testAndroidHostTest` (nothing regresses),
+`:androidApp:assembleDebug`; `xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -sdk iphoneos
+build` when the toolchain is available.

@@ -1,6 +1,6 @@
 # Stage 4 / Task 1 — `DatasetAccess` in sessions
 
-Blocks: task2, task7, task13. Blocked by: stage 3.
+Blocks: task2, task3, task6, task13. Blocked by: stage 3.
 
 ## Goal
 

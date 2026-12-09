@@ -1,6 +1,6 @@
 # Stage 4 / Task 13 — Profile: access setting and signed-out card
 
-Blocks: task14, task17. Blocked by: task1, task2.
+Blocks: task14, task16. Blocked by: task1, task6.
 
 ## Goal
 
@@ -9,11 +9,11 @@ with its Google data open says so honestly and offers to sign in again.
 
 ## Context
 
-- Setting: task2 (`LocalAccessRepository`). Session access: task1 (`DatasetAccess`; Profile's view
+- Setting and selection: task6 (`LocalAccessRepository`, `last`). Session access: task1 (`DatasetAccess`; Profile's view
   model lives in the session scope, so it can be handed the session's access).
 - Profile today: `ProfileAccount.Guest(canLink)` / `Google(email, isSigningOut, signOutFailed)`;
   `AccountCard`; `AccountEntries`; strings in `onboarding_strings.xml`; the link CTA starts the
-  onboarding flow with `OnboardingEntry.Profile` (task15 handles a different account there).
+  onboarding flow with `OnboardingEntry.Profile` (signing in with another account is just a link: selection opens that account's dataset or its association, task6).
 - Wording: [wording](../../../../wording.md) — reason first, reassure about data, no jargon, two
   sentences at most.
 

@@ -1,71 +1,65 @@
-# Stage 4 / Task 5 — iOS guest database path: `exists` and `deleteDatabase`
+# Stage 4 / Task 5 — `GuestErasure` (offline, confirmation only)
 
-Blocks: task14. Blocked by: —.
+Blocks: task14. Blocked by: task3.
 
 ## Goal
 
-On iOS the guest database can be found and deleted, sidecars first, so guest erasure works there.
-Backlog item "iOS guest `deleteDatabase`" is closed by this task.
+The guest dataset and its local artifacts can be erased with no connectivity, no authentication and no
+Drive call, leaving a fresh empty guest dataset open.
 
 ## Context
 
-- `IosDatabaseDriverFactory` opens the guest with `NativeSqliteDriver(TallybookDatabase.Schema,
-  databaseFileName(dataset))`; the native driver chooses its own directory, so `deleteDatabase` throws
-  `UnsupportedOperationException` and `exists(dataset)` answers `true` for the guest without looking.
-- `deleteDatabaseFiles(fileSystem, path)` (commonMain, `DatabaseFiles.kt`) already deletes `-wal`,
-  `-shm`, `-journal` before the main file with okio; Android uses it.
-- External-API gate ([docs/README.md](../../../../README.md)): resolve the SQLDelight native driver and
-  its `co.touchlab:sqliter-driver` version from the resolved dependency graph (not memory), read that
-  artifact's public API (sources jar or klib metadata) for how a database file's directory is chosen and
-  whether it exposes a public path or delete function, and record both in the task's As built.
+- Product rule: "Guest/local-only erasure can run offline after confirmation." The confirmation itself
+  is UI (task14).
+- What a guest's data leaves on the phone: `tallybook.db` with its sidecars (`movimiento` … rows, learned
+  `correccion_frase` rules, `dataset_preference` primary currency), the newest CSV export
+  (task3 `LocalArtifacts`), and ViewModel state of the open session (cleared with the session key).
+  Not erased, by design: device preferences (theme, language, error-report switch), the installation
+  node ID, the problem-report counter, the account link and every account's retained Google dataset, and Android's
+  Auto Backup snapshot of the old guest file in Google's backup service (the next backup replaces it;
+  copy must not promise otherwise). `guestPendingErase` is cleared on whichever record carries it (at most one, task2's invariant: the guest was
+  moved into one specific account) because the guest copy it waited to erase is gone; other accounts' records
+  and datasets are never touched.
+- `AssociationStorage.delete`, `RetainedDatasetRepository.clearGuestPendingErase`.
 
 ## Behavior
 
-- Resolve the directory the native driver really uses for a database name, preferring the library's
-  own public API (its path or `deleteDatabase` helper) over a hard-coded `NSSearchPath` guess; if it
-  exposes none, compute the path exactly as that version does and pin it with a test of the formula
-  plus the device evidence below. The existing installs' database must not move: the path is derived,
-  never changed (no `extendedConfig` base path override).
-- `IosDatabaseDriverFactory.exists(Guest)` checks the real file; `deleteDatabase(Guest)` deletes the
-  sidecars and then the main file through `deleteDatabaseFiles` with an okio `FileSystem.SYSTEM` path
-  (iOS is a Native target; okio supports it). A Google dataset still throws the unsupported error (iOS
-  holds none); `googleDatasetIds()` stays empty.
-- **A wrong path must never report success.** `deleteDatabase(Guest)` resolves the main file's path and
-  records whether it existed, deletes sidecars then the main file, and then checks: it throws (so the guest
-  erase fails visibly and is retried) when the file still exists afterwards, and also when it did not exist
-  beforehand although this factory opened the guest and has not deleted it since (a path that never held
-  the opened database). The factory keeps an `openedGuest` flag: **set by `createDriver(Guest)`, cleared by
-  a `deleteDatabase(Guest)` that succeeded** (the file is gone) — so a retry of the guest erase, when step 2
-  already deleted the file and a later step failed, finds the file absent with the flag clear and succeeds,
-  and a later `createDriver(Guest)` sets it again. A process that never opened the guest may also find the
-  file absent and succeed (already deleted). `exists(Guest)` uses the same resolved path. Prefer the
-  library's own delete API (it knows its own directory) and still make the same before/after assertions; the
-  iPhone evidence below confirms the resolved path is the real one.
-- The caller closes the driver first (the controller already does, `scope.close()`); deleting an open
-  database is not attempted.
-- Path resolution lives in a small internal function with a host-testable pure part (formula from a
-  base directory and a name) so the iOS test source set can assert it without a simulator.
+- `core/data/dataset/GuestErasure.kt` (app-level, bound in `datasetModule`), `fun erase(): Deferred<Unit?>`
+  through `DatasetTransitions.runTransition(EraseGuest)`:
+  1. remember whether the guest session is the open one; if so `datasets.close()` (two-phase; completes
+     at the next foreground when the Activity is stopped, so it is started only from the person's tap);
+     an open Google session is **never** closed or reopened by a guest erase;
+  2. `storage.delete(Dataset.Guest)` (sidecars first);
+  3. `retained.clearGuestPendingErase(subject)` for the flagged record, if any (a failure throws → `Failed(EraseGuest)` with Retry; the file is
+     already gone and the retry is safe);
+  4. `artifacts.clearExports()` best effort (reported, never blocks);
+  5. if step 1 closed the guest, `datasets.ensureOpen(Dataset.Guest, Linked)` bootstraps a fresh dataset (default
+     cash cuenta, seeded categorías, the region default primary currency; the legacy DataStore currency
+     key is already gone after its one-time seed, so it cannot resurrect the old value).
+- Crash safety: killed after step 2 and before step 5, the next start opens the guest through
+  selection, which creates and bootstraps it; killed before step 2 nothing changed. The post-erase
+  guest-data read never recreates an unbootstrapped file (stage-2 review finding 3 stays fixed).
+- No dependency on Drive, the network monitor, the account link or the Google client: the class takes none.
+- Available whenever the guest dataset exists, including with a Google link and no retained record, and
+  while a retained Google dataset is hidden behind the guest (setting off). Selection and offers are
+  unaffected: after an erase `guestHasUserData` is false, so a pending merge offer disappears.
 
-## Tests
+## Tests (androidHostTest, real controller and file-backed driver factory)
 
-- iOS/common test source with okio's `FakeFileSystem` (commonTest, runs on the host): `deleteDatabase` throws
-  when the main file survives the delete, throws when it was absent although the factory opened the guest,
-  succeeds when it was present and is gone, succeeds when absent in a process that never opened it; **delete → a later step fails → retry**: the second
-  `deleteDatabase` succeeds (flag cleared by the first) and a `createDriver` afterwards re-arms the check;
-  sidecars go first.
-- iOS test source (compiles under `:shared:compileKotlinIosArm64` and the iOS test compile; no simulator
-  run, per AGENTS.md): the pure path formula and the sidecar list.
-- Host (`androidHostTest`) tests of `deleteDatabaseFiles` already cover the sidecar order; add none.
-- iPhone acceptance (the user's device, one confirmed device; Xcode run with the shared `TEAM_ID`): launch
-  with some guest data, erase through task14's entry (until then, call the factory from a temporary
-  debug hook that is removed before the task is reported), relaunch → empty guest; Xcode › Window ›
-  Devices and Simulators › the iPhone › app › Download Container shows no `tallybook.db`, `-wal` or
-  `-shm` before the reopen and one fresh `tallybook.db` after. If the iOS 26.5 platform or the iPhone
-  is missing (backlog "iOS physical end-to-end"), stop that step, report it, and keep the compile and
-  unit evidence; task14's iPhone step inherits the same stop.
+- Guest with movimientos, tags, a learned correction, a non-default primary currency and a CSV in the
+  export cache → after erase: the open guest has only seeds (`hasUserData` false), region primary currency,
+  cache empty, `guestPendingErase` false; the Google record and its file untouched; the link unchanged.
+- Offline: built with fakes for network, client and remote that fail the test when touched.
+- Open Google session (no guest open): the Google session stays open, same epoch.
+- Killed at each step (checkpoint-style hook or driver failure injection after steps 1–4) then a restart
+  (new controller over the same files): ends in an empty guest, never a stale row, never an unbootstrapped
+  file; running `erase` again is safe.
+- Step 3 failing → `Failed(EraseGuest)`, guest reopened, Retry completes; also with a test driver factory that
+  copies the iOS factory's opened-flag semantics (task5): step 2 deleted the file, step 3 failed, the retry's
+  second delete succeeds instead of throwing for an absent file.
+- `guestPendingErase` true with the Google dataset not yet backed up: the guest copy is removed (the
+  moved rows are complete in the Google dataset) and the later `GuestEraser` check is a no-op.
 
 ## Checks
 
-detekt, ktfmtCheck, `:shared:compileKotlinIosArm64`, `:shared:testAndroidHostTest` (nothing regresses),
-`:androidApp:assembleDebug`; `xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -sdk iphoneos
-build` when the toolchain is available.
+Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.

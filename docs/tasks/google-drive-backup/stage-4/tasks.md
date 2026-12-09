@@ -1,175 +1,179 @@
-# Stage 4 — Access setting and erasure
+# Stage 4 — Access setting, several accounts and erasure
 
-Objective: the person decides what stays on this phone after signing out, can swap the retained
-account for another only when its data is provably safe in Drive (or discard it knowingly), and can
-erase their data: the guest data offline with one confirmation, the Google data (phone and every
-Tallybook file in the account's Drive) with fresh owner authentication, never resuming a backup on its
-own while an erase is unfinished. Product rules:
-[Access, association and backup](../../../business-logic.md#access-association-and-backup).
-Architecture: [README](../README.md#architecture). Execution rules (Sonnet, high effort, one task per
-subagent, checkpoints): [README](../README.md#execution-rules).
+Objective: several Google accounts can each keep their own dataset on one phone, so signing in as another account
+never touches the first one's data; the person decides what stays open after signing out; and can erase their data:
+the guest data offline with one confirmation, the Google data (phone and every Tallybook file in that account's
+Drive) with fresh owner authentication, never resuming a backup on its own while an erase is unfinished. Product
+rules: [Access, association and backup](../../../business-logic.md#access-association-and-backup).
+Architecture: [README](../README.md#architecture). Execution rules (Sonnet, high effort, one task per subagent,
+checkpoints): [README](../README.md#execution-rules).
 
 Stage 4 executes after stage 3 has landed and is written against it: it relies on `SyncState.hasBase`,
 `RetainedDatasetRecord.convergedFrom`, `ProtectedCopyStore` (the whole-copy choice's local copies under
-`noBackupFilesDir/protected-copies`), `DatasetConvergence(Trigger)`, `SyncCoordinator.exclusive`, the
-whole-copy choice gateway and the `SimWorld` harness. Where it extends a stage-3 file the task says so.
+`noBackupFilesDir/protected-copies`), `DatasetConvergence(Trigger)`, `SyncCoordinator.exclusive`, the whole-copy
+choice gateway, `DatasetIdFactory` and the `SimWorld` harness. Where it extends a stage-3 file the task says so.
 
-Every task ends with an installable, working app: the domain tasks add no entry point, and each UI task
-is the only one that makes its behavior reachable. Nothing is reachable on iOS that task5 has not made
-work.
+The model changed during planning (user decision): **there is no account replacement**. The old mismatch guard
+(`AnotherAccountRetained`, the `Blocked` startup screen) is removed; the retained record becomes per account (task2);
+the protection rule, `AccountReplacement`, the replacement flow and the destructive local exit are not built.
+
+Every task ends with an installable, working app: the domain tasks add no entry point, and each UI task is the only
+one that makes its behavior reachable. Nothing is reachable on iOS that task4 has not made work.
 
 | Task | Unit | Blocked by |
 | --- | --- | --- |
 | [task1](task1/task.md) | `DatasetAccess` in sessions (required parameter): a signed-out Google session has no coordinator and makes no token request | stage 3 |
-| [task2](task2/task.md) | Local-access setting, startup selection and the explicit signed-out state | task1 |
-| [task3](task3/task.md) | Shared local erase: transition kinds and copy, exports eraser, `RetainedDatasetEraser` (scopes; uses stage 3's `ProtectedCopyStore`), D3 erase rebuilt | task1 |
-| [task4](task4/task.md) | Retained-data protection: when a retained dataset counts as safely backed up | stage 3 |
-| [task5](task5/task.md) | iOS guest database path: verified `exists` and `deleteDatabase` (iPhone) | — |
-| [task6](task6/task.md) | `GuestErasure` (offline, confirmation only) | task3 |
-| [task7](task7/task.md) | Erase marker, transition-scoped `ErasureGate`, the controller's single open choke point, `ErasePending` selection, guest-copy state and facts reader, clear authority (all `clear` call sites), D3 guest-copy rule | task2, task3 |
-| [task8](task8/task.md) | `AccountReplacement`: assess, then replace the retained account | task3, task4, task7 |
+| [task2](task2/task.md) | Per-account retained store (one versioned document), migration of the single-record keys, every caller re-pointed | task1 |
+| [task3](task3/task.md) | Shared local erase: transition kinds and copy, exports eraser, owner-scoped eraser, per-account protected copies, D3 erase rebuilt | task1, task2, task6 |
+| [task4](task4/task.md) | iOS guest database path: verified `exists` and `deleteDatabase` (iPhone) | — |
+| [task5](task5/task.md) | `GuestErasure` (offline, confirmation only) | task3 |
+| [task6](task6/task.md) | Local-access setting, multi-account startup selection, explicit signed-out state; mismatch guard and `Blocked` removed | task1, task2 |
+| [task7](task7/task.md) | Recovery, guest claim and association rules with several accounts | task2, task6 |
+| [task8](task8/task.md) | Per-account erase marker, `ErasureGate`, open policy, `ErasePending`, sign-out pending, clear authority, guest-copy state | task3, task6, task7 |
 | [task9](task9/task.md) | `OwnerReauthentication` | — |
 | [task10](task10/task.md) | `DriveErasure`: delete (bases first), staged IDs, verify every Tallybook file; erasure telemetry and checkpoints | — |
-| [task11](task11/task.md) | `GoogleAccountErasure`: gate, marker, stop, Drive, local, sign out; resumable | task3, task7, task9, task10 |
+| [task11](task11/task.md) | `GoogleAccountErasure` (owner-scoped): gate, marker, stop, Drive, local, sign out; resumable; simulation binding | task3, task8, task9, task10 |
 | [task12](task12/task.md) | Erasure crash and block matrix on the single-device simulation device | task11 |
-| [task13](task13/task.md) | Profile: access setting and signed-out card | task1, task2 |
-| [task14](task14/task.md) | Guest erase UI in Profile | task5, task6, task13 |
-| [task15](task15/task.md) | Account replacement flow and host (app-level; survives the session close) | task8 |
-| [task16](task16/task.md) | Erasure and local-removal flow view models (no UI) | task3, task4, task9, task11 |
-| [task17](task17/task.md) | Erasure and local-removal UI, Profile wiring, pending sheet | task14, task15, task16 |
-| [task18](task18/task.md) | After-erasure scenarios in the multi-device simulation | task12, stage-3 tasks 23–27 |
-| [task19](task19/task.md) | Documentation sync (business logic, Profile feature doc, error reporting, backlog, README) | task1–task18 |
+| [task13](task13/task.md) | Profile: access setting and signed-out card | task1, task6 |
+| [task14](task14/task.md) | Guest erase UI in Profile | task4, task5, task13 |
+| [task15](task15/task.md) | Erasure flow view model (no UI) | task3, task9, task11 |
+| [task16](task16/task.md) | Erasure UI, Profile wiring, pending sheet | task14, task15 |
+| [task17](task17/task.md) | After-erasure scenarios in the multi-device simulation | task11, stage-3 tasks 23–27 |
+| [task18](task18/task.md) | Documentation sync (business logic, README, Profile feature doc, error reporting, backlog) | task1–task17 |
 
-Waves: A = task1, task4, task5, task9, task10 · B = task2, task3 · C = task6, task7, task13 ·
-D = task8, task11, task14 · E = task12, task15, task16 · F = task17, task18 · G = task19.
+Waves: A = task1, task4, task9, task10 · B = task2 · C = task6 · D = task3, task7, task13 · E = task5, task8 ·
+F = task11, task14 · G = task12, task15, task17 · H = task16 · I = task18.
 
-Task1 changes the signature of `ActiveDatasetController.open`/`ensureOpen`, so it edits every call site and
-test (including `GoogleDataErasure`); nothing else that touches the controller or `GoogleDataErasure` runs in
-its wave, which is why task3 waits for wave B.
+Task1 changes the signature of `ActiveDatasetController.open`/`ensureOpen` and task2 the retained API; each edits every
+call site and test, so nothing else touching those files runs in its wave, which is why they are sequential (A, B).
 
 Within a wave no two tasks edit the same file: A (controller, session scope, `SyncModule`, every `open`/`ensureOpen`
-call site and its tests · new protection files · iOS driver factory · new reauthentication file · sync
-telemetry and Drive deletion), B (selection, sources and transitions · transition kinds, host, exports,
-eraser, `GoogleDataErasure`), C (new guest-erase file · record, gate, controller policy, selection variant,
-`SyncSession`, `GuestErase`, `DatasetAssociation`/convergence guards, `clear` call sites, `GoogleDataErasure`,
-`sync_strings.xml` · Profile), D (new replacement file · new erasure file and debug controls · Profile guest
-card), E (`SimDevice` graph and test files · onboarding, `feature/replacement`, `App.kt` · new
-`feature/erasure/viewmodel`), F (Profile, `feature/erasure/ui`, `App.kt` · simulation scenarios).
+call site and its tests · iOS driver factory · new reauthentication file · sync telemetry and Drive deletion),
+B (retained repository, the device DataStore module, every retained-API call site and test), C (selection, sources,
+transitions, the host's `Blocked` screen, `AccountLinkRepositoryImpl`, the Google access error, the setting
+repository), D (transition kinds, host, exports, protected-copy store, eraser, `GoogleDataErasure` · recovery, guest
+erase, association and its inspector and view model · Profile), E (new guest-erase file · retained repository,
+selection variant, transitions, controller policy, `SyncSession`, `SyncModule`, `GuestErase`, recovery,
+association guards, `GoogleDataErasure`, host, `sync_strings.xml`), F (new erasure file, debug controls and
+`SimDevice` graph · Profile guest card), G (matrix test files · new `feature/erasure/viewmodel` · world-scenario
+files), H (Profile, `feature/erasure/ui`, `App.kt`, erasure strings), I (docs).
 
 ## Shared files
 
-- `di/AppModules.kt`, `di/DatasetModule.kt` bindings and `core/model/DataOperation.kt` (registries): a
-  task states the lines it needs; the orchestrator applies them after the wave, so no two subagents edit
-  them at once.
-- `ActiveDatasetController.kt`, `DatasetSession.kt`, `DatasetScope.kt`, `SyncModule.kt`: task1 (access and all
-  call sites), then task7 (open policy, gate). `GoogleDataErasure.kt`: task1 (call sites), task3 (rebuild), task7
-  (authority, gate release, guest-copy rule).
-- `TransitionKind`, `DatasetTransitionHost` and `erasure_strings.xml`: task3 adds the three new kinds with
-  their working and failure copy; task7 adds the `ErasePending` branch to the host; task17 appends its own
+- `di/AppModules.kt`, `di/DatasetModule.kt` bindings and `core/model/DataOperation.kt` (registries): a task states the
+  lines it needs; the orchestrator applies them after the wave, so no two subagents edit them at once.
+- `ActiveDatasetController.kt`, `DatasetSession.kt`, `DatasetScope.kt`, `SyncModule.kt`: task1 (access and all call
+  sites), then task8 (open policy, gate). `GoogleDataErasure.kt`: task1 (call sites), task2 (retained API), task3
+  (rebuild, owner scope), task8 (authority, gate, guest-copy rule).
+- `RetainedDatasetRepository(+Impl)` and the device DataStore module: task2 (store, migration), then task8 (marker,
+  sign-out pending, clear authority). `FakeRetainedDatasetRepository`: the same two.
+- `StartupSelection.kt`, `StartupSources.kt`, `DatasetTransitions.kt`: task2 (call sites), task6 (selection), then
+  task8 (`ErasePending`, sign-out pending). The host's `Blocked` screen and `dataset_blocked_*` strings: task6.
+- `DatasetRecovery.kt`, `GuestErase.kt`, `DatasetAssociation.kt`, `AssociationInspector`, `AssociationViewModel`: task2
+  (call sites), task7 (rules), then task8 (guards, sign-out pending, skip while marked).
+- `TransitionKind`, `DatasetTransitionHost` and `erasure_strings.xml`: task6 (removes `Blocked`), task3 adds the two
+  new kinds with their working and failure copy, task8 adds the `ErasePending` branch; task16 appends its own
   strings to the same file in a later wave.
-- `StartupSelection.kt`, `StartupSources.kt`, `DatasetTransitions.kt`: task2, then task7.
-- Exhaustive `when` over `StartupSelection` that `ErasePending` breaks, all in task7: `AssociationViewModel.offerTarget()`,
+- Exhaustive `when` over `StartupSelection` that new variants break, all in task8: `AssociationViewModel.offerTarget()`,
   `DatasetTransitionHost`, `DatasetTransitions.dataset()`, and any stage-3 consumer the grep finds.
-- `RetainedDatasetRepository(+Impl)`: task7 only (marker, `convergedFrom` in the record signature, stage-3
-  `convergeTo`/`clearConvergedFrom`/`retain` guards, `clear(authority)` and every `clear` call site). `GuestErase.kt`,
-  `DatasetRecovery.kt`, `DatasetAssociation.kt` (join, convergence), `RetainedProtection.kt`: task7 only
-  (the last gains the `ErasePending` reason).
-- `SyncReport.kt` (events, steps, reason codes) and `SyncTypes.kt` (`SyncCheckpoint.ErasureStep`): task10
-  only; tasks 11, 12, 16 use them. `SyncDebugControls.kt`: task11 only. `SimDevice.kt` graph binding of the
-  erasure pieces: task12 only; scenarios (`Scenario`/`WorldScenario` files): task18. `sync_strings.xml`: task7 only
-  (the D3 refusal message).
+- `SyncReport.kt` (events, steps, reason codes) and `SyncTypes.kt` (`SyncCheckpoint.ErasureStep`): task10 only; tasks 11,
+  12 and 15 use them. `SyncDebugControls.kt` and the `SimDevice.kt` graph binding of the erasure pieces: task11 only;
+  matrix tests: task12; scenarios (`WorldScenario` files): task17. `sync_strings.xml`: task8 only (the D3 refusal).
 - Profile (`ProfileViewModel`, `ProfileUiState`, `AccountCard`, `AccountEntries`, `ProfileRoute`,
-  `onboarding_strings.xml` Profile keys): task13, then task14, then task17 (different waves).
-- Onboarding (`OnboardingViewModel`) and `feature/replacement`: task15 only; its strings go to a new
-  `replacement_strings.xml`. `App.kt`: task15, then task17.
-- Strings: one file per feature in the four locales (`values`, `-en`, `-es-rAR`, `-pt-rBR`), copy per
-  [wording](../../../wording.md): `erasure_strings.xml` (task3, task17), `replacement_strings.xml`
-  (task15); task13 and task14 extend the Profile strings in `onboarding_strings.xml`.
-- Docs: only task19 edits `docs/business-logic.md`, `docs/features/*.md`, `docs/backlog.md` and the
-  README; implementation tasks do not, so waves never collide on them.
+  `onboarding_strings.xml` Profile keys): task13, then task14, then task16 (different waves). `App.kt`: task16 only.
+- `AccountLinkRepositoryImpl`, `GoogleAccessError` (`AnotherAccountRetained` removed) and the Google access error
+  strings and mapping: task6 only.
+- Docs: only task18 edits `docs/business-logic.md`, the README, `docs/features/*.md` and `docs/backlog.md`;
+  implementation tasks do not, so waves never collide on them.
 
 ## Oracle vocabulary
 
 - A **Tallybook file** is a Drive file with a `tallybookKind` property, whatever its value (`base`, `change`,
-  `access-check`, an unknown kind). `DriveSyncRemote` drops files without one (Moneta's, anything else), so they
-  are never listed, never touched and never counted.
-- A **sync file** is a created or listed Tallybook file whose kind is `base` or `change`. "No upload while an
-  erasure is pending" and "no create" assertions in tasks 7, 11, 12 and 18 are about sync files: the access
-  verifier's temporary check file (`access-check`, listed as an unrecognized file; no longer a false update
-  pause, see [task9](task9/task.md)) may be created by the reauthentication.
-- The **erasure oracle** is wider: after an erasure the listing holds **zero Tallybook files** — stranded check
-  files and unknown kinds included, tolerating only a check file created by the same run's reauthentication
-  while its own delete is in flight. A literal "zero files in `appDataFolder`" is not claimed (files without a
-  `tallybookKind` are outside the boundary). `DriveErasure` counts check files apart.
+  `access-check`, an unknown kind). `DriveSyncRemote` drops files without one (Moneta's, anything else), so they are
+  never listed, never touched and never counted.
+- A **sync file** is a created or listed Tallybook file whose kind is `base` or `change`. "No upload while an erasure is
+  pending" and "no create" assertions in tasks 8, 11, 12 and 17 are about sync files: the access verifier's temporary
+  check file (`access-check`, listed as an unrecognized file; no longer a false update pause, see
+  [task9](task9/task.md)) may be created by the reauthentication.
+- The **erasure oracle** is wider: after an erasure the owner's listing holds **zero Tallybook files** — stranded check
+  files and unknown kinds included, tolerating only a check file created by the same run's reauthentication while its
+  own delete is in flight. A literal "zero files in `appDataFolder`" is not claimed (files without a `tallybookKind`
+  are outside the boundary). `DriveErasure` counts check files apart.
+- The **local erasure oracle** is per account: after account A's erasure none of A's record, databases (recorded,
+  `convergedFrom`, proven orphans), protected copies or flagged guest copy remains, and **every file and record of any
+  other account is byte-identical** to before.
 
-## Decisions for the user (recorded here, none edits the README)
+## Design decisions recorded here
 
-1. **After a Google erasure the phone signs out** (link back to guest, this device's token cleared) and
-   lands on a fresh guest. The alternative is to stay linked and ask to reconnect.
-2. **Erasure does not revoke Tallybook's Drive grant.** `revokeAccess` is account-wide: revoking it would
-   make every other device hit "Drive permission needed" instead of the product's D3 choice ("Tus
-   respaldos ya no están en Drive"), contradicting business logic. The completion message tells the
-   person where they can remove the permission by hand and what that does on their other devices. An
-   optional revoke step stays a backlog item.
-3. **The flagged guest copy** (`guestPendingErase`: the moved data awaiting its first verified base) is
-   treated as the account's data: Google erasure deletes it and names it in the confirmation; replacement
-   deletes it only when it holds nothing beyond what the account holds, and refuses when it diverged.
-4. **Replacement deletes this phone's protected copies** (the whole-copy choice's local copies of the
-   account's data). They exist only on this phone, so the replacement confirmation says so explicitly
-   when one exists. Alternative: refuse replacement while one exists.
-5. **A destructive local exit exists**: "Quitar de este teléfono (se pierden los cambios sin respaldar)" with
-   a second confirmation, from the refused/unreadable replacement screens, the pending-erase sheet when the
-   owner cannot authenticate, and Profile when hidden account data is on the phone. It deletes the
-   retained data (and the flagged guest copy) and consciously clears an unfinished-erase marker; the copy
-   says Drive remnants are not touched.
-6. Copy proposals (setting, signed-out card, replacement, erasure, removal) need the user's review; the
-   retained record keeps only the owner's subject, so no screen can name the account.
-7. **D3's local erase applies the replacement rule to a flagged guest copy**: a copy that holds nothing more
-   goes with it, a diverged one refuses the erase (the D3 sheet says to back up again to finish passing it on;
-   the explicit exit deletes it knowingly, naming it).
-8. Erasing from a phone with no retained dataset is not offered; the Android system backup snapshot of the
+- **One versioned document per device** holds all records (task2): a single `DataStore.edit` makes every change atomic;
+  a corrupt or invariant-violating document is a failure, never "no records".
+- **The guest is claimed by at most one account.** `guestPendingErase` (the guest's rows were moved into one account's
+  dataset and wait for its first verified backup) is true on at most one record. While it is, no other account is
+  offered the guest data (so A's rows are never duplicated into B nor erased on B's evidence); the claim clears when
+  A's backup verifies or A erases its data. D2's guest offer and `mergeGuestInto` always target the **linked
+  account's** record.
+- **Erase locks are per account** (marker, gate, open policy): A's unfinished erase never stops B's dataset from
+  opening or syncing.
+- **Orphan attribution requires proof**: an unrecorded database is deleted only if its own `sync_state.ownerSubject`
+  is the erasing account; otherwise it is kept.
+
+## Decisions for the user (final, as decided)
+
+1. After a Google erasure the phone signs out (link back to guest) and lands on a fresh guest.
+2. Erasure does **not** revoke Tallybook's Drive grant (account-wide: other devices would get a permission prompt
+   instead of the D3 choice). The completion message says where to remove it by hand and what that does elsewhere.
+3. The flagged guest copy counts as the account's data: Google erasure deletes it and names it in the confirmation.
+4. **No account replacement.** Several accounts keep their own datasets on the phone; signing in as B never deletes A's
+   data, protected copies or unsent changes. For B: B's local dataset, else join B's Drive dataset, else a new dataset.
+5. **No destructive local exit** ("Quitar de este teléfono"), no `discard()`, anywhere. Consequence: an account the
+   person can no longer sign in to keeps its hidden data on the phone until they clear the app's data in Android
+   settings (Settings → Apps → Tallybook → Storage → Clear data), which also removes every other account's and the
+   guest's local data.
+6. No screen names the account (the record keeps only the subject); copy proposals need the user's review.
+7. D3's local erase refuses while a diverged flagged guest copy exists; the sheet says to back up again to finish
+   passing it on.
+8. Erasing from a phone with no local dataset for the account is not offered; the Android system backup snapshot of the
    old guest file is not erased until its next backup run.
 
 ## Exit
 
 - Host tests of every task; `./gradlew detekt ktfmtCheck`, `:shared:testAndroidHostTest`,
-  `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`, the iOS test-source compile as the stage-2
-  exit does (no simulator run); the single-device simulation at 200 seeds (`-Ptallybook.simSeeds=200`),
-  the multi-device simulation at 200 seeds (`-Ptallybook.simWorldSeeds=200`) and the directed scenarios,
-  including task12's matrix and task18's scenarios.
-- Xiaomi (confirmed device; Google consent by hand), using the sync debug tools:
-  - Access setting off (default): sign out → guest opens, Google data hidden; sign in with the same
-    account → data back, backup resumes with no duplicate upload.
-  - Access setting on: sign out → the same data stays open and editable, Profile shows the signed-out
-    card; add a movimiento; force-stop and reopen (also in airplane mode) → still signed out, data
-    intact, the inspector shows no cycle and no Drive request; sign in with the same account → the edit is
-    published and verified.
-  - Replacement: with an unsent edit made while signed out, sign in with another account → replacement
-    refused with the reason and the "Quitar de este teléfono" exit offered; sign in with the original
-    account, back up, sign out, sign in with the other account → replacement offered with the last backup
-    date → confirm → the first account's local data is gone (`ls no_backup`), its Drive files untouched,
-    the Drive consent continues in the same flow and the other account's association is offered.
-  - Guest erase: fresh guest data and a CSV export; erase in airplane mode → empty guest, `databases/`
-    holds one clean `tallybook.db`, `cache/exports` empty.
-  - Google erasure: refused offline; the wrong account in the picker is refused and nothing changed; with
-    the right account, the inspector reads zero Tallybook files, `no_backup` holds no Google database,
-    Profile is guest and signed out, and Google's permissions page still lists Tallybook; hold
-    `ErasureStep(1)` with the debug controls, press Home (ON_STOP) and force-stop → reopen shows the
-    pending sheet, no new Drive file appeared, Retry completes; hold `ErasureStep(3)` likewise.
-  - With the Android tablet linked to the same account first: after the Xiaomi erases, two foreground
-    cycles on the tablet show the D3 sheet (not a permission prompt) and it never uploads on its own.
-  - Destructive exit: with the pending-erase state and the wrong account, "Quitar de este teléfono" removes
-    the Google database and the marker; Drive remnants stay.
-  - iPhone (task5/task14): guest erase, then Xcode › Devices and Simulators › Download Container shows no
-    `.db`, `-wal` or `-shm`, and the relaunch shows an empty guest. If no iPhone is connected the step
-    stops and the user is asked; the rest of the stage does not wait for it.
-- Final independent review of the whole increment B (stages 1–4, branch diff against `main`): Sonnet,
-  high effort, adversarial, reading the spec and the code and challenging both; every finding is fixed
-  with a test that failed before, or rejected with a reason in the task it affects; reruns only the
-  affected checks. Then the user's acceptance on the Xiaomi (and the tablet for the multi-device part),
-  then the parent session's pre-merge review.
+  `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`, the iOS test-source compile as the stage-2 exit does
+  (no simulator run); the single-device simulation at 200 seeds (`-Ptallybook.simSeeds=200`), the multi-device
+  simulation at 200 seeds (`-Ptallybook.simWorldSeeds=200`) and the directed scenarios, including task12's matrix and
+  task17's scenarios.
+- Xiaomi (confirmed device; Google consent by hand; two Google accounts needed), using the sync debug tools:
+  - Upgrade: install over a stage-2/3 build that holds a linked account with data (and, separately, one killed mid-erase
+    and one mid-convergence if reproducible); the app opens the same data, signed in, nothing lost.
+  - Access setting off (default): sign out → guest opens, the account's data hidden; sign in with the same account →
+    data back, backup resumes with no duplicate upload.
+  - Access setting on: sign out → the last active account's data stays open and editable, Profile shows the signed-out
+    card; add a movimiento; force-stop and reopen (also in airplane mode) → still signed out, data intact, the inspector
+    shows no cycle and no Drive request; sign in with the same account → the edit is published and verified.
+  - **Two accounts**: A has data and an unsent edit made while signed out; sign in with B (no data on the phone, empty
+    Drive) → B starts empty (association/new), A's data untouched and hidden; add data as B; sign out, sign in as A →
+    A's data and its unsent edit publish, B's data hidden; sign in as B again → B's local data opens with no Drive join.
+    A second phone/tablet already holding B's Drive dataset: signing in as B on a fresh install joins it.
+  - Guest erase: fresh guest data and a CSV export; erase in airplane mode → empty guest, `databases/` holds one clean
+    `tallybook.db`, `cache/exports` empty; both accounts' files in `no_backup` untouched.
+  - Google erasure of A while B's data is on the phone: refused offline; the wrong account in the picker is refused and
+    nothing changed; with the right account, the inspector reads zero Tallybook files for A, A's database is gone from
+    `no_backup`, **B's database and record are untouched**, Profile is guest and signed out, and Google's permissions
+    page still lists Tallybook; hold `ErasureStep(1)` with the debug controls, press Home (ON_STOP) and force-stop →
+    reopen shows the pending sheet, no new Drive file appeared, Retry completes; hold `ErasureStep(3)` likewise; kill at
+    `ErasureStep(6)`: the restart is signed out with no association offer.
+  - A pending erase of A while linked as B: B works and syncs, the sheet asks to sign in with A to finish.
+  - With the Android tablet linked to the same account first: after the Xiaomi erases, two foreground cycles on the
+    tablet show the D3 sheet (not a permission prompt) and it never uploads on its own.
+  - iPhone (task4/task14): guest erase, then Xcode › Devices and Simulators › Download Container shows no `.db`, `-wal`
+    or `-shm`, and the relaunch shows an empty guest. If no iPhone is connected the step stops and the user is asked;
+    the rest of the stage does not wait for it.
+- Final independent review of the whole increment B (stages 1–4, branch diff against `main`): Sonnet, high effort,
+  adversarial, reading the spec and the code and challenging both; every finding is fixed with a test that failed
+  before, or rejected with a reason in the task it affects; reruns only the affected checks. Then the user's acceptance
+  on the Xiaomi (and the tablet for the multi-device part), then the parent session's pre-merge review.
 
-Play readiness (production project, branding verification, public privacy/deletion pages, Play signing
-client, Data safety) is a separate increment; see the
-[README](../README.md#google-cloud-platform-configuration-and-play-readiness). Task17's erasure is the
-in-app deletion pathway that increment will reference.
+Play readiness (production project, branding verification, public privacy/deletion pages, Play signing client, Data
+safety) is a separate increment; see the
+[README](../README.md#google-cloud-platform-configuration-and-play-readiness). Task16's erasure is the in-app deletion
+pathway that increment will reference.

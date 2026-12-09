@@ -1,78 +1,82 @@
-# Stage 4 / Task 16 — Erasure and local-removal flow view models (no UI)
+# Stage 4 / Task 16 — Erasure UI, Profile wiring, pending sheet
 
-Blocks: task17. Blocked by: task3, task4, task9, task11.
+Blocks: task18. Blocked by: task14, task15.
 
 ## Goal
 
-The states and transitions of the Google erasure, of the pending erasure and of the destructive local removal
-exist as tested app-level view models with no screen attached, so the UI task only draws them.
+The person can erase their Google data from the phone and from Drive, understands exactly what that does before it
+happens (including that other phones keep their own copy), proves they own the account, and always sees an
+unfinished erasure and how to finish it.
 
 ## Context
 
-- `GoogleAccountErasure` (task11: `preflight`, `erase`, `ErasureOutcome`), `OwnerReauthentication` (task9),
-  `RetainedProtectionReader` (task4), `GoogleDataErasure.erase()/discard()` (task3), the pending selection
-  (`TransitionState.Idle(ErasePending)`, task7), `NetworkMonitor`, the app-level view model pattern of
-  `BackupsMissingViewModel` (a gateway interface narrow enough to fake).
-- `OwnerReauthentication` may return `GoogleAccessError.CleanupPending` (the access-check file could not be
-  removed yet): the flow maps it to a retryable "Inténtalo de nuevo", never to "wrong account".
+- `ErasureViewModel` (task15), the sheet pattern of `BackupsMissingSheetHost` (an app-level view model and a sheet
+  rendered by the shell host outside `key(sessionKey)`), the Profile card and entries (`AccountCard`,
+  `AccountEntries`, `ProfileRoute`; edited after tasks 13 and 14), `App.kt`, `erasure_strings.xml` (created by
+  task3).
+- This is the in-app deletion pathway the Play-readiness increment will point to.
+- **No other erase or removal entry exists.** The signed-out card (task13) has "Iniciar sesión" and the setting
+  only; Profile shows no "remove account data from this phone" row; the replacement flow and the destructive
+  local exit were dropped by user decision. The D3 sheet ("Borrar de este teléfono") remains the only local erase.
+- Copy proposals below are es base; en, es-AR, pt-BR adapted per [wording](../../../wording.md).
 
 ## Behavior
 
-- `feature/erasure/viewmodel` (new files only; DI lines for the orchestrator):
-  - `ErasureViewModel` (app-level, one per `App`), a state machine, each action firing at most once per tap:
-    `Idle` → `Explain(preflight)` → `ConfirmFinal` → `Authenticating` → `Running` → `Done(outcome)`.
-    - `Explain` is built from `preflight()`: it carries `guestCopy: GuestCopyState` and `hasProtectedCopy` so the
-      UI can name them, and `canContinue = false` with a reason (`Offline`, `NotSignedInAsOwner`, `NoRetained`).
-      Offline is re-read from the network monitor while the sheet is open.
-    - `Authenticating` calls `OwnerReauthentication.confirm(owner)`: `Cancelled` → back to `Explain` unchanged;
-      `IdentityMismatch` → `Explain` with `WrongAccount` and **nothing changed**; `CleanupPending` and `Network`
-      → retryable error; other errors → the existing Google access error mapping.
-    - `Running` is `GoogleAccountErasure.erase()`; the host's blocking `Working` screen shows the progress; the
-      outcome maps: `Erased` → `Done(Erased)` and a one-time message "Tus datos de Google se borraron de este teléfono y de tu Drive. Tus otros teléfonos con
-      esta cuenta siguen teniendo sus datos; allí verán “Tus respaldos ya no están en Drive” y elegirán qué hacer."
-      (one erase does not wipe every phone; the `Explain` state carries the same fact so the confirmation says it
-      before, task17) plus the
-      permission note (Tallybook keeps its Drive permission; where to remove it and that removing it asks for
-      permission again on the other devices); `Refused` → the matching message; `Incomplete` → `Idle` with the
-      pending state below.
-    - **Pending**: `pending: StateFlow<PendingErase?>` is non-null while the selection is `ErasePending`
-      (`ownerSignedIn: Boolean` = stored link is the owner's). The pending sheet is shown once per foreground
-      (`AppForeground`) and "Ahora no" holds until the next one. `retry()` = (owner signed in) reauthentication
-      then `erase()`; if the owner is not signed in, `retry()` is replaced by `signInAsOwner()` (an effect that
-      opens the sign-in flow) and the explicit exit is offered.
-  - `LocalRemovalViewModel` (app-level): the **explicit destructive exit** and the signed-out local removal, one
-    state machine `Idle` → `Confirm(variant)` → `ConfirmFinal` → `Running` → `Done`, where `variant` comes
-    from `RetainedProtectionReader`: `Protected(lastBackupAt)` ("se respaldaron el {fecha} y podrás recuperarlos
-    iniciando sesión con la misma cuenta"), `Unprotected`/`Unreadable` ("hay cambios que no están respaldados y
-    se pierden") and `Pending` (the unfinished-erase case). Every `Confirm` carries `RetainedFacts` read through `RetainedFactsReader`
-    (task7), the same facts the erasure preflight uses (`hasProtectedCopy`, `guestCopy`), so the confirmation of
-    `discard()` and of the signed-out/hidden removal lists a diverged guest copy and protected copies explicitly;
-    a facts read that fails is shown as "unknown" ("puede que se borren otras copias guardadas en este teléfono"),
-    never as nothing. The action calls `GoogleDataErasure.discard()` (the
-    only path allowed to clear a marked record, task7) for the explicit exit and for any variant when the marker
-    holds, and `GoogleDataErasure.erase()` (D3 local erase, task3) otherwise. Entry points (UI in task17): the
-    pending sheet, the signed-out card, and the guest Profile when a hidden retained dataset exists; the
-    replacement screens (task15) call `discard()` through their own confirmation.
-  - `hiddenRetained: StateFlow<Boolean>`: true when the open dataset is the guest, a retained record exists,
-    no marker holds and the setting is off (the case "hidden signed-out data on the phone"), with its protection
-    variant read on demand (never polled).
-- All Drive-touching work is user-started and runs through `DatasetTransitions` (never from a background path).
-  No class here holds a token, an email in a log, or a Drive file ID.
+- `feature/erasure/ui`: `ErasureSheetHost` rendered by the shell host (like the other app-level sheets), provided to
+  Profile through `LocalErasureEntry`. Profile rows:
+  - linked Google card: "Borrar mis datos de Google" (destructive text button, below sign out);
+  - an unfinished erasure for the linked account (or for the active selection): the status "El borrado de tus datos
+    de Google no terminó." with "Reintentar".
+- Full erase flow:
+  1. Sheet "¿Borrar tus datos de Google?" with the preflight's facts: "Se borran tus datos de este teléfono y todos
+     los respaldos de Tallybook en el Drive de {email}." / **the other-phones line, plain and always shown**: "Los
+     otros teléfonos con esta cuenta conservan su propia copia de los datos. Allí cada uno verá “Tus respaldos ya no
+     están en Drive” y elegirá qué hacer; borrar aquí no los borra." / "No se borra tu cuenta de Google ni otros
+     archivos de tu Drive. Tampoco se borran los datos de otras cuentas en este teléfono." / when
+     `hasProtectedCopy`: "También se borran las copias de seguridad de esta cuenta guardadas solo en este
+     teléfono." / when `guestCopy != NotPending`: "También se borra la copia del modo invitado que quedaba de estos
+     datos" (`Diverged`: "…, con los datos que agregaste después de pasarlos a tu cuenta.") / "Los archivos que ya
+     compartiste y las copias del sistema no se borran." Offline: action disabled with "Necesitas conexión para
+     borrar los respaldos de tu Drive." Actions "Continuar" / "Cancelar".
+  2. Final dialog "Esto borra tus datos de Google y no se puede deshacer." / "Borrar" / "Cancelar".
+  3. Account chooser and Drive consent (`Authenticating`). Cancelled → back to step 1; wrong account → "Esa no es la
+     cuenta de estos datos. Elige la misma cuenta."; `CleanupPending` → "No pudimos terminar la comprobación.
+     Inténtalo de nuevo."; other failures by the existing Google access error copy.
+  4. Running: the host's blocking progress. `Erased` → an empty guest and the one-time message "Tus datos de Google se
+     borraron de este teléfono y de tu Drive. Tus otros teléfonos con esta cuenta siguen teniendo sus datos; allí
+     verán “Tus respaldos ya no están en Drive” y elegirán qué hacer." and the note "Tallybook sigue teniendo permiso
+     en tu cuenta de Google. Puedes quitarlo en la página de permisos de tu cuenta; si lo haces, tus otros
+     dispositivos te pedirán permiso otra vez." and an action opening Google's account permissions page through
+     `LocalUriHandler` (URL confirmed at implementation, as "Liberar espacio" does). `Refused` → the matching message,
+     nothing changed. `Incomplete` → the pending sheet.
+- Pending sheet (once per foreground while an erasure is pending for the linked account or the active selection, never
+  blocking the open dataset): "El borrado de tus datos de Google no terminó" / "Mientras tanto, nada se respalda en
+  esa cuenta. Lo que falta se borrará cuando lo termines." Actions: "Reintentar" (reauthentication then resume) or,
+  when the stored link is not the owner's, "Iniciar sesión con la cuenta de estos datos"; "Ahora no". For a pending
+  account that is not the linked one: "Hay un borrado de otra cuenta sin terminar. Inicia sesión con esa cuenta para
+  terminarlo." with the same sign-in action and "Ahora no"; it never blocks the linked account's dataset. There is
+  no "quitar de este teléfono" action: with no local exit, the only way to remove an account's data is to finish its
+  erasure (or the person clears the app's data in Android settings, documented in task18).
+- Never starts from a background path; each action fires once per tap; progress and failure copy come from the host
+  (`EraseGoogleAccount`).
+- Strings appended to `erasure_strings.xml` (four locales); TalkBack labels on the destructive buttons and a
+  live-region announcement for the outcome message.
 
-## Tests (commonTest/androidHostTest with fakes for the gateways)
+## Tests
 
-- Every state transition and message above; wrong account and cancel leave `erase` uncalled; `CleanupPending`
-  is retryable; offline disables continue and re-enables when the monitor flips; the confirmation carries
-  `guestCopy` and `hasProtectedCopy` from the fake preflight; each `ErasureOutcome` → message; double taps fire
-  once.
-- Pending: shown once per foreground and held by "Ahora no"; `retry()` reauthenticates then resumes; with the
-  owner not signed in only `signInAsOwner()` and the explicit exit are available.
-- `LocalRemovalViewModel`: variant per protection result; facts from the reader shown in every variant; marker → `discard()`; no marker and signed-out →
-  D3 erase; the second confirmation is always required; `hiddenRetained` truth table (guest open, record,
-  marker, setting).
-- Typed mappings: every outcome, refusal and variant has a string key (resolved in task17's tests).
+- Typed mappings: every `ErasureOutcome`, refusal, wrong-account and `CleanupPending` state has a string in four
+  locales; the confirmation shows exactly the lines the facts flag (including a Diverged guest copy and protected
+  copies); the confirmation sheet and the completion message both carry the other-phones sentence in every locale
+  and reuse the D3 sheet's title text (`sync_backups_missing_title`) rather than retyping it; the confirmation
+  mentions that other accounts' data on the phone is untouched.
+- Host graph: real `GoogleAccountErasure` with FakeDrive: the full flow from a linked session ends with a clean
+  guest and an empty drive and a second account's data intact; after an injected delete failure the pending sheet
+  shows and Retry completes; a pending erase of another account does not hide the linked account's data and shows
+  the sign-in message; the Profile rows appear in exactly the states above (linked, unfinished erasure) and no
+  removal row exists in any state.
+- Previews: sheets and dialogs, light/dark, large font.
 
 ## Checks
 
-detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. No
-device-visible change until task17.
+detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`; Xiaomi
+(Google consent by hand): the Exit sequence "Google erasure" and, with the tablet linked, the D3 sheet on the tablet.

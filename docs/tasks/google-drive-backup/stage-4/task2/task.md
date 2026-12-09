@@ -1,100 +1,133 @@
-# Stage 4 / Task 2 — Local-access setting, startup selection and the explicit signed-out state
+# Stage 4 / Task 2 — Per-subject retained store and migration
 
-Blocks: task7, task13. Blocked by: task1.
+Blocks: task3, task6, task7, task8. Blocked by: task1 (it edits the same call sites in wave A).
 
 ## Goal
 
-After an explicit sign-out the device either keeps the retained Google dataset open and editable with
-backup stopped (setting on) or hides it behind the guest dataset (setting off, the default and
-today's behavior). The decision comes from persisted state alone: startup never asks the Google SDK
-whether a credential exists and makes no token request before it.
+The device keeps one retained dataset **per Google account** instead of a single slot, so signing in as B
+never touches A's local data. This task changes the store, migrates installs that hold the stage-2/3 single
+record, and re-points every existing caller at the subject it already has; the app behaves exactly as before
+for one account.
 
 ## Context
 
-- Product rule (Access, association and backup): "A Google-account setting controls local access after
-  explicit sign-out. When enabled, the same retained account dataset remains locally readable and
-  editable without login. Backup requires signing in again to the same account. When disabled,
-  Google-owned data stays inaccessible until authentication; entering guest mode opens separate local
-  data."
-- Today `AccountLinkRepositoryImpl.signOut()` calls `client.signOut()` (its failure is tolerated:
-  "the stored link is what the app honors") and then stores mode `guest`; that stored mode is the
-  explicit signed-out state. Decision: keep it as the single source, and make "not signed in" mean
-  *link is not `Google`* in every decision, never "the SDK has no credential". No new `AccountLink`
-  variant: the pair (link is `Guest`, a retained record exists) is the signed-out state, and the
-  setting decides what opens. `Undecided` (first launch) with a record never opens the dataset
-  (onboarding shows).
-- `StartupSelection`/`selectStartup` (stage-2 task20), `DatasetTransitions` (task21), device DataStore
-  (`PreferencesFile.DEVICE`).
+- Product model (decided by the user): several Google accounts can each keep their own dataset on the phone.
+  Signing in as B never deletes A's local data, protected copies or unsent changes; A's dataset stays hidden
+  and resumes (publishing its unsent changes) when A signs in again. For B: open B's local dataset if one
+  exists, otherwise join B's Drive dataset (stage-3 join), otherwise create B as a new dataset (the D2 guest
+  offer still applies). Replacement does not exist.
+- Today: `RetainedDatasetRepository`/`RetainedDatasetRepositoryImpl` hold a single record in the device
+  DataStore under `retained_dataset_id`, `retained_dataset_subject`, `retained_dataset_guest_pending_erase`
+  and (stage 3) `retained_dataset_converged_from`; stage 3's `convergeTo`/`clearConvergedFrom`; the stage-4
+  erase marker (task8) and sign-out-pending flag (task8) are not shipped yet but a dev install may hold them
+  (see migration). Callers (stage 2 and 3): `DatasetAssociation` (`retain`, `markGuestPendingErase`,
+  `openRetained`), stage-3 join and convergence, `DatasetRecovery`, `GuestEraser`/`GuestEraseTrigger`,
+  `DatasetTransitions` (`select`, `forgetRetainedWithoutFile`), `StartupSources`, `AssociationInspector`,
+  `GoogleDataErasure`, `AccountLinkRepositoryImpl.retainedConflict` (removed in task6), the D3 gateway, tests
+  and `FakeRetainedDatasetRepository`.
+- Where `PreferencesDataStoreFactory.create(PreferencesFile.DEVICE)` builds the device file
+  (`di/PreferencesModule.kt`).
+- External-API gate: the migration uses androidx DataStore's `DataMigration<Preferences>` (runs before the first
+  read or write, `shouldMigrate`/`migrate`/`cleanUp`); resolve the DataStore version from the dependency graph
+  and read its migration contract for KMP `PreferenceDataStoreFactory` (does the factory take `migrations`;
+  atomicity of `migrate` with the first edit). Record the version and source in As built. If the resolved
+  version cannot run a migration atomically for the device file, fall back to the read-time conversion plus
+  write-time persist described below, which needs no library feature.
 
 ## Behavior
 
-- `core/data/auth/LocalAccessRepository.kt`: `val enabled: Flow<DataOutcome<Boolean>>` and
-  `suspend fun set(enabled: Boolean): DataOutcome<Unit>`; Impl over the device DataStore, key
-  `local_access_after_sign_out`. An absent key is `false`; a wrongly typed raw value is a
-  `DataOutcome.Failure` (same raw-value pattern as `RetainedDatasetRepositoryImpl`); a read failure is a
-  failure, never `false`. Operation keys `LOCAL_ACCESS_OBSERVE` / `LOCAL_ACCESS_SET` (registry lines).
-  Device-scoped (the product has one retained dataset), not part of the dataset: it survives erasing it.
-- `StartupSelection.OpenGoogle` gains `access: DatasetAccess`; `selectStartup(link, retained,
-  guestHasUserData, localAccess: DataOutcome<Boolean>)`:
+- Model (`core/data/dataset`):
+  ```kotlin
+  data class RetainedRecord(
+    val dataset: Dataset.Google,            // subject + dataset ID
+    val guestPendingErase: Boolean,         // the guest was moved into THIS account's dataset
+    val convergedFrom: DatasetId?,          // stage 3
+    val googleErasePending: Boolean,        // task8 adds the writes; the field is stored from now on
+  )
+  data class RetainedState(val records: List<RetainedRecord>, val lastActive: String?)  // lastActive = subject
+  interface RetainedDatasetRepository {
+    val state: Flow<DataOutcome<RetainedState>>
+    fun record(subject): Flow<DataOutcome<RetainedRecord?>>   // derived from state
+    suspend fun retain(dataset: Dataset.Google, guestPendingErase: Boolean): DataOutcome<Unit>
+    suspend fun markGuestPendingErase(subject: String): DataOutcome<Unit>
+    suspend fun clearGuestPendingErase(subject: String): DataOutcome<Unit>
+    suspend fun convergeTo(from: Dataset.Google, to: Dataset.Google): DataOutcome<Unit>
+    suspend fun clearConvergedFrom(subject: String): DataOutcome<Unit>
+    suspend fun setLastActive(subject: String?): DataOutcome<Unit>
+    suspend fun clear(subject: String): DataOutcome<Unit>      // removes that subject's record only
+  }
+  ```
+  (names and the stage-3 methods keep their meaning; each gains the subject it needs; task8 adds the marker and
+  sign-out flag operations and the `clear` authority.) `Dataset.Google` already carries the subject, so
+  `retain`, `convergeTo` take it from the dataset.
+- **DataStore shape.** One string key `retained_datasets` in the device file holds a versioned JSON document
+  (kotlinx.serialization, already a dependency): `{"v":2,"records":[{"s":"<subject>","d":"<datasetId>","g":bool,
+  "c":"<datasetId>?","e":bool}],"last":"<subject>?"}`. One key, because Preferences keys are string names and
+  subjects are arbitrary provider strings (a per-subject key family would need escaping and a scan); a single
+  value makes every change one atomic `DataStore.edit` (read-modify-write inside the edit). A handful of
+  accounts keeps it tiny.
+- **Invariants checked on every read and write** (a violation is an invalid store, see below): subjects are
+  unique; dataset IDs are unique across records, including `convergedFrom` values and the other records'
+  datasets; `d` and `c` are valid non-guest `DatasetId`s and `c != d`; at most one record has
+  `guestPendingErase = true` (the guest is claimed by one account at a time; task7 explains why);
+  `last`, when present, names a record.
+- **Read-failure behavior.** A DataStore read failure, a document that is not valid JSON, an unknown version or
+  an invariant violation is a `DataOutcome.Failure`, never "no records" (as today: an unreadable record is never
+  an empty slot). Per-field leniency is deliberately absent: a store that cannot be trusted whole is not trusted
+  in part. Selection (task6) maps it to `GuestWithError`; nothing is opened as Google, nothing is erased.
+- Atomic edits (each is exactly one `edit` call, no second write): `retain` (adds the record; the same subject
+  with the same dataset ID is a no-op success that never re-arms or clears flags; the same subject with another
+  ID or a dataset ID already used by another record fails with `RetainedDatasetConflict`; `guestPendingErase =
+  true` fails with `RetainedDatasetConflict` when another record is already flagged; it also sets `last`);
+  `markGuestPendingErase` (same flagged-elsewhere rule); `convergeTo` (as stage 3 specifies, per subject:
+  replaces that record's dataset, keeps its flags, sets `convergedFrom`, idempotent retry; the new ID must not
+  collide with another record); `clear(subject)` removes the record and, when `last == subject`, `last`.
+- **Migration** of the single-record keys (`retained_dataset_id`, `_subject`, `_guest_pending_erase`,
+  `_converged_from`, and a dev install's `_google_erase_pending` and `_sign_out_pending`, if present):
+  - runs as a `DataMigration` on the device file (before any read or write); `shouldMigrate` is true iff the
+    `retained_datasets` key is absent **and** at least one old key is present; `migrate` builds the document
+    from the old keys (one record, `last` = its subject, marker carried into `e`) and removes all old keys **in
+    the same atomic migration write**; `cleanUp` does nothing. Idempotent: once the new key exists the old keys
+    are ignored (and removed if a crash left any), a second run is a no-op. Crash-safe: DataStore applies a
+    migration as one atomic write, so a kill leaves either the old keys or the new document, never both half;
+  - old keys that are not a valid record (an ID without a subject, a guest ID, a wrongly typed flag) are **not
+    migrated and not deleted**: the store reads as a failure exactly as the old repository did, and nothing is
+    lost to a repair;
+  - the sign-out-pending flag (task8) stays a separate boolean key and is not part of the document;
+  - an install upgraded **mid-erase** (marker set) keeps the marker on its record and still resumes it; an
+    install upgraded **mid-convergence** (`convergedFrom` set) keeps it and recovery still finishes it.
+  If the library fallback is needed (gate above): every read converts in memory from the old keys when the new
+  key is absent, and every write persists the document and removes the old keys in the same edit; a one-shot
+  `migrateNow()` at startup recovery performs the first write.
+- **Callers re-pointed, behavior unchanged for one account** (mechanical; list every call site in As built):
+  `DatasetAssociation.move/createFromSeeds/join` → `retain(dataset, flag)` with the new dataset (the subject is
+  the owner); `mergeGuestInto` → `markGuestPendingErase(subject)`; `openRetained(subject)`; stage-3 join and
+  convergence (`convergeTo`, `clearConvergedFrom(subject)`); `DatasetRecovery` and `GuestEraser` act on the
+  record of the subject they handle (task7 completes the rules); `DatasetTransitions.select()` and
+  `StartupSources` read the record of the linked subject (task6 rewrites the selection); `GoogleDataErasure`
+  and the D3 gateway act on the open session's subject; `FakeRetainedDatasetRepository` and every test.
+  Where a caller needs "the" record today and the answer is ambiguous, this task keeps the single-account
+  meaning: the record of the linked subject, or of the only record.
+- `lastActive` is written by `retain` (a newly retained dataset becomes active) and read by nothing yet (task6).
 
-  | link | record | setting | selection |
-  | --- | --- | --- | --- |
-  | Google(s) | of s | any (not read) | `OpenGoogle(Linked, offerMergeGuest)` as today |
-  | Google(s) | of another subject | any | `Blocked` as today |
-  | Google | none | any | `OpenGuest(offerAssociation = true)` |
-  | Guest | present | true | `OpenGoogle(SignedOut, offerMergeGuest = false)` |
-  | Guest | present | false | `OpenGuest(false)` |
-  | Guest | present | read failure | `GuestWithError(reason)`; nothing opens, nothing is erased |
-  | Guest | none | any | `OpenGuest(false)` |
-  | Undecided | any | any | `OpenGuest(false)` |
-  | read failure of link or record | | | `GuestWithError` as today |
+## Tests (androidHostTest, real DataStore on a temp file, like `RetainedDatasetRepositoryTest`)
 
-  A merge offer never appears signed out (no account to merge into).
-- Every selection passes its access to `ensureOpen(dataset, access)` (task1: required parameter), including
-  the retry and the rollback paths.
-- `StartupSources` carries the `LocalAccessRepository`; `DatasetTransitions.select()` reads it only
-  when the link is `Guest` and a record exists (otherwise no read, so a broken setting cannot block a
-  linked device). `observeChanges` combines link, record **and** setting, so toggling the setting while
-  signed out re-runs selection (on: opens the signed-out dataset; off: closes it and opens the guest).
-- Target comparison includes access: `open == target` compares (dataset, access). Opening goes through
-  `ensureOpen(dataset, access)`. Transition kind: a Google session that is open `Linked` and whose
-  target is the guest or the same dataset `SignedOut` is `SignOut`; `SignedOut` → `Linked` is `Switch`.
-- Honors it before any token request: with link `Guest`, startup, foreground, connectivity and ON_STOP
-  produce zero calls on `GoogleAccessClient` and `VerifiedDriveTokens`, whatever the SDK holds.
-  `AccountLinkRepositoryImpl.signOut()` keeps storing `guest` when `client.signOut()` fails; a failed
-  DataStore write keeps the link and surfaces the error (existing behavior, tested here).
-- The foreground gate leaves a window: a sign-out made while the Activity is stopped stores `guest` at once,
-  but the switch waits for the next foreground, so for that time a still-open `Linked` session has a
-  stored link that is not `Google`. Its coordinator already rejects that state before any client call
-  (`VerifiedDriveTokens.linkedAccount`); the task asserts it. The setting is read inside `select()` under
-  the transition lock, so a toggle racing a sign-out resolves by whichever the lock sees last.
-- Signing in again with the same account: `connectDrive` stores the link, selection becomes
-  `OpenGoogle(Linked)`, the session reopens with its coordinator and the dirty dataset (edits made
-  signed out are in the outbox) publishes.
-
-## Tests
-
-- `StartupSelectionTest`: the table above, every row and both failure sources, including: a setting read
-  failure with a Google link does not matter; with a guest link and a record it gives `GuestWithError`.
-- `LocalAccessRepositoryTest`: default false, round trip, wrong type is a failure, unrelated device keys
-  do not re-emit.
-- `DatasetTransitionsTest` (real controller, test driver factory, fake client that fails on any call):
-  - sign-out with the setting on: the session re-keys to `SignedOut`, same file, rows intact, no
-    coordinator, `SignOut` working state shown; with the setting off: guest opens and the Google file is
-    untouched;
-  - the stored link is `guest` while the fake client still reports a valid credential: selection
-    ignores the credential and the client is never called;
-  - cold start (new controller over the same files) in each of the four combinations lands in the same
-    state with zero client calls;
-  - toggling the setting while signed out switches in both directions; a write made signed out is in
-    `sync_outbox` and survives;
-  - sign-in with the same account reopens `Linked` and the first cycle publishes the signed-out edit (use
-    the stage-2 `SimDevice`/fake Drive); sign-in with another account is not handled here (task8 and task15);
-  - a switch requested while the Activity is stopped completes at the next foreground (existing gate), and
-    in the meantime the still-open linked coordinator makes zero client calls with the stored link `guest`;
-  - sign-out followed at once by the setting turned off lands on the guest, not on a stale signed-out
-    session.
-- Upgrade: a stage-2 device state (link guest, record, no setting key) behaves exactly as before.
+- Store: round trip of two records; unique-subject, unique-ID, `c != d`, one-flagged and `last`-names-a-record
+  invariants each rejected on write and read; garbage JSON, unknown version and a duplicate subject → failure,
+  never empty; unrelated device keys do not re-emit; every operation is a single edit (counting wrapper) and a
+  simulated failure leaves the previous document.
+- `retain` idempotence (flags untouched), conflicts (other ID, used ID, second flagged), `markGuestPendingErase`
+  second-flag refusal, `convergeTo` per subject (replace, retry no-op, collision refused, other subject untouched),
+  `clear(A)` leaves B and clears `last` only when it named A.
+- **Migration**: a stage-2 record (3 keys) → one record with the same fields and `last` = its subject, old keys
+  gone; a stage-3 record with `convergedFrom`; **an install upgraded mid-erase** (marker key set) → the record
+  carries the marker; **mid-convergence** → `convergedFrom` preserved and a `DatasetRecovery` run deletes the
+  former file; flag true and false preserved; running the migration twice, and a kill between "build" and
+  "write" (the write is atomic, so the old keys survive intact), is idempotent; invalid old keys are neither
+  migrated nor removed and read as a failure; both old and new keys present → the new document wins and the old
+  keys are removed.
+- Callers: the existing stage-2/3 association, join, convergence, recovery, guest-erase and D3 tests pass
+  unchanged in meaning with the new API (single account).
 
 ## Checks
 

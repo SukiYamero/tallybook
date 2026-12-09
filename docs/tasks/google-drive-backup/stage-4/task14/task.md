@@ -1,6 +1,6 @@
 # Stage 4 / Task 14 — Guest erase UI in Profile
 
-Blocks: task17 (shared Profile files). Blocked by: task5, task6, task13.
+Blocks: task16 (shared Profile files). Blocked by: task4, task5, task13.
 
 ## Goal
 
@@ -9,7 +9,7 @@ Android and on iOS.
 
 ## Context
 
-- `GuestErasure` (task6), iOS path (task5: without it the erase would fail on iOS, which is why this task
+- `GuestErasure` (task5), iOS path (task4: without it the erase would fail on iOS, which is why this task
   waits for it), Profile (`ProfileViewModel`, `ProfileUiState`, `ProfileScreen`, `AccountCard`),
   `TallybookConfirmationDialog` (used by the D3 sheet), the `EraseGuest` working/failed copy (task3).
 - The confirmation must be truthful about what is not erased: files already shared from the CSV sheet, and
@@ -19,7 +19,7 @@ Android and on iOS.
 
 - Profile's data section shows the entry "Borrar los datos de este teléfono" whenever the open dataset is the
   guest (guest card, guest with a Google link, guest with a hidden retained dataset). It is not shown for a
-  Google or signed-out Google session (task17 owns those entries).
+  Google or signed-out Google session (task16 owns those entries).
 - Tap opens a destructive confirmation (a dialog over Profile, no second question): title "¿Borrar los datos de
   este teléfono?"; body "Se borran tus movimientos, cuentas y categorías de este teléfono y no se puede
   deshacer. Los archivos que ya compartiste y las copias del sistema no se borran."; actions "Borrar"
@@ -43,5 +43,5 @@ Android and on iOS.
 ## Checks
 
 detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`;
-Xiaomi: the Exit sequence "Guest erase" in airplane mode; iPhone: the same, plus Download Container (task5);
+Xiaomi: the Exit sequence "Guest erase" in airplane mode; iPhone: the same, plus Download Container (task4);
 if no iPhone is available the step stops and the user is asked.
