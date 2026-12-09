@@ -18,7 +18,8 @@ enum class SyncEventKey(val key: String) {
   BASE_SIZE_2MIB("sync.base.size2MiB"),
   BASE_SIZE_4MIB("sync.base.size4MiB"),
   REPEATED_FAILURE("sync.failure.repeated"),
-  DRIVE_FULL("sync.drive.full");
+  DRIVE_FULL("sync.drive.full"),
+  ERASE_INCOMPLETE("sync.erase.incomplete");
 
   companion object {
     fun fromKey(key: String?): SyncEventKey? = entries.firstOrNull { it.key == key }
@@ -41,6 +42,7 @@ enum class SyncReasonCode(val code: String) {
   PERMISSION_DENIED("permission_denied"),
   CONFIGURATION("configuration"),
   NOT_RESTORABLE("not_restorable"),
+  STILL_LISTED("still_listed"),
   UNKNOWN("unknown"),
 }
 
@@ -57,6 +59,10 @@ enum class SyncStep(val code: String) {
   COMPACT("compact"),
   CLEANUP("cleanup"),
   APPLY("apply"),
+  ERASE_LIST("erase_list"),
+  ERASE_DELETE("erase_delete"),
+  ERASE_VERIFY("erase_verify"),
+  ERASE_LOCAL("erase_local"),
 }
 
 /** What a count measures; its tag key is `count.<code>`. */
@@ -259,6 +265,10 @@ sealed interface SyncBreadcrumb {
 
   data object Converge : SyncBreadcrumb {
     override fun message() = "sync:converge"
+  }
+
+  data class Erase(val step: SyncStep) : SyncBreadcrumb {
+    override fun message() = "sync:erase:${step.code}"
   }
 
   data class Pause(val reason: SyncPause) : SyncBreadcrumb {

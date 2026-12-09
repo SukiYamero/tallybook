@@ -126,4 +126,5 @@ internal fun SyncCheckpoint.label(): String =
       SyncCheckpoint.AfterApplyFetch -> "after_apply_fetch"
       SyncCheckpoint.AfterApply -> "after_apply"
       is SyncCheckpoint.AssociationStep -> "association_step_$step"
+      is SyncCheckpoint.ErasureStep -> "erasure_step_$step"
     }

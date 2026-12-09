@@ -1,8 +1,11 @@
 package com.kurobello.tallybook.core.data.sync.debug
 
 import com.kurobello.tallybook.core.data.auth.DriveCall
+import com.kurobello.tallybook.core.data.sync.FileDeletion
 import com.kurobello.tallybook.core.data.sync.Listing
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
+import com.kurobello.tallybook.core.data.sync.deleteFiles
+import com.kurobello.tallybook.core.data.sync.failureStatus
 import com.kurobello.tallybook.core.data.sync.toStatus
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.toOutcome
@@ -32,20 +35,14 @@ internal suspend fun OwnerDrive.deleteDatasetFiles(): DriveWipe =
 
 private suspend fun OwnerDrive.deleteOwnFiles(listing: Listing): DriveWipe {
   val own =
-      listing.files.filterIsInstance<SyncFile.Recognized>().filter { it.datasetId == owner.id }
-  var deleted = 0
-  var failure: String? = null
-  for (file in own) {
-    failure = call { delete(it, file.fileId) }.failureCode()
-    if (failure != null) break
-    deleted++
+      listing.files
+          .filterIsInstance<SyncFile.Recognized>()
+          .filter { it.datasetId == owner.id }
+          .map { it.fileId }
+  return when (val result = deleteFiles(own)) {
+    is FileDeletion.Done -> DriveWipe.Deleted(result.count)
+    is FileDeletion.Failed -> DriveWipe.Failed(result.status.toOutcome().code, result.deleted)
   }
-  return failure?.let { DriveWipe.Failed(it, deleted) } ?: DriveWipe.Deleted(deleted)
 }
 
-internal fun DriveCall<*>.failureCode(): String? =
-    when (this) {
-      is DriveCall.NoToken -> error.toStatus().toOutcome().code
-      is DriveCall.Completed ->
-          (result as? GoogleApiResult.Failure)?.error?.toStatus()?.toOutcome()?.code
-    }
+internal fun DriveCall<*>.failureCode(): String? = failureStatus()?.toOutcome()?.code
