@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // One preview per sheet and transition state.
+
 package com.kurobello.tallybook.feature.association.ui
 
 import androidx.compose.foundation.background
@@ -20,6 +22,11 @@ import com.kurobello.tallybook.feature.association.viewmodel.AssociationSheet
 private val previewOffer = AssociationSheet.Offer("person@example.com")
 private val previewMerge =
     AssociationSheet.MergeGuest(AssociationCounts(movimientos = 12, cuentas = 1, categorias = 3))
+private val previewJoin =
+    AssociationSheet.Join(
+        "person@example.com",
+        AssociationCounts(movimientos = 12, cuentas = 1, categorias = 3),
+    )
 private val PREVIEW_HOST_HEIGHT = 480.dp
 
 private object PreviewAssociationActions : AssociationActions {
@@ -28,15 +35,34 @@ private object PreviewAssociationActions : AssociationActions {
   override fun onDismiss() = Unit
 
   override fun onRetry() = Unit
+
+  override fun onOpenStore() = Unit
 }
 
 @Preview @Composable internal fun AssociationOfferPreview() = SheetPreview(previewOffer)
 
 @Preview @Composable internal fun AssociationMergePreview() = SheetPreview(previewMerge)
 
+@Preview @Composable internal fun AssociationJoinPreview() = SheetPreview(previewJoin)
+
 @Preview
 @Composable
-internal fun AssociationBackupsFoundPreview() = SheetPreview(AssociationSheet.BackupsFound)
+internal fun AssociationUpdateRequiredPreview() =
+    SheetPreview(AssociationSheet.UpdateRequired(canOpenStore = true))
+
+@Preview
+@Composable
+internal fun AssociationUnreadablePreview() = SheetPreview(AssociationSheet.Unreadable)
+
+@Preview
+@Composable
+internal fun AssociationJoinWorkingPreview() =
+    TransitionPreview(TransitionState.Working(TransitionKind.AssociationJoin))
+
+@Preview
+@Composable
+internal fun AssociationJoinFailedPreview() =
+    TransitionPreview(TransitionState.Failed(TransitionKind.AssociationJoin) {})
 
 @Preview
 @Composable

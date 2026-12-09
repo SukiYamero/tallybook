@@ -17,6 +17,7 @@ internal val viewModelModule = module {
     AssociationViewModel(
         gateway = DatasetAssociationGateway(transitions = get(), association = get()),
         foreground = get(),
+        storeLink = get(),
     )
   }
   viewModel {

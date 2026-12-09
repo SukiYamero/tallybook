@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.feature.association.viewmodel
 
+import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.dataset.AppForeground
 import com.kurobello.tallybook.core.data.dataset.AssociationInspection
 import com.kurobello.tallybook.core.data.dataset.StartupSelection
@@ -19,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -27,9 +29,17 @@ private val COUNTS = AssociationCounts(movimientos = 12, cuentas = 1, categorias
 private const val EMAIL = "person@example.com"
 private val JOIN_ID = checkNotNull(DatasetId.parse("0a0a0a0a-0a0a"))
 private val OFFER = AssociationInspection.Offer(COUNTS, EMAIL, tooLarge = false)
+private val JOIN = AssociationInspection.Join(JOIN_ID, EMAIL, COUNTS, tooLarge = false)
 private val OFFER_ASSOCIATION = TransitionState.Idle(StartupSelection.OpenGuest(true))
 private val OFFER_MERGE =
     TransitionState.Idle(StartupSelection.OpenGoogle(TEST_GOOGLE_DATASET, offerMergeGuest = true))
+
+private class FakeStoreLink(private val details: String?, private val web: String? = null) :
+    StoreLink {
+  override fun detailsUri(): String? = details
+
+  override fun webUri(): String? = web
+}
 
 private class FakeAssociationGateway : AssociationGateway {
   override val transition: MutableStateFlow<TransitionState> =
@@ -39,6 +49,7 @@ private class FakeAssociationGateway : AssociationGateway {
   var inspectCalls = 0
   var seedCalls = 0
   var moveCalls = 0
+  val joined = mutableListOf<DatasetId>()
   val merged = mutableListOf<Dataset.Google>()
 
   override suspend fun inspect(): AssociationInspection {
@@ -58,6 +69,11 @@ private class FakeAssociationGateway : AssociationGateway {
     return CompletableDeferred(Unit)
   }
 
+  override fun join(datasetId: DatasetId): Deferred<Unit?> {
+    joined += datasetId
+    return CompletableDeferred(Unit)
+  }
+
   override fun mergeGuestInto(dataset: Dataset.Google): Deferred<Unit?> {
     merged += dataset
     return CompletableDeferred(Unit)
@@ -69,8 +85,8 @@ class AssociationViewModelTest {
   private val gateway = FakeAssociationGateway()
   private val foreground = AppForeground().apply { set(true) }
 
-  private fun TestScope.viewModel() =
-      AssociationViewModel(gateway, foreground, backgroundScope).also { runCurrent() }
+  private fun TestScope.viewModel(storeLink: StoreLink? = null) =
+      AssociationViewModel(gateway, foreground, storeLink, backgroundScope).also { runCurrent() }
 
   private fun TestScope.select(state: TransitionState) {
     gateway.transition.value = state
@@ -116,24 +132,238 @@ class AssociationViewModelTest {
   }
 
   @Test
-  fun `an account with backups is told that joining comes later`() = runTest {
-    val inspections =
-        listOf(
-            AssociationInspection.Join(JOIN_ID, EMAIL, COUNTS, tooLarge = false),
-            AssociationInspection.Join(JOIN_ID, EMAIL, guestCounts = null, tooLarge = false),
-            AssociationInspection.UpdateRequired,
-            AssociationInspection.Unreadable,
+  fun `an account with data offers the join with what this phone holds`() = runTest {
+    gateway.inspections += JOIN
+    val viewModel = viewModel()
+
+    select(OFFER_ASSOCIATION)
+
+    val state = viewModel.uiState.value
+    assertEquals(AssociationSheet.Join(EMAIL, COUNTS), state.sheet)
+    assertTrue(state.isSheetVisible)
+    assertTrue(state.canConfirm)
+    assertEquals(0, gateway.moveCalls)
+    assertTrue(gateway.joined.isEmpty())
+  }
+
+  @Test
+  fun `confirming the join joins the offered dataset once and clears the sheet`() = runTest {
+    gateway.inspections += JOIN
+    val viewModel = viewModel()
+    select(OFFER_ASSOCIATION)
+
+    viewModel.onConfirm()
+    viewModel.onConfirm()
+    runCurrent()
+
+    assertEquals(listOf(JOIN_ID), gateway.joined)
+    assertEquals(0, gateway.moveCalls)
+    assertNull(viewModel.uiState.value.sheet)
+  }
+
+  @Test
+  fun `a finished join does not ask again`() = runTest {
+    gateway.inspections += JOIN
+    val viewModel = viewModel()
+    select(OFFER_ASSOCIATION)
+    viewModel.onConfirm()
+
+    select(TransitionState.Working(TransitionKind.AssociationJoin))
+    select(OFFER_ASSOCIATION)
+
+    assertNull(viewModel.uiState.value.sheet)
+    assertEquals(1, gateway.inspectCalls)
+    assertEquals(1, gateway.joined.size)
+  }
+
+  @Test
+  fun `a second tap while the join works does nothing`() = runTest {
+    gateway.inspections += JOIN
+    val viewModel = viewModel()
+    select(OFFER_ASSOCIATION)
+
+    gateway.transition.value = TransitionState.Working(TransitionKind.AssociationJoin)
+    runCurrent()
+    viewModel.onConfirm()
+
+    assertFalse(viewModel.uiState.value.canConfirm)
+    assertTrue(gateway.joined.isEmpty())
+  }
+
+  @Test
+  fun `not now on the join offer changes nothing and Profile brings it back`() = runTest {
+    gateway.inspections += JOIN
+    gateway.inspections += JOIN
+    val viewModel = viewModel()
+    select(OFFER_ASSOCIATION)
+
+    viewModel.onDismiss()
+    select(OFFER_ASSOCIATION)
+
+    assertNull(viewModel.uiState.value.sheet)
+    assertTrue(gateway.joined.isEmpty())
+    assertTrue(viewModel.offerAvailable.value)
+
+    viewModel.onOpenOffer()
+    runCurrent()
+    assertEquals(AssociationSheet.Join(EMAIL, COUNTS), viewModel.uiState.value.sheet)
+
+    viewModel.onConfirm()
+    assertEquals(listOf(JOIN_ID), gateway.joined)
+  }
+
+  @Test
+  fun `a join with only predefined data joins straight away and never shows a sheet`() = runTest {
+    gateway.inspections += JOIN.copy(guestCounts = null)
+    val viewModel = viewModel()
+
+    select(OFFER_ASSOCIATION)
+
+    assertNull(viewModel.uiState.value.sheet)
+    assertEquals(listOf(JOIN_ID), gateway.joined)
+    assertEquals(0, gateway.seedCalls)
+  }
+
+  @Test
+  fun `a join with only predefined data waits for the app to be in front`() = runTest {
+    foreground.set(false)
+    gateway.inspections += JOIN.copy(guestCounts = null)
+    viewModel()
+
+    select(OFFER_ASSOCIATION)
+    assertTrue(gateway.joined.isEmpty())
+
+    foreground.set(true)
+    runCurrent()
+
+    assertEquals(listOf(JOIN_ID), gateway.joined)
+  }
+
+  @Test
+  fun `a guest that is too large to back up is not offered the join`() = runTest {
+    gateway.inspections += JOIN.copy(tooLarge = true)
+    val viewModel = viewModel()
+
+    select(OFFER_ASSOCIATION)
+    viewModel.onConfirm()
+
+    assertEquals(AssociationSheet.TooLarge, viewModel.uiState.value.sheet)
+    assertFalse(viewModel.uiState.value.canConfirm)
+    assertTrue(gateway.joined.isEmpty())
+  }
+
+  @Test
+  fun `files from a newer app ask for the update and cannot be confirmed`() = runTest {
+    gateway.inspections += AssociationInspection.UpdateRequired
+    val viewModel = viewModel(FakeStoreLink("market://details"))
+
+    select(OFFER_ASSOCIATION)
+    viewModel.onConfirm()
+
+    assertEquals(
+        AssociationSheet.UpdateRequired(canOpenStore = true),
+        viewModel.uiState.value.sheet,
+    )
+    assertFalse(viewModel.uiState.value.canConfirm)
+    assertTrue(gateway.joined.isEmpty())
+    assertEquals(0, gateway.moveCalls)
+  }
+
+  @Test
+  fun `the update sheet offers no store action when the platform has no store page`() = runTest {
+    gateway.inspections += AssociationInspection.UpdateRequired
+    val viewModel = viewModel()
+
+    select(OFFER_ASSOCIATION)
+    viewModel.onOpenStore()
+
+    assertEquals(
+        AssociationSheet.UpdateRequired(canOpenStore = false),
+        viewModel.uiState.value.sheet,
+    )
+  }
+
+  @Test
+  fun `the store action opens the details page with the web page as fallback and closes`() =
+      runTest {
+        gateway.inspections += AssociationInspection.UpdateRequired
+        val viewModel = viewModel(FakeStoreLink("market://details", "https://play.example/details"))
+        select(OFFER_ASSOCIATION)
+
+        viewModel.onOpenStore()
+
+        assertEquals(
+            AssociationEffect.OpenUri("market://details", "https://play.example/details"),
+            viewModel.effects.first(),
         )
-    inspections.forEach { inspection ->
-      gateway.inspections += inspection
-      val viewModel = viewModel()
+        runCurrent()
+        assertNull(viewModel.uiState.value.sheet)
+        assertTrue(viewModel.offerAvailable.value)
+      }
 
-      select(OFFER_ASSOCIATION)
-      viewModel.onConfirm()
+  @Test
+  fun `the store action ignores any sheet but the update one`() = runTest {
+    val viewModel = viewModel(FakeStoreLink("market://details"))
+    select(OFFER_ASSOCIATION)
 
-      assertEquals(AssociationSheet.BackupsFound, viewModel.uiState.value.sheet, "$inspection")
-      assertEquals(0, gateway.moveCalls)
-    }
+    viewModel.onOpenStore()
+
+    assertEquals(AssociationSheet.Offer(EMAIL), viewModel.uiState.value.sheet)
+  }
+
+  @Test
+  fun `unreadable account data is explained and retrying reads it again`() = runTest {
+    gateway.inspections += AssociationInspection.Unreadable
+    gateway.inspections += JOIN
+    val viewModel = viewModel()
+
+    select(OFFER_ASSOCIATION)
+    viewModel.onConfirm()
+
+    assertEquals(AssociationSheet.Unreadable, viewModel.uiState.value.sheet)
+    assertFalse(viewModel.uiState.value.canConfirm)
+
+    viewModel.onRetry()
+    runCurrent()
+
+    assertEquals(AssociationSheet.Join(EMAIL, COUNTS), viewModel.uiState.value.sheet)
+    assertEquals(2, gateway.inspectCalls)
+    assertTrue(gateway.joined.isEmpty())
+  }
+
+  @Test
+  fun `closing the unreadable sheet changes nothing and the offer stays in Profile`() = runTest {
+    gateway.inspections += AssociationInspection.Unreadable
+    val viewModel = viewModel()
+    select(OFFER_ASSOCIATION)
+
+    viewModel.onDismiss()
+    runCurrent()
+
+    assertNull(viewModel.uiState.value.sheet)
+    assertTrue(viewModel.offerAvailable.value)
+    assertTrue(gateway.joined.isEmpty())
+    assertEquals(0, gateway.moveCalls)
+  }
+
+  @Test
+  fun `a failed join leaves the retry to the transition host and does not ask again`() = runTest {
+    gateway.inspections += JOIN
+    val viewModel = viewModel()
+    select(OFFER_ASSOCIATION)
+    viewModel.onConfirm()
+
+    select(TransitionState.Failed(TransitionKind.AssociationJoin) {})
+    select(OFFER_ASSOCIATION)
+
+    assertNull(viewModel.uiState.value.sheet)
+    assertEquals(1, gateway.inspectCalls)
+    assertEquals(1, gateway.joined.size)
+  }
+
+  @Test
+  fun `the join sheet keeps the email out of its text`() {
+    assertFalse(EMAIL in AssociationSheet.Join(EMAIL, COUNTS).toString())
   }
 
   @Test

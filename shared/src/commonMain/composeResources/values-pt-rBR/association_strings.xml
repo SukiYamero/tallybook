@@ -17,8 +17,13 @@
         <item quantity="one">%1$d categoria</item>
         <item quantity="other">%1$d categorias</item>
     </plurals>
-    <string name="association_backups_found_title">Sua conta do Google já tem dados do Tallybook</string>
-    <string name="association_backups_found_body">Unir este telefone a esses dados chegará em uma próxima versão. Enquanto isso, o que você registrou aqui continua salvo neste telefone.</string>
+    <string name="association_join_title">Unir este telefone à sua conta do Google?</string>
+    <string name="association_join_body">%1$s já tem dados do Tallybook. Os movimentos, contas e categorias deste telefone são somados a esses dados e ficam salvos no seu Drive. O modo convidado fica vazio.</string>
+    <string name="association_join_confirm">Unir à minha conta</string>
+    <string name="association_update_required_title">Atualize o Tallybook para unir seus dados</string>
+    <string name="association_update_required_body">Os dados da sua conta foram salvos por uma versão mais nova do app. O que você registrou continua salvo neste telefone.</string>
+    <string name="association_unreadable_title">Não foi possível ler os dados da sua conta agora</string>
+    <string name="association_unreadable_body">Seus dados continuam salvos neste telefone.</string>
     <string name="association_too_large_title">Seus dados são grandes demais para o backup por enquanto</string>
     <string name="association_too_large_body">Para que nada se perca, não passamos nada para sua conta. O que você registrou continua salvo neste telefone.</string>
     <string name="association_understood">Entendi</string>
