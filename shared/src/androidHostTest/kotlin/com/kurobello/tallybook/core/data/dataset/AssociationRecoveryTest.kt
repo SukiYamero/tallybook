@@ -392,6 +392,81 @@ class AssociationRecoveryTest {
     assertFalse(checkNotNull(device.record).guestPendingErase)
   }
 
+  @Test
+  fun `a guest that gained data after the move is kept and the merge is offered`() = runTest {
+    val killed = killAfter(step = 6)
+    val google = checkNotNull(killed.record).dataset
+    withFile(killed.files, Dataset.Guest) {
+      it.upsertAggregateRaw(movimientoAggregate("mov-new", ownStamp(9)))
+    }
+    val device = restart(killed)
+    startAndSettle(device)
+    markUploaded(device)
+
+    device.trigger.cycleCompleted()
+    runCurrent()
+
+    assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
+    assertTrue(device.deletedFiles.isEmpty())
+    assertEquals(RetainedDatasetRecord(google, false), device.record)
+    assertEquals(
+        TransitionState.Idle(StartupSelection.OpenGoogle(google, offerMergeGuest = true)),
+        device.transitions.state.value,
+    )
+  }
+
+  @Test
+  fun `a guest row edited after the move keeps the guest`() = runTest {
+    val killed = killAfter(step = 6)
+    withFile(killed.files, Dataset.Guest) {
+      it.upsertAggregateRaw(movimientoAggregate("mov-1", ownStamp(50), descripcion = "edited"))
+    }
+    val device = restart(killed)
+    startAndSettle(device)
+    markUploaded(device)
+
+    device.trigger.cycleCompleted()
+    runCurrent()
+
+    assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
+    assertFalse(checkNotNull(device.record).guestPendingErase)
+  }
+
+  @Test
+  fun `a Google row edited after the move does not keep the guest`() = runTest {
+    val killed = killAfter(step = 6)
+    val google = checkNotNull(killed.record).dataset
+    withFile(killed.files, google) {
+      it.upsertAggregateRaw(movimientoAggregate("mov-1", ownStamp(50), descripcion = "edited"))
+    }
+    val device = restart(killed)
+    startAndSettle(device)
+    markUploaded(device)
+
+    device.trigger.cycleCompleted()
+    runCurrent()
+
+    assertFalse(device.fixture.factory.fileOf(Dataset.Guest).exists())
+    assertEquals(RetainedDatasetRecord(google, false), device.record)
+  }
+
+  @Test
+  fun `a guest that cannot be read keeps the guest and the flag`() = runTest {
+    writeGoogle(directory, TEST_GOOGLE_DATASET, AssociationState.Ready, verified = true)
+    val device = device(directory, pendingRecord())
+    device.fixture.factory.fileOf(Dataset.Guest).writeText("this is not a database")
+
+    device.eraser.eraseIfBackedUp()
+
+    assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
+    assertTrue(device.deletedFiles.isEmpty())
+    assertTrue(checkNotNull(device.record).guestPendingErase)
+    assertEquals(
+        1,
+        device.failures.failures.count { it.first == DataOperation.DATASET_ERASE_GUEST },
+    )
+  }
+
   // A record whose file is gone.
 
   @Test

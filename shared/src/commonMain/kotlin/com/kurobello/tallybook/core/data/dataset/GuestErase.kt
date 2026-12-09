@@ -5,6 +5,7 @@ import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.AssociationState
+import com.kurobello.tallybook.core.model.sync.SyncMerge
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
@@ -19,11 +20,18 @@ internal fun interface GuestEraseCheck {
   }
 }
 
+private class KeptDivergedGuestException :
+    IllegalStateException("Kept a guest that holds data the Google dataset lacks")
+
 /**
  * Deletes the guest database once the retained Google dataset provably backs up its data. The guest
  * file is deleted only on positive evidence: a readable `sync_state` that is `ready`, owned by the
- * record's account, with a verified base and nothing left to upload. Anything else, including a
- * failed read, keeps it.
+ * record's account, with a verified base and nothing left to upload, and a guest that holds nothing
+ * the dataset would still change by merging it. Anything else, including a failed read, keeps it.
+ *
+ * A guest that diverged (data added after a sign-out while the first base was still pending) is
+ * kept and its flag cleared, so the next selection offers the merge instead of waiting for an
+ * erase that would lose that data.
  *
  * Callers hold the transition lock, so no session opens or closes meanwhile.
  */
@@ -38,9 +46,14 @@ internal class GuestEraser(
     try {
       val record = (retained.record.first() as? DataOutcome.Success)?.data
       if (record != null && record.guestPendingErase && isBackedUp(record.dataset)) {
-        // Delete first: a crash in between leaves a set flag that the next check clears.
-        storage.delete(Dataset.Guest)
-        retained.clearGuestPendingErase().orThrow()
+        if (guestHoldsMoreThan(record.dataset)) {
+          retained.clearGuestPendingErase().orThrow()
+          failures.onFailure(DataOperation.DATASET_ERASE_GUEST, KeptDivergedGuestException())
+        } else {
+          // Delete first: a crash in between leaves a set flag that the next check clears.
+          storage.delete(Dataset.Guest)
+          retained.clearGuestPendingErase().orThrow()
+        }
       }
     } catch (error: CancellationException) {
       throw error
@@ -50,14 +63,37 @@ internal class GuestEraser(
   }
 
   private suspend fun isBackedUp(google: Dataset.Google): Boolean =
+      readGoogle(google) { it.backsUp(google) } == true
+
+  /**
+   * Whether merging the guest into the Google dataset would change it. A moved copy never does: its
+   * rows carry the stamps the dataset holds, and `SEED` never wins.
+   */
+  private suspend fun guestHoldsMoreThan(google: Dataset.Google): Boolean {
+    val guest = storage.captureGuest().orThrow()
+    if (guest.isEmpty()) return false
+    val held =
+        checkNotNull(readGoogle(google) { storage.capture(it).orThrow() }) {
+          "The Google dataset stopped being readable during the guest erase check"
+        }
+    return SyncMerge.merge(held.associateBy { it.key }, guest.asSequence()).changed.isNotEmpty()
+  }
+
+  /** `null` when [google] cannot be read now: not the open dataset, closing, or its file is gone. */
+  private suspend fun <T> readGoogle(
+      google: Dataset.Google,
+      block: suspend (AssociationDb) -> T,
+  ): T? =
       when (val active = datasets.active.value) {
         // An open guest or a closing session means the guest file may be in use.
-        is ActiveDataset.Closing -> false
+        is ActiveDataset.Closing -> null
         is ActiveDataset.Open ->
-            active.session.dataset == google &&
-                storage.of(active.session.scope.get()).backsUp(google)
-        ActiveDataset.None ->
-            storage.exists(google) && storage.withDatabase(google) { it.backsUp(google) }
+            if (active.session.dataset == google) {
+              block(storage.of(active.session.scope.get()))
+            } else {
+              null
+            }
+        ActiveDataset.None -> if (storage.exists(google)) storage.withDatabase(google, block) else null
       }
 
   private suspend fun AssociationDb.backsUp(google: Dataset.Google): Boolean {
