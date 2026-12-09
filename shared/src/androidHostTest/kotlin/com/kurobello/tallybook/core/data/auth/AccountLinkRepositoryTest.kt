@@ -7,6 +7,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
+import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRecord
+import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
+import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
+import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
@@ -14,12 +18,17 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -60,6 +69,63 @@ class AccountLinkRepositoryTest {
           repository.connectDrive(account),
       )
       assertEquals(DataOutcome.Success(AccountLink.Undecided), repository.link.first())
+    }
+  }
+
+  @Test
+  fun `the account that owns the retained dataset links`() = runTest {
+    withDeviceStore { store ->
+      retained(store).retain(retainedDataset("subject-A"), guestPendingErase = false)
+
+      assertEquals(GoogleAccessResult.Success(account), repository(store).connectDrive(account))
+      assertEquals(
+          DataOutcome.Success(AccountLink.Google(account)),
+          repository(store).link.first(),
+      )
+    }
+  }
+
+  @Test
+  fun `another account is rejected before Google is asked and nothing is stored`() = runTest {
+    withDeviceStore { store ->
+      retained(store).retain(retainedDataset("subject-B"), guestPendingErase = false)
+      val client = RecordingClient()
+      val repository = repository(store, client = client)
+
+      assertEquals(
+          GoogleAccessResult.Failure(GoogleAccessError.AnotherAccountRetained),
+          repository.connectDrive(account),
+      )
+
+      assertEquals(0, client.authorizations)
+      assertEquals(DataOutcome.Success(AccountLink.Undecided), repository.link.first())
+      assertEquals(
+          setOf(
+              "retained_dataset_id",
+              "retained_dataset_subject",
+              "retained_dataset_guest_pending_erase",
+          ),
+          store.data.first().asMap().keys.map { it.name }.toSet(),
+      )
+    }
+  }
+
+  @Test
+  fun `a record read failure rejects the link and stores nothing`() = runTest {
+    withDeviceStore { store ->
+      val client = RecordingClient()
+      val unreadable =
+          FailingRetainedDatasets(DataOutcome.Failure(DataError.Local(IllegalStateException())))
+      val repository = repository(store, client = client, retained = unreadable)
+
+      assertEquals(
+          GoogleAccessResult.Failure(GoogleAccessError.LocalStorage),
+          repository.connectDrive(account),
+      )
+
+      assertEquals(0, client.authorizations)
+      assertEquals(DataOutcome.Success(AccountLink.Undecided), repository.link.first())
+      assertNull(store.data.first().asMap().keys.firstOrNull { it.name.startsWith("account_link") })
     }
   }
 
@@ -124,10 +190,16 @@ class AccountLinkRepositoryTest {
   private fun repository(
       store: DataStore<Preferences>,
       client: GoogleAccessClient = RecordingClient(),
+      retained: RetainedDatasetRepository = retained(store),
       verifier: DriveAccessVerifier = DriveAccessVerifier { _, _ ->
         GoogleAccessResult.Success(Unit)
       },
-  ) = AccountLinkRepositoryImpl(store, client, verifier)
+  ) = AccountLinkRepositoryImpl(store, client, verifier, retained)
+
+  private fun retained(store: DataStore<Preferences>) = RetainedDatasetRepositoryImpl(store)
+
+  private fun retainedDataset(subject: String) =
+      Dataset.Google(DatasetId.parse("dataset-retained")!!, subject)
 
   private suspend fun TestScope.withDeviceStore(block: suspend (DataStore<Preferences>) -> Unit) {
     val directory = createTempDirectory("tallybook-account-link-")
@@ -146,6 +218,7 @@ class AccountLinkRepositoryTest {
 
   private class RecordingClient : GoogleAccessClient {
     var signOuts = 0
+    var authorizations = 0
 
     override val isAvailable: Boolean = true
 
@@ -154,8 +227,10 @@ class AccountLinkRepositoryTest {
 
     override suspend fun authorizeDrive(
         account: GoogleAccount
-    ): GoogleAccessResult<DriveAccessGrant> =
-        GoogleAccessResult.Success(DriveAccessGrant("token", GoogleScopes.driveAccess))
+    ): GoogleAccessResult<DriveAccessGrant> {
+      authorizations++
+      return GoogleAccessResult.Success(DriveAccessGrant("token", GoogleScopes.driveAccess))
+    }
 
     override suspend fun signOut(): GoogleAccessResult<Unit> {
       signOuts++
@@ -164,6 +239,20 @@ class AccountLinkRepositoryTest {
 
     override suspend fun clearToken(grant: DriveAccessGrant): GoogleAccessResult<Unit> =
         GoogleAccessResult.Success(Unit)
+  }
+
+  private class FailingRetainedDatasets(outcome: DataOutcome<RetainedDatasetRecord?>) :
+      RetainedDatasetRepository {
+    override val record: Flow<DataOutcome<RetainedDatasetRecord?>> = flowOf(outcome)
+
+    override suspend fun retain(
+        dataset: Dataset.Google,
+        guestPendingErase: Boolean,
+    ): DataOutcome<Unit> = error("not used")
+
+    override suspend fun clearGuestPendingErase(): DataOutcome<Unit> = error("not used")
+
+    override suspend fun clear(): DataOutcome<Unit> = error("not used")
   }
 
   private class DirectoryPathProvider(private val directory: Path) : PreferencesPathProvider {
