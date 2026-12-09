@@ -5,6 +5,7 @@ import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.model.DataOperation
+import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
@@ -17,6 +18,7 @@ import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.core.model.sync.joinTarget
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 
 /** The checkpoints of a join, numbered from [AssociationSteps.JOIN]. */
 private enum class JoinStep {
@@ -57,6 +59,7 @@ private fun Exception.isExpected(): Boolean =
 private enum class EarlierAttempt {
   None,
   CompletedBuild,
+  StaleBuildDiscarded,
 }
 
 /**
@@ -112,8 +115,9 @@ internal class DatasetJoin(
           withGuest && guestHoldsUserData()
         } else {
           scope.onFailure { if (!retainedOwner) storage.delete(owner) }
+          // A rebuilt stale file never takes the guest: another account holds it, or it is gone.
           storage
-              .withDatabase(owner) { build(owner, it, withGuest) }
+              .withDatabase(owner) { build(owner, it, withGuest && earlier == EarlierAttempt.None) }
               .also { reached(JoinStep.Ready) }
         }
     retained.retain(owner, guestPendingErase = guestHeldData).orThrow()
@@ -129,8 +133,8 @@ internal class DatasetJoin(
    * count: they only hold rows that are still on Drive):
    * - `building` is abandoned, and is deleted under the rule of `DatasetRecovery`;
    * - `ready` and owned by the joining account is a completed build that a kill left before the
-   *   record was written. It is never deleted: it is adopted, and [join] already checked against a
-   *   fresh listing that this dataset is still the join target.
+   *   record was written. [join] already checked against a fresh listing that this dataset is still
+   *   the join target. It is adopted, except under [discardIfGuestWentElsewhere].
    *
    * Anything else is never touched and the join fails.
    */
@@ -144,9 +148,36 @@ internal class DatasetJoin(
         storage.delete(owner)
         EarlierAttempt.None
       }
-      state.ownerSubject == owner.subject -> EarlierAttempt.CompletedBuild
-      else -> throw JoinFailure.EarlierAttemptKept()
+      state.ownerSubject != owner.subject -> throw JoinFailure.EarlierAttemptKept()
+      discardIfGuestWentElsewhere(owner) -> EarlierAttempt.StaleBuildDiscarded
+      else -> EarlierAttempt.CompletedBuild
     }
+  }
+
+  /**
+   * The second and last exception to "a `ready` dataset file is never deleted automatically" (the
+   * first is [DatasetConvergence]): the completed build of [owner] is deleted, sidecars first, and
+   * the join rebuilds from Drive alone. The guest data goes to exactly one account, and the build
+   * already merged rows the guest has since given to another account; adopting it would copy them
+   * into this one too. The caller has checked that the build is `ready`, owned by the joining
+   * account, with no verified base and nothing staged, and that a fresh listing still names it as
+   * the join target. Here, in the same run, ALL of these must also hold:
+   * 1. The per-account store was read and no record of any account names the dataset ID.
+   * 2. Another account holds the guest claim, or the guest database is gone.
+   *
+   * Nothing exists only in the file: it was never opened as a session (so it holds only Drive's
+   * rows and guest rows), Drive still holds the former, and the guest file or the other account
+   * holds the latter.
+   */
+  private suspend fun discardIfGuestWentElsewhere(owner: Dataset.Google): Boolean {
+    val store = (retained.state.first() as? DataOutcome.Success)?.data
+    val discard =
+        store != null &&
+            !store.names(owner.id) &&
+            (store.claimed?.let { it.dataset.subject != owner.subject } == true ||
+                !storage.exists(Dataset.Guest))
+    if (discard) storage.delete(owner)
+    return discard
   }
 
   private suspend fun guestHoldsUserData(): Boolean =
