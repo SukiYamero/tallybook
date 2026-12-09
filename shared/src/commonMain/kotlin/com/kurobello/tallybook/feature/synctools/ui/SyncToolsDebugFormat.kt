@@ -3,6 +3,7 @@ package com.kurobello.tallybook.feature.synctools.ui
 import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
 import com.kurobello.tallybook.core.data.sync.debug.PoisonKind
 import com.kurobello.tallybook.core.data.sync.debug.PoisonUpload
+import com.kurobello.tallybook.core.data.sync.debug.StoreReset
 import com.kurobello.tallybook.core.data.sync.debug.label
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsRun
@@ -32,9 +33,27 @@ internal fun poisonUploadResult(kind: PoisonKind, result: PoisonUpload): String 
       is PoisonUpload.Failed -> "Last upload failed: ${uploadText(kind)} (${result.outcome})"
     }
 
-/** Association steps read as "association step n"; the other checkpoints keep their log name. */
+/** Numbered steps read as "association step n"; the other checkpoints keep their log name. */
 internal fun SyncCheckpoint.displayLabel(): String =
-    if (this is SyncCheckpoint.AssociationStep) "association step $step" else label()
+    when (this) {
+      is SyncCheckpoint.AssociationStep -> "association step $step"
+      is SyncCheckpoint.ErasureStep -> "erasure step $step"
+      else -> label()
+    }
+
+internal fun accountStoreResetLabel(uiState: SyncToolsUiState): String =
+    if (uiState.resetAccountStoreArmed) {
+      "Tap again to discard an unreadable account store"
+    } else {
+      "Reset device account store"
+    }
+
+internal fun accountStoreResetResult(result: StoreReset): String =
+    when (result) {
+      StoreReset.Discarded -> "Last reset: the unreadable part was discarded"
+      StoreReset.Readable -> "Last reset: the store is readable, nothing was changed"
+      StoreReset.Failed -> "Last reset failed: the device file could not be written"
+    }
 
 internal fun poisonDeleteResult(wipe: DriveWipe): String =
     when (wipe) {

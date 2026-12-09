@@ -22,13 +22,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 private const val SHA = "0000000000000000000000000000000000000000000000000000000000000000"
-private const val MONETA_ID = "monetaFile1"
+internal const val MONETA_ID = "monetaFile1"
 
 /**
  * A Drive `appDataFolder` behind the production [DriveSyncRemote]: files are plain `appProperties`
  * maps, so a file without `tallybookKind` (Moneta's) exists here as it does on a real account.
  */
-private class ProductionDrive(private val pageSize: Int = 1000) {
+internal class ProductionDrive(private val pageSize: Int = 1000) {
   val files = linkedMapOf<String, Map<String, String>>()
   val requests = mutableListOf<String>()
   var failListing: () -> Boolean = { false }

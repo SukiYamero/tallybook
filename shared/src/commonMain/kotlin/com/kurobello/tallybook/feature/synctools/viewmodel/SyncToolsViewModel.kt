@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
 import com.kurobello.tallybook.core.data.sync.debug.LocalSyncSnapshot
 import com.kurobello.tallybook.core.data.sync.debug.PoisonKind
 import com.kurobello.tallybook.core.data.sync.debug.PoisonUpload
+import com.kurobello.tallybook.core.data.sync.debug.StoreReset
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
 import com.kurobello.tallybook.core.data.sync.debug.SyncOverrides
@@ -50,6 +51,9 @@ internal data class SyncToolsUiState(
     val poisonDeleteArmed: Boolean = false,
     val lastPoisonUpload: PoisonUploadResult? = null,
     val lastPoisonDelete: DriveWipe? = null,
+    val canResetAccountStore: Boolean = false,
+    val resetAccountStoreArmed: Boolean = false,
+    val lastAccountStoreReset: StoreReset? = null,
 ) {
   /** The poison files the last Drive reading listed, which the delete action would remove. */
   val poisonFileCount: Int
@@ -92,6 +96,12 @@ internal interface SyncToolsActions {
   fun onForceHashMismatch(enabled: Boolean)
 
   fun onResetOverrides()
+
+  /**
+   * The first call arms the discard of an unreadable device account store and the next one runs it;
+   * any other action disarms. A readable store is never changed.
+   */
+  fun onResetAccountStore()
 }
 
 /**
@@ -104,12 +114,19 @@ internal class SyncToolsViewModel(
     private val controls: SyncDebugControls,
     private val log: SyncDebugLog,
     scope: CoroutineScope? = null,
+    private val discardUnreadableAccountStore: (suspend () -> StoreReset)? = null,
 ) : ViewModel(), SyncToolsActions {
 
   private val coroutineScope = scope ?: viewModelScope
 
   val uiState: StateFlow<SyncToolsUiState>
-    field = MutableStateFlow(SyncToolsUiState(hasGoogleDataset = backend != null))
+    field =
+        MutableStateFlow(
+            SyncToolsUiState(
+                hasGoogleDataset = backend != null,
+                canResetAccountStore = discardUnreadableAccountStore != null,
+            )
+        )
 
   init {
     controls.overrides
@@ -167,7 +184,9 @@ internal class SyncToolsViewModel(
     if (uiState.value.wipeArmed) {
       wipe(source)
     } else {
-      uiState.update { it.copy(wipeArmed = true, poisonDeleteArmed = false) }
+      uiState.update {
+        it.copy(wipeArmed = true, poisonDeleteArmed = false, resetAccountStoreArmed = false)
+      }
     }
   }
 
@@ -201,7 +220,9 @@ internal class SyncToolsViewModel(
     when {
       state.poisonDeleteArmed -> deletePoison(source)
       state.poisonFileCount > 0 ->
-          uiState.update { it.copy(poisonDeleteArmed = true, wipeArmed = false) }
+          uiState.update {
+            it.copy(poisonDeleteArmed = true, wipeArmed = false, resetAccountStoreArmed = false)
+          }
     }
   }
 
@@ -235,8 +256,22 @@ internal class SyncToolsViewModel(
     }
   }
 
+  override fun onResetAccountStore() {
+    val discard = discardUnreadableAccountStore ?: return
+    if (!uiState.value.resetAccountStoreArmed) {
+      uiState.update { it.copy(resetAccountStoreArmed = true, wipeArmed = false) }
+      return
+    }
+    uiState.update { it.copy(resetAccountStoreArmed = false) }
+    coroutineScope.launch {
+      val result = discard()
+      log.line("sync:debug:account_store.reset:${result.name.lowercase()}")
+      uiState.update { it.copy(lastAccountStoreReset = result) }
+    }
+  }
+
   private fun disarmDeletes() = uiState.update {
-    it.copy(wipeArmed = false, poisonDeleteArmed = false)
+    it.copy(wipeArmed = false, poisonDeleteArmed = false, resetAccountStoreArmed = false)
   }
 
   /** A failed read is shown as a failure code; a developer screen must never take the app down. */

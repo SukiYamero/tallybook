@@ -1,10 +1,12 @@
 package com.kurobello.tallybook.di
 
 import com.kurobello.tallybook.core.data.InstallationIdRepository
+import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.data.sync.debug.DebugCompactionTuning
 import com.kurobello.tallybook.core.data.sync.debug.DebugSyncCheckpoints
+import com.kurobello.tallybook.core.data.sync.debug.DeviceAccountStoreReset
 import com.kurobello.tallybook.core.data.sync.debug.GoogleSyncToolsBackend
 import com.kurobello.tallybook.core.data.sync.debug.LocalReadout
 import com.kurobello.tallybook.core.data.sync.debug.LoggingSyncTelemetry
@@ -36,6 +38,7 @@ internal val syncDebugModule = module {
   }
   single<SyncCheckpoints> { DebugSyncCheckpoints(controls = get(), log = get()) }
   single<CompactionTuning> { DebugCompactionTuning(controls = get()) }
+  single { DeviceAccountStoreReset(deviceDataStore = get(named(PreferencesFile.DEVICE))) }
   scope(datasetScopeQualifier) {
     scoped {
       LocalReadout(
@@ -72,6 +75,7 @@ internal val syncDebugModule = module {
               },
           controls = get(),
           log = get(),
+          discardUnreadableAccountStore = get<DeviceAccountStoreReset>()::discardIfUnreadable,
       )
     }
   }

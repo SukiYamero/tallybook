@@ -20,7 +20,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 
 /** Why an erasure of the owner's Drive files stopped before the listing was proven empty. */
-internal enum class DriveErasureReason {
+enum class DriveErasureReason {
   Offline,
   ConsentRequired,
   PermissionDenied,
