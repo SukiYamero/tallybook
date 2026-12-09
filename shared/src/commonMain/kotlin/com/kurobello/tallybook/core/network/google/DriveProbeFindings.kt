@@ -96,7 +96,11 @@ internal fun clearTokenResult(
     is RenewedToken.Issued ->
         DriveProbeResult(
             DriveProbeBehavior.ClearToken,
-            if (cleared is GoogleAccessResult.Success && renewed.status == HttpStatusCode.OK) {
+            if (
+                cleared is GoogleAccessResult.Success &&
+                    renewed.changed &&
+                    renewed.status == HttpStatusCode.OK
+            ) {
               DriveProbeVerdict.Confirmed
             } else {
               DriveProbeVerdict.NotConfirmed
