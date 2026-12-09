@@ -1,14 +1,11 @@
 package com.kurobello.tallybook.feature.erasure.viewmodel
 
-import com.kurobello.tallybook.core.data.dataset.AppForeground
 import com.kurobello.tallybook.core.data.dataset.ErasePreflight
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.ACCOUNT_A
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.A_DATASET
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.B_DATASET
 import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.dataset.ErasureRefusal
-import com.kurobello.tallybook.core.data.dataset.TransitionKind
-import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.data.sync.DriveErasureReason
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
@@ -16,12 +13,10 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -29,17 +24,20 @@ import kotlinx.coroutines.test.runTest
 @OptIn(ExperimentalCoroutinesApi::class)
 class ErasureViewModelTest {
   private val gateway = FakeErasureGateway()
-  private val foreground = AppForeground().apply { set(true) }
+  private val effects = mutableListOf<ErasureEffect>()
 
   private fun TestScope.viewModel() =
-      ErasureViewModel(gateway, foreground, backgroundScope).also { runCurrent() }
+      ErasureViewModel(gateway, backgroundScope).also {
+        backgroundScope.launch { it.effects.collect { effect -> effects += effect } }
+        runCurrent()
+      }
 
   private fun TestScope.stepOf(viewModel: ErasureViewModel): ErasureStep {
     runCurrent()
-    return viewModel.uiState.value.step
+    return viewModel.step.value
   }
 
-  private fun TestScope.openConfirmation(viewModel: ErasureViewModel) {
+  private fun TestScope.openFinal(viewModel: ErasureViewModel) {
     viewModel.start()
     runCurrent()
     viewModel.continueToFinal()
@@ -47,74 +45,69 @@ class ErasureViewModelTest {
   }
 
   @Test
-  fun `start explains the erasure of the account of the preflight`() = runTest {
+  fun `the entry is an action only while the network is up`() = runTest {
     val viewModel = viewModel()
-
-    viewModel.start()
-
-    val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
-    assertEquals(A_DATASET, explain.owner)
-    assertTrue(explain.canContinue)
-    assertNull(explain.problem)
-    assertEquals(0, gateway.eraseCalls)
-    assertEquals(0, gateway.reauthOwners.size)
-  }
-
-  @Test
-  fun `a connectivity change with no confirmation open reads nothing`() = runTest {
-    val viewModel = viewModel()
-    val calls = gateway.preflightCalls
+    assertTrue(viewModel.available.value)
 
     gateway.network.value = false
+    runCurrent()
+    assertFalse(viewModel.available.value)
+
+    viewModel.start()
+    runCurrent()
+    assertEquals(ErasureStep.Idle, viewModel.step.value)
+    assertEquals(0, gateway.preflightCalls)
+
     gateway.network.value = true
     runCurrent()
-
-    assertEquals(calls, gateway.preflightCalls)
-    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+    assertTrue(viewModel.available.value)
   }
 
   @Test
-  fun `a preflight that cannot continue names its reason`() = runTest {
+  fun `start asks the first question for the account of the preflight and erases nothing`() =
+      runTest {
+        val viewModel = viewModel()
+
+        viewModel.start()
+
+        assertEquals(ErasureStep.ConfirmFirst(A_DATASET), stepOf(viewModel))
+        assertEquals(0, gateway.eraseCalls)
+        assertEquals(0, gateway.reauthOwners.size)
+        assertTrue(effects.isEmpty())
+      }
+
+  @Test
+  fun `a preflight that cannot continue opens no dialog and says why`() = runTest {
     val reasons =
         mapOf(
-            ErasePreflight.NotSignedInAsOwner to ErasureBlock.NotSignedInAsOwner,
-            ErasePreflight.NoRetained to ErasureBlock.NoRetained,
+            ErasePreflight.NotSignedInAsOwner to ErasureMessage.NotSignedInAsOwner,
+            ErasePreflight.NoRetained to ErasureMessage.NoRetained,
+            ErasePreflight.LocalStorage to ErasureMessage.CouldNotStart,
         )
-    for ((preflight, block) in reasons) {
+    val viewModel = viewModel()
+    for ((preflight, message) in reasons) {
       gateway.preflightResult = { preflight }
-      val viewModel = viewModel()
+      effects.clear()
+
       viewModel.start()
-      val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
-      assertEquals(block, explain.block, "$preflight")
-      assertFalse(explain.canContinue)
-      viewModel.cancel()
-      assertEquals(ErasureStep.Idle, stepOf(viewModel))
+
+      assertEquals(ErasureStep.Idle, stepOf(viewModel), "$preflight")
+      assertEquals(listOf<ErasureEffect>(ErasureEffect.Refused(message)), effects, "$preflight")
     }
+    assertEquals(0, gateway.eraseCalls)
   }
 
   @Test
-  fun `an unreadable store is the generic failure and nothing is pending`() = runTest {
-    gateway.preflightResult = { ErasePreflight.LocalStorage }
-    val viewModel = viewModel()
-
-    viewModel.start()
-
-    assertEquals(ErasureStep.Done(ErasureMessage.CouldNotStart), stepOf(viewModel))
-    assertTrue(viewModel.pending.value.isEmpty())
-    viewModel.dismissResult()
-    assertEquals(ErasureStep.Idle, stepOf(viewModel))
-  }
-
-  @Test
-  fun `cancelling steps back one question at a time`() = runTest {
+  fun `cancelling either question closes the flow and calls nothing`() = runTest {
     val viewModel = viewModel()
     viewModel.start()
-    val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
-    viewModel.continueToFinal()
-    assertIs<ErasureStep.ConfirmFinal>(stepOf(viewModel))
+    assertEquals(ErasureStep.ConfirmFirst(A_DATASET), stepOf(viewModel))
 
     viewModel.cancel()
-    assertEquals(explain, stepOf(viewModel))
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+
+    openFinal(viewModel)
+    assertEquals(ErasureStep.ConfirmFinal(A_DATASET), stepOf(viewModel))
     viewModel.cancel()
 
     assertEquals(ErasureStep.Idle, stepOf(viewModel))
@@ -123,65 +116,68 @@ class ErasureViewModelTest {
   }
 
   @Test
-  fun `confirming authenticates the owner and then erases`() = runTest {
+  fun `confirming authenticates the owner, erases once and leaves nothing to show`() = runTest {
     val viewModel = viewModel()
-    openConfirmation(viewModel)
+    openFinal(viewModel)
 
     viewModel.confirm()
 
-    assertEquals(ErasureStep.Done(ErasureMessage.Erased), stepOf(viewModel))
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
     assertEquals(listOf(A_DATASET), gateway.reauthOwners)
     assertEquals(1, gateway.eraseCalls)
-    viewModel.dismissResult()
-    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+    assertTrue(effects.isEmpty())
   }
 
   @Test
-  fun `the steps pass through authenticating and running`() = runTest {
+  fun `the final question stays up and busy through authenticating and running`() = runTest {
     val reauth = CompletableDeferred<GoogleAccessResult<GoogleAccount>>()
     gateway.reauthResult = { reauth.await() }
     gateway.eraseResult = CompletableDeferred()
     val viewModel = viewModel()
-    openConfirmation(viewModel)
+    openFinal(viewModel)
 
     viewModel.confirm()
-    assertEquals(ErasureStep.Authenticating, stepOf(viewModel))
+    val authenticating = stepOf(viewModel)
+    assertEquals(ErasureStep.Authenticating, authenticating)
+    assertTrue(authenticating.asksFinal && authenticating.isBusy)
     assertEquals(0, gateway.eraseCalls)
 
     reauth.complete(GoogleAccessResult.Success(ACCOUNT_A))
-    assertEquals(ErasureStep.Running, stepOf(viewModel))
+    val running = stepOf(viewModel)
+    assertEquals(ErasureStep.Running, running)
+    assertTrue(running.asksFinal && running.isBusy)
     assertEquals(1, gateway.eraseCalls)
 
+    viewModel.cancel()
+    assertEquals(ErasureStep.Running, stepOf(viewModel))
+
     gateway.eraseResult.complete(ErasureOutcome.Erased)
-    assertEquals(ErasureStep.Done(ErasureMessage.Erased), stepOf(viewModel))
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
   }
 
   @Test
-  fun `a cancelled authentication returns to the same confirmation and erases nothing`() = runTest {
+  fun `a cancelled authentication returns to the final question and erases nothing`() = runTest {
     gateway.reauthResult = { GoogleAccessResult.Failure(GoogleAccessError.Cancelled) }
     val viewModel = viewModel()
-    viewModel.start()
-    val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
-    viewModel.continueToFinal()
-    runCurrent()
+    openFinal(viewModel)
 
     viewModel.confirm()
 
-    assertEquals(explain, stepOf(viewModel))
+    assertEquals(ErasureStep.ConfirmFinal(A_DATASET), stepOf(viewModel))
     assertEquals(0, gateway.eraseCalls)
+    assertTrue(effects.isEmpty())
   }
 
   @Test
   fun `the wrong account is refused and nothing is erased`() = runTest {
     gateway.reauthResult = { GoogleAccessResult.Failure(GoogleAccessError.IdentityMismatch) }
     val viewModel = viewModel()
-    openConfirmation(viewModel)
+    openFinal(viewModel)
 
     viewModel.confirm()
 
-    val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
-    assertEquals(ErasureProblem.WrongAccount, explain.problem)
-    assertTrue(explain.canContinue)
+    assertEquals(ErasureStep.ConfirmFinal(A_DATASET), stepOf(viewModel))
+    assertEquals(listOf<ErasureEffect>(ErasureEffect.Problem(ErasureProblem.WrongAccount)), effects)
     assertEquals(0, gateway.eraseCalls)
     assertEquals(1, gateway.preflightCalls)
   }
@@ -189,27 +185,27 @@ class ErasureViewModelTest {
   @Test
   fun `an unfinished check or a network failure is retryable and never the wrong account`() =
       runTest {
+        val viewModel = viewModel()
+        openFinal(viewModel)
         for (error in listOf(GoogleAccessError.CleanupPending, GoogleAccessError.Network)) {
-          val erased = gateway.eraseCalls
+          effects.clear()
           gateway.reauthResult = { GoogleAccessResult.Failure(error) }
-          val viewModel = viewModel()
-          openConfirmation(viewModel)
 
           viewModel.confirm()
 
-          val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
-          assertEquals(ErasureProblem.Retryable(error), explain.problem)
-          assertEquals(erased, gateway.eraseCalls)
-
-          gateway.reauthResult = { GoogleAccessResult.Success(ACCOUNT_A) }
-          viewModel.continueToFinal()
-          runCurrent()
-          viewModel.confirm()
-          assertEquals(ErasureStep.Done(ErasureMessage.Erased), stepOf(viewModel))
-          viewModel.dismissResult()
-          runCurrent()
-          gateway.eraseResult = CompletableDeferred(ErasureOutcome.Erased)
+          assertEquals(ErasureStep.ConfirmFinal(A_DATASET), stepOf(viewModel), "$error")
+          assertEquals(
+              listOf<ErasureEffect>(ErasureEffect.Problem(ErasureProblem.Retryable(error))),
+              effects,
+              "$error",
+          )
         }
+        assertEquals(0, gateway.eraseCalls)
+
+        gateway.reauthResult = { GoogleAccessResult.Success(ACCOUNT_A) }
+        viewModel.confirm()
+        assertEquals(ErasureStep.Idle, stepOf(viewModel))
+        assertEquals(1, gateway.eraseCalls)
       }
 
   @Test
@@ -222,17 +218,20 @@ class ErasureViewModelTest {
                 GoogleAccessError.CleanupPending,
                 GoogleAccessError.Network,
             )
+    val viewModel = viewModel()
+    openFinal(viewModel)
     for (error in others) {
+      effects.clear()
       gateway.reauthResult = { GoogleAccessResult.Failure(error) }
-      val viewModel = viewModel()
-      openConfirmation(viewModel)
 
       viewModel.confirm()
 
-      val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
-      assertEquals(ErasureProblem.Access(error), explain.problem, "$error")
-      viewModel.cancel()
-      runCurrent()
+      assertEquals(ErasureStep.ConfirmFinal(A_DATASET), stepOf(viewModel), "$error")
+      assertEquals(
+          listOf<ErasureEffect>(ErasureEffect.Problem(ErasureProblem.Access(error))),
+          effects,
+          "$error",
+      )
     }
     assertEquals(0, gateway.eraseCalls)
   }
@@ -270,151 +269,112 @@ class ErasureViewModelTest {
   }
 
   @Test
-  fun `an account that changed since the confirmation returns to it and erases nothing`() =
-      runTest {
-        val viewModel = viewModel()
-        openConfirmation(viewModel)
-        gateway.preflightResult = { ErasePreflight.Ready(B_DATASET) }
+  fun `an account that changed since the confirmation erases nothing and says so`() = runTest {
+    val viewModel = viewModel()
+    openFinal(viewModel)
+    gateway.preflightResult = { ErasePreflight.Ready(B_DATASET) }
 
-        viewModel.confirm()
+    viewModel.confirm()
 
-        val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
-        assertEquals(B_DATASET, explain.owner)
-        assertEquals(0, gateway.eraseCalls)
-      }
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+    assertEquals(
+        listOf<ErasureEffect>(ErasureEffect.Refused(ErasureMessage.NotSignedInAsOwner)),
+        effects,
+    )
+    assertEquals(0, gateway.eraseCalls)
+  }
 
   @Test
-  fun `a refused erasure shows its matching message and nothing is pending`() = runTest {
+  fun `a preflight that turned unreadable after authentication erases nothing`() = runTest {
+    val viewModel = viewModel()
+    openFinal(viewModel)
+    gateway.preflightResult = { ErasePreflight.LocalStorage }
+
+    viewModel.confirm()
+
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+    assertEquals(
+        listOf<ErasureEffect>(ErasureEffect.Refused(ErasureMessage.CouldNotStart)),
+        effects,
+    )
+    assertEquals(0, gateway.eraseCalls)
+  }
+
+  @Test
+  fun `a refused erasure closes the flow with its matching message`() = runTest {
     val refusals =
         mapOf<ErasureRefusal, ErasureMessage>(
             ErasureRefusal.LocalStorage to ErasureMessage.CouldNotStart,
             ErasureRefusal.NoRetained to ErasureMessage.CouldNotStart,
+            ErasureRefusal.TooManyDatasets to ErasureMessage.CouldNotStart,
             ErasureRefusal.Offline to ErasureMessage.Offline,
             ErasureRefusal.NotSignedInAsOwner to ErasureMessage.NotSignedInAsOwner,
             ErasureRefusal.DriveUnavailable(GoogleAccessError.ConsentRequired) to
                 ErasureMessage.DriveAccess(GoogleAccessError.ConsentRequired),
         )
     for ((refusal, message) in refusals) {
+      effects.clear()
       gateway.eraseResult = CompletableDeferred(ErasureOutcome.Refused(refusal))
       val viewModel = viewModel()
-      openConfirmation(viewModel)
+      openFinal(viewModel)
 
       viewModel.confirm()
 
-      assertEquals(ErasureStep.Done(message), stepOf(viewModel), "$refusal")
-      assertTrue(viewModel.pending.value.isEmpty())
-      viewModel.dismissResult()
-      runCurrent()
+      assertEquals(ErasureStep.Idle, stepOf(viewModel), "$refusal")
+      assertEquals(listOf<ErasureEffect>(ErasureEffect.Refused(message)), effects, "$refusal")
     }
   }
 
   @Test
-  fun `a transition that failed leaves the flow idle for the host's retry`() = runTest {
+  fun `an erasure that completed or was interrupted shows nothing`() = runTest {
+    val outcomes =
+        listOf(ErasureOutcome.Erased) + DriveErasureReason.entries.map(ErasureOutcome::Incomplete)
+    for (outcome in outcomes) {
+      gateway.eraseResult = CompletableDeferred(outcome)
+      val viewModel = viewModel()
+      openFinal(viewModel)
+
+      viewModel.confirm()
+
+      assertEquals(ErasureStep.Idle, stepOf(viewModel), "$outcome")
+    }
+    assertTrue(effects.isEmpty())
+  }
+
+  @Test
+  fun `a first run that failed asks the final question again and a second tap erases`() = runTest {
     // A null argument would pick the parent-job overload and never complete.
     gateway.eraseResult = CompletableDeferred<ErasureOutcome?>().apply { complete(null) }
     val viewModel = viewModel()
-    openConfirmation(viewModel)
+    openFinal(viewModel)
 
     viewModel.confirm()
 
-    assertEquals(ErasureStep.Idle, stepOf(viewModel))
-    assertEquals(1, gateway.eraseCalls)
-  }
+    val step = stepOf(viewModel)
+    assertEquals(ErasureStep.ConfirmFinal(A_DATASET), step)
+    assertFalse(step.isBusy)
+    assertEquals(listOf<ErasureEffect>(ErasureEffect.EraseFailed), effects)
 
-  @Test
-  fun `the confirmation names the linked account's email`() = runTest {
-    val viewModel = viewModel()
-
-    viewModel.start()
-    assertEquals("a@example.com", assertIs<ErasureStep.Explain>(stepOf(viewModel)).email)
-
-    gateway.email = null
-    viewModel.cancel()
-    viewModel.start()
-    assertNull(assertIs<ErasureStep.Explain>(stepOf(viewModel)).email)
-  }
-
-  @Test
-  fun `a host retry that completes the erasure shows the completion message`() = runTest {
-    gateway.eraseResult = CompletableDeferred<ErasureOutcome?>().apply { complete(null) }
-    gateway.markedOwners.value = listOf(A_DATASET)
-    val viewModel = viewModel()
-    openConfirmation(viewModel)
+    gateway.eraseResult = CompletableDeferred(ErasureOutcome.Erased)
     viewModel.confirm()
-    assertEquals(ErasureStep.Idle, stepOf(viewModel))
 
-    gateway.transition.value = TransitionState.Failed(TransitionKind.EraseGoogleAccount) {}
-    gateway.transition.value = TransitionState.Working(TransitionKind.EraseGoogleAccount)
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+    assertEquals(2, gateway.eraseCalls)
+    assertEquals(listOf<ErasureEffect>(ErasureEffect.EraseFailed), effects)
+  }
+
+  @Test
+  fun `the failure of the automatic resume is announced and its retry runs the resume`() = runTest {
+    val viewModel = viewModel()
+
+    gateway.resumeFailureSignals.tryEmit(Unit)
     runCurrent()
-    gateway.markedOwners.value = emptyList()
-    gateway.linkedSubject.value = null
-    gateway.transition.value = TransitionState.Idle(null)
+    assertEquals(listOf<ErasureEffect>(ErasureEffect.ResumeFailed), effects)
+    assertEquals(0, gateway.resumeRetries)
 
-    assertEquals(ErasureStep.Done(ErasureMessage.Erased), stepOf(viewModel))
-  }
-
-  @Test
-  fun `a host retry that leaves the account signed in or marked says nothing`() = runTest {
-    gateway.eraseResult = CompletableDeferred<ErasureOutcome?>().apply { complete(null) }
-    val viewModel = viewModel()
-    openConfirmation(viewModel)
-    viewModel.confirm()
-
-    gateway.transition.value = TransitionState.Working(TransitionKind.EraseGoogleAccount)
-    runCurrent()
-    gateway.transition.value = TransitionState.Idle(null)
-
+    viewModel.retryResume()
+    assertEquals(1, gateway.resumeRetries)
+    assertEquals(0, gateway.eraseCalls)
     assertEquals(ErasureStep.Idle, stepOf(viewModel))
-  }
-
-  @Test
-  fun `an unrelated sign-out after a failed run is not reported as an erasure`() = runTest {
-    gateway.eraseResult = CompletableDeferred<ErasureOutcome?>().apply { complete(null) }
-    val viewModel = viewModel()
-    openConfirmation(viewModel)
-    viewModel.confirm()
-
-    gateway.transition.value = TransitionState.Working(TransitionKind.SignOut)
-    runCurrent()
-    gateway.linkedSubject.value = null
-    gateway.transition.value = TransitionState.Idle(null)
-
-    assertEquals(ErasureStep.Idle, stepOf(viewModel))
-  }
-
-  @Test
-  fun `an incomplete erasure leaves the flow idle and shows the pending sheet`() = runTest {
-    gateway.eraseResult =
-        CompletableDeferred(ErasureOutcome.Incomplete(DriveErasureReason.StillListed))
-    val viewModel = viewModel()
-    openConfirmation(viewModel)
-
-    viewModel.confirm()
-    gateway.markedOwners.value = listOf(A_DATASET)
-
-    assertEquals(ErasureStep.Idle, stepOf(viewModel))
-    val sheet = assertNotNull(viewModel.uiState.value.pendingSheet)
-    assertEquals(A_DATASET, sheet.entry.owner)
-    assertTrue(sheet.entry.ownerSignedIn)
-    assertNull(sheet.problem)
-  }
-
-  @Test
-  fun `every outcome and refusal has a typed message`() {
-    assertEquals(ErasureMessage.Erased, ErasureOutcome.Erased.message())
-    assertNull(ErasureOutcome.Incomplete(DriveErasureReason.Offline).message())
-    val refusals =
-        listOf(
-            ErasureRefusal.NoRetained,
-            ErasureRefusal.NotSignedInAsOwner,
-            ErasureRefusal.Offline,
-            ErasureRefusal.LocalStorage,
-            ErasureRefusal.DriveUnavailable(GoogleAccessError.PermissionDenied),
-        )
-    refusals.forEach { assertNotNull(ErasureOutcome.Refused(it).message(), "$it") }
-    assertEquals(
-        ErasureMessage.DriveAccess(GoogleAccessError.PermissionDenied),
-        ErasureRefusal.DriveUnavailable(GoogleAccessError.PermissionDenied).message(),
-    )
   }
 }

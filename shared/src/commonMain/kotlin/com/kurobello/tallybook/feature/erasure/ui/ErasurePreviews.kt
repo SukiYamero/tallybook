@@ -1,72 +1,66 @@
 package com.kurobello.tallybook.feature.erasure.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.ui.component.TallybookNoticeDialog
+import com.kurobello.tallybook.core.ui.component.TallybookSnackbarDuration
+import com.kurobello.tallybook.core.ui.component.TallybookSnackbarMessage
+import com.kurobello.tallybook.core.ui.component.TallybookSnackbarStatus
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureActions
-import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureBlock
 import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureStep
-import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureUiState
-import com.kurobello.tallybook.feature.erasure.viewmodel.PendingErase
 
-private val PREVIEW_HEIGHT = 560.dp
 private const val LARGE_FONT_SCALE = 2f
 private val OWNER = Dataset.Google(DatasetId.random(), "preview-subject")
 
 private object PreviewActions : ErasureActions {
-  override fun start() = Unit
-
   override fun continueToFinal() = Unit
 
   override fun cancel() = Unit
 
   override fun confirm() = Unit
 
-  override fun dismissResult() = Unit
-
-  override fun retry() = Unit
-
-  override fun signInAsOwner() = Unit
-
-  override fun notNow() = Unit
+  override fun retryResume() = Unit
 }
 
-private val everything =
-    ErasureStep.Explain(
-        owner = OWNER,
-        block = null,
-        email = "ana@example.com",
+private val failure =
+    TallybookSnackbarMessage(
+        token = 1,
+        revision = 0,
+        message = "No pudimos terminar de borrar tus datos. Inténtalo de nuevo.",
+        duration = TallybookSnackbarDuration.Long,
+        status = TallybookSnackbarStatus.Error,
     )
-private val offline = ErasureStep.Explain(owner = null, block = ErasureBlock.Offline)
-private val ownPending = PendingErase(OWNER, ownerSignedIn = true, isActiveSelection = true)
-private val otherPending = PendingErase(OWNER, ownerSignedIn = false, isActiveSelection = false)
 
 @Composable
-private fun LightAndDark(largeText: Boolean = false, content: @Composable () -> Unit) {
+private fun DialogPreview(
+    step: ErasureStep,
+    dark: Boolean,
+    message: TallybookSnackbarMessage? = null,
+    largeText: Boolean = false,
+) {
   val density = LocalDensity.current
   CompositionLocalProvider(
       LocalDensity provides
           Density(density.density, fontScale = if (largeText) LARGE_FONT_SCALE else 1f)
   ) {
-    Column {
-      listOf(false, true).forEach { dark ->
-        TallybookTheme(darkTheme = dark) {
-          Box(Modifier.height(PREVIEW_HEIGHT).background(TallybookTheme.colors.surface.card)) {
-            content()
-          }
-        }
+    TallybookTheme(darkTheme = dark) {
+      Box(modifier = Modifier.fillMaxSize()) {
+        ErasureDialogs(
+            step = step,
+            actions = PreviewActions,
+            message = message,
+            onMessageDismissed = {},
+            onMessageAction = {},
+        )
       }
     }
   }
@@ -74,53 +68,55 @@ private fun LightAndDark(largeText: Boolean = false, content: @Composable () -> 
 
 @Preview
 @Composable
-internal fun ErasureExplainPreview() = LightAndDark {
-  ExplainSheetContent(everything, PreviewActions)
-}
+internal fun ErasureFirstQuestionLightPreview() =
+    DialogPreview(ErasureStep.ConfirmFirst(OWNER), dark = false)
 
 @Preview
 @Composable
-internal fun ErasureExplainOfflinePreview() = LightAndDark {
-  ExplainSheetContent(offline, PreviewActions)
-}
+internal fun ErasureFirstQuestionDarkPreview() =
+    DialogPreview(ErasureStep.ConfirmFirst(OWNER), dark = true)
 
 @Preview
 @Composable
-internal fun ErasureExplainLargeTextPreview() =
-    LightAndDark(largeText = true) { ExplainSheetContent(everything, PreviewActions) }
+internal fun ErasureFirstQuestionLargeTextPreview() =
+    DialogPreview(ErasureStep.ConfirmFirst(OWNER), dark = false, largeText = true)
 
 @Preview
 @Composable
-internal fun ErasureCompletionPreview() = LightAndDark {
-  CompletionSheetContent(onOpenPermissions = {}, onClose = {})
-}
+internal fun ErasureFinalQuestionLightPreview() =
+    DialogPreview(ErasureStep.ConfirmFinal(OWNER), dark = false)
 
 @Preview
 @Composable
-internal fun ErasurePendingPreview() = LightAndDark {
-  PendingSheetContent(ownPending, busy = false, actions = PreviewActions)
-}
+internal fun ErasureFinalQuestionDarkPreview() =
+    DialogPreview(ErasureStep.ConfirmFinal(OWNER), dark = true)
 
 @Preview
 @Composable
-internal fun ErasurePendingBusyPreview() = LightAndDark {
-  PendingSheetContent(ownPending, busy = true, actions = PreviewActions)
-}
+internal fun ErasureFinalQuestionBusyPreview() = DialogPreview(ErasureStep.Running, dark = false)
 
 @Preview
 @Composable
-internal fun ErasurePendingOtherAccountPreview() = LightAndDark {
-  PendingSheetContent(otherPending, busy = false, actions = PreviewActions)
-}
+internal fun ErasureFinalQuestionFailedPreview() =
+    DialogPreview(ErasureStep.ConfirmFinal(OWNER), dark = false, message = failure)
 
 @Preview
 @Composable
-internal fun ErasureFinalQuestionPreview() = LightAndDark {
-  Box(Modifier.fillMaxSize()) {
-    ErasureSheetHost(
-        state = ErasureUiState(ErasureStep.ConfirmFinal(everything)),
-        actions = PreviewActions,
-        onOpenPermissions = {},
-    )
+internal fun ErasureFinalQuestionLargeTextPreview() =
+    DialogPreview(ErasureStep.ConfirmFinal(OWNER), dark = false, largeText = true)
+
+@Preview
+@Composable
+internal fun NoticeDialogPreview() {
+  TallybookTheme {
+    Box(modifier = Modifier.fillMaxSize()) {
+      TallybookNoticeDialog(
+          visible = true,
+          title = "Tus datos fueron borrados",
+          message = "Terminamos de borrar tus datos de este teléfono y de tu Drive.",
+          buttonLabel = "Entendido",
+          onConfirm = {},
+      )
+    }
   }
 }

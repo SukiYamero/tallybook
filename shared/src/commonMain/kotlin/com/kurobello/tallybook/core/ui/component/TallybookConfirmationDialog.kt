@@ -35,9 +35,54 @@ internal fun TallybookConfirmationDialog(
     busy: Boolean = false,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
+  TallybookDialogPanel(
+      visible = visible,
+      title = copy.title,
+      message = copy.message,
+      onDismissRequest = { if (!busy) onDismiss() },
+      overlay = overlay,
+  ) {
+    ConfirmationActions(copy, confirmColors, busy, onConfirm, onDismiss)
+  }
+}
+
+/**
+ * A dialog the person can only acknowledge: one primary button, and Back and a scrim tap do
+ * nothing, so it stays until [onConfirm] (used for facts that must be read once).
+ */
+@Composable
+internal fun TallybookNoticeDialog(
+    visible: Boolean,
+    title: String,
+    message: String,
+    buttonLabel: String,
+    onConfirm: () -> Unit,
+) {
+  TallybookDialogPanel(
+      visible = visible,
+      title = title,
+      message = message,
+      onDismissRequest = {},
+  ) {
+    TallybookButton(onClick = onConfirm, modifier = Modifier.fillMaxWidth()) {
+      TallybookText(text = buttonLabel)
+    }
+  }
+}
+
+@Composable
+@Suppress("LongParameterList")
+private fun TallybookDialogPanel(
+    visible: Boolean,
+    title: String,
+    message: String?,
+    onDismissRequest: () -> Unit,
+    overlay: @Composable BoxScope.() -> Unit = {},
+    actions: @Composable () -> Unit,
+) {
   UnstyledDialog(
       visible = visible,
-      onDismissRequest = { if (!busy) onDismiss() },
+      onDismissRequest = onDismissRequest,
       overlay = { Scrim(scrimColor = TallybookTheme.colors.interaction.scrim) },
   ) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -45,7 +90,7 @@ internal fun TallybookConfirmationDialog(
           modifier =
               Modifier.padding(horizontal = TallybookTheme.dimensions.screenHorizontal)
                   .widthIn(max = TallybookTheme.dimensions.screenContentMaxWidth),
-          paneTitle = copy.title,
+          paneTitle = title,
       ) {
         TallybookSurface(
             modifier = Modifier.fillMaxWidth(),
@@ -61,13 +106,15 @@ internal fun TallybookConfirmationDialog(
               modifier = Modifier.padding(TallybookTheme.spacing.space20),
               verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space12),
           ) {
-            TallybookText(text = copy.title, style = TallybookTheme.typography.title)
-            TallybookText(
-                text = copy.message,
-                color = TallybookTheme.colors.foreground.secondary,
-                style = TallybookTheme.typography.body,
-            )
-            ConfirmationActions(copy, confirmColors, busy, onConfirm, onDismiss)
+            TallybookText(text = title, style = TallybookTheme.typography.title)
+            if (!message.isNullOrBlank()) {
+              TallybookText(
+                  text = message,
+                  color = TallybookTheme.colors.foreground.secondary,
+                  style = TallybookTheme.typography.body,
+              )
+            }
+            actions()
           }
         }
       }
@@ -103,9 +150,10 @@ private fun ConfirmationActions(
   }
 }
 
+/** A `null` or blank [message] draws no text and no spacing: the title is the whole question. */
 internal data class TallybookConfirmationDialogCopy(
     val title: String,
-    val message: String,
+    val message: String? = null,
     val confirmLabel: String,
     val dismissLabel: String,
 )

@@ -49,14 +49,11 @@ internal val viewModelModule = module {
     ErasureViewModel(
         gateway =
             SessionErasureGateway(
-                transitions = get(),
                 erasure = get(),
                 reauthentication = get(),
-                retained = get(),
-                accountLinks = get(),
+                resumer = get(),
                 network = get(),
-            ),
-        foreground = get(),
+            )
     )
   }
   viewModel {

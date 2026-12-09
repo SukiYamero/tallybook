@@ -34,7 +34,7 @@ import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import com.kurobello.tallybook.feature.association.ui.AssociationSheetHost
 import com.kurobello.tallybook.feature.association.ui.LocalAssociationOfferEntry
 import com.kurobello.tallybook.feature.association.viewmodel.AssociationViewModel
-import com.kurobello.tallybook.feature.erasure.ui.ErasureSheetHost
+import com.kurobello.tallybook.feature.erasure.ui.ErasureDialogHost
 import com.kurobello.tallybook.feature.erasure.ui.LocalErasureEntry
 import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureViewModel
 import com.kurobello.tallybook.feature.guesterase.ui.GuestEraseDialogHost
@@ -111,7 +111,7 @@ fun App(
           BackupsMissingSheetHost(backupsMissing)
           WholeCopyChoiceSheetHost(wholeCopyChoice)
           GuestEraseDialogHost(guestErase)
-          ErasureSheetHost(erasure)
+          ErasureDialogHost(erasure)
         }
         TallybookRotateNotice()
       }
