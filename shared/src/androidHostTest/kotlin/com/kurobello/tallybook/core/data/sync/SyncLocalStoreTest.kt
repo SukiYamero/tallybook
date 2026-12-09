@@ -55,6 +55,25 @@ class SyncLocalStoreTest {
       }
 
   @Test
+  fun `captureForAssociation keeps every row but the SEED system categorias`() =
+      withLocalStore { fixture ->
+        fixture.write(
+            movimientoAggregate("mov-a", ownStamp(1)),
+            categoriaAggregate("cat-sys", SEED_STAMP, origen = "sistema"),
+            categoriaAggregate("cat-sys-edited", ownStamp(2), origen = "sistema"),
+            categoriaAggregate("cat-legacy", SEED_STAMP),
+            cuentaAggregate("cuenta_efectivo_cop", SEED_STAMP),
+        )
+
+        val capture = success(fixture.database.captureForAssociation(Dispatchers.Unconfined))
+
+        assertEquals(
+            listOf("cat-legacy", "cat-sys-edited", "cuenta_efectivo_cop", "mov-a"),
+            capture.map { it.key.id },
+        )
+      }
+
+  @Test
   fun `captureBase returns the stamps of the outbox keys`() = withLocalStore { fixture ->
     fixture.write(
         movimientoAggregate("mov-a", ownStamp(1)),

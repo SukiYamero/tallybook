@@ -24,6 +24,7 @@ import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
+import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.entry.CategorySuggester
@@ -111,6 +112,7 @@ class RepositoryModulesTest {
       assertNotNull(datasetScope.get<LocalDataBootstrapper>())
       assertNotNull(application.koin.get<AppStartupViewModel>())
       assertNotNull(application.koin.get<DatasetTransitions>())
+      assertNotNull(application.koin.get<DatasetAssociation>())
       assertNotNull(
           application.koin.get<OnboardingViewModel> { parametersOf(OnboardingEntry.FirstLaunch) }
       )

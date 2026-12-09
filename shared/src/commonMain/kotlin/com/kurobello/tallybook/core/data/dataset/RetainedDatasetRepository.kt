@@ -24,6 +24,13 @@ interface RetainedDatasetRepository {
    */
   suspend fun retain(dataset: Dataset.Google, guestPendingErase: Boolean): DataOutcome<Unit>
 
+  /**
+   * Arms the flag of the stored record, for guest data that moved into the dataset it names after
+   * the record was written: [retain] of an already stored dataset never re-arms it. Without a
+   * record it fails with [com.kurobello.tallybook.core.model.DataError.InvalidInput].
+   */
+  suspend fun markGuestPendingErase(): DataOutcome<Unit>
+
   suspend fun clearGuestPendingErase(): DataOutcome<Unit>
 
   /** Frees the slot; reserved for erasing the retained dataset. */

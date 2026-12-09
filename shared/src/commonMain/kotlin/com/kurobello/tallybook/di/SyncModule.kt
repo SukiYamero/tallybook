@@ -1,7 +1,6 @@
 package com.kurobello.tallybook.di
 
 import com.kurobello.tallybook.core.data.InstallationIdRepository
-import com.kurobello.tallybook.core.data.auth.VerifiedDriveTokens
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.SessionLifecycleListener
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
@@ -34,10 +33,11 @@ private val syncLifecycleQualifier = named("SyncLifecycle")
  * The publish cycle and its coordinator, bound to the open dataset. Only a Google dataset has a
  * coordinator: the lifecycle listener of a guest session does nothing, and nothing here resolves
  * for it. Bindings that need the Drive remote or Google client exist where the platform has them.
+ * The verified tokens are app-level (see `datasetModule`): the association needs them while no
+ * Google session is open.
  */
 val syncScopeModule = module {
   scope(datasetScopeQualifier) {
-    scoped { VerifiedDriveTokens(client = get(), links = get(), userInfo = get()) }
     scoped {
       UploadVerifier(
           remote = get(),

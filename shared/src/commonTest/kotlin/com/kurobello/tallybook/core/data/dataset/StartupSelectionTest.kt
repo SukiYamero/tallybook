@@ -42,6 +42,16 @@ class StartupSelectionTest {
   }
 
   @Test
+  fun googleWithAPendingEraseDoesNotOfferToMoveTheGuestDataAgain() {
+    val pending = DataOutcome.Success<RetainedDatasetRecord?>(RetainedDatasetRecord(datasetA, true))
+
+    assertEquals(
+        StartupSelection.OpenGoogle(datasetA, offerMergeGuest = false),
+        select(googleA, pending, guestHasUserData = true),
+    )
+  }
+
+  @Test
   fun googleWithAnotherSubjectsRecordIsBlockedWhateverTheGuestHolds() {
     listOf(false, true).forEach { guestData ->
       assertEquals(

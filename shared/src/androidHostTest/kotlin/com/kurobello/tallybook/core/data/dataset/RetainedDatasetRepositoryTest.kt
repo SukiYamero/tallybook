@@ -119,6 +119,33 @@ class RetainedDatasetRepositoryTest {
   }
 
   @Test
+  fun `marking the pending erase re-arms a cleared flag and keeps the dataset`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      repository.retain(dataset, false)
+
+      assertEquals(DataOutcome.Success(Unit), repository.markGuestPendingErase())
+
+      assertEquals(
+          DataOutcome.Success(RetainedDatasetRecord(dataset, guestPendingErase = true)),
+          repository.record.first(),
+      )
+    }
+  }
+
+  @Test
+  fun `marking the pending erase without a record fails and writes nothing`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+
+      val outcome = repository.markGuestPendingErase()
+
+      assertIs<DataError.InvalidInput>(assertIs<DataOutcome.Failure>(outcome).error)
+      assertEquals(DataOutcome.Success(null), repository.record.first())
+    }
+  }
+
+  @Test
   fun `clearing the pending erase keeps the dataset`() = runTest {
     withDeviceStore { store ->
       val repository = repository(store)

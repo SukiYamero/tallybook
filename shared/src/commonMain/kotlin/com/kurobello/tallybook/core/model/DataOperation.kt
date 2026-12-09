@@ -106,11 +106,16 @@ enum class DataOperation(
   ACCOUNT_LINK_SET_GOOGLE("accountLink.setGoogle", OperationKind.WRITE),
   RETAINED_DATASET_OBSERVE("retainedDataset.observe", OperationKind.READ),
   RETAINED_DATASET_RETAIN("retainedDataset.retain", OperationKind.WRITE),
+  RETAINED_DATASET_MARK_GUEST_PENDING_ERASE(
+      "retainedDataset.markGuestPendingErase",
+      OperationKind.WRITE,
+  ),
   RETAINED_DATASET_CLEAR_GUEST_PENDING_ERASE(
       "retainedDataset.clearGuestPendingErase",
       OperationKind.WRITE,
   ),
   RETAINED_DATASET_CLEAR("retainedDataset.clear", OperationKind.WRITE),
   DATASET_HAS_USER_DATA("dataset.hasUserData", OperationKind.READ),
+  DATASET_ASSOCIATION_CAPTURE("dataset.associationCapture", OperationKind.READ),
   SYNC_CYCLE("sync.cycle", OperationKind.WRITE),
 }

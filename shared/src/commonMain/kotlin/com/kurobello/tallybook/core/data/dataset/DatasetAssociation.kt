@@ -1,0 +1,175 @@
+package com.kurobello.tallybook.core.data.dataset
+
+import com.kurobello.tallybook.core.data.ChangeClock
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.database.TallybookDatabase
+import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.auth.AccountLink
+import com.kurobello.tallybook.core.model.auth.GoogleAccount
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.fold
+import com.kurobello.tallybook.core.model.sync.AssociationCounts
+import com.kurobello.tallybook.core.model.sync.AssociationState
+import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.AssociationStep
+import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.flow.first
+
+/** What linking an account offers, decided from the account's Drive and this device's data. */
+sealed interface AssociationInspection {
+  /** Drive or the guest data could not be read; nothing changed and asking again is safe. */
+  data object Retry : AssociationInspection
+
+  /** The account already has Tallybook files; guest data and the link stay as they are. */
+  data object BackupsFound : AssociationInspection
+
+  /** The guest holds only predefined data, so the Google dataset needs no move. */
+  data object SeedsOnly : AssociationInspection
+
+  /** [tooLarge]: a backup of this data would not fit, so the move is not offered. */
+  data class Offer(val counts: AssociationCounts, val email: String, val tooLarge: Boolean) :
+      AssociationInspection {
+    // The email identifies a person and must not reach logs through the data-class default.
+    override fun toString(): String = "Offer(counts=$counts, tooLarge=$tooLarge)"
+  }
+}
+
+private const val STEP_COPIED = 3
+private const val STEP_READY = 4
+private const val STEP_RETAINED = 5
+private const val STEP_OPENED = 6
+
+private val CLOSED = AssociationStep(1)
+private val BUILDING = AssociationStep(2)
+private val COPIED = AssociationStep(STEP_COPIED)
+private val READY = AssociationStep(STEP_READY)
+private val RETAINED = AssociationStep(STEP_RETAINED)
+private val OPENED = AssociationStep(STEP_OPENED)
+
+/**
+ * Decision D2: linking a Google account with no Tallybook backup moves this device's data into a
+ * new Google dataset once the person confirms, and the guest file stays until that dataset has a
+ * verified base (task24 deletes it).
+ *
+ * Every operation runs through [DatasetTransitions.runTransition], so it outlives the shell its own
+ * close removes. [move] and [createFromSeeds] close the guest session, and that close completes
+ * only when the shell leaves composition, which waits for the next foreground while the Activity is
+ * stopped. They therefore have no timeout and must only be started from the person's tap, never
+ * from a background path.
+ */
+class DatasetAssociation
+@Suppress("LongParameterList")
+internal constructor(
+    private val transitions: DatasetTransitions,
+    private val datasets: ActiveDatasetController,
+    private val accountLinks: AccountLinkRepository,
+    private val retained: RetainedDatasetRepository,
+    private val inspector: AssociationInspector,
+    private val storage: AssociationStorage,
+    private val changeClock: ChangeClock,
+    private val checkpoints: SyncCheckpoints = SyncCheckpoints.None,
+) {
+  /** Reads Drive and the guest data; changes nothing. */
+  suspend fun inspect(): AssociationInspection =
+      transitions.runTransition(TransitionKind.AssociationInspect) { inspector.inspect() }.await()
+          ?: AssociationInspection.Retry
+
+  /** Opens a new Google dataset that holds only predefined data; the guest stays as it is. */
+  fun createFromSeeds(): Deferred<Unit?> =
+      transitions.runTransition(TransitionKind.AssociationCreate) {
+        val account = linkedAccount()
+        if (!openRetained(account)) {
+          val owner = newDataset(account)
+          var retainedOwner = false
+          onFailure { if (!retainedOwner) storage.delete(owner) }
+          storage.withDatabase(owner) { it.state.create(owner.subject, AssociationState.Ready) }
+          retained.retain(owner, guestPendingErase = false).orThrow()
+          retainedOwner = true
+          openOrThrow(owner)
+        }
+      }
+
+  /**
+   * Moves the guest data into a new Google dataset in six steps, each reported to the checkpoints
+   * once done: close the guest, create the dataset in `building`, copy and verify, mark it `ready`,
+   * retain it, open it. A failure before step 5 deletes the new file and leaves the guest
+   * untouched.
+   */
+  fun move(): Deferred<Unit?> =
+      transitions.runTransition(TransitionKind.AssociationMove) {
+        val account = linkedAccount()
+        if (!openRetained(account)) moveInto(newDataset(account))
+      }
+
+  /**
+   * Merges the guest data into the open Google [dataset] and arms the guest erase. The session
+   * stays open, and its change triggers enqueue the moved rows.
+   */
+  fun mergeGuestInto(dataset: Dataset.Google): Deferred<Unit?> =
+      transitions.runTransition(TransitionKind.AssociationMerge) {
+        val session =
+            (datasets.active.value as? ActiveDataset.Open)?.session?.takeIf {
+              it.dataset == dataset
+            } ?: throw DataError.InvalidInput("The Google dataset to merge into is not open")
+        val google = storage.of(session.scope.get<TallybookDatabase>())
+        val captured = storage.withGuest { storage.capture(it) }.orThrow()
+        google.local.mergeIn(captured.asSequence()).orThrow()
+        storage.prepare(changeClock, google).orThrow()
+        google.local.restampForSync(changeClock).orThrow()
+        retained.markGuestPendingErase().orThrow()
+      }
+
+  private suspend fun TransitionScope.moveInto(owner: Dataset.Google) {
+    check((datasets.active.value as? ActiveDataset.Open)?.session?.dataset in GUEST_OR_NONE) {
+      "Only the guest dataset moves"
+    }
+    var retainedOwner = false
+    onFailure { if (!retainedOwner) storage.delete(owner) }
+    datasets.close()
+    checkpoints.reached(CLOSED)
+    storage.withDatabase(owner) { destination ->
+      destination.state.create(owner.subject, AssociationState.Building)
+      checkpoints.reached(BUILDING)
+      val counts = storage.withGuest { guest ->
+        copyGuestInto(guest, destination, storage, changeClock)
+      }
+      checkpoints.reached(COPIED)
+      destination.state.markAssociationReady(counts)
+    }
+    checkpoints.reached(READY)
+    retained.retain(owner, guestPendingErase = true).orThrow()
+    retainedOwner = true
+    checkpoints.reached(RETAINED)
+    openOrThrow(owner)
+    checkpoints.reached(OPENED)
+  }
+
+  private suspend fun linkedAccount(): GoogleAccount =
+      (accountLinks.link.first().orThrow() as? AccountLink.Google)?.account
+          ?: throw DataError.InvalidInput("No Google account is linked")
+
+  /**
+   * Resumes a run whose record was written but whose open failed: the dataset exists, so a second
+   * one must not be built. A record of another account is a conflict.
+   */
+  private suspend fun openRetained(account: GoogleAccount): Boolean {
+    val record = retained.record.first().orThrow()
+    if (record != null) {
+      if (record.dataset.subject != account.subject) throw DataError.RetainedDatasetConflict()
+      openOrThrow(record.dataset)
+    }
+    return record != null
+  }
+
+  private suspend fun openOrThrow(dataset: Dataset.Google) {
+    datasets.open(dataset).fold(onSuccess = {}, onFailure = { throw OpenFailure(dataset, it) })
+  }
+
+  private fun newDataset(account: GoogleAccount) =
+      Dataset.Google(DatasetId.random(), account.subject)
+
+  private companion object {
+    val GUEST_OR_NONE: Set<Dataset?> = setOf(Dataset.Guest, null)
+  }
+}
