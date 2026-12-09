@@ -46,8 +46,6 @@ import com.kurobello.tallybook.feature.movimientos.viewmodel.ManageMovimientoVie
 import com.kurobello.tallybook.feature.movimientos.viewmodel.MovimientoManagementPhase
 import com.kurobello.tallybook.feature.movimientos.viewmodel.managementCategoria
 import com.kurobello.tallybook.feature.movimientos.viewmodel.managementMovimiento
-import java.sql.Driver
-import java.sql.DriverManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -177,13 +175,6 @@ private suspend fun TestScope.withManagementOwner(block: suspend ManagementOwner
 @OptIn(ExperimentalCoroutinesApi::class)
 private class ManagementOwnerSuite(val scope: TestScope) {
   private val dispatcher = StandardTestDispatcher(scope.testScheduler)
-  // DriverManager can already be initialized by tests using a different Robolectric loader.
-  private val jdbc =
-      Class.forName("org.sqlite.JDBC")
-          .asSubclass(Driver::class.java)
-          .getDeclaredConstructor()
-          .newInstance()
-          .also(DriverManager::registerDriver)
   private val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
   private val database = TallybookDatabase(driver)
   val repository: OwnerMutationRepository
@@ -273,11 +264,7 @@ private class ManagementOwnerSuite(val scope: TestScope) {
         try {
           driver.close()
         } finally {
-          try {
-            DriverManager.deregisterDriver(jdbc)
-          } finally {
-            Dispatchers.resetMain()
-          }
+          Dispatchers.resetMain()
         }
       }
     }

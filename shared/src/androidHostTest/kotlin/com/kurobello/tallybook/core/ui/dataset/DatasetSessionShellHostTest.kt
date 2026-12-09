@@ -34,8 +34,6 @@ import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.di.datasetScopeModule
 import java.io.File
 import java.nio.file.Files
-import java.sql.Driver
-import java.sql.DriverManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -186,13 +184,6 @@ private class ShellSuite(val scope: TestScope) {
   private val directory: File = Files.createTempDirectory("shell-host").toFile()
   private val factory = FileDatabaseDriverFactory(directory)
 
-  // DriverManager can already be initialized by tests using a different Robolectric loader.
-  private val jdbc =
-      Class.forName("org.sqlite.JDBC")
-          .asSubclass(Driver::class.java)
-          .getDeclaredConstructor()
-          .newInstance()
-          .also(DriverManager::registerDriver)
   val listenerEvents = mutableListOf<String>()
   private val koin: KoinApplication = koinApplication {
     modules(
@@ -259,11 +250,7 @@ private class ShellSuite(val scope: TestScope) {
         try {
           factory.drivers.forEach { it.close() }
         } finally {
-          try {
-            DriverManager.deregisterDriver(jdbc)
-          } finally {
-            directory.deleteRecursively()
-          }
+          directory.deleteRecursively()
         }
       }
     }

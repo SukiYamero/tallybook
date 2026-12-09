@@ -21,8 +21,6 @@ import com.kurobello.tallybook.core.data.dataset.TransitionsFixture
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import java.io.File
 import java.nio.file.Files
-import java.sql.Driver
-import java.sql.DriverManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,13 +45,6 @@ internal suspend fun TestScope.withSuite(block: suspend TransitionsShellSuite.()
 internal class TransitionsShellSuite(val scope: TestScope) {
   private val directory: File = Files.createTempDirectory("transitions-shell").toFile()
 
-  // DriverManager can already be initialized by tests using a different Robolectric loader.
-  private val jdbc =
-      Class.forName("org.sqlite.JDBC")
-          .asSubclass(Driver::class.java)
-          .getDeclaredConstructor()
-          .newInstance()
-          .also(DriverManager::registerDriver)
   val fixture = TransitionsFixture(scope, directory)
   val transitions: DatasetTransitions = fixture.transitions(scope.backgroundScope)
   private val activity: ActivityController<ComponentActivity> =
@@ -90,11 +81,7 @@ internal class TransitionsShellSuite(val scope: TestScope) {
       try {
         fixture.close()
       } finally {
-        try {
-          DriverManager.deregisterDriver(jdbc)
-        } finally {
-          directory.deleteRecursively()
-        }
+        directory.deleteRecursively()
       }
     }
   }

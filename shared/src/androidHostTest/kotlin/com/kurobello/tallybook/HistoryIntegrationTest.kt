@@ -86,8 +86,6 @@ import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoEffect
 import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoViewModel
 import com.kurobello.tallybook.feature.movimientos.viewmodel.MovimientoFormError
 import java.nio.file.Path
-import java.sql.Driver
-import java.sql.DriverManager
 import kotlin.io.path.createTempDirectory
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -351,20 +349,6 @@ class HistoryIntegrationTest {
   private suspend fun TestScope.withDiskFixture(block: suspend DiskFixture.() -> Unit) {
     val dispatcher = StandardTestDispatcher(testScheduler)
     Dispatchers.setMain(dispatcher)
-    // DriverManager discovery must also retain the parent loader's driver for later plain JVM
-    // tests.
-    val sandboxLoader = requireNotNull(javaClass.classLoader)
-    val parentLoader = requireNotNull(sandboxLoader.parent)
-    val parentJdbc = Class.forName("org.sqlite.JDBC", true, parentLoader)
-    println(
-        "History JDBC fixture loader=${sandboxLoader.javaClass.name} parentDriver=${requireNotNull(parentJdbc.classLoader).javaClass.name}"
-    )
-    val jdbc =
-        Class.forName("org.sqlite.JDBC")
-            .asSubclass(Driver::class.java)
-            .getDeclaredConstructor()
-            .newInstance()
-    DriverManager.registerDriver(jdbc)
     val fixture =
         DiskFixture(this, createTempDirectory("tallybook-history-integration-"), dispatcher)
     try {
@@ -374,7 +358,6 @@ class HistoryIntegrationTest {
         fixture.graphs.forEach { it.close() }
       } finally {
         fixture.directory.toFile().deleteRecursively()
-        DriverManager.deregisterDriver(jdbc)
         Dispatchers.resetMain()
       }
     }
