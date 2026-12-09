@@ -7,11 +7,11 @@ import kotlinx.coroutines.flow.first
 
 /** Why a local erase changed nothing. */
 enum class LocalEraseRefusal {
-  /**
-   * The guest holds data of the person's own that the Google dataset lacks, or it could not be
-   * read, so deleting the guest copy that goes with the account's data might lose it.
-   */
+  /** The guest holds data of the person's own that the Google dataset lacks. */
   GuestCopyDiverged,
+
+  /** The guest or the dataset could not be read, so the guest copy cannot be vouched for. */
+  GuestCopyUnchecked,
 }
 
 sealed interface LocalEraseResult {
@@ -29,7 +29,8 @@ sealed interface LocalEraseResult {
  *
  * The guest copy of the account's moved data goes with it, so the account's rows are never left in
  * the guest ([GuestCopyState.Moved]); a copy that is diverged or cannot be read refuses the erase,
- * and there is no way to delete it knowingly: backing up again finishes passing it on.
+ * each with its own reason, and there is no way to delete it knowingly: backing up again finishes
+ * passing it on.
  *
  * It closes the session, and that close completes only when the shell leaves composition, which
  * waits for the next foreground while the Activity is stopped. It therefore has no timeout and must
@@ -58,11 +59,14 @@ internal constructor(
       val owner = target
       val record = owner?.let { retained.state.first().orThrow().recordOf(it.subject) }
       if (record != null && alsoGuestCopy == null) {
-        alsoGuestCopy =
-            guestCopyRule(record)
-                ?: return@runTransition LocalEraseResult.Refused(
-                    LocalEraseRefusal.GuestCopyDiverged
-                )
+        when (guestEraser.guestCopyState(record)) {
+          GuestCopyState.NotPending -> alsoGuestCopy = false
+          GuestCopyState.Moved -> alsoGuestCopy = true
+          GuestCopyState.Diverged ->
+              return@runTransition LocalEraseResult.Refused(LocalEraseRefusal.GuestCopyDiverged)
+          GuestCopyState.Unknown ->
+              return@runTransition LocalEraseResult.Refused(LocalEraseRefusal.GuestCopyUnchecked)
+        }
       }
       owner?.let {
         eraser.eraseLocal(
@@ -78,13 +82,4 @@ internal constructor(
       LocalEraseResult.Erased
     }
   }
-
-  /** Whether the guest copy goes too; `null` when the copy forbids the erase. */
-  private suspend fun guestCopyRule(record: RetainedRecord): Boolean? =
-      when (guestEraser.guestCopyState(record)) {
-        GuestCopyState.NotPending -> false
-        GuestCopyState.Moved -> true
-        GuestCopyState.Diverged,
-        GuestCopyState.Unknown -> null
-      }
 }

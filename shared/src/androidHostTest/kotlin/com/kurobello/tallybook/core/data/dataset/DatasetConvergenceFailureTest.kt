@@ -6,8 +6,11 @@ import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.data.sync.listingInput
 import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
 import com.kurobello.tallybook.core.model.DataOperation
+import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
@@ -32,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 private const val OTHER_SUBJECT = "subject-B"
@@ -197,6 +201,60 @@ class DatasetConvergenceFailureTest {
       restarted.fixture.controller.close()
     }
   }
+
+  @Test
+  fun `a signed-out phone leaves the former file alone and the account's next sign-in finishes it`() =
+      runTest {
+        val bed = bed("signed-out").apply { loserOnDrive() }
+        bed.killAt(26)
+        assertNull(bed.convergence.converge(LOWER_ID).await())
+        val killed = checkNotNull(bed.killed)
+        bed.fixture.controller.close()
+        val switched = RetainedRecord(WINNER, GuestClaim.Moved, convergedFrom = HIGHER_ID)
+        assertEquals(switched, killed.record)
+
+        val signedOut = bed.restart(killed.files, killed.record).also(beds::add)
+        signedOut.fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
+        val winnerRows = signedOut.rowsOf(WINNER)
+        val formerRows = signedOut.rowsOf(LOSER)
+        val waiting = signedOut.outbox(WINNER)
+        val uploads = signedOut.remote.createdLog.toList()
+        signedOut.start()
+
+        assertEquals(Dataset.Guest, signedOut.fixture.openDataset())
+        assertEquals(listOf(LOWER_ID.value, HIGHER_ID.value), signedOut.googleFiles())
+        assertEquals(switched, signedOut.record)
+        assertTrue(signedOut.fixture.factory.deleted.isEmpty())
+        assertEquals(emptyList(), signedOut.orphanReports.offers)
+        assertEquals(winnerRows, signedOut.rowsOf(WINNER))
+        assertEquals(formerRows, signedOut.rowsOf(LOSER))
+        assertEquals(waiting, signedOut.outbox(WINNER))
+
+        signedOut.fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
+        runCurrent()
+        assertEquals(WINNER, signedOut.fixture.openDataset())
+        signedOut.fixture.controller.close()
+
+        val signedIn = signedOut.restart().also(beds::add)
+        signedIn.start()
+
+        assertEquals(WINNER, signedIn.fixture.openDataset())
+        assertEquals(listOf(LOWER_ID.value), signedIn.googleFiles())
+        assertEquals(RetainedRecord(WINNER, GuestClaim.Moved), signedIn.record)
+        assertEquals(winnerRows, signedIn.rowsOf(WINNER))
+        assertEquals(waiting, signedIn.outbox(WINNER))
+        val heldByWinner =
+            listOf("mov-winner", "mov-winner-wins").map { AggregateKey("movimiento", it) }
+        assertTrue(heldByWinner.none { it in signedIn.outbox(WINNER) }, "A held row is re-uploaded")
+        assertEquals(uploads, signedIn.remote.createdLog)
+        assertEquals(emptyList(), signedIn.remote.deleted)
+        assertEquals(emptyList(), signedIn.failures.failures)
+        val applied =
+            signedIn.withDatabase(WINNER) {
+              SyncStateStore(it, Dispatchers.Unconfined).appliedFiles()
+            }
+        assertTrue("base-loser" in applied, "The former file's Drive base stays absorbed")
+      }
 
   // A convergence that cannot finish is visible and never a loop.
 

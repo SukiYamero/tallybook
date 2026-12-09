@@ -103,7 +103,7 @@ private fun linked(
 
 // Guest data that a claim covers waits for its claimant: only that account, and only once its
 // claim diverged, is offered a merge.
-private fun mergeAllowed(claim: RetainedRecord?, own: RetainedRecord): Boolean =
+internal fun mergeAllowed(claim: RetainedRecord?, own: RetainedRecord): Boolean =
     claim == null || (claim == own && claim.guestClaim == GuestClaim.Diverged)
 
 private fun missing(record: RetainedRecord) =
