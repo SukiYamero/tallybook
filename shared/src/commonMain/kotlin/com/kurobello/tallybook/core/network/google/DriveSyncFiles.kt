@@ -73,13 +73,14 @@ internal fun DriveFileDto.toSyncFile(supportedFormatVersion: Int): SyncFile? {
   val kind = SyncFileKind.fromWireName(kindValue)
   return when {
     kind == null -> SyncFile.Unrecognized(id, kindValue, formatVersion)
-    formatVersion == null || formatVersion < 1 -> unreadable("invalid:$FORMAT_VERSION_KEY")
+    formatVersion == null || formatVersion < 1 -> unreadable("invalid:$FORMAT_VERSION_KEY", kind)
     formatVersion > supportedFormatVersion -> SyncFile.Unrecognized(id, kindValue, formatVersion)
     else -> readRecognized(kind, formatVersion, properties)
   }
 }
 
-internal fun DriveFileDto.unreadable(reason: String) = SyncFile.Unreadable(id, reason)
+internal fun DriveFileDto.unreadable(reason: String, kind: SyncFileKind? = null) =
+    SyncFile.Unreadable(id, reason, kind)
 
 private fun DriveFileDto.readRecognized(
     kind: SyncFileKind,
@@ -94,9 +95,9 @@ private fun DriveFileDto.readRecognized(
   val datasetId = properties[DATASET_ID_KEY]?.let(DatasetId::parse)
   val supersedes = (0 until MAX_SUPERSEDES).mapNotNull { properties["$SUPERSEDES_KEY_PREFIX$it"] }
   return when {
-    missing != null -> unreadable("missing:$missing")
-    datasetId == null -> unreadable("invalid:$DATASET_ID_KEY")
-    supersedes.any(String::isBlank) -> unreadable("invalid:$SUPERSEDES_KEY_PREFIX")
+    missing != null -> unreadable("missing:$missing", kind)
+    datasetId == null -> unreadable("invalid:$DATASET_ID_KEY", kind)
+    supersedes.any(String::isBlank) -> unreadable("invalid:$SUPERSEDES_KEY_PREFIX", kind)
     else ->
         SyncFile.Recognized(
             fileId = id,
