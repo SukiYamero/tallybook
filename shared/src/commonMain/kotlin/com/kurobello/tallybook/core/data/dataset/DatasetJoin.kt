@@ -16,15 +16,19 @@ import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.AssociationState
+import com.kurobello.tallybook.core.model.sync.JoinTarget
 import com.kurobello.tallybook.core.model.sync.ListingDecision
+import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
 import com.kurobello.tallybook.core.model.sync.StampBound
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.AssociationStep
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncMerge
+import com.kurobello.tallybook.core.model.sync.SyncState
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.core.model.sync.analyze
+import com.kurobello.tallybook.core.model.sync.joinTarget
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
@@ -51,6 +55,8 @@ internal sealed class JoinFailure(message: String) : IllegalStateException(messa
   class EarlierAttemptKept :
       JoinFailure("Kept an earlier dataset file that is not an abandoned build")
 
+  class TargetChanged : JoinFailure("Drive no longer names the dataset of the earlier build")
+
   class ListingFailed : JoinFailure("Drive could not be listed with a server time")
 
   class NotJoinable : JoinFailure("The listing no longer allows joining the dataset")
@@ -60,6 +66,29 @@ internal sealed class JoinFailure(message: String) : IllegalStateException(messa
   class Unapplied : JoinFailure("Files were still unapplied after the apply")
 
   class Relisted : JoinFailure("The listing kept changing while the files were applied")
+}
+
+/** The target comes from this run's listing, never from the attempt that was killed. */
+private suspend fun OwnerDrive.requireTarget(owner: Dataset.Google) {
+  val target = joinTarget(listing().files, SYNC_FILE_FORMAT_VERSION)
+  if (target != JoinTarget.Dataset(owner.id)) throw JoinFailure.TargetChanged()
+}
+
+// An unreadable file has no state.
+@Suppress("TooGenericExceptionCaught")
+private suspend fun AssociationStorage.readSyncState(owner: Dataset.Google): SyncState? =
+    try {
+      withDatabase(owner) { it.state.readTransaction { current() } }
+    } catch (error: CancellationException) {
+      throw error
+    } catch (_: Exception) {
+      null
+    }
+
+/** What an unrecorded file of the target's ID is. */
+private enum class EarlierAttempt {
+  None,
+  CompletedBuild,
 }
 
 /** The files a listing leaves to apply and the bases it names as current. */
@@ -126,12 +155,16 @@ internal class DatasetJoin(
       "Only the guest dataset joins"
     }
     datasets.close()
-    discardEarlierAttempt(owner)
+    val earlier = settleEarlierAttempt(owner)
     reached(JoinStep.GuestClosed)
     var retainedOwner = false
-    scope.onFailure { if (!retainedOwner) storage.delete(owner) }
-    val guestHeldData = storage.withDatabase(owner) { build(owner, it) }
-    reached(JoinStep.Ready)
+    val guestHeldData =
+        if (earlier == EarlierAttempt.CompletedBuild) {
+          guestHoldsUserData()
+        } else {
+          scope.onFailure { if (!retainedOwner) storage.delete(owner) }
+          storage.withDatabase(owner) { build(owner, it) }.also { reached(JoinStep.Ready) }
+        }
     retained.retain(owner, guestPendingErase = guestHeldData).orThrow()
     retainedOwner = true
     reached(JoinStep.Retained)
@@ -141,30 +174,36 @@ internal class DatasetJoin(
 
   /**
    * A file of [owner]'s ID that no record names is an earlier attempt of this same join, since the
-   * ID is the account's dataset. It is deleted under the rule of `DatasetRecovery`: readable, a
-   * `sync_state` that is `building`, no verified base and nothing staged (applied files do not
-   * count: they only hold rows that are still on Drive). Anything else, `ready` included, is never
-   * touched and the join fails.
+   * ID is the account's dataset. With no verified base and nothing staged (applied files do not
+   * count: they only hold rows that are still on Drive):
+   * - `building` is abandoned, and is deleted under the rule of `DatasetRecovery`;
+   * - `ready` and owned by the joining account is a completed build that a kill left before the
+   *   record was written. It is never deleted: it is adopted, only against a fresh listing that
+   *   still names this dataset as the join target.
+   *
+   * Anything else is never touched and the join fails.
    */
-  private suspend fun discardEarlierAttempt(owner: Dataset.Google) {
-    if (!storage.exists(owner)) return
-    if (!isAbandonedBuild(owner)) throw JoinFailure.EarlierAttemptKept()
-    storage.delete(owner)
+  private suspend fun settleEarlierAttempt(owner: Dataset.Google): EarlierAttempt {
+    if (!storage.exists(owner)) return EarlierAttempt.None
+    val state = storage.readSyncState(owner)
+    val untouched = state == null || state.verifiedBaseFileId != null || state.staged != null
+    return when {
+      untouched -> throw JoinFailure.EarlierAttemptKept()
+      state.association == AssociationState.Building -> {
+        storage.delete(owner)
+        EarlierAttempt.None
+      }
+      state.ownerSubject == owner.subject -> {
+        driveFor(owner).requireTarget(owner)
+        EarlierAttempt.CompletedBuild
+      }
+      else -> throw JoinFailure.EarlierAttemptKept()
+    }
   }
 
-  // An unreadable file is not an abandoned build.
-  @Suppress("TooGenericExceptionCaught")
-  private suspend fun isAbandonedBuild(owner: Dataset.Google): Boolean =
-      try {
-        val state = storage.withDatabase(owner) { it.state.readTransaction { current() } }
-        state != null &&
-            state.association == AssociationState.Building &&
-            state.verifiedBaseFileId == null &&
-            state.staged == null
-      } catch (error: CancellationException) {
-        throw error
-      } catch (_: Exception) {
-        false
+  private suspend fun guestHoldsUserData(): Boolean =
+      storage.withGuest(ifMissing = { false }) {
+        it.database.hasUserData(storage.dispatcher, failures).orThrow()
       }
 
   /** Returns whether the guest held data that moved, which is what arms the guest erase. */
@@ -242,11 +281,7 @@ internal class DatasetJoin(
    * guest captured, with only the `SEED` rows restamped.
    */
   private suspend fun mergeGuest(db: AssociationDb): AssociationCounts? {
-    val holdsData =
-        storage.withGuest(ifMissing = { false }) {
-          it.database.hasUserData(storage.dispatcher, failures).orThrow()
-        }
-    if (!holdsData) return null
+    if (!guestHoldsUserData()) return null
     val captured = storage.captureGuest().orThrow()
     val held = withContext(storage.dispatcher) { db.database.selectAllAggregates() }
     val expected = SyncMerge.merge(held.associateBy { it.key }, captured.asSequence()).aggregates

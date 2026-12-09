@@ -157,25 +157,89 @@ class DatasetJoinFailureTest {
   }
 
   @Test
-  fun `a kill after the dataset is ready leaves a ready file that no join touches`() = runTest {
-    val bed = bed().apply { drive.standardDataset() }
-    val guest = bed.guest(GUEST_ROWS)
-    bed.killAt(15)
-    assertNull(bed.association.join(DRIVE_DATASET.id).await())
-    val killed = checkNotNull(bed.killed)
-    bed.fixture.controller.close()
-    val restarted = bed.restart(killed.files, killed.record).also(beds::add)
+  fun `a retry adopts the ready build a kill left before the record was written`() = runTest {
+    val (restarted, killed) = killedAfterReady(GUEST_ROWS)
+    val built = restarted.rowsOf(DRIVE_DATASET, killed.files)
 
     restarted.start()
 
     assertEquals(Dataset.Guest, restarted.fixture.openDataset())
-    assertEquals(1, restarted.googleFiles(killed.files).size)
     assertEquals(1, restarted.orphanReports.reports.size)
     assertNull(restarted.record)
-    assertNull(restarted.association.join(DRIVE_DATASET.id).await())
+    assertTrue(restarted.association.join(DRIVE_DATASET.id).await() != null)
+
+    assertEquals(DRIVE_DATASET, restarted.fixture.openDataset())
+    assertEquals(
+        listOf(DRIVE_DATASET),
+        restarted.fixture.bootstrapped.filter { it != Dataset.Guest },
+    )
+    assertEquals(listOf(11, 16, 17), restarted.reachedSteps)
     assertEquals(1, restarted.googleFiles(killed.files).size)
     assertTrue(restarted.fixture.factory.deleted.isEmpty())
-    assertEquals(guest, restarted.harness.guestRows())
+    assertEquals(built, restarted.rowsOf(DRIVE_DATASET, killed.files))
+    assertEquals(RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = true), restarted.record)
+    assertTrue(restarted.publishPending().any { it.key.id == "mov-1" })
+  }
+
+  @Test
+  fun `a guest edited after the kill is kept by the erase check once the build is adopted`() =
+      runTest {
+        val (restarted, killed) = killedAfterReady(GUEST_ROWS)
+        restarted.harness.seedGuest(listOf(movimientoAggregate("mov-after", ownStamp(500))))
+
+        assertTrue(restarted.association.join(DRIVE_DATASET.id).await() != null)
+        restarted.publishPending()
+        restarted.eraser.eraseIfBackedUp()
+
+        assertTrue(restarted.fixture.factory.fileOf(Dataset.Guest).exists())
+        assertEquals(
+            RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = false),
+            restarted.record,
+        )
+        assertFalse(restarted.rowsOf(DRIVE_DATASET, killed.files).any { it.key.id == "mov-after" })
+        assertTrue(
+            restarted.failures.failures.any { it.first == DataOperation.DATASET_ERASE_GUEST }
+        )
+      }
+
+  @Test
+  fun `the claim of an adopted build follows the guest now, not the killed attempt`() = runTest {
+    val (emptied, _) = killedAfterReady(GUEST_ROWS)
+    emptied.fixture.factory.fileOf(Dataset.Guest).delete()
+    emptied.harness.seedGuest(GUEST_SEED_ROWS)
+
+    assertTrue(emptied.association.join(DRIVE_DATASET.id).await() != null)
+
+    assertEquals(RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = false), emptied.record)
+    emptied.fixture.controller.close()
+
+    val (filled, _) = killedAfterReady(GUEST_SEED_ROWS, File(directory, "filled"))
+    filled.harness.seedGuest(GUEST_USER_ROWS)
+
+    assertTrue(filled.association.join(DRIVE_DATASET.id).await() != null)
+
+    assertEquals(RetainedDatasetRecord(DRIVE_DATASET, guestPendingErase = true), filled.record)
+  }
+
+  @Test
+  fun `a ready build is not adopted when Drive now names another dataset`() = runTest {
+    val (restarted, killed) = killedAfterReady(GUEST_ROWS)
+    restarted.remote.listedOnly += listedFile("lower", dataset = "0000aaaa-0000")
+    assertBuildKept(restarted, killed)
+  }
+
+  @Test
+  fun `a ready build is not adopted when Drive now holds nothing`() = runTest {
+    val (restarted, killed) = killedAfterReady(GUEST_ROWS)
+    restarted.remote.stored.clear()
+    assertBuildKept(restarted, killed)
+  }
+
+  @Test
+  fun `a ready build is not adopted when Drive cannot be listed`() = runTest {
+    val (restarted, killed) = killedAfterReady(GUEST_ROWS)
+    restarted.remote.failAlways("list", GoogleApiError.Network)
+    assertBuildKept(restarted, killed)
   }
 
   @Test
@@ -206,8 +270,18 @@ class DatasetJoinFailureTest {
   }
 
   @Test
-  fun `a stale ready file is never touched and the join fails`() = runTest {
-    assertStaleKept(StaleFile(AssociationState.Ready))
+  fun `a stale ready file of another owner is never touched and the join fails`() = runTest {
+    assertStaleKept(StaleFile(AssociationState.Ready, subject = "someone-else"))
+  }
+
+  @Test
+  fun `a stale ready file with a verified base is never touched and the join fails`() = runTest {
+    assertStaleKept(StaleFile(AssociationState.Ready, verified = true))
+  }
+
+  @Test
+  fun `a stale ready file with a staged file is never touched and the join fails`() = runTest {
+    assertStaleKept(StaleFile(AssociationState.Ready, staged = true))
   }
 
   @Test
@@ -350,6 +424,40 @@ class DatasetJoinFailureTest {
     assertEquals(guest, restarted.harness.guestRows())
   }
 
+  /** A hard kill between steps 15 and 16, restarted: a ready file no record names. */
+  private suspend fun TestScope.killedAfterReady(
+      guestRows: List<SyncAggregate>,
+      files: File = directory,
+  ): Pair<JoinTestBed, JoinTestBed.Killed> {
+    val bed = bed(files).apply { drive.standardDataset() }
+    bed.guest(guestRows)
+    bed.killAt(15)
+    assertNull(bed.association.join(DRIVE_DATASET.id).await())
+    val killed = checkNotNull(bed.killed)
+    bed.fixture.controller.close()
+    return bed.restart(killed.files, killed.record).also(beds::add) to killed
+  }
+
+  private suspend fun assertBuildKept(restarted: JoinTestBed, killed: JoinTestBed.Killed) {
+    val before = restarted.rowsOf(DRIVE_DATASET, killed.files)
+    val stateBefore =
+        restarted.withDatabase(DRIVE_DATASET, killed.files) {
+          SyncStateStore(it, Dispatchers.Unconfined).current()
+        }
+
+    assertNull(restarted.association.join(DRIVE_DATASET.id).await())
+
+    assertEquals(before, restarted.rowsOf(DRIVE_DATASET, killed.files))
+    assertEquals(
+        stateBefore,
+        restarted.withDatabase(DRIVE_DATASET, killed.files) {
+          SyncStateStore(it, Dispatchers.Unconfined).current()
+        },
+    )
+    assertTrue(restarted.fixture.factory.deleted.isEmpty())
+    assertNull(restarted.record)
+  }
+
   private fun assertNothingChanged(bed: JoinTestBed, guest: List<SyncAggregate>) {
     assertEquals(Dataset.Guest, bed.fixture.openDataset())
     assertEquals(guest, bed.harness.guestRows())
@@ -377,6 +485,7 @@ class DatasetJoinFailureTest {
       val verified: Boolean = false,
       val staged: Boolean = false,
       val applied: Boolean = false,
+      val subject: String = DRIVE_DATASET.subject,
   )
 
   private fun writeStale(bed: JoinTestBed, stale: StaleFile) {
@@ -384,7 +493,7 @@ class DatasetJoinFailureTest {
       if (stale.association != null) {
         val store = SyncStateStore(database, Dispatchers.Unconfined)
         database.transaction {
-          with(store) { this@transaction.create(DRIVE_DATASET.subject, stale.association) }
+          with(store) { this@transaction.create(stale.subject, stale.association) }
         }
       }
       database.syncQueries.deleteAllOutbox()
