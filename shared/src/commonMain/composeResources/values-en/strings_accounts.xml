@@ -42,8 +42,10 @@
     <string name="account_type_label">Type</string>
     <string name="account_color_label">Color</string>
     <string name="account_type_locked">To keep your movements consistent, the type can’t change while the account has any.</string>
+    <string name="account_type_locked_synced">To keep your balances consistent across all your devices, an account’s type can’t change once it’s created. If you need another, create a new account.</string>
     <string name="account_currency_label">Currency</string>
     <string name="account_currency_locked">To keep your balances consistent, the currency can’t change while the account has movements or is your starting cash account.</string>
+    <string name="account_currency_locked_synced">To keep your balances consistent across all your devices, an account’s currency can’t change once it’s created. If you need another, create a new account.</string>
     <string name="account_opening_balance">Opening balance</string>
     <string name="account_opening_debt">Opening debt</string>
     <string name="account_amount_malformed">Use only digits and “%1$s” for decimals</string>

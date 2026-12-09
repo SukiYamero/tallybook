@@ -43,6 +43,7 @@ import com.kurobello.tallybook.feature.accounts.viewmodel.onMoneda
 import com.kurobello.tallybook.feature.accounts.viewmodel.onNombre
 import com.kurobello.tallybook.feature.accounts.viewmodel.onSaldo
 import com.kurobello.tallybook.feature.accounts.viewmodel.onTipo
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.account_amount_decimals
@@ -53,6 +54,7 @@ import tallybook.shared.generated.resources.account_amount_signed
 import tallybook.shared.generated.resources.account_color_label
 import tallybook.shared.generated.resources.account_currency_label
 import tallybook.shared.generated.resources.account_currency_locked
+import tallybook.shared.generated.resources.account_currency_locked_synced
 import tallybook.shared.generated.resources.account_duplicate
 import tallybook.shared.generated.resources.account_name_blank
 import tallybook.shared.generated.resources.account_name_label
@@ -65,6 +67,7 @@ import tallybook.shared.generated.resources.account_statement_day_hint
 import tallybook.shared.generated.resources.account_statement_day_label
 import tallybook.shared.generated.resources.account_type_label
 import tallybook.shared.generated.resources.account_type_locked
+import tallybook.shared.generated.resources.account_type_locked_synced
 
 /**
  * [QUICK] is the in-place creation of a movimiento's selector: the medio presets the type, shown
@@ -75,9 +78,24 @@ internal enum class AccountFormMode {
   QUICK,
 }
 
-/** Fields the stored account cannot change, shown read-only instead of as choices. */
+/**
+ * Fields the stored account cannot change, shown read-only instead of as choices. [synced] says the
+ * lock holds for every account of the synced dataset, so its reason cannot mention movimientos.
+ */
 @Immutable
-internal data class AccountFieldLocks(val type: Boolean = false, val currency: Boolean = false)
+internal data class AccountFieldLocks(
+    val type: Boolean = false,
+    val currency: Boolean = false,
+    val synced: Boolean = false,
+) {
+  val typeReason: StringResource
+    get() = if (synced) Res.string.account_type_locked_synced else Res.string.account_type_locked
+
+  val currencyReason: StringResource
+    get() =
+        if (synced) Res.string.account_currency_locked_synced
+        else Res.string.account_currency_locked
+}
 
 /** Rejections the repository returned for the current values, shown on their field. */
 @Immutable
@@ -121,7 +139,7 @@ internal fun AccountForm(
     }
     when {
       mode == AccountFormMode.QUICK -> PresetAccountType(state.tipo)
-      locks.type -> PresetAccountType(state.tipo, stringResource(Res.string.account_type_locked))
+      locks.type -> PresetAccountType(state.tipo, stringResource(locks.typeReason))
       else ->
           AccountTypeChoices(state.tipo, errors.typeLocked, enabled) { tipo ->
             onDraftChanged { onTipo(tipo) }
@@ -139,9 +157,7 @@ internal fun AccountForm(
     if (locks.currency) {
       ReadOnlyChoice(
           stringResource(Res.string.account_currency_label),
-          reason =
-              if (mode == AccountFormMode.FULL) stringResource(Res.string.account_currency_locked)
-              else null,
+          reason = if (mode == AccountFormMode.FULL) stringResource(locks.currencyReason) else null,
       ) {
         TallybookText(state.moneda.name, style = TallybookTheme.typography.body)
       }

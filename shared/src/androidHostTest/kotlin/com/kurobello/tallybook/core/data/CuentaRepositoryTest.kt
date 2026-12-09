@@ -239,6 +239,84 @@ class CuentaRepositoryTest {
       }
 
   @Test
+  fun `a Google dataset refuses a currency or type change whether or not the cuenta is referenced`() =
+      runTest {
+        withRepository(locksCurrencyAndType = true) { _, database, changeClock, repository ->
+          val unused = repository.create(draft("Unused", TipoCuenta.BANCO)).saved()
+          val used = repository.create(draft("Used", TipoCuenta.BANCO)).saved()
+          database.insertLegacy(movimiento("mov", used.id))
+          val stamps = changeClock.issuedStamps.size
+
+          assertTrue(repository.locksCurrencyAndType)
+          for (cuenta in listOf(unused, used, COP_CASH)) {
+            val name = cuenta.nombre
+            assertEquals(
+                DataOutcome.Success(CuentaWrite.CurrencyLocked),
+                repository.update(cuenta.id, draft(name, cuenta.tipo, moneda = Moneda.USD)),
+            )
+            val otherTipo =
+                if (cuenta.tipo == TipoCuenta.BANCO) TipoCuenta.EFECTIVO else TipoCuenta.BANCO
+            assertEquals(
+                DataOutcome.Success(CuentaWrite.TypeLocked),
+                repository.update(cuenta.id, draft(name, otherTipo, color = cuenta.color)),
+            )
+          }
+          assertEquals(stamps, changeClock.issuedStamps.size)
+        }
+      }
+
+  @Test
+  fun `a Google dataset still renames recolors archives and deletes a cuenta`() = runTest {
+    withRepository(locksCurrencyAndType = true) { _, _, _, repository ->
+      val nequi = repository.create(draft("Nequi", TipoCuenta.BANCO)).saved()
+
+      assertEquals(
+          nequi.copy(nombre = "Nequi Ahorro", color = CategoryTint.BLUE),
+          repository
+              .update(nequi.id, draft("Nequi Ahorro", TipoCuenta.BANCO, color = CategoryTint.BLUE))
+              .saved(),
+      )
+      assertEquals(
+          DataOutcome.Success(CuentaArchive.Updated),
+          repository.setArchivada(nequi.id, true),
+      )
+      assertEquals(DataOutcome.Success(CuentaDelete.Deleted), repository.delete(nequi.id))
+    }
+  }
+
+  @Test
+  fun `the flag and not the data decides whether a currency or type change is refused`() = runTest {
+    withRepository(locksCurrencyAndType = true) { _, database, changeClock, locked ->
+      val nequi = locked.create(draft("Nequi", TipoCuenta.BANCO)).saved()
+      val unlocked = repositoryOver(database, changeClock, locksCurrencyAndType = false)
+
+      assertEquals(
+          DataOutcome.Success(CuentaWrite.CurrencyLocked),
+          locked.update(nequi.id, draft("Nequi", TipoCuenta.BANCO, moneda = Moneda.USD)),
+      )
+      assertEquals(
+          nequi.copy(tipo = TipoCuenta.EFECTIVO),
+          unlocked
+              .update(nequi.id, draft("Nequi", TipoCuenta.EFECTIVO, color = nequi.color))
+              .saved(),
+      )
+      assertEquals(
+          DataOutcome.Success(CuentaWrite.TypeLocked),
+          locked.update(nequi.id, draft("Nequi", TipoCuenta.BANCO, color = nequi.color)),
+      )
+      assertEquals(
+          nequi.copy(tipo = TipoCuenta.EFECTIVO, saldoInicial = Money(0, Moneda.USD)),
+          unlocked
+              .update(
+                  nequi.id,
+                  draft("Nequi", TipoCuenta.EFECTIVO, moneda = Moneda.USD, color = nequi.color),
+              )
+              .saved(),
+      )
+    }
+  }
+
+  @Test
   fun `referenced ids follow live movimientos and transfers on either side`() = runTest {
     withRepository { driver, database, _, repository ->
       val nequi = repository.create(draft("Nequi", TipoCuenta.BANCO)).saved()
@@ -370,26 +448,39 @@ class CuentaRepositoryTest {
   }
 
   private suspend fun TestScope.withRepository(
-      block: suspend (SqlDriver, TallybookDatabase, TestChangeClock, CuentaRepository) -> Unit
+      locksCurrencyAndType: Boolean = false,
+      block: suspend (SqlDriver, TallybookDatabase, TestChangeClock, CuentaRepository) -> Unit,
   ) {
     val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
     TallybookDatabase.Schema.create(driver)
-    var nextId = 0
     try {
       val database = TallybookDatabase(driver).apply { insertCuentaRow(COP_CASH, ChangeStamp.SEED) }
       val changeClock = TestChangeClock()
-      val repository =
-          CuentaRepositoryImpl(
-              database = database,
-              dispatcher = StandardTestDispatcher(testScheduler),
-              idGenerator = IdGenerator { "cuenta-${++nextId}" },
-              clock = FixedClock,
-              changeClock = changeClock,
-          )
-      block(driver, database, changeClock, repository)
+      block(
+          driver,
+          database,
+          changeClock,
+          repositoryOver(database, changeClock, locksCurrencyAndType),
+      )
     } finally {
       driver.close()
     }
+  }
+
+  private fun TestScope.repositoryOver(
+      database: TallybookDatabase,
+      changeClock: ChangeClock,
+      locksCurrencyAndType: Boolean,
+  ): CuentaRepository {
+    var nextId = 0
+    return CuentaRepositoryImpl(
+        database = database,
+        dispatcher = StandardTestDispatcher(testScheduler),
+        idGenerator = IdGenerator { "cuenta-${++nextId}" },
+        clock = FixedClock,
+        changeClock = changeClock,
+        locksCurrencyAndType = locksCurrencyAndType,
+    )
   }
 
   private fun draft(

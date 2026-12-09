@@ -90,7 +90,12 @@ internal class AccountsViewModel(
                   AccountSheet.forNew(request.nombre, TipoCuenta.BANCO, loaded.primary)
               is AccountSheetRequest.Open ->
                   loaded.find(request.id)?.let {
-                    AccountSheet.forEdit(it, loaded.credit[it.id], it.id in loaded.referencedIds)
+                    AccountSheet.forEdit(
+                        it,
+                        loaded.credit[it.id],
+                        it.id in loaded.referencedIds,
+                        cuentas.locksCurrencyAndType,
+                    )
                   }
             }
     if (sheet != null) uiState.update { it.copy(sheet = sheet) }

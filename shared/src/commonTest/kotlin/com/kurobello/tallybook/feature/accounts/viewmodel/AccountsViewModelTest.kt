@@ -283,6 +283,47 @@ class AccountsViewModelTest {
   }
 
   @Test
+  fun aSyncedDatasetLocksTypeAndCurrencyOfAnUnusedAccountWithTheSyncedReason() = runTest {
+    val fixture = AccountsFixture(this, listOf(EFECTIVO, NEQUI), locksCurrencyAndType = true)
+    val vm = fixture.create()
+    runCurrent()
+
+    vm.onOpenCuenta(NEQUI.id)
+
+    val sheet = assertNotNull(vm.uiState.value.sheet)
+    assertTrue(sheet.typeLocked)
+    assertTrue(sheet.currencyLocked)
+    assertTrue(sheet.syncLocked)
+  }
+
+  @Test
+  fun aGuestUnusedAccountHasNeitherLockNorSyncedReason() = runTest {
+    val fixture = AccountsFixture(this, listOf(EFECTIVO, NEQUI))
+    val vm = fixture.create()
+    runCurrent()
+
+    vm.onOpenCuenta(NEQUI.id)
+
+    val sheet = assertNotNull(vm.uiState.value.sheet)
+    assertFalse(sheet.typeLocked)
+    assertFalse(sheet.currencyLocked)
+    assertFalse(sheet.syncLocked)
+  }
+
+  @Test
+  fun aSyncedDatasetStillCreatesAccountsWithEveryTypeAndCurrency() = runTest {
+    val fixture = AccountsFixture(this, listOf(EFECTIVO), locksCurrencyAndType = true)
+    val vm = fixture.create()
+    runCurrent()
+
+    vm.onCreate()
+
+    val sheet = assertNotNull(vm.uiState.value.sheet)
+    assertFalse(sheet.typeLocked)
+    assertFalse(sheet.currencyLocked)
+  }
+
+  @Test
   fun anUnusedDefaultCashLocksOnlyItsCurrency() = runTest {
     val fixture = AccountsFixture(this, listOf(EFECTIVO, NEQUI))
     val vm = fixture.create()
@@ -617,8 +658,9 @@ private class AccountsFixture(
     private val scope: TestScope,
     initial: List<Cuenta>,
     moneda: Moneda? = Moneda.COP,
+    locksCurrencyAndType: Boolean = false,
 ) {
-  val cuentas = FakeCuentaRepository(initial)
+  val cuentas = FakeCuentaRepository(initial, locksCurrencyAndType = locksCurrencyAndType)
   val saldos = FakeSaldoRepository()
   val deltas = MutableStateFlow<Map<String, Money>>(emptyMap())
   val monedaPrincipal = FakeMonedaPrincipalRepository(moneda)
