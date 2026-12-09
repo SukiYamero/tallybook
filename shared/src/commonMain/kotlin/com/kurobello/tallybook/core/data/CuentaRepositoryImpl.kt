@@ -103,7 +103,7 @@ internal class CuentaRepositoryImpl(
                     diaCorte = clean.diaCorte,
                     color = clean.color,
                 )
-            val duplicate = queries.findDuplicate(clean, excludingId = id)
+            val duplicate = queries.findDuplicateOnEdit(current, clean)
             val referenced by lazy { id in queries.selectReferencedCuentaIds().executeAsList() }
             DataOutcome.Success(
                 when {
@@ -211,8 +211,19 @@ private fun CuentaQueries.findDuplicate(draft: CuentaDraft, excludingId: String?
   return selectAllCuentas()
       .executeAsList()
       .map { it.toDomain() }
-      .firstOrNull { it.id != excludingId && CuentaRules.nombreKey(it.nombre, it.moneda) == key }
+      .filter { it.id != excludingId && CuentaRules.nombreKey(it.nombre, it.moneda) == key }
+      .minByOrNull { it.id }
 }
+
+private fun CuentaQueries.findDuplicateOnEdit(current: Cuenta, draft: CuentaDraft): Cuenta? =
+    if (
+        CuentaRules.nombreKey(current.nombre, current.moneda) ==
+            CuentaRules.nombreKey(draft.nombre, draft.moneda)
+    ) {
+      null
+    } else {
+      findDuplicate(draft, excludingId = current.id)
+    }
 
 private fun CuentaQueries.references(id: String): Long = countCuentaReferences(id).executeAsOne()
 

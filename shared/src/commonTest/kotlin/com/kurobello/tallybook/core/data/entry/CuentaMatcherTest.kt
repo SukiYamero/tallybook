@@ -97,6 +97,14 @@ class CuentaMatcherTest {
   }
 
   @Test
+  fun accountsSharingAnExactNameAllMatchTheSameSpan() {
+    val cuentas =
+        listOf(cuenta("a", "Nu", moneda = Moneda.COP), cuenta("b", "Nu", moneda = Moneda.COP))
+
+    assertEquals(listOf("a", "b"), ids("Pagué con Nu 20k", cuentas))
+  }
+
+  @Test
   fun blankTextOrNoAccountsMatchNothing() {
     assertEquals(emptyList(), ids("   ", listOf(cuenta("nu", "Nu"))))
     assertEquals(emptyList(), ids("con nu", emptyList()))
