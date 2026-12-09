@@ -17,6 +17,7 @@ import com.kurobello.tallybook.core.data.DeviceLocaleProvider
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepositoryImpl
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
@@ -41,6 +42,8 @@ import com.kurobello.tallybook.core.data.legacyMonedaPrincipal
 import com.kurobello.tallybook.core.data.maxStoredChangeStamp
 import com.kurobello.tallybook.core.data.removeLegacyMonedaPrincipal
 import com.kurobello.tallybook.core.data.seedDefaultCuenta
+import com.kurobello.tallybook.core.data.sync.SyncLocalStore
+import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import kotlinx.coroutines.CoroutineDispatcher
@@ -197,6 +200,15 @@ val repositoryModule = module {
           database = get(),
           dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
           failures = get(),
+      )
+    }
+    scoped { SyncStateStore(database = get(), dispatcher = get(named(DispatcherQualifier.IO))) }
+    scoped {
+      SyncLocalStore(
+          database = get(),
+          stateStore = get(),
+          dispatcher = get(named(DispatcherQualifier.IO)),
+          node = get<InstallationIdRepository>()::nodeId,
       )
     }
   }
