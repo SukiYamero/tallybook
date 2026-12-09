@@ -40,6 +40,7 @@ internal enum class BackupMessage(val needsAttention: Boolean) {
   UP_TO_DATE(false),
   PENDING(false),
   BACKING_UP(false),
+  CONVERGING(false),
   OFFLINE(false),
   CONSENT_REQUIRED(true),
   FAILED(true),
@@ -68,6 +69,7 @@ private val singletonLines: Map<SyncStatus, BackupLine> =
         SyncStatus.Pending to BackupLine(BackupMessage.PENDING, listOf(BackupAction.BACK_UP_NOW)),
         SyncStatus.BackingUp to
             BackupLine(BackupMessage.BACKING_UP, listOf(BackupAction.BACK_UP_NOW)),
+        SyncStatus.Converging to BackupLine(BackupMessage.CONVERGING, emptyList()),
         SyncStatus.Offline to BackupLine(BackupMessage.OFFLINE, listOf(BackupAction.BACK_UP_NOW)),
         SyncStatus.ConsentRequired to
             BackupLine(BackupMessage.CONSENT_REQUIRED, listOf(BackupAction.RECONNECT)),

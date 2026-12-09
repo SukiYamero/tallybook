@@ -9,13 +9,13 @@ import kotlinx.coroutines.sync.withLock
 
 /** Which parts of a cycle run: the ON_STOP flush never compacts, a throttled check never writes. */
 enum class CycleMode {
-  /** List, publish and, when due, compact. */
+  /** List, apply other devices' files, publish and, when due, compact. */
   Full,
 
-  /** The ON_STOP flush: list and publish only. */
+  /** The ON_STOP flush: list and publish only; it applies nothing. */
   PublishOnly,
 
-  /** List and analyze only: nothing is captured, created or deleted. */
+  /** Lists, analyzes and applies; it publishes nothing: nothing is captured, created or deleted. */
   CheckOnly,
 }
 
@@ -24,8 +24,8 @@ enum class CycleMode {
  * account, dataset or format it has not checked, acknowledges only bytes Drive was seen to hold,
  * and returns a truthful status. It composes tested parts and adds no rule of its own; the steps
  * are those of the backup README, "Sync cycle": [CycleChecks] (link, token, reconcile, list,
- * clock), [ListingInspector] (analysis and its pauses), [CyclePublisher] (capture to
- * acknowledgement) and [CycleMaintenance] (cleanup and compaction).
+ * clock), [ListingInspector] (analysis and its pauses), [CycleApply] (other devices' files),
+ * [CyclePublisher] (capture to acknowledgement) and [CycleMaintenance] (cleanup and compaction).
  *
  * Cycles are serialized. Pause gating is the caller's: the cycle runs when asked and persists the
  * pause its own checks decide. A storage failure of the local database throws; a Drive or token
@@ -35,6 +35,7 @@ enum class CycleMode {
 internal class SyncCycle(
     private val checks: CycleChecks,
     private val inspector: ListingInspector,
+    private val apply: CycleApply,
     private val publisher: CyclePublisher,
     private val maintenance: CycleMaintenance,
     private val context: CycleContext,
@@ -51,14 +52,19 @@ internal class SyncCycle(
 
   private suspend fun execute(mode: CycleMode): SyncStatus {
     val outcome =
-        checks.listing(mode).andThen { inspector.inspect(it) }.andThen { finish(mode, it) }
+        checks
+            .listing(mode)
+            .andThen { inspector.inspect(it) }
+            .andThen { if (mode == CycleMode.PublishOnly) Step.Ok(it) else apply.apply(it) }
+            .andThen { inspector.remember(it) }
+            .andThen { finish(mode, it) }
     return when (outcome) {
       is Step.Stop -> outcome.status
       is Step.Ok -> finalStatus()
     }
   }
 
-  /** A throttled check publishes nothing; only a full cycle goes on to compaction. */
+  /** A check publishes nothing; only a full cycle goes on to compaction. */
   private suspend fun finish(mode: CycleMode, analysis: Analysis): Step<Unit> =
       if (mode == CycleMode.CheckOnly) {
         Proceed
@@ -68,11 +74,11 @@ internal class SyncCycle(
         }
       }
 
-  /** An edit made during the cycle, or no verified base yet, is not backed up. */
+  /** An edit made during the cycle, or no base of the dataset yet, is not backed up. */
   private suspend fun finalStatus(): SyncStatus {
     val (state, outbox) =
         context.stateStore.readTransaction { checkNotNull(current()) to outboxSize() }
-    return if (state.verifiedBaseFileId == null || outbox > 0) {
+    return if (!state.hasBase || outbox > 0) {
       SyncStatus.Pending
     } else {
       SyncStatus.UpToDate(state.lastPublishAt ?: context.clock.now())

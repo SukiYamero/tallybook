@@ -216,6 +216,7 @@ class SyncReportTest {
             SyncStatus.UpToDate(Instant.fromEpochSeconds(0)),
             SyncStatus.Pending,
             SyncStatus.BackingUp,
+            SyncStatus.Converging,
             SyncStatus.ConsentRequired,
             SyncStatus.Offline,
             SyncStatus.Failed("ada@example.com 1AbC", retryable = true),

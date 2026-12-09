@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.sync
 
+import com.kurobello.tallybook.core.model.sync.QuarantineReason
 import com.kurobello.tallybook.core.model.sync.SyncPause
 import com.kurobello.tallybook.core.model.sync.SyncState
 import com.kurobello.tallybook.core.model.sync.SyncStatus
@@ -28,21 +29,29 @@ internal const val REPEATED_FAILURE_STREAK = 3
 
 /** The sync tables of a dataset, read in one snapshot. */
 internal class SyncSnapshot(val state: SyncState, val outbox: Int) {
-  /** Something is not backed up: an unpublished edit or no verified base yet. */
+  /** Something is not backed up: an unpublished edit or no base of the dataset yet. */
   val dirty: Boolean
-    get() = state.verifiedBaseFileId == null || outbox > 0
+    get() = !state.hasBase || outbox > 0
 
   val paused: Boolean
     get() = state.pause != null
+}
+
+/** A file the person declined stays out; every other quarantined file is fetched again. */
+internal suspend fun SyncStateStore.retryQuarantined() {
+  val retry = readTransaction { quarantined() }.filterValues { it != QuarantineReason.Declined }
+  if (retry.isNotEmpty()) clearQuarantine(retry.keys)
 }
 
 /** The time left until [window] has passed since [since], `null` when it already has. */
 internal fun Instant.remainingOf(window: Duration, now: Instant): Duration? =
     (this + window - now).takeIf { it.isPositive() && now >= this }
 
-/** The status a session starts with, before any cycle of this process has run. */
-internal fun SyncSnapshot.initialStatus(now: Instant): SyncStatus =
-    when (state.pause) {
+/**
+ * The status a pause shows: the one a restart reports and the one a cycle that set it ends with.
+ */
+internal fun SyncPause.toStatus(): SyncStatus =
+    when (this) {
       SyncPause.UpdateRequired -> SyncStatus.UpdateRequired
       SyncPause.ChoiceRequired -> SyncStatus.ChoiceRequired
       SyncPause.BackupsMissing -> SyncStatus.BackupsMissing
@@ -50,8 +59,12 @@ internal fun SyncSnapshot.initialStatus(now: Instant): SyncStatus =
       SyncPause.CouldNotVerify -> SyncStatus.CouldNotVerify
       SyncPause.CheckDate -> SyncStatus.CheckDate
       SyncPause.DriveFull -> SyncStatus.DriveFull
-      null -> if (dirty) SyncStatus.Pending else SyncStatus.UpToDate(state.lastPublishAt ?: now)
     }
+
+/** The status a session starts with, before any cycle of this process has run. */
+internal fun SyncSnapshot.initialStatus(now: Instant): SyncStatus =
+    state.pause?.toStatus()
+        ?: if (dirty) SyncStatus.Pending else SyncStatus.UpToDate(state.lastPublishAt ?: now)
 
 /**
  * Whether a cycle that ended with this status got as far as a successful listing, which is what the
@@ -66,7 +79,8 @@ internal fun SyncStatus.listed(): Boolean =
       SyncStatus.BackupsMissing,
       SyncStatus.TooLarge,
       SyncStatus.CouldNotVerify,
-      SyncStatus.CheckDate -> true
+      SyncStatus.CheckDate,
+      SyncStatus.Converging -> true
       SyncStatus.BackingUp,
       SyncStatus.ConsentRequired,
       SyncStatus.Offline,

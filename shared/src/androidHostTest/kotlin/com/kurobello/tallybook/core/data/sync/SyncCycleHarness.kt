@@ -1,11 +1,15 @@
 package com.kurobello.tallybook.core.data.sync
 
+import com.kurobello.tallybook.core.data.ChangeClock
+import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.HybridChangeClock
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
 import com.kurobello.tallybook.core.data.auth.VerifiedDriveTokens
+import com.kurobello.tallybook.core.database.TallybookDatabase
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
@@ -15,6 +19,7 @@ import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationState
+import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
@@ -119,11 +124,17 @@ internal class AuditedRemote : SyncRemote {
   var serverTime: Instant? = CYCLE_NOW
   var onCreate: suspend () -> Unit = {}
 
+  /** Runs when a download starts, before Drive answers for the ID. */
+  var onDownload: suspend (String) -> Unit = {}
+
   /** Runs right before a delete takes effect; a failed delete never reaches it. */
   var onDelete: (String) -> Unit = {}
 
   /** The IDs of the files downloaded, in order. */
   val downloaded = mutableListOf<String>()
+
+  /** The ID and kind of every create that took effect, in order. */
+  val createdLog = mutableListOf<Pair<String, SyncFileKind>>()
 
   /** The IDs of the delete calls that took effect, in order. */
   val deleted = mutableListOf<String>()
@@ -202,6 +213,7 @@ internal class AuditedRemote : SyncRemote {
     val file = StoredFile(properties, if (corruptNextCreate) bytes + 1 else bytes)
     corruptNextCreate = false
     stored[id] = file
+    createdLog += id to properties.kind
     return GoogleApiResult.Success(describe(id, file), null)
   }
 
@@ -221,6 +233,7 @@ internal class AuditedRemote : SyncRemote {
   ): GoogleApiResult<ByteArray> {
     log += "download"
     downloaded += id
+    onDownload(id)
     failure("download")?.let {
       return it
     }
@@ -285,6 +298,11 @@ internal class CycleHarness(
   var beforeRelist: () -> Unit = {}
   var atCheckpoint: suspend (SyncCheckpoint) -> Unit = {}
   var tuning: CompactionTuning = CompactionTuning.Default
+  val applyDelays = mutableListOf<Duration>()
+  private lateinit var inspector: ListingInspector
+  val convergenceRequests = mutableListOf<DatasetId>()
+  val failures = CycleFailures()
+  var repairs: (TallybookDatabase, ChangeClock) -> Int = SyncRepairs::run
 
   /** Runs after the cycle decided to publish and before it captures the rows. */
   var beforeCapture: suspend () -> Unit = {}
@@ -339,7 +357,18 @@ internal class CycleHarness(
     val verifier = UploadVerifier(remote, stateStore, telemetry, checkpoints, wall)
     val changeClock = HybridChangeClock(wall, OwnNode)
     changeClock.prepare { DataOutcome.Success(fixture.maxStamp()) }
-    val inspector = ListingInspector(drive, context)
+    inspector = ListingInspector(drive, context) { convergenceRequests += it }
+    val applier =
+        SyncApplier(
+            fetcher = SyncFileFetcher(drive, codec),
+            localStore = fixture.store,
+            stateStore = stateStore,
+            clock = changeClock,
+            checkpoints = checkpoints,
+            telemetry = telemetry,
+            failures = failures,
+            repairs = { database, repairClock -> repairs(database, repairClock) },
+        )
     val preparer =
         PublicationPreparer(
             CYCLE_OWNER,
@@ -371,6 +400,7 @@ internal class CycleHarness(
         checks =
             CycleChecks(drive, ClockGuard(wall, changeClock, fixture.store), verifier, context),
         inspector = inspector,
+        apply = CycleApply(drive, applier, inspector, context, pause = { applyDelays += it }),
         publisher = publisher,
         maintenance = CycleMaintenance(drive, inspector, context, tuning),
         context = context,
@@ -378,6 +408,22 @@ internal class CycleHarness(
   }
 
   suspend fun run(mode: CycleMode = CycleMode.Full): SyncStatus = cycle().run(mode)
+
+  /** What the analysis decides on the files Drive holds now, with no request and no side effect. */
+  suspend fun decision(): ListingDecision {
+    val files = audited.stored.map { (id, file) -> audited.describe(id, file) } + audited.listedOnly
+    return inspector.decide(Listing(files, audited.serverTime))
+  }
+}
+
+internal class CycleFailures : DataFailureReporter {
+  val operations = mutableListOf<DataOperation>()
+
+  override fun onWrite(operation: DataOperation) = Unit
+
+  override fun onFailure(operation: DataOperation, cause: Throwable) {
+    operations += operation
+  }
 }
 
 internal fun accountOf(subject: String): GoogleAccount = TEST_GOOGLE_ACCOUNT.copy(subject = subject)

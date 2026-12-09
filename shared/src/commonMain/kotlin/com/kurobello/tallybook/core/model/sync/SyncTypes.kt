@@ -43,6 +43,12 @@ sealed interface SyncStatus {
 
   data object BackingUp : SyncStatus
 
+  /**
+   * This dataset lost the two-copies race and a convergence into the winner is requested. Never
+   * persisted: the next cycle derives it again.
+   */
+  data object Converging : SyncStatus
+
   data object ConsentRequired : SyncStatus
 
   data object Offline : SyncStatus

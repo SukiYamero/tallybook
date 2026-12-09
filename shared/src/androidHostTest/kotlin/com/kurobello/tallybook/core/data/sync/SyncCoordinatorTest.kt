@@ -5,6 +5,7 @@ import com.kurobello.tallybook.core.data.dataset.GuestEraseCheck
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.sync.CompactionPlan
+import com.kurobello.tallybook.core.model.sync.QuarantineReason
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCountKey
 import com.kurobello.tallybook.core.model.sync.SyncEventKey
@@ -787,6 +788,54 @@ class SyncCoordinatorTest {
 
         assertNotNull(h.stateStore.read()?.verifiedBaseFileId)
         assertEquals(1, guestErase.calls)
+      }
+
+  @Test
+  fun `Back up now fetches an unreadable file once more but foreground does not`() =
+      coordinatorTest {
+        baseline()
+        ForeignWriter(h.audited).change("chg-bad", movimientoAggregate("mov-bad", foreignStamp(5)))
+        h.audited.stored["chg-bad"] =
+            StoredFile(h.audited.stored.getValue("chg-bad").properties, byteArrayOf(7))
+        h.stateStore.quarantine("chg-declined", QuarantineReason.Declined)
+        passes(10.seconds)
+        foreground()
+        assertEquals(
+            mapOf("chg-bad" to QuarantineReason.DigestMismatch),
+            h.stateStore.quarantined() - "chg-declined",
+        )
+        val fetched = h.audited.count("download")
+
+        foreground()
+        assertEquals(fetched, h.audited.count("download"))
+
+        coordinator.backUpNow()
+
+        assertTrue(h.audited.count("download") > fetched)
+        assertEquals(QuarantineReason.Declined, h.stateStore.quarantined()["chg-declined"])
+      }
+
+  @Test
+  fun `a joined device holds the ON_STOP flush after its own change like one with a base`() =
+      coordinatorTest {
+        ForeignWriter(h.audited)
+            .base("base-f", listOf(movimientoAggregate("mov-f", foreignStamp(1))))
+        edit("first-edit")
+        open()
+        foreground()
+        val changes = { kinds.count { it == SyncFileKind.Change } }
+        assertEquals(1, changes())
+        assertNull(h.stateStore.read()?.verifiedBaseFileId)
+        passes(10.seconds)
+        edit("second-edit")
+        passes(1.seconds)
+        background()
+
+        passes(48.seconds)
+        assertEquals(1, changes())
+
+        passes(2.seconds)
+        assertEquals(2, changes())
       }
 
   private fun Rig.changedMovimientos(): Set<String> =
