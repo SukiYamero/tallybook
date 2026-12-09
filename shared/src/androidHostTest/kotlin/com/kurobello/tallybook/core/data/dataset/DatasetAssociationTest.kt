@@ -1,10 +1,13 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.ChangeClock
+import com.kurobello.tallybook.core.data.sync.OWN_NODE
 import com.kurobello.tallybook.core.data.sync.SyncCodec
+import com.kurobello.tallybook.core.data.sync.SyncLocalStore
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.data.sync.listedFile
 import com.kurobello.tallybook.core.data.sync.movimientoAggregate
+import com.kurobello.tallybook.core.data.sync.oldStamp
 import com.kurobello.tallybook.core.data.sync.ownStamp
 import com.kurobello.tallybook.core.data.sync.restamped
 import com.kurobello.tallybook.core.data.sync.upsertAggregateRaw
@@ -20,8 +23,11 @@ import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.DatasetPreferenceRow
+import com.kurobello.tallybook.core.model.sync.Digests
+import com.kurobello.tallybook.core.model.sync.StagedFile
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
+import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.network.google.GoogleApiError
 import java.io.File
 import java.nio.file.Files
@@ -350,6 +356,45 @@ class DatasetAssociationTest {
     assertEquals(owner, harness.fixture.openDataset())
     assertEquals(RetainedDatasetRecord(owner, guestPendingErase = true), harness.retainedRecord())
   }
+
+  @Test
+  fun `guest rows stamped by an old node stay in the outbox and publish until acknowledged`() =
+      runTest {
+        val harness = harness()
+        val owner = TEST_GOOGLE_DATASET
+        harness.fixture.retained.retain(owner, guestPendingErase = false)
+        val session = (harness.fixture.controller.open(owner) as DataOutcome.Success).data
+        val google = session.scope.get<TallybookDatabase>()
+        google.syncQueries.deleteAllOutbox()
+        val oldRows =
+            listOf(
+                movimientoAggregate("mov-old-1", oldStamp(40), descripcion = "guest"),
+                movimientoAggregate("mov-old-2", oldStamp(41), descripcion = "guest"),
+            )
+        harness.seedGuest(GUEST_SEED_ROWS + oldRows)
+
+        assertNotNull(harness.association.mergeGuestInto(owner).await())
+
+        val state = SyncStateStore(google, Dispatchers.Unconfined)
+        val oldKeys = oldRows.map { it.key }
+        assertTrue(state.outboxKeys().containsAll(oldKeys))
+        val local = SyncLocalStore(google, state, Dispatchers.Unconfined, OWN_NODE)
+        val capture = assertNotNull((local.captureChanges() as DataOutcome.Success).data)
+        assertEquals(oldRows, capture.aggregates.filter { it.key in oldKeys })
+        assertEquals(
+            ChangeStamp.parse(oldStamp(40)),
+            capture.outboxKeys.getValue(AggregateKey("movimiento", "mov-old-1")),
+        )
+        if (state.current() == null) state.create(owner.subject, AssociationState.Ready)
+        state.stage(
+            StagedFile("change-1", SyncFileKind.Change, Digests("sha", "md5", 10)),
+            capture.outboxKeys,
+            plan = null,
+        )
+        state.acknowledgeStaged(Instant.fromEpochMilliseconds(1_800_000_000_000))
+        assertEquals(emptyList(), state.outboxKeys())
+        assertNull((local.captureChanges() as DataOutcome.Success).data)
+      }
 
   private suspend fun TestScope.assertFailureLeavesTheGuest(step: Int) {
     val harness = harness()

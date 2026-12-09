@@ -42,6 +42,13 @@ private val idListSerializer = ListSerializer(String.serializer())
  */
 data class Settlement(val file: StagedFile?, val crossedLevel: Int?)
 
+/** One quarantine to record; [maxStampMillis] is required exactly for a future stamp. */
+data class QuarantineEntry(
+    val fileId: String,
+    val reason: QuarantineReason,
+    val maxStampMillis: Long? = null,
+)
+
 private fun StagedFile.baseSizeLevel(): Int? =
     when {
       kind != SyncFileKind.Base -> null
@@ -293,6 +300,16 @@ class SyncStateStore(
     queries.upsertQuarantine(fileId, stored)
   }
 
+  /** Quarantines every entry of [entries], with the rules of [quarantine] for each one. */
+  fun TransactionWithoutReturn.quarantineMany(entries: Collection<QuarantineEntry>) {
+    entries.forEach { this.quarantine(it.fileId, it.reason, it.maxStampMillis) }
+  }
+
+  /** Lifts the quarantine of [fileIds]; an ID that is not quarantined is ignored. */
+  fun TransactionWithoutReturn.clearQuarantine(fileIds: Collection<String>) {
+    fileIds.forEach { queries.deleteQuarantine(it) }
+  }
+
   /**
    * Deletes the [QuarantineReason.FutureStamp] entries whose recorded maximum is at or below
    * [limitMillis] and returns how many; every other reason stays.
@@ -326,8 +343,23 @@ class SyncStateStore(
   }
 
   /**
-   * Drops [keys] from the outbox, for captures that find a key's row carrying another node's stamp
-   * or the seed stamp, which are never published.
+   * Records [files] as applied, with their kinds: files whose rows were merged and the files a
+   * received base's manifest covers.
+   */
+  fun TransactionWithoutReturn.recordApplied(files: Map<String, SyncFileKind>) {
+    requireState()
+    files.forEach { (fileId, kind) -> queries.insertAppliedFile(fileId, kind.wireName) }
+  }
+
+  /** Records the [manifest] of a received base, the files its content provably includes. */
+  fun TransactionWithoutReturn.recordBaseManifest(baseId: String, manifest: Collection<String>) {
+    requireState()
+    manifest.forEach { queries.insertBaseManifestEntry(baseId, it) }
+  }
+
+  /**
+   * Drops [keys] from the outbox: the keys of rows a merge wrote (the row now equals a file Drive
+   * holds), `SEED` writes and rows that vanished, none of which is published.
    */
   fun TransactionWithoutReturn.dropFromOutbox(keys: Collection<AggregateKey>) {
     keys.forEach { queries.deleteOutboxKey(it.table, it.id) }
@@ -387,6 +419,14 @@ class SyncStateStore(
       reason: QuarantineReason,
       maxStampMillis: Long? = null,
   ) = inTransaction { this.quarantine(fileId, reason, maxStampMillis) }
+
+  suspend fun quarantineMany(entries: Collection<QuarantineEntry>) = inTransaction {
+    this.quarantineMany(entries)
+  }
+
+  suspend fun clearQuarantine(fileIds: Collection<String>) = inTransaction {
+    this.clearQuarantine(fileIds)
+  }
 
   suspend fun releaseFutureStamps(limitMillis: Long): Int = inTransaction {
     this.releaseFutureStamps(limitMillis)

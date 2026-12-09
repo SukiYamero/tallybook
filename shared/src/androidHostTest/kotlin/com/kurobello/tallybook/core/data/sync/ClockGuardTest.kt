@@ -373,6 +373,100 @@ class ClockGuardTest {
     }
   }
 
+  @Test
+  fun `merged-in rows of an old node in the outbox are restamped even with a base`() =
+      withLocalStore { fixture ->
+        fixture.stateStore.create("subject-1", AssociationState.Ready)
+        fixture.stateStore.recordListing(listOf("base-listed"))
+        val received = at(SERVER_TIME - 1.hours, node = FOREIGN_NODE)
+        fixture.write(movimientoAggregate("mov-received", received))
+        fixture.clearOutbox()
+        val yearAhead = SERVER_TIME + 365.days
+        fixture.write(
+            movimientoAggregate("mov-b", at(yearAhead + 1_000.milliseconds, node = OLD_NODE)),
+            movimientoAggregate("mov-a", at(yearAhead, node = OLD_NODE)),
+        )
+        val wall = ControllableClock(SERVER_TIME)
+        val clock = preparedClock(wall, fixture)
+        val outboxBefore = fixture.outbox()
+
+        val restamped = success(guard(fixture, clock, wall).repairFutureStamps(SERVER_TIME))
+
+        assertEquals(2, restamped)
+        val stamps = fixture.stamps()
+        val limit = SERVER_TIME.toEpochMilliseconds() + TOLERANCE_MS
+        val fresh =
+            listOf("movimiento:mov-a", "movimiento:mov-b").map {
+              ChangeStamp.parse(stamps.getValue(it))
+            }
+        assertTrue(fresh[0] < fresh[1] && fresh.all { it.epochMillis <= limit }, "$fresh")
+        assertTrue(
+            fresh.all { it.value.endsWith(OWN_NODE) },
+            "restamped rows carry the clock's node",
+        )
+        assertEquals(received, stamps.getValue("movimiento:mov-received"))
+        assertEquals(outboxBefore, fixture.outbox())
+      }
+
+  @Test
+  fun `an applied foreign row ahead of the limit is left alone and only holds the floor`() =
+      withLocalStore { fixture ->
+        fixture.stateStore.create("subject-1", AssociationState.Ready)
+        fixture.database.syncQueries.updateVerifiedBase("base-1")
+        fixture.write(
+            movimientoAggregate("mov-applied", at(SERVER_TIME + 12.minutes, node = OLD_NODE))
+        )
+        fixture.clearOutbox()
+        val before = fixture.stamps()
+        val clock = TestChangeClock(node = OWN_NODE)
+
+        assertEquals(0, success(guard(fixture, clock).repairFutureStamps(SERVER_TIME)))
+
+        assertEquals(before, fixture.stamps())
+        assertEquals(emptyList(), clock.resets)
+      }
+
+  @Test
+  fun `an own row ahead outside the outbox fails with only a listed base and spares old-node rows`() =
+      withLocalStore { fixture ->
+        fixture.stateStore.create("subject-1", AssociationState.Ready)
+        fixture.stateStore.recordListing(listOf("base-listed"))
+        val ahead = SERVER_TIME + 365.days
+        fixture.write(
+            movimientoAggregate("mov-published", at(ahead)),
+            movimientoAggregate("mov-guest", at(ahead + 1.days, node = OLD_NODE)),
+        )
+        fixture.database.syncQueries.deleteOutboxKey("movimiento", "mov-published")
+        val before = fixture.stamps()
+        val clock = TestChangeClock(node = OWN_NODE)
+
+        val failure = failure(guard(fixture, clock).repairFutureStamps(SERVER_TIME))
+
+        val violation = assertIs<FutureStampViolation>(assertIs<DataError.Local>(failure).cause)
+        assertEquals(setOf(AggregateKey("movimiento", "mov-published")), violation.keys)
+        assertEquals(before, fixture.stamps())
+        assertEquals(emptyList(), clock.resets)
+        assertEquals(emptyList(), clock.issuedStamps)
+      }
+
+  @Test
+  fun `an old-node row staged at its stamp is not restamped`() = withLocalStore { fixture ->
+    fixture.stateStore.create("subject-1", AssociationState.Ready)
+    val stamp = at(SERVER_TIME + 365.days, node = OLD_NODE)
+    fixture.write(movimientoAggregate("mov-staged", stamp))
+    fixture.stateStore.stage(
+        StagedFile("change-1", SyncFileKind.Change, Digests("sha", "md5", 10)),
+        mapOf(AggregateKey("movimiento", "mov-staged") to ChangeStamp.parse(stamp)),
+        plan = null,
+    )
+    val clock = TestChangeClock(node = OWN_NODE)
+
+    assertEquals(0, success(guard(fixture, clock).repairFutureStamps(SERVER_TIME)))
+
+    assertEquals(stamp, fixture.stamps().getValue("movimiento:mov-staged"))
+    assertEquals(emptyList(), clock.resets)
+  }
+
   private fun guard(
       fixture: SyncLocalStoreFixture,
       clock: ChangeClock = TestChangeClock(node = OWN_NODE),

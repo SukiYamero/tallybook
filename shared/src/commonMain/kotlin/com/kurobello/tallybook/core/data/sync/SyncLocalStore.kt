@@ -23,8 +23,10 @@ import com.kurobello.tallybook.core.model.sync.LocalHash
 import com.kurobello.tallybook.core.model.sync.MovimientoRow
 import com.kurobello.tallybook.core.model.sync.PresupuestoRow
 import com.kurobello.tallybook.core.model.sync.RecurrenciaRow
+import com.kurobello.tallybook.core.model.sync.StampBound
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import com.kurobello.tallybook.core.model.sync.SyncChild
+import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.model.sync.SyncMerge
 import com.kurobello.tallybook.core.model.sync.SyncRoot
 import com.kurobello.tallybook.core.model.sync.SyncTables
@@ -39,12 +41,13 @@ private const val MERGE_CHUNK = 200
 private const val MAX_NODE = "ffffffffffffffff"
 
 /**
- * This node's rows stamped after a millisecond limit, from one snapshot. [published] are the ones a
- * copy of may have left the device: any row whose stamp is staged for upload and, once the dataset
- * has a verified base, any row outside the outbox. Before the first verified base nothing was
- * published, so every other row is [unpublished] whether or not it is in the outbox (association
- * empties it). [floor] is the highest stamp of every row outside [unpublished], or `null` for an
- * empty dataset.
+ * The rows stamped after a millisecond limit, from one snapshot. A row is [unpublished] when its
+ * key is in the outbox and its stamp is not the staged one, whatever node stamped it (a guest row
+ * that an Auto Backup restore left with an old node is as unpublished as an own one), or when it
+ * carries this node, is not staged at that stamp and the dataset has no base (association empties
+ * the outbox without publishing). Every other row this node stamped is [published]: a copy of it
+ * may have left the device. [floor] is the highest stamp of every row outside [unpublished] (a row
+ * of another installation outside the outbox came from Drive), or `null` for an empty dataset.
  */
 private data class FutureStampScan(
     val unpublished: Map<AggregateKey, ChangeStamp>,
@@ -68,16 +71,22 @@ class FutureStampViolation(val keys: Set<AggregateKey>) :
  * out. The outbox is filled by triggers on every insert and every stamp change of a synced root, so
  * after each operation it holds:
  * - [captureBase], [localHash]: unchanged.
- * - [captureChanges]: only keys whose row carries this node's stamp; the others are dropped.
+ * - [captureChanges]: only `SEED` writes and keys whose row vanished are dropped; every other key
+ *   is a local unpublished write and stays until its file is acknowledged.
  * - [restampForSync]: additionally one key per restamped row, which carries the clock's node.
- * - [mergeIn]: additionally one key per aggregate the merge wrote, whatever its node, so the next
- *   [captureChanges] drops the ones a foreign stamp won.
+ * - [mergeIn]: additionally one key per aggregate the merge wrote, whatever its node; they are
+ *   published. Callers that merge files use [apply], which drops the keys of what it wrote.
+ * - [apply]: the merge's own keys are dropped again in the same transaction, so only the local
+ *   unpublished writes (and the repairs') remain.
  * - [replaceWith]: empty, because every key the upserts enqueued is cleared in the same
  *   transaction.
  *
  * Callers prepare the [ChangeClock] after [mergeIn] and [replaceWith], which can raise the stored
  * maximum stamp.
  */
+// One transactional entry point per way a dataset's rows move; splitting would scatter the outbox
+// rules each of them keeps.
+@Suppress("TooManyFunctions")
 class SyncLocalStore(
     private val database: TallybookDatabase,
     private val stateStore: SyncStateStore,
@@ -106,27 +115,23 @@ class SyncLocalStore(
   }
 
   /**
-   * The current aggregates of the outbox keys whose row carries this node's stamp, or `null` when
-   * there are none. Every other key (a merged foreign row, a `SEED` write, a vanished row) leaves
-   * the outbox here, so the outbox can empty.
+   * The current aggregates of every outbox key whose row exists and is not `SEED`, whoever stamped
+   * it, or `null` when there are none. Only `SEED` writes and keys whose row vanished leave the
+   * outbox here. There is no node filter: [apply] already removed the keys a merge wrote, so every
+   * other key is a local unpublished write, including rows merged in from guest data that an Auto
+   * Backup restore stamped with an old installation.
    */
-  suspend fun captureChanges(): DataOutcome<CapturedContent?> {
-    val owner =
-        when (val outcome = node()) {
-          is DataOutcome.Success -> outcome.data
-          is DataOutcome.Failure -> return outcome
-        }
-    return inTransaction {
-      val keys = stateStore.outboxKeys()
-      val loaded = loadAggregates(keys).associateBy { it.key }
-      val (own, dropped) = keys.partition { key -> loaded[key]?.stamp?.isFrom(owner) == true }
-      with(stateStore) { dropFromOutbox(dropped) }
-      if (own.isEmpty()) {
-        null
-      } else {
-        val aggregates = own.map { loaded.getValue(it) }
-        CapturedContent(aggregates, aggregates.associate { it.key to it.stamp })
-      }
+  suspend fun captureChanges(): DataOutcome<CapturedContent?> = inTransaction {
+    val keys = stateStore.outboxKeys()
+    val loaded = loadAggregates(keys).associateBy { it.key }
+    val (publishable, dropped) =
+        keys.partition { key -> loaded[key]?.let { it.stamp != ChangeStamp.SEED } == true }
+    with(stateStore) { dropFromOutbox(dropped) }
+    if (publishable.isEmpty()) {
+      null
+    } else {
+      val aggregates = publishable.map { loaded.getValue(it) }
+      CapturedContent(aggregates, aggregates.associate { it.key to it.stamp })
     }
   }
 
@@ -156,9 +161,9 @@ class SyncLocalStore(
   }
 
   /**
-   * Gives this node's unpublished rows stamped after [limitMillis] a fresh stamp from [clock], one
-   * per row, in ascending order of their old stamps so their relative order is kept; a tombstone
-   * moves `updated_at` and `deleted_at` together. Returns how many rows it restamped.
+   * Gives the unpublished rows stamped after [limitMillis] a fresh stamp from [clock], one per row,
+   * in ascending order of their old stamps so their relative order is kept; a tombstone moves
+   * `updated_at` and `deleted_at` together. Returns how many rows it restamped.
    *
    * Runs in two steps: a read of those rows, then [resetClock] with the highest stamp of every row
    * that stays (suspending, so it cannot run inside a transaction), then one write transaction that
@@ -167,11 +172,14 @@ class SyncLocalStore(
    * ahead of the limit) is itself above [limitMillis], it returns 0 and changes nothing: the
    * publisher holds the rows back until Google's time passes it, and a later run restamps them.
    *
-   * Rows whose stamp is staged for upload, and, once the dataset has a verified base, rows that are
-   * not in the outbox, may already have left the device: finding one fails with a
-   * [FutureStampViolation] and nothing is reset or rewritten (the write transaction checks again,
-   * for a row published meanwhile). Before the first verified base every other own row counts as
-   * unpublished. Rows still `SEED` are never touched. [clock] must be prepared.
+   * Unpublished rows are the outbox rows whose stamp is not staged, whatever node stamped them (a
+   * merged-in guest row ahead of Google's time is restamped like an own one), and, while the
+   * dataset has no base (`SyncState.hasBase`), every other row this node stamped. A row this node
+   * stamped that is staged for upload, or, once the dataset has a base, is outside the outbox, may
+   * already have left the device: finding one fails with a [FutureStampViolation] and nothing is
+   * reset or rewritten (the write transaction checks again, for a row published meanwhile). A row
+   * of another installation outside the outbox came from Drive and only raises the floor. Rows
+   * still `SEED` are never touched. [clock] must be prepared.
    */
   suspend fun restampFutureStamps(
       clock: ChangeClock,
@@ -204,10 +212,70 @@ class SyncLocalStore(
    * Merges [aggregates] into the dataset: per key the higher root stamp wins whole (root and child
    * set), equal stamps are the same write, a `SEED` aggregate only fills an absent key, and a
    * system categoría keeps the local `nombre`, which each device localizes.
+   *
+   * The keys it enqueues stay in the outbox and are published, whichever node stamped the rows: use
+   * it for data that is not yet on Drive (guest rows, a former dataset). Callers that merge files
+   * received from Drive use [apply], which drops the keys of what it wrote.
    */
   suspend fun mergeIn(aggregates: Sequence<SyncAggregate>): DataOutcome<Unit> = inTransaction {
     aggregates.chunked(MERGE_CHUNK).forEach { mergeChunk(it) }
   }
+
+  /**
+   * One write transaction for a batch of received files, all or nothing, so screens observe one
+   * change after the commit:
+   * 1. [ChangeClock.observe] the highest incoming stamp against [ApplyBatch.bound], so every later
+   *    local write is above what was merged; a stamp beyond it throws [ReceiveBoundViolation] (the
+   *    clock only moves forward, so it may stay advanced);
+   * 2. merge every file, bases first and then by file ID, collecting the keys the merge wrote;
+   * 3. drop the merge's keys from the outbox: a written row now equals an aggregate Drive holds,
+   *    whichever node stamped it (this device's own earlier files read again after a rejoin
+   *    included). A local unpublished edit that wins is not written and keeps its key; one that
+   *    loses is overwritten and its key dropped, so nothing stale is published;
+   * 4. run [repairs] when not `null`, only for the last batch of an apply step: a repair that sees
+   *    half of the files could tombstone the wrong budget or revive a row a later file would have
+   *    kept deleted. Its writes enqueue their keys (after the drop, so they stay) and are published
+   *    by the next capture; a repair's rewrite carries a newer stamp, so it beats an older
+   *    concurrent edit of the same row by design;
+   * 5. record the files, the covered IDs and every received base's manifest as applied.
+   *
+   * A batch that was already applied writes nothing.
+   */
+  suspend fun apply(
+      batch: ApplyBatch,
+      clock: ChangeClock,
+      repairs: ((TallybookDatabase, ChangeClock) -> Int)?,
+  ): DataOutcome<ApplyCommit> = inTransaction {
+    val files = batch.files.sortedWith(compareBy({ it.kind != SyncFileKind.Base }, { it.fileId }))
+    files
+        .mapNotNull { StampBound.maxStamp(it.envelope.aggregates) }
+        .maxOrNull()
+        ?.let { if (!clock.observe(it, batch.bound)) throw ReceiveBoundViolation() }
+    val written = mutableSetOf<AggregateKey>()
+    files.forEach { file ->
+      file.envelope.aggregates.chunked(MERGE_CHUNK).forEach { written += mergeChunk(it) }
+    }
+    with(stateStore) { dropFromOutbox(written) }
+    val repaired = repairs?.invoke(database, clock) ?: 0
+    with(stateStore) {
+      recordApplied(batch.covered + files.associate { it.fileId to it.kind })
+      files.forEach { file ->
+        file.envelope.base?.let { recordBaseManifest(file.fileId, it.manifest) }
+      }
+    }
+    ApplyCommit(written.size, repaired)
+  }
+
+  /**
+   * Runs [repairs] in a transaction of their own, for the callers that merge outside [apply] (a
+   * join, a convergence, the merge of guest data), so a duplicate budget or a tombstoned cuenta
+   * that arrives with those rows is repaired before the dataset opens. Returns how many rows the
+   * repairs wrote. [clock] must be prepared above the merged rows.
+   */
+  suspend fun runRepairs(
+      clock: ChangeClock,
+      repairs: (TallybookDatabase, ChangeClock) -> Int,
+  ): DataOutcome<Int> = inTransaction { repairs(database, clock) }
 
   /**
    * Replaces the whole dataset with [aggregates]. All or nothing: a failure, including one thrown
@@ -219,10 +287,12 @@ class SyncLocalStore(
     with(stateStore) { clearOutbox() }
   }
 
-  private fun mergeChunk(chunk: List<SyncAggregate>) {
+  /** Writes what wins in [chunk] and returns the keys it wrote. */
+  private fun mergeChunk(chunk: List<SyncAggregate>): Set<AggregateKey> {
     val local = loadAggregates(chunk.map { it.key }.distinct()).associateBy { it.key }
     val merged = SyncMerge.merge(local, chunk.asSequence())
     merged.changed.sorted().forEach { database.upsertAggregateRaw(merged.aggregates.getValue(it)) }
+    return merged.changed
   }
 
   /** The stored aggregates of [keys], in key order; a key without a row yields nothing. */
@@ -270,20 +340,22 @@ private fun futureStamps(
   val bound = ChangeStamp.of(limitMillis, ChangeStamp.MAX_COUNTER, MAX_NODE).value
   val outbox = stateStore.outboxKeys().toSet()
   val staged = stateStore.stagedKeys()
-  val hasVerifiedBase = stateStore.current()?.verifiedBaseFileId != null
+  val hasBase = stateStore.current()?.hasBase == true
   val ahead =
       database.changeStampQueries.selectStampsAbove(bound).executeAsList().map {
         AggregateKey(it.table_name, it.row_id) to ChangeStamp.parse(it.stamp)
       }
-  val (own, foreign) = ahead.partition { (_, stamp) -> stamp.isFrom(owner) }
-  val (unpublished, published) =
-      own.partition { (key, stamp) -> staged[key] != stamp && (!hasVerifiedBase || key in outbox) }
+  val (unpublished, others) =
+      ahead.partition { (key, stamp) ->
+        staged[key] != stamp && (key in outbox || (!hasBase && stamp.isFrom(owner)))
+      }
+  val (published, received) = others.partition { (_, stamp) -> stamp.isFrom(owner) }
   val below = database.changeStampQueries.selectMaxStampAtOrBelow(bound).executeAsOne().max_stamp
   return FutureStampScan(
       unpublished = unpublished.toMap(),
       published = published.toMap(),
       floor =
-          (listOfNotNull(below?.let(ChangeStamp::parse)) + foreign.map { it.second }).maxOrNull(),
+          (listOfNotNull(below?.let(ChangeStamp::parse)) + received.map { it.second }).maxOrNull(),
   )
 }
 

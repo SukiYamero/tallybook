@@ -21,6 +21,9 @@ import kotlinx.coroutines.runBlocking
 
 internal const val OWN_NODE = "0123456789abcdef"
 internal const val FOREIGN_NODE = "fedcba9876543210"
+
+/** An installation that no longer exists: what an Auto Backup restore leaves on guest rows. */
+internal const val OLD_NODE = "00000000000000bb"
 internal val SEED_STAMP: String = ChangeStamp.SEED.value
 
 private const val BASE_MILLIS = 1_767_261_600_000
@@ -29,6 +32,8 @@ internal fun ownStamp(offset: Int): String = ChangeStamp.of(BASE_MILLIS + offset
 
 internal fun foreignStamp(offset: Int): String =
     ChangeStamp.of(BASE_MILLIS + offset, 0, FOREIGN_NODE).value
+
+internal fun oldStamp(offset: Int): String = ChangeStamp.of(BASE_MILLIS + offset, 0, OLD_NODE).value
 
 internal fun etiquetaLink(movimientoId: String, etiquetaId: String, posicion: Long) =
     MovimientoEtiquetaRow(movimientoId, etiquetaId, posicion)
