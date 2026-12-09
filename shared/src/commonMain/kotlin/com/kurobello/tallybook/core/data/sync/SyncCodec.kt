@@ -41,7 +41,8 @@ sealed interface SyncEncodeResult {
 }
 
 sealed interface SyncDecodeResult {
-  data class Decoded(val envelope: SyncEnvelope) : SyncDecodeResult
+  /** [inflatedBytes] is the file's decompressed size: what a caller holding it must budget for. */
+  data class Decoded(val envelope: SyncEnvelope, val inflatedBytes: Long = 0) : SyncDecodeResult
 
   data class Failed(val error: SyncDecodeError) : SyncDecodeResult
 }
@@ -111,7 +112,9 @@ class SyncCodec(
   /** Never throws: every failure is a [SyncDecodeResult.Failed] naming its kind. */
   fun decode(bytes: ByteArray, expected: SyncExpectation): SyncDecodeResult =
       try {
-        SyncDecodeResult.Decoded(decoder.decode(bytes, expected))
+        decoder.decode(bytes, expected).let {
+          SyncDecodeResult.Decoded(it.envelope, it.inflatedBytes)
+        }
       } catch (failure: SyncDecodeFailure) {
         SyncDecodeResult.Failed(failure.error)
       }

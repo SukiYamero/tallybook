@@ -54,3 +54,23 @@ internal fun ListingInput.needsFirstBase(): ListingDecision? =
           toApply = toApply(),
       )
     }
+
+/**
+ * What this device could not read and still needs: unreadable listed changes, and quarantined
+ * dataset files (pending future stamps included) this database has not applied, neither itself nor
+ * through the manifest of a base it applied: such a file's rows are already here, so it blocks
+ * neither a compaction nor the status.
+ */
+internal fun ListingInput.unreadableChanges(): List<String> {
+  val held = applied.toHashSet().apply { knownManifests.values.forEach(::addAll) }
+  return files.mapNotNull { file ->
+    when {
+      file is SyncFile.Unreadable && !file.isBase() -> file.fileId
+      file is SyncFile.Recognized &&
+          file.datasetId == datasetId &&
+          file.fileId in quarantined &&
+          file.fileId !in held -> file.fileId
+      else -> null
+    }
+  }
+}

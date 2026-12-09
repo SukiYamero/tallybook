@@ -46,6 +46,12 @@ internal class SyncCoordinator(
   private val failureStreak = FailureStreak(stateStore, reporting.telemetry)
   private var started = false
 
+  /**
+   * The first cycle of a session that applies fetches the unreadable files again, so a file one app
+   * version could not read is retried by the next one: an update always restarts the process.
+   */
+  private var retryOnOpen = true
+
   val status: StateFlow<SyncStatus>
     get() = memory.status
 
@@ -128,7 +134,10 @@ internal class SyncCoordinator(
 
   private suspend fun execute(mode: CycleMode, plan: Plan) {
     if (!session.pin()) return
-    if (plan.retryUnreadable) stateStore.retryQuarantined()
+    if (plan.retryUnreadable || (retryOnOpen && mode != CycleMode.PublishOnly)) {
+      retryOnOpen = false
+      stateStore.retryQuarantined()
+    }
     when {
       plan.forgetBase -> stateStore.forgetVerifiedBase()
       plan.clearPause -> stateStore.clearPause()
@@ -138,7 +147,7 @@ internal class SyncCoordinator(
     memory.record(result)
     reporting.guarded { failureStreak.record(result) }
     // Only asks: the check runs on the app scope, so the coordinator never closes or switches.
-    if (result is SyncStatus.UpToDate || result == SyncStatus.Pending) guestErase.cycleCompleted()
+    if (result.ranToEnd()) guestErase.cycleCompleted()
   }
 
   @Suppress("TooGenericExceptionCaught")

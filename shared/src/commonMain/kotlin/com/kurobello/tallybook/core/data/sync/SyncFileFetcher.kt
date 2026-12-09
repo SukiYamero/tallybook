@@ -11,8 +11,14 @@ import kotlin.time.Instant
 
 /** What fetching a list of files came to. */
 internal sealed interface FetchOutcome {
-  /** One result per requested file, in the order requested. */
-  class Fetched(val results: List<FetchResult>) : FetchOutcome
+  /**
+   * One result per file read, in the order requested. [deferred] are the files after the last one
+   * read, left unrequested because the decoded size reached the caller's budget.
+   */
+  class Fetched(
+      val results: List<FetchResult>,
+      val deferred: List<SyncFile.Recognized> = emptyList(),
+  ) : FetchOutcome
 
   /** A token or Drive error: the caller maps it with its own context. */
   class DriveFailure(val call: DriveCall<*>) : FetchOutcome
@@ -48,20 +54,35 @@ internal sealed interface FetchResult {
  */
 internal class SyncFileFetcher(private val drive: OwnerDrive, private val codec: SyncCodec) {
 
-  /** Files are read one after another, so a caller passes at most the files of one apply batch. */
-  suspend fun fetch(files: List<SyncFile.Recognized>, serverTime: Instant): FetchOutcome {
+  /**
+   * Files are read one after another, so a caller passes at most the files of one apply batch. The
+   * decoded envelopes stay in memory until the caller commits them: once the files read so far
+   * inflate to [decodedBudget] bytes the rest is [FetchOutcome.Fetched.deferred]. The file that
+   * crosses the budget is kept, so every call makes progress.
+   */
+  suspend fun fetch(
+      files: List<SyncFile.Recognized>,
+      serverTime: Instant,
+      decodedBudget: Long = Long.MAX_VALUE,
+  ): FetchOutcome {
     val results = ArrayList<FetchResult>(files.size)
+    var decoded = 0L
     for (file in files) {
+      if (results.isNotEmpty() && decoded >= decodedBudget) break
       when (val read = read(file, serverTime)) {
-        is Read.Done -> results += read.result
+        is Read.Done -> {
+          results += read.result
+          decoded += read.inflatedBytes
+        }
         is Read.Stop -> return read.outcome
       }
     }
-    return FetchOutcome.Fetched(results)
+    return FetchOutcome.Fetched(results, deferred = files.drop(results.size))
   }
 
   private sealed interface Read {
-    class Done(val result: FetchResult) : Read
+    /** [inflatedBytes] is what the kept envelope was inflated from; zero for a file not kept. */
+    class Done(val result: FetchResult, val inflatedBytes: Long = 0) : Read
 
     class Stop(val outcome: FetchOutcome) : Read
   }
@@ -109,7 +130,10 @@ internal class SyncFileFetcher(private val drive: OwnerDrive, private val codec:
   private fun decode(file: SyncFile.Recognized, bytes: ByteArray, serverTime: Instant): Read {
     val expected = SyncExpectation(drive.owner.subject, file.datasetId, file.sha256)
     return when (val decoded = codec.decode(bytes, expected)) {
-      is SyncDecodeResult.Decoded -> Read.Done(screen(file, decoded.envelope, serverTime))
+      is SyncDecodeResult.Decoded -> {
+        val screened = screen(file, decoded.envelope, serverTime)
+        Read.Done(screened, if (screened is FetchResult.Ok) decoded.inflatedBytes else 0)
+      }
       is SyncDecodeResult.Failed -> failed(file, decoded.error)
     }
   }

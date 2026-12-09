@@ -73,6 +73,7 @@ internal fun SyncSnapshot.initialStatus(now: Instant): SyncStatus =
 internal fun SyncStatus.listed(): Boolean =
     when (this) {
       is SyncStatus.UpToDate,
+      is SyncStatus.SomeFilesUnreadable,
       SyncStatus.Pending,
       SyncStatus.UpdateRequired,
       SyncStatus.ChoiceRequired,
@@ -87,6 +88,12 @@ internal fun SyncStatus.listed(): Boolean =
       is SyncStatus.Failed,
       SyncStatus.DriveFull -> false
     }
+
+/** Whether a cycle ended by running through, not on a pause or a failure. */
+internal fun SyncStatus.ranToEnd(): Boolean =
+    this is SyncStatus.UpToDate ||
+        this is SyncStatus.SomeFilesUnreadable ||
+        this == SyncStatus.Pending
 
 /** Of two cycle modes, the one that does more. */
 internal fun CycleMode.orStronger(other: CycleMode?): CycleMode =

@@ -450,7 +450,9 @@ internal class SimDevice(
         (!requireBase || state.verifiedBaseFileId != null) &&
         store.cleanupIds().isEmpty() &&
         store.outboxSize() == 0 &&
-        inSession<SyncCoordinator>().status.value is SyncStatus.UpToDate
+        inSession<SyncCoordinator>().status.value.let {
+          it is SyncStatus.UpToDate || it is SyncStatus.SomeFilesUnreadable
+        }
   }
 
   fun pauseNow(): String? =

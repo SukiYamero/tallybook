@@ -134,6 +134,7 @@ enum class SyncOutcome(val code: String) {
   BACKUPS_MISSING("backups_missing"),
   TOO_LARGE("too_large"),
   COULD_NOT_VERIFY("could_not_verify"),
+  SOME_FILES_UNREADABLE("some_files_unreadable"),
   CHECK_DATE("check_date"),
   DRIVE_FULL("drive_full"),
 }
@@ -154,10 +155,11 @@ private val outcomes: Map<SyncStatus, SyncOutcome> =
         SyncStatus.DriveFull to SyncOutcome.DRIVE_FULL,
     )
 
-/** [SyncStatus.UpToDate] and [SyncStatus.Failed] carry data, so they are not in the table. */
+/** The statuses that carry data are not in the table: the count never reaches telemetry. */
 fun SyncStatus.toOutcome(): SyncOutcome =
     when (this) {
       is SyncStatus.UpToDate -> SyncOutcome.UP_TO_DATE
+      is SyncStatus.SomeFilesUnreadable -> SyncOutcome.SOME_FILES_UNREADABLE
       is SyncStatus.Failed -> failedOutcome(retryable)
       else -> outcomes.getValue(this)
     }

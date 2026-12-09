@@ -59,8 +59,9 @@ sealed interface ListingDecision {
    * base contains them, which its recorded manifest must say once it is applied), current bases
    * first and then changes, each group by file ID. [absorbed] are listed files of other datasets
    * whose rows this database holds. [unreadableChanges] are skipped and kept, and name pending
-   * future-stamped files too; [datasetFiles] is every listed, unquarantined dataset file, the
-   * manifest of a compaction before the [absorbed] ones.
+   * future-stamped files too, and never a file this database applied (itself or through an applied
+   * base's manifest); [datasetFiles] is every listed, unquarantined dataset file, the manifest of a
+   * compaction before the [absorbed] ones.
    */
   data class Ready(
       val toApply: List<SyncFile.Recognized>,

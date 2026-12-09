@@ -27,6 +27,15 @@ import kotlin.time.Instant
 private const val MIB = 1024L * 1024
 private const val MAX_BATCH_BYTES = 12 * MIB
 
+/**
+ * The decoded objects of a batch stay in memory until it commits, and a file inflates to many times
+ * its stored size, so the stored cap alone lets a batch of well-compressed files hold a hundred
+ * MiB. 16 MiB of inflated text is a few tens of MiB of objects: room for hundreds of ordinary
+ * changes, small against the memory of a phone, and one file alone is still at most the codec's 64
+ * MiB inflated cap.
+ */
+private const val MAX_BATCH_DECODED_BYTES = 16 * MIB
+
 /** How one [SyncApplier.apply] ended. Nothing here carries a file ID or row content. */
 internal sealed interface ApplyResult {
   /**
@@ -66,8 +75,10 @@ private val SyncFile.Recognized.isOversized: Boolean
 /**
  * One apply step over the files the listing analysis chose ([toApply], current bases first and then
  * changes, none of them quarantined): it screens, downloads, quarantines what cannot be read and
- * commits the rest in batches, with the repairs once at the end. It knows nothing about cycles,
- * pauses or statuses, so the sync cycle and the private join and convergence build their own.
+ * commits the rest in batches, with the repairs once at the end. A batch holds at most
+ * [MAX_BATCH_BYTES] stored bytes and stops growing once its files inflate to
+ * [MAX_BATCH_DECODED_BYTES]. It knows nothing about cycles, pauses or statuses, so the sync cycle
+ * and the private join and convergence build their own.
  *
  * It does not release future-stamp quarantines: the listing step does, because a lone quarantined
  * file leaves nothing to apply.
@@ -95,6 +106,7 @@ internal class SyncApplier(
     private val failures: DataFailureReporter,
     private val repairs: (TallybookDatabase, ChangeClock) -> Int,
     private val batchBytes: Long = MAX_BATCH_BYTES,
+    private val batchDecodedBytes: Long = MAX_BATCH_DECODED_BYTES,
 ) {
 
   /**
@@ -138,6 +150,9 @@ internal class SyncApplier(
     var wrote = false
     var fetchReached = false
 
+    /** The files of the last read that the decoded budget left for a later batch. */
+    var deferred = emptyList<SyncFile.Recognized>()
+
     suspend fun execute(): ApplyResult {
       val (oversized, readable) = input.partition { it.isOversized }
       val bases = readable.filter { it.kind == SyncFileKind.Base }
@@ -164,10 +179,13 @@ internal class SyncApplier(
     }
 
     suspend fun applyChanges(changes: List<SyncFile.Recognized>): ApplyResult? {
-      val batches = changes.filter { it.fileId !in covered }.inBatches()
-      for ((index, batch) in batches.withIndex()) {
-        val stop = runBatch(batch) { index == batches.lastIndex }
+      var waiting = changes.filter { it.fileId !in covered }
+      while (waiting.isNotEmpty()) {
+        val batch = waiting.firstBatch()
+        val later = waiting.drop(batch.size)
+        val stop = runBatch(batch) { later.isEmpty() && deferred.isEmpty() }
         if (stop != null) return stop
+        waiting = deferred + later
       }
       return null
     }
@@ -248,15 +266,20 @@ internal class SyncApplier(
       }
     }
 
-    suspend fun read(files: List<SyncFile.Recognized>): Read =
-        when (val outcome = fetcher.fetch(files, serverTime)) {
-          is FetchOutcome.DriveFailure -> Read.Stop(ApplyResult.DriveFailure(outcome.call))
-          is FetchOutcome.UpdateRequired -> {
-            telemetry.event(SyncReport(SyncEventKey.NEWER_FORMAT, step = SyncStep.APPLY))
-            Read.Stop(ApplyResult.Paused(SyncPause.UpdateRequired, null))
-          }
-          is FetchOutcome.Fetched -> classify(outcome.results)
+    suspend fun read(files: List<SyncFile.Recognized>): Read {
+      deferred = emptyList()
+      return when (val outcome = fetcher.fetch(files, serverTime, batchDecodedBytes)) {
+        is FetchOutcome.DriveFailure -> Read.Stop(ApplyResult.DriveFailure(outcome.call))
+        is FetchOutcome.UpdateRequired -> {
+          telemetry.event(SyncReport(SyncEventKey.NEWER_FORMAT, step = SyncStep.APPLY))
+          Read.Stop(ApplyResult.Paused(SyncPause.UpdateRequired, null))
         }
+        is FetchOutcome.Fetched -> {
+          deferred = outcome.deferred
+          classify(outcome.results)
+        }
+      }
+    }
 
     suspend fun classify(results: List<FetchResult>): Read {
       if (results.any { it is FetchResult.Missing }) return Read.Stop(ApplyResult.Relist)
@@ -310,20 +333,19 @@ internal class SyncApplier(
       return ApplyResult.LocalFailure
     }
 
-    /** Greedy batches of at most [batchBytes] stored bytes; an unsized file counts as the cap. */
-    fun List<SyncFile.Recognized>.inBatches(): List<List<SyncFile.Recognized>> {
-      val batches = mutableListOf<MutableList<SyncFile.Recognized>>()
+    /**
+     * The leading files that fit [batchBytes] stored bytes, one at least; unsized counts as the
+     * cap.
+     */
+    fun List<SyncFile.Recognized>.firstBatch(): List<SyncFile.Recognized> {
       var bytes = 0L
+      var count = 0
       for (file in this) {
-        val size = file.size ?: SyncCodec.DEFAULT_MAX_BYTES
-        if (batches.isEmpty() || bytes + size > batchBytes) {
-          batches += mutableListOf<SyncFile.Recognized>()
-          bytes = 0
-        }
-        batches.last() += file
-        bytes += size
+        bytes += file.size ?: SyncCodec.DEFAULT_MAX_BYTES
+        if (count > 0 && bytes > batchBytes) break
+        count++
       }
-      return batches
+      return take(count)
     }
   }
 }

@@ -49,6 +49,7 @@ internal enum class BackupMessage(val needsAttention: Boolean) {
   BACKUPS_MISSING(true),
   TOO_LARGE(true),
   COULD_NOT_VERIFY(true),
+  SOME_FILES_UNREADABLE(true),
   CHECK_DATE(true),
   DRIVE_FULL(true),
 }
@@ -63,7 +64,12 @@ internal enum class BackupAction {
   OPEN_STORE,
 }
 
-internal data class BackupLine(val message: BackupMessage, val actions: List<BackupAction>)
+/** [count] is the number the message states, for the messages that state one. */
+internal data class BackupLine(
+    val message: BackupMessage,
+    val actions: List<BackupAction>,
+    val count: Int = 0,
+)
 
 private val singletonLines: Map<SyncStatus, BackupLine> =
     mapOf(
@@ -104,6 +110,8 @@ internal fun SyncStatus.toBackupLine(canOpenStore: Boolean = false): BackupLine 
           )
       is SyncStatus.UpToDate ->
           BackupLine(BackupMessage.UP_TO_DATE, listOf(BackupAction.BACK_UP_NOW))
+      is SyncStatus.SomeFilesUnreadable ->
+          BackupLine(BackupMessage.SOME_FILES_UNREADABLE, listOf(BackupAction.BACK_UP_NOW), count)
       is SyncStatus.Failed ->
           BackupLine(
               BackupMessage.FAILED,

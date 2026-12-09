@@ -2,6 +2,7 @@ package com.kurobello.tallybook.feature.profile.ui
 
 import androidx.compose.runtime.Composable
 import com.kurobello.tallybook.feature.profile.viewmodel.BackupAction
+import com.kurobello.tallybook.feature.profile.viewmodel.BackupLine
 import com.kurobello.tallybook.feature.profile.viewmodel.BackupMessage
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -27,6 +28,7 @@ import tallybook.shared.generated.resources.profile_backup_drive_full
 import tallybook.shared.generated.resources.profile_backup_failed
 import tallybook.shared.generated.resources.profile_backup_offline
 import tallybook.shared.generated.resources.profile_backup_pending
+import tallybook.shared.generated.resources.profile_backup_some_files_unreadable
 import tallybook.shared.generated.resources.profile_backup_too_large
 import tallybook.shared.generated.resources.profile_backup_up_to_date_days
 import tallybook.shared.generated.resources.profile_backup_up_to_date_hours
@@ -89,20 +91,25 @@ internal fun backupAge(lastBackupAt: Instant, now: Instant): BackupAge {
 }
 
 @Composable
-internal fun backupMessageText(
-    message: BackupMessage,
-    lastBackupAt: Instant?,
-    now: Instant,
-): String {
-  if (message != BackupMessage.UP_TO_DATE) {
-    return stringResource(backupMessageStrings.getValue(message))
-  }
-  val age = lastBackupAt?.let { backupAge(it, now) } ?: BackupAge.JustNow
-  return when (age) {
-    BackupAge.JustNow -> stringResource(Res.string.profile_backup_up_to_date_now)
-    is BackupAge.Minutes -> stringResource(Res.string.profile_backup_up_to_date_minutes, age.count)
-    is BackupAge.Hours -> stringResource(Res.string.profile_backup_up_to_date_hours, age.count)
-    is BackupAge.Days ->
-        pluralStringResource(Res.plurals.profile_backup_up_to_date_days, age.count, age.count)
-  }
-}
+internal fun backupMessageText(line: BackupLine, lastBackupAt: Instant?, now: Instant): String =
+    when (line.message) {
+      BackupMessage.SOME_FILES_UNREADABLE ->
+          pluralStringResource(
+              Res.plurals.profile_backup_some_files_unreadable,
+              line.count,
+              line.count,
+          )
+      BackupMessage.UP_TO_DATE -> upToDateText(lastBackupAt, now)
+      else -> stringResource(backupMessageStrings.getValue(line.message))
+    }
+
+@Composable
+private fun upToDateText(lastBackupAt: Instant?, now: Instant): String =
+    when (val age = lastBackupAt?.let { backupAge(it, now) } ?: BackupAge.JustNow) {
+      BackupAge.JustNow -> stringResource(Res.string.profile_backup_up_to_date_now)
+      is BackupAge.Minutes ->
+          stringResource(Res.string.profile_backup_up_to_date_minutes, age.count)
+      is BackupAge.Hours -> stringResource(Res.string.profile_backup_up_to_date_hours, age.count)
+      is BackupAge.Days ->
+          pluralStringResource(Res.plurals.profile_backup_up_to_date_days, age.count, age.count)
+    }
