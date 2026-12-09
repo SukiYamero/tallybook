@@ -16,8 +16,7 @@ internal class AccountEntries(
     val backupsMissing: (() -> Unit)? = null,
     val association: (() -> Unit)? = null,
     val choice: (() -> Unit)? = null,
-    val eraseGoogle: (() -> Unit)? = null,
-    val pendingErase: PendingEraseEntry? = null,
+    val eraseGoogle: EraseGoogleEntry? = null,
 )
 
 @Composable
@@ -29,7 +28,7 @@ internal fun rememberAccountEntries(): AccountEntries {
   val missingAvailable by missing.isAvailable.collectAsStateWithLifecycle()
   val offerAvailable by offer.offerAvailable.collectAsStateWithLifecycle()
   val choiceAvailable by choice.isAvailable.collectAsStateWithLifecycle()
-  val pending by erasure.pending.collectAsStateWithLifecycle()
+  val eraseAvailable by erasure.available.collectAsStateWithLifecycle()
   return remember(
       missing,
       offer,
@@ -38,20 +37,13 @@ internal fun rememberAccountEntries(): AccountEntries {
       missingAvailable,
       offerAvailable,
       choiceAvailable,
-      pending,
+      eraseAvailable,
   ) {
     AccountEntries(
         backupsMissing = missing::onOpen.takeIf { missingAvailable },
         association = offer::onOpenOffer.takeIf { offerAvailable },
         choice = choice::onOpen.takeIf { choiceAvailable },
-        eraseGoogle = erasure::start,
-        pendingErase =
-            pendingEraseAction(pending)?.let {
-              PendingEraseEntry(
-                  it,
-                  if (it == PendingEraseAction.Retry) erasure::retry else erasure::signInAsOwner,
-              )
-            },
+        eraseGoogle = EraseGoogleEntry(eraseAvailable, erasure::start),
     )
   }
 }

@@ -21,14 +21,15 @@ import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.movimiento_notification_close
 
 /**
- * Places an action-less [TallybookSnackbarHost] at the bottom of a secondary screen without bottom
- * navigation, inside the safe drawing area and the screen's content width.
+ * Places a [TallybookSnackbarHost] at the bottom of a secondary screen without bottom navigation,
+ * inside the safe drawing area and the screen's content width.
  */
 @Composable
 internal fun TallybookScreenSnackbar(
     message: TallybookSnackbarMessage?,
     isActive: Boolean,
     onDismiss: (Long) -> Unit,
+    onAction: (Long) -> Unit = {},
 ) {
   val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
   Box(
@@ -45,7 +46,7 @@ internal fun TallybookScreenSnackbar(
         message = message,
         isActive = isActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED),
         closeLabel = stringResource(Res.string.movimiento_notification_close),
-        onAction = { _, _ -> },
+        onAction = { token, _ -> onAction(token) },
         onDismiss = { token, _, _ ->
           onDismiss(token)
           true

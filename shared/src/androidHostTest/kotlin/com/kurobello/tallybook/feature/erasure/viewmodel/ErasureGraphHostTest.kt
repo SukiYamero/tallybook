@@ -1,9 +1,10 @@
 package com.kurobello.tallybook.feature.erasure.viewmodel
 
+import com.kurobello.tallybook.AppStartupUiState
+import com.kurobello.tallybook.AppStartupViewModel
 import com.kurobello.tallybook.core.data.auth.DriveAccessVerifier
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.auth.OwnerReauthentication
-import com.kurobello.tallybook.core.data.dataset.ERASURE_PLAN_A
 import com.kurobello.tallybook.core.data.dataset.ErasureBed
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.ACCOUNT_A
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.ACCOUNT_B
@@ -19,6 +20,7 @@ import com.kurobello.tallybook.core.data.dataset.recordA
 import com.kurobello.tallybook.core.data.dataset.recordB
 import com.kurobello.tallybook.core.data.dataset.retainedOf
 import com.kurobello.tallybook.core.data.dataset.seedFile
+import com.kurobello.tallybook.core.data.sync.createdMarkerIds
 import com.kurobello.tallybook.core.data.sync.dataFileIds
 import com.kurobello.tallybook.core.data.sync.simulation.DriveEvent
 import com.kurobello.tallybook.core.data.sync.simulation.DriveFault
@@ -40,11 +42,10 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -93,7 +94,9 @@ class ErasureGraphHostTest {
     directory.deleteRecursively()
   }
 
-  private class Graph(val bed: ErasureBed, val viewModel: ErasureViewModel)
+  private class Graph(val bed: ErasureBed, val viewModel: ErasureViewModel) {
+    val effects = mutableListOf<ErasureEffect>()
+  }
 
   private fun TestScope.graph(
       state: RetainedState,
@@ -106,20 +109,20 @@ class ErasureGraphHostTest {
     bed.start()
     val gateway =
         SessionErasureGateway(
-            transitions = bed.transitions,
             erasure = bed.erasure,
             reauthentication =
                 OwnerReauthentication(
                     picker,
                     DriveAccessVerifier { _, _ -> GoogleAccessResult.Success(Unit) },
                 ),
-            retained = bed.retained,
-            accountLinks = bed.fixture.links,
+            resumer = bed.resumer,
             network = bed.network,
         )
-    val viewModel = ErasureViewModel(gateway, bed.fixture.foreground, backgroundScope)
+    val viewModel = ErasureViewModel(gateway, backgroundScope)
+    val graph = Graph(bed, viewModel)
+    backgroundScope.launch { viewModel.effects.collect { graph.effects += it } }
     runCurrent()
-    return Graph(bed, viewModel)
+    return graph
   }
 
   private suspend fun FakeDrive.seedAccountFiles() {
@@ -128,142 +131,115 @@ class ErasureGraphHostTest {
     seedFile("change-2", SyncFileKind.Change)
   }
 
-  private fun Graph.stepIs(predicate: (ErasureStep) -> Boolean) =
-      predicate(viewModel.uiState.value.step)
+  private fun Graph.stepIs(predicate: (ErasureStep) -> Boolean) = predicate(viewModel.step.value)
 
   private suspend fun Graph.confirmErasure() {
     viewModel.start()
-    bed.settleUntil("the confirmation") { stepIs { it is ErasureStep.Explain } }
+    bed.settleUntil("the first question") { stepIs { it is ErasureStep.ConfirmFirst } }
     viewModel.continueToFinal()
     viewModel.confirm()
   }
 
   @Test
-  fun `the full flow from a linked session ends with a clean guest, an empty drive and the other account intact`() =
+  fun `the full flow from a linked session ends on the welcome screen with only the marker in Drive`() =
       runTest {
         val drive = newFakeDrive().also { it.seedAccountFiles() }
         val graph = graph(retainedOf(recordA(), recordB(former = B_FORMER)), drive)
         val bed = graph.bed
         val bRecord = bed.recordOf(ACCOUNT_B)
+        val startup =
+            AppStartupViewModel(bed.fixture.controller, bed.fixture.links, backgroundScope)
 
         graph.viewModel.start()
-        bed.settleUntil("the confirmation") { graph.stepIs { it is ErasureStep.Explain } }
-        val explain = assertIs<ErasureStep.Explain>(graph.viewModel.uiState.value.step)
-        assertEquals(A_DATASET, explain.owner)
-        assertEquals(ACCOUNT_A.email, explain.email)
+        bed.settleUntil("the first question") { graph.stepIs { it is ErasureStep.ConfirmFirst } }
+        assertEquals(ErasureStep.ConfirmFirst(A_DATASET), graph.viewModel.step.value)
         assertEquals(0, picker.signIns)
         assertTrue(drive.audit.none { it is DriveEvent.Deleted })
 
         graph.viewModel.continueToFinal()
         graph.viewModel.confirm()
-        bed.settleUntil("the completion") { graph.stepIs { it is ErasureStep.Done } }
+        bed.settleUntil("the sign-out") {
+          bed.fixture.links.state.value == DataOutcome.Success(AccountLink.Undecided) &&
+              graph.stepIs { it == ErasureStep.Idle }
+        }
 
-        assertEquals(ErasureStep.Done(ErasureMessage.Erased), graph.viewModel.uiState.value.step)
         assertEquals(1, picker.signIns)
         assertTrue(drive.dataFileIds.isEmpty(), "Tallybook files are left: ${drive.dataFileIds}")
+        assertEquals(1, drive.createdMarkerIds.size, "Drive holds only the erase marker")
         assertFalse(bed.files.exists(A_DATASET))
         assertNull(bed.recordOf(ACCOUNT_A))
-        assertEquals(DataOutcome.Success(AccountLink.Undecided), bed.fixture.links.state.value)
         assertEquals(Dataset.Guest, bed.fixture.openDataset())
         assertEquals(bRecord, bed.recordOf(ACCOUNT_B))
         assertEquals(listOf(B_ROW), bed.rowsOf(B_DATASET))
-        assertTrue(graph.viewModel.pending.value.isEmpty())
-        assertNull(graph.viewModel.uiState.value.pendingSheet)
-
-        graph.viewModel.dismissResult()
-        runCurrent()
-        assertEquals(ErasureStep.Idle, graph.viewModel.uiState.value.step)
+        assertEquals(AppStartupUiState.Onboarding, startup.uiState.value)
+        assertTrue(graph.effects.isEmpty(), "nothing is shown after an erasure")
       }
 
   @Test
-  fun `a delete that failed shows the pending sheet and Reintentar completes the erasure`() =
+  fun `a delete that failed is finished by the automatic resume when the network returns`() =
       runTest {
         val drive = newFakeDrive().also { it.seedAccountFiles() }
         val graph = graph(retainedOf(recordA(), recordB(former = B_FORMER)), drive)
         val bed = graph.bed
+        bed.resumer.start()
         drive.onCall(DriveOp.Delete, 2) {
           drive.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
         }
 
         graph.confirmErasure()
-        bed.settleUntil("the pending sheet") { graph.viewModel.uiState.value.pendingSheet != null }
-
-        val sheet = assertNotNull(graph.viewModel.uiState.value.pendingSheet)
-        assertEquals(A_DATASET, sheet.entry.owner)
-        assertTrue(sheet.entry.ownerSignedIn)
-        assertEquals(ErasureStep.Idle, graph.viewModel.uiState.value.step)
-        assertEquals(true, bed.recordOf(ACCOUNT_A)?.googleErasePending != null)
-        assertTrue(drive.files.isNotEmpty())
-        val signIns = picker.signIns
-
-        graph.viewModel.retry()
-        bed.settleUntil("the completion") { graph.stepIs { it is ErasureStep.Done } }
-
-        assertEquals(ErasureStep.Done(ErasureMessage.Erased), graph.viewModel.uiState.value.step)
-        assertEquals(signIns + 1, picker.signIns, "the retry authenticates the owner again")
-        assertTrue(drive.dataFileIds.isEmpty())
-        assertNull(bed.recordOf(ACCOUNT_A))
-        assertEquals(listOf(B_ROW), bed.rowsOf(B_DATASET))
-        assertNull(graph.viewModel.uiState.value.pendingSheet)
-      }
-
-  @Test
-  fun `a pending erasure of another account leaves the linked dataset open and asks to sign in`() =
-      runTest {
-        val drive = newFakeDrive().also { it.seedAccountFiles() }
-        val graph =
-            graph(
-                retainedOf(recordA(marked = ERASURE_PLAN_A), recordB(former = B_FORMER)),
-                drive,
-                linkedAs = ACCOUNT_B,
-            )
-        val bed = graph.bed
-        val aFilesBefore = bed.files.exists(A_DATASET)
-
-        runCurrent()
-        val sheet = assertNotNull(graph.viewModel.uiState.value.pendingSheet)
-
-        assertEquals(A_DATASET, sheet.entry.owner)
-        assertFalse(sheet.entry.ownerSignedIn)
-        assertFalse(sheet.entry.isActiveSelection)
-        assertEquals(B_DATASET, bed.fixture.openDataset())
-        assertEquals(listOf(B_ROW), bed.rowsOf(B_DATASET))
-
-        graph.viewModel.retry()
-        runCurrent()
-        assertEquals(0, picker.signIns)
-        assertTrue(drive.audit.none { it is DriveEvent.Deleted })
-
-        graph.viewModel.signInAsOwner()
-        bed.settleUntil("the sign-out") {
-          bed.fixture.links.state.value == DataOutcome.Success(AccountLink.Undecided)
+        bed.settleUntil("the first run ended") {
+          bed.recordOf(ACCOUNT_A)?.googleErasePending != null && !graph.stepIs { it.isBusy }
         }
 
-        assertEquals(aFilesBefore, bed.files.exists(A_DATASET))
-        assertEquals(true, bed.recordOf(ACCOUNT_A)?.googleErasePending != null)
+        assertTrue(drive.dataFileIds.isNotEmpty(), "the failed delete left files")
+        val signIns = picker.signIns
+
+        bed.network.available.value = false
+        runCurrent()
+        bed.network.available.value = true
+        bed.settleUntil("the automatic resume finished") { bed.recordOf(ACCOUNT_A) == null }
+
+        assertTrue(drive.dataFileIds.isEmpty(), "Tallybook files are left: ${drive.dataFileIds}")
+        assertEquals(signIns, picker.signIns, "the resume asks the person for nothing")
         assertEquals(listOf(B_ROW), bed.rowsOf(B_DATASET))
         assertEquals(bed.recordOf(ACCOUNT_B), recordB(former = B_FORMER))
-        assertTrue(drive.audit.none { it is DriveEvent.Deleted })
-        assertEquals(0, picker.signIns)
       }
 
   @Test
-  fun `the wrong account at the picker erases nothing and the confirmation stays`() = runTest {
+  fun `the wrong account at the picker erases nothing and the final question stays`() = runTest {
     val drive = newFakeDrive().also { it.seedAccountFiles() }
     val graph = graph(retainedOf(recordA(), recordB(former = B_FORMER)), drive)
     val bed = graph.bed
     picker.account = ACCOUNT_B
 
     graph.confirmErasure()
-    bed.settleUntil("the refusal") {
-      (graph.viewModel.uiState.value.step as? ErasureStep.Explain)?.problem != null
-    }
+    bed.settleUntil("the refusal") { graph.effects.isNotEmpty() }
 
-    val explain = assertIs<ErasureStep.Explain>(graph.viewModel.uiState.value.step)
-    assertEquals(ErasureProblem.WrongAccount, explain.problem)
+    assertEquals(
+        listOf<ErasureEffect>(ErasureEffect.Problem(ErasureProblem.WrongAccount)),
+        graph.effects,
+    )
+    assertEquals(ErasureStep.ConfirmFinal(A_DATASET), graph.viewModel.step.value)
     assertTrue(drive.files.isNotEmpty())
     assertTrue(drive.audit.none { it is DriveEvent.Deleted })
     assertFalse(bed.recordOf(ACCOUNT_A)?.googleErasePending != null, "nothing was marked")
     assertEquals(A_DATASET, bed.fixture.openDataset())
+  }
+
+  @Test
+  fun `offline the entry is not an action and the erase never starts`() = runTest {
+    val drive = newFakeDrive().also { it.seedAccountFiles() }
+    val graph = graph(retainedOf(recordA(), recordB(former = B_FORMER)), drive)
+    val bed = graph.bed
+
+    bed.network.available.value = false
+    runCurrent()
+    graph.viewModel.start()
+    runCurrent()
+
+    assertFalse(graph.viewModel.available.value)
+    assertEquals(ErasureStep.Idle, graph.viewModel.step.value)
+    assertEquals(0, picker.signIns)
+    assertTrue(drive.audit.none { it is DriveEvent.Deleted })
   }
 }
