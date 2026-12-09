@@ -477,6 +477,37 @@ class SyncCompactorTest {
   }
 
   @Test
+  fun `a due compaction waits for the cycle after a cleanup instead of planning from a stale listing`() =
+      withCompaction { h ->
+        seedBase(h)
+        seedChanges(h, 1..DUE)
+        h.atCheckpoint = {
+          if (it == SyncCheckpoint.AfterCleanupDelete && h.audited.deleted.size == 3) {
+            throw CancellationException("killed")
+          }
+        }
+        assertFailsWith<CancellationException> { h.run() }
+        h.atCheckpoint = {}
+        assertTrue(h.stateStore.cleanupIds().isNotEmpty())
+        seedChanges(h, 1..DUE, prefix = "later", offset = 100)
+        h.telemetry.events.clear()
+
+        val status = h.run()
+
+        assertIs<SyncStatus.UpToDate>(status, status.toString())
+        assertEquals(emptyList(), h.telemetry.events)
+        assertEquals(emptySet(), h.stateStore.cleanupIds())
+        assertEquals(2, bases(h).size)
+
+        assertIs<SyncStatus.UpToDate>(h.run())
+        assertEquals(emptyList(), h.telemetry.events)
+        assertEquals(2, bases(h).size)
+        assertTrue("gen-1" !in bases(h))
+        assertEquals(emptySet(), changeFiles(h))
+        assertAllDeletesProven(h)
+      }
+
+  @Test
   fun `a cleanup file outside the verified manifest is abandoned and never deleted`() =
       withCompaction { h ->
         stageVerifiedBase(h, manifest = setOf("m1"), cleanup = setOf("m1", "outside"))
