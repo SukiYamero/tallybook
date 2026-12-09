@@ -150,6 +150,7 @@ internal class WorldRunner(private val scenario: WorldScenario, private val worl
           device.tuning.thresholds = CompactionThresholds(step.changeCount, BYTES_RULE_OFF)
       is WorldStep.Interleave -> interleave(step)
       is WorldStep.RepairProbe -> repairProbe(step)
+      is WorldStep.StaleConfirmProbe -> staleConfirmProbe(step)
       is WorldStep.Join -> join(step)
     }
   }
@@ -160,21 +161,32 @@ internal class WorldRunner(private val scenario: WorldScenario, private val worl
    * did not happen.
    */
   private suspend fun repairProbe(step: WorldStep.RepairProbe) {
+    if (play { probes.run(step) }) facts.repairs += step.repair
+    checkSettled(Invariant.Repairs, Invariant.Convergence)
+  }
+
+  /** Like a repair probe, the stale confirm must already be reconciled where it settles. */
+  private suspend fun staleConfirmProbe(step: WorldStep.StaleConfirmProbe) {
+    if (play { probes.staleConfirm(step) }) facts.staleConfirms++
+    checkSettled(Invariant.Occurrences, Invariant.Convergence)
+  }
+
+  private suspend fun play(probe: suspend () -> Boolean): Boolean {
     val hit =
         try {
-          probes.run(step)
+          probe()
         } catch (error: CancellationException) {
           if (world.devices.none { it.killed }) throw error
           world.log.add("  the probe was cut short by a kill")
           false
         }
     probes.restore()
-    if (hit) facts.repairs += step.repair
+    return hit
+  }
+
+  private fun checkSettled(vararg checked: Invariant) {
     writes.recordAll(world)
-    val broken =
-        invariants.violations().filter {
-          it.invariant == Invariant.Repairs || it.invariant == Invariant.Convergence
-        }
+    val broken = invariants.violations().filter { it.invariant in checked }
     if (broken.isNotEmpty()) fail(invariants.report(broken))
   }
 

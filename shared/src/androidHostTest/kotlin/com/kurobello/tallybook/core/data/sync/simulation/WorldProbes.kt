@@ -11,6 +11,9 @@ import kotlin.time.Duration.Companion.seconds
 private const val PROBE_MINOR = 4_321L
 private const val PROBE_DAY = 4
 
+/** Occurrences the confirming device gets ahead of the offline one, which is then behind. */
+private const val STALE_AHEAD = 2
+
 /** Random steps budget other categorias and currencies, so a probe's budget is always its own. */
 private const val PROBE_CATEGORIA = "cat_cine"
 private val PROBE_MONEDA = Moneda.MXN
@@ -68,6 +71,35 @@ internal class WorldProbes(
       RepairKind.DuplicatePresupuesto -> duplicatePresupuesto(first, second)
       RepairKind.LastCuentas -> lastCuentas(first, second, step.variant)
     }
+  }
+
+  /**
+   * [step.device] confirms two occurrences of a recurrencia while [step.other] is offline; the
+   * other then confirms the first one, which its template still holds as pending, and reconnects.
+   * Reports whether that confirm was behind one already confirmed and the devices agree afterwards
+   * on when the template is next due.
+   */
+  suspend fun staleConfirm(step: WorldStep.StaleConfirmProbe): Boolean {
+    val a = world[step.device]
+    val b = world[step.other]
+    settle("before the stale confirm probe")
+    val id =
+        actions.addRecurrencia(a, WorldStep.AddRecurrencia(a.index, step.minor, 0)) ?: return false
+    settle("the probe recurrencia spreads")
+    val template = actions.recurrencia(b, id) ?: return false
+    b.setNetwork(false)
+    repeat(STALE_AHEAD) { actions.recurrencia(a, id)?.let { actions.confirm(a, it, step.minor) } }
+    a.backUpNow()
+    pass(1.minutes)
+    val stale = actions.confirm(b, template, step.minor + 1)
+    reconnect(b)
+    val due =
+        world.devices
+            .filter { it.isBooted && it.isGoogleOpen }
+            .map { device -> actions.recurrencia(device, id)?.proximaFecha }
+            .toSet()
+    world.log.add("probe stale confirm: stale=$stale next due everywhere=$due")
+    return stale && due.size == 1 && due.single() != null
   }
 
   private suspend fun reconnect(vararg devices: SimDevice) {

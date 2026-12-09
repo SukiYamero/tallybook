@@ -87,6 +87,11 @@ class WorldSimulationTest {
       assertEquals(1, probes.size, "seed $seed")
       assertEquals(RepairKind.entries[(seed % 5).toInt()], probes.single().repair, "seed $seed")
       assertEquals(
+          if (seed % 4 == 1L) 1 else 0,
+          scenario.steps.count { it is WorldStep.StaleConfirmProbe },
+          "seed $seed",
+      )
+      assertEquals(
           setup.joiners.toList(),
           scenario.steps.filterIsInstance<WorldStep.Join>().map { it.device }.sorted(),
           "seed $seed",
@@ -208,6 +213,7 @@ class WorldSimulationTest {
             "Thresholds",
             "Interleave",
             "RepairProbe",
+            "StaleConfirmProbe",
             "Join",
         )
 

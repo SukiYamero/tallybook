@@ -332,8 +332,10 @@ internal class WorldActions(private val world: SimWorld, private val writes: Wri
     device.attempt("delete presupuesto", device.inSession<PresupuestoRepository>().delete(row.id))
   }
 
-  suspend fun addRecurrencia(device: SimDevice, step: WorldStep.AddRecurrencia) {
-    val cuenta = cashLike(device, step.frecuenciaPick) ?: return skipped(device, "no active cuenta")
+  suspend fun addRecurrencia(device: SimDevice, step: WorldStep.AddRecurrencia): String? {
+    val cuenta =
+        cashLike(device, step.frecuenciaPick)
+            ?: return null.also { skipped(device, "no active cuenta") }
     val id = "m-${device.ids.next()}"
     val fecha = LocalDate(2026, 1, FIRST_OCCURRENCE_DAY)
     val movimiento =
@@ -351,11 +353,17 @@ internal class WorldActions(private val world: SimWorld, private val writes: Wri
             etiquetaIds = emptyList(),
         )
     val frecuencia = Frecuencia.entries[Math.floorMod(step.frecuenciaPick, Frecuencia.entries.size)]
-    device.attempt(
-        "create recurrencia",
-        device.inSession<RecurrenciaRepository>().create(movimiento, frecuencia, fecha),
-    )
+    return device
+        .attempt(
+            "create recurrencia",
+            device.inSession<RecurrenciaRepository>().create(movimiento, frecuencia, fecha),
+        )
+        .valueOrNull()
+        ?.id
   }
+
+  fun recurrencia(device: SimDevice, id: String): RecurrenciaRow? =
+      device.live<RecurrenciaRow>().firstOrNull { it.id == id }
 
   /**
    * Confirms the occurrence a recurrencia is due on, whatever this device has heard of: a device
@@ -368,6 +376,10 @@ internal class WorldActions(private val world: SimWorld, private val writes: Wri
     val template =
         device.live<RecurrenciaRow>().pick(step.pick)
             ?: return false.also { skipped(device, "no recurrencia") }
+    return confirm(device, template, step.minor)
+  }
+
+  suspend fun confirm(device: SimDevice, template: RecurrenciaRow, minor: Long): Boolean {
     val due = LocalDate.parse(template.proximaFecha)
     val stale = writes.occurrences.any { it.recurrenciaId == template.id && it.occurrence > due }
     val result =
@@ -376,7 +388,7 @@ internal class WorldActions(private val world: SimWorld, private val writes: Wri
                 "confirm ${template.id}",
                 device
                     .inSession<RecurrenciaRepository>()
-                    .confirm(template.id, due, Money(step.minor, Moneda.COP), due),
+                    .confirm(template.id, due, Money(minor, Moneda.COP), due),
             )
             .valueOrNull()
     device.log.add("  confirm ${template.id} @$due -> ${result?.let { it::class.simpleName }}")

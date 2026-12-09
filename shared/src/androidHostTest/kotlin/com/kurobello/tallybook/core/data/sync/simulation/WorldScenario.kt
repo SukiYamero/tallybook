@@ -132,6 +132,13 @@ internal sealed interface WorldStep {
   /** Confirms the pending occurrence of a recurrencia; two devices may confirm the same one. */
   data class ConfirmOccurrence(override val device: Int, val pick: Int, val minor: Long) : WorldStep
 
+  /**
+   * The composite step that builds a stale confirm between [device] and [other]: [other], offline,
+   * confirms an occurrence that [device] already confirmed, and the two reconnect.
+   */
+  data class StaleConfirmProbe(override val device: Int, val other: Int, val minor: Long) :
+      WorldStep
+
   /** Lets time pass for the whole world; [device] is only the one the step is attributed to. */
   data class Wait(override val device: Int, val duration: Duration) : WorldStep
 
@@ -191,7 +198,8 @@ internal sealed interface WorldStep {
  * A seeded multi-device world: two devices in two seeds out of three, otherwise three; device 0
  * associates first and the others join at generated moments; one seed in four has two devices race
  * through the association instead. A repair probe (`seed mod 5`) and one assertion of the
- * cuenta-currency lock are always among the steps, so a few seeds reach every repair.
+ * cuenta-currency lock are always among the steps, so a few seeds reach every repair. Every fourth
+ * seed also carries a stale confirm probe, so a few seeds reach that situation too.
  */
 internal class WorldScenario(val seed: Long, val setup: WorldSetup, val steps: List<WorldStep>) {
   override fun toString(): String = "WorldScenario(seed=$seed, $setup, ${steps.size} steps)"
@@ -206,6 +214,8 @@ internal class WorldScenario(val seed: Long, val setup: WorldSetup, val steps: L
     private const val DEVICES_IN_THREE = 3L
     private const val SEEDS_PER_RACE = 4L
     private const val SEEDS_PER_PROBE = 5L
+    private const val SEEDS_PER_STALE_PROBE = 4L
+    private const val STALE_PROBE_STREAM = 0x57A1EL
     private const val MAX_GUEST = 5
     private const val JOIN_KILL_ONE_IN = 3
     private const val RACE_KILL_ONE_IN = 2
@@ -228,6 +238,8 @@ internal class WorldScenario(val seed: Long, val setup: WorldSetup, val steps: L
       val lastJoin = joinAt.values.maxOrNull() ?: 0
       val probeAt = lastJoin + 1 + random.nextInt(count - lastJoin - 1)
       val lockAt = lastJoin + 1 + random.nextInt(count - lastJoin - 1)
+      val stale = staleProbeStream(seed)
+      val staleAt = stale?.let { lastJoin + 1 + it.nextInt(count - lastJoin - 1) }
       val joined = mutableListOf(0)
       if (race != null) joined += 1
       val steps = mutableListOf<WorldStep>()
@@ -250,6 +262,7 @@ internal class WorldScenario(val seed: Long, val setup: WorldSetup, val steps: L
               joined += device
             }
         if (index == probeAt) steps += probe(seed, joined, random)
+        if (stale != null && index == staleAt) steps += staleProbe(joined, stale)
         if (index == lockAt) {
           steps +=
               WorldStep.RefuseCuentaChange(
@@ -300,6 +313,27 @@ internal class WorldScenario(val seed: Long, val setup: WorldSetup, val steps: L
           others[random.nextInt(others.size)],
           RepairKind.entries[Math.floorMod(seed, SEEDS_PER_PROBE).toInt()],
           random.nextBoolean(),
+      )
+    }
+
+    /**
+     * Its own stream, so a seed's other steps are the ones it would have without the probe; `null`
+     * for the seeds that carry none.
+     */
+    private fun staleProbeStream(seed: Long): Random? =
+        if (Math.floorMod(seed, SEEDS_PER_STALE_PROBE) == 1L) {
+          Random(seed xor STALE_PROBE_STREAM)
+        } else {
+          null
+        }
+
+    private fun staleProbe(joined: List<Int>, random: Random): WorldStep.StaleConfirmProbe {
+      val first = joined[random.nextInt(joined.size)]
+      val others = joined - first
+      return WorldStep.StaleConfirmProbe(
+          first,
+          others[random.nextInt(others.size)],
+          random.nextLong(1, 500_000),
       )
     }
 
