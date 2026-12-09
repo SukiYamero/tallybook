@@ -30,7 +30,7 @@ except that a `Moved` guest copy goes with the account. The reaction draws no pr
   finds) handle it. `observeChanges` already re-selects on a retained change, so the intent itself triggers `applySelection`, which calls the finisher **only when the selection is `FinishErasedElsewhere`** (a no-op never enters a `Working` state). There is no foreground-waiting consumer.
 - **No progress text**: `TransitionKind.ErasedElsewhere` with `ownsItsProgress = true` (the host draws no blocking screen); a failure leaves the state idle and is delivered through `ErasedElsewhereReaction.failures: Flow<Unit>` and `retry()` (re-runs the finisher) to an app-level snackbar host (task27). The failure is reported through
   `DataFailureReporter` under `DataOperation.ERASED_ELSEWHERE` with a fixed-message exception. The intent makes the next start or re-selection retry it.
-- Strings: `erased_elsewhere_failed` in `erasure_strings.xml` (four locales; es "No pudimos terminar de borrar tus datos. Inténtalo de nuevo." is **PROPOSED**). The `TransitionKind.entries` host test still resolves every kind (an owns-its-progress kind needs no working copy).
+- Strings: `erased_elsewhere_failed` in `erasure_strings.xml` (four locales; es "No pudimos terminar de borrar tus datos. Inténtalo de nuevo." is approved). The `TransitionKind.entries` host test still resolves every kind (an owns-its-progress kind needs no working copy).
 - DI lines for the orchestrator: the real reaction replaces `ErasedElsewhereSink.None`.
 
 ## Tests (failing first; real controller, file-backed datasets; `FakeRetainedDatasetRepository` where the interface is faked)
