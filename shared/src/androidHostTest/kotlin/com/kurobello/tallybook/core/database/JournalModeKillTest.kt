@@ -44,7 +44,7 @@ class JournalModeKillTest {
       committedSurvives(JOURNAL_TRUNCATE)
 
   @Test
-  fun `PERSIST - a transaction committed before the snapshot survives the boot`() =
+  fun `PERSIST (Xiaomi device mode) - a transaction committed before the snapshot survives the boot`() =
       committedSurvives(JOURNAL_PERSIST)
 
   @Test
@@ -56,7 +56,7 @@ class JournalModeKillTest {
       openTransactionRollsBack(JOURNAL_TRUNCATE)
 
   @Test
-  fun `PERSIST - a transaction open at the snapshot is rolled back by the boot`() =
+  fun `PERSIST (Xiaomi device mode) - a transaction open at the snapshot is rolled back by the boot`() =
       openTransactionRollsBack(JOURNAL_PERSIST)
 
   private fun committedSurvives(mode: String) {

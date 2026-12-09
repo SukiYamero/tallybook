@@ -1,5 +1,8 @@
 package com.kurobello.tallybook.feature.sync.ui
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -65,7 +68,14 @@ class WholeCopyChoiceSheetTest {
   private val actions = RecordingActions()
 
   private fun show(step: WholeCopyStep) {
-    composeRule.setContent { TallybookTheme { WholeCopyChoiceContent(step, actions) } }
+    composeRule.setContent {
+      // Touch mode forbids focus on clickables, so the initial-focus contract is only observable in
+      // keyboard mode (D-pad, hardware keyboard, switch access). It must be set before the sheet's
+      // first composition, which is when the primary action asks for focus.
+      val inputMode = LocalInputModeManager.current
+      remember(inputMode) { inputMode.requestInputMode(InputMode.Keyboard) }
+      TallybookTheme { WholeCopyChoiceContent(step, actions) }
+    }
   }
 
   private fun label(resource: org.jetbrains.compose.resources.StringResource): String =
@@ -74,7 +84,7 @@ class WholeCopyChoiceSheetTest {
       }
 
   @Test
-  fun keepingThisPhoneIsTheFocusedFirstActionAndUsingDriveIsSecondary() {
+  fun inKeyboardModeKeepingThisPhoneIsTheFocusedFirstActionAndUsingDriveIsSecondary() {
     show(WholeCopyStep.Compare(CopyComparison(phone, drive)))
     val keep = composeRule.onNodeWithText(label(Res.string.choice_keep))
     val useDrive = composeRule.onNodeWithText(label(Res.string.choice_use_drive))
@@ -99,7 +109,7 @@ class WholeCopyChoiceSheetTest {
   }
 
   @Test
-  fun withoutAReadableDriveCopyOnlyKeepingThisPhoneIsOffered() {
+  fun inKeyboardModeWithoutAReadableDriveCopyOnlyKeepingThisPhoneIsOfferedAndFocused() {
     show(WholeCopyStep.Compare(CopyComparison(phone, drive = null)))
 
     composeRule.onNodeWithText(label(Res.string.choice_card_drive_unreadable)).assertExists()
