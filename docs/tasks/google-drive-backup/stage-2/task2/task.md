@@ -30,3 +30,24 @@ resolved dependencies before anything is built on them.
 ## Checks
 
 detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.
+
+## Evidence and decision (recorded)
+
+- Resolved okio: `com.squareup.okio:okio:3.9.1` (`./gradlew :shared:dependencies`: `okio-jvm`,
+  `okio-iosarm64`, `okio-iossimulatorarm64` 3.9.1, pulled transitively and pinned `strictly` by
+  `datastore-core-okio:1.2.1`). It is now declared explicitly in the catalog (`okio = "3.9.1"`, same
+  version as the strict constraint) and as a `commonMain` dependency of `:shared`.
+- Android (`okio-jvm-3.9.1.jar`): `okio.GzipSink`, `GzipSource`, `DeflaterSink`, `InflaterSource`,
+  `HashingSink`, `HashingSource` (java.util.zip / MessageDigest underneath).
+- iOS Native (`okio.klib` of `okio-iosarm64` and `okio-iossimulatorarm64`; declarations read from the
+  klib metadata, `depends=` includes `org.jetbrains.kotlin.native.platform.zlib`): `GzipSink`,
+  `GzipSource`, `Deflater`, `Inflater`, `DeflaterSink`, `InflaterSource`, `HashingSink`,
+  `HashingSource`, and the pure-Kotlin `Md5`/`Sha256` hash functions. zlib-backed, so gzip works on
+  iOS too, not only on Android.
+- Confirmed by compiling: `:shared:compileKotlinIosArm64` and `:shared:compileAndroidMain` both build
+  `commonMain` code that calls `Sink.gzip()`, `GzipSource` and `HashingSink.sha256/md5`.
+- Decision: okio in `commonMain`, no `expect`/`actual`. `gzip`/`gunzip` live in `Compression.kt`
+  (`gunzip` wraps `GzipSource` in a cap that throws `InflatedSizeExceededException`), the digests in
+  `StreamingDigest.kt` (`HashingSink` over `blackholeSink()`). Tests: `commonTest` (`CompressionTest`,
+  `StreamingDigestTest`), JVM interop in `androidHostTest` (`CompressionInteropTest`: `GZIPInputStream`
+  / `GZIPOutputStream` / `MessageDigest`).
