@@ -22,8 +22,8 @@ import kotlinx.coroutines.launch
  * strongest mode asked. The rules are [SyncTriggers']: changes are debounced and held to one upload
  * per 5 minutes, foreground and connectivity run a cycle that publishes only if that allows,
  * ON_STOP flushes without compacting, a persisted pause blocks every automatic trigger, and
- * [backUpNow] and foreground re-evaluate it. A device the platform reports offline gets no
- * automatic cycle; regaining connectivity runs one if there is a reason to.
+ * [backUpNow] and (for most pauses) foreground re-evaluate it. A device the platform reports
+ * offline gets no automatic cycle; regaining connectivity runs one if there is a reason to.
  *
  * A local database failure inside a cycle is reported and becomes a retryable failure; it never
  * stops the loop.

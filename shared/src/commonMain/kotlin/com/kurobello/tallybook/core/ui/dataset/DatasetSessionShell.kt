@@ -7,10 +7,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.defaultViewModelCreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
@@ -21,8 +18,8 @@ import com.kurobello.tallybook.core.data.dataset.SessionKey
 
 /**
  * Renders [content] inside the open session [sessionKey]: its own ViewModel store, its scope in
- * [LocalDatasetScope] and its lifecycle callbacks. A new key, a close, or a session that is not
- * open shows [loading] and disposes the content with every ViewModel, draft and Undo it held.
+ * [LocalDatasetScope]. A new key, a close, or a session that is not open shows [loading] and
+ * disposes the content with every ViewModel, draft and Undo it held.
  */
 @Composable
 fun DatasetSessionShell(
@@ -58,11 +55,6 @@ internal fun OpenSessionShell(
     return
   }
   val owner = rememberSessionViewModelStoreOwner()
-  LifecycleResumeEffect(session) {
-    session.onForeground()
-    onPauseOrDispose {}
-  }
-  LifecycleEventEffect(Lifecycle.Event.ON_STOP) { session.onBackground() }
   CompositionLocalProvider(
       LocalViewModelStoreOwner provides owner,
       LocalDatasetScope provides session.scope,

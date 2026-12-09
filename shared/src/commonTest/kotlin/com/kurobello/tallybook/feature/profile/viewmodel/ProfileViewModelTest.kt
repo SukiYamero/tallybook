@@ -741,7 +741,8 @@ class ProfileViewModelTest {
                     BackupMessage.BACKUPS_MISSING,
                     listOf(BackupAction.SHOW_BACKUPS_MISSING),
                 ),
-            SyncStatus.TooLarge to BackupLine(BackupMessage.TOO_LARGE, emptyList()),
+            SyncStatus.TooLarge to
+                BackupLine(BackupMessage.TOO_LARGE, listOf(BackupAction.BACK_UP_NOW)),
             SyncStatus.CouldNotVerify to
                 BackupLine(BackupMessage.COULD_NOT_VERIFY, listOf(BackupAction.RETRY)),
             SyncStatus.CheckDate to

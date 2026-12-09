@@ -21,10 +21,19 @@ internal class Plan {
 }
 
 /**
+ * Pauses whose re-evaluation is expensive and whose cause a new foreground does not change: a
+ * could-not-verify cycle downloads the whole base and its changes again, and a too-large one
+ * re-encodes the dataset (about 4 MB). Only an explicit request (Back up now, back up again) clears
+ * them.
+ */
+private val HELD_UNTIL_REQUESTED = setOf(SyncPause.CouldNotVerify, SyncPause.TooLarge)
+
+/**
  * The rules of the backup README, "Sync coordinator", as decisions: each event either adds to the
  * [Plan] of the batch, arms a timer, or does nothing. A persisted pause blocks every automatic
- * trigger; foreground, connectivity (for Drive full) and an explicit request clear it first. Used
- * from the coordinator's loop only.
+ * trigger; foreground, connectivity (for Drive full) and an explicit request clear it first, except
+ * that the pauses in [HELD_UNTIL_REQUESTED] survive foreground. Used from the coordinator's loop
+ * only.
  */
 internal class SyncTriggers(
     private val stateStore: SyncStateStore,
@@ -72,6 +81,7 @@ internal class SyncTriggers(
 
   private suspend fun onForegrounded(plan: Plan) {
     val snap = stateStore.snapshot() ?: return
+    if (snap.state.pause in HELD_UNTIL_REQUESTED) return
     afterWindow(snap, plan, clearsPause = snap.paused)
   }
 
