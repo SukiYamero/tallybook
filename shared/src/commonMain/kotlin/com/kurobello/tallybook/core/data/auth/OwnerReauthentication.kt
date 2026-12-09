@@ -1,0 +1,45 @@
+package com.kurobello.tallybook.core.data.auth
+
+import com.kurobello.tallybook.core.model.auth.GoogleAccessError
+import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.auth.GoogleAccount
+import com.kurobello.tallybook.core.model.dataset.Dataset
+
+/**
+ * Fresh, interactive proof that the person at the phone holds the owner account of a dataset, asked
+ * before destroying that account's data. Must start from a foreground user action. It writes no
+ * link and keeps no token: later Drive calls obtain theirs through [VerifiedDriveTokens].
+ */
+class OwnerReauthentication(
+    private val client: GoogleAccessClient,
+    private val verifier: DriveAccessVerifier,
+) {
+
+  /**
+   * [GoogleAccessError.CleanupPending] means the check passed but its temporary Drive file is still
+   * there; it is passed through so the caller can offer a retry instead of treating it as success.
+   */
+  suspend fun confirm(owner: Dataset.Google): GoogleAccessResult<GoogleAccount> =
+      when (val chosen = client.signIn()) {
+        is GoogleAccessResult.Failure -> chosen
+        is GoogleAccessResult.Success ->
+            // Checked before authorizing so a wrong account is never shown a Drive consent screen.
+            if (chosen.value.subject == owner.subject) {
+              authorizeAndVerify(chosen.value)
+            } else {
+              GoogleAccessResult.Failure(GoogleAccessError.IdentityMismatch)
+            }
+      }
+
+  private suspend fun authorizeAndVerify(
+      account: GoogleAccount
+  ): GoogleAccessResult<GoogleAccount> =
+      when (val authorization = client.authorizeDrive(account)) {
+        is GoogleAccessResult.Failure -> authorization
+        is GoogleAccessResult.Success ->
+            when (val verification = verifier.verify(account, authorization.value)) {
+              is GoogleAccessResult.Failure -> verification
+              is GoogleAccessResult.Success -> GoogleAccessResult.Success(account)
+            }
+      }
+}
