@@ -39,12 +39,6 @@
     <string name="profile_account_sign_out_error">No se pudo cerrar la sesión. Probá de nuevo.</string>
     <string name="profile_account_google_local_body">%1$s · Tus movimientos se guardan en este dispositivo.</string>
     <string name="profile_account_entry_association">Pasar mis datos a la cuenta</string>
-    <string name="profile_account_sign_in">Iniciar sesión</string>
-    <string name="profile_account_signed_out_body">Tus datos de la cuenta siguen en este teléfono. Se respaldarán cuando inicies sesión con la misma cuenta.</string>
-    <string name="profile_local_access_label">Seguir usando mis datos al cerrar sesión</string>
-    <string name="profile_local_access_on">Tus datos de la cuenta siguen en este teléfono y podés editarlos sin iniciar sesión. No se respaldan hasta que vuelvas a entrar con la misma cuenta.</string>
-    <string name="profile_local_access_off">Al cerrar sesión, tus datos de la cuenta quedan ocultos en este teléfono hasta que vuelvas a entrar con la misma cuenta.</string>
-    <string name="profile_local_access_unavailable">No pudimos leer este ajuste. Tus datos están a salvo; intentá cargarlo de nuevo.</string>
     <string name="profile_backup_up_to_date_now">Respaldado · hace un momento</string>
     <string name="profile_backup_up_to_date_minutes">Respaldado · hace %1$d min</string>
     <string name="profile_backup_up_to_date_hours">Respaldado · hace %1$d h</string>

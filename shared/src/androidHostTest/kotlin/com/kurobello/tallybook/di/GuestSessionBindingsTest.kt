@@ -36,7 +36,6 @@ import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.SyncFile
@@ -61,29 +60,27 @@ import org.koin.core.KoinApplication
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
-class SignedOutSessionBindingsTest {
+class GuestSessionBindingsTest {
 
   @Test
-  fun `a signed-out Google session builds nothing that syncs`() =
+  fun `a guest session builds nothing that syncs`() =
       withApplication(overrides = listOf(failIfBuilt)) { application, _ ->
-        val session = application.open(google(), DatasetAccess.SignedOut)
+        val session = application.open(Dataset.Guest)
 
-        assertEquals(DatasetAccess.SignedOut, session.access)
-        assertEquals(DatasetAccess.SignedOut, session.scope.get<DatasetAccess>())
         assertFalse(session.syncsToDrive)
         assertTrue(session.scope.getAll<SessionLifecycleListener>().none { it is SyncCoordinator })
         assertNull(session.scope.backupSourceOrNull())
       }
 
   @Test
-  fun `the gateways report no backup status and refuse the choice for a signed-out session`() =
+  fun `the gateways report no backup status and refuse the choice for a guest session`() =
       withApplication(overrides = listOf(failIfBuilt)) { application, _ ->
         val koin = application.koin
         val datasets = koin.get<ActiveDatasetController>()
         val transitions = koin.get<DatasetTransitions>()
         val choice = SessionWholeCopyChoiceGateway(datasets, transitions)
         val missing = SessionBackupsMissingGateway(datasets, transitions, koin.get())
-        application.open(google(), DatasetAccess.SignedOut)
+        application.open(Dataset.Guest)
 
         assertNull(runBlocking { choice.status.first() })
         assertNull(runBlocking { missing.status.first() })
@@ -99,7 +96,7 @@ class SignedOutSessionBindingsTest {
   @Test
   fun `a linked Google session still builds its coordinator and a source for Profile`() =
       withApplication { application, _ ->
-        val session = application.open(google(), DatasetAccess.Linked)
+        val session = application.open(google())
 
         assertTrue(session.syncsToDrive)
         assertEquals(
@@ -121,14 +118,10 @@ class SignedOutSessionBindingsTest {
       }
 
   @Test
-  fun `a signed-out session edits locally and never touches Google or Drive`() =
+  fun `a guest session edits locally and never touches Google or Drive`() =
       withApplication(overrides = listOf(failIfBuilt)) { application, calls ->
-        val session = application.open(google(), DatasetAccess.SignedOut)
+        val session = application.open(Dataset.Guest)
         val koin = application.koin
-        val state = session.scope.get<SyncStateStore>()
-        // A dataset that already synced once, so a coordinator would have a cycle to run.
-        runBlocking { state.create("subject-1", AssociationState.Ready) }
-        val outboxBefore = runBlocking { state.readTransaction { outboxSize() } }
         val foreground = koin.get<AppForeground>()
         koin.get<SessionForegroundRelay>().start()
 
@@ -137,7 +130,7 @@ class SignedOutSessionBindingsTest {
         assertTrue(
             runBlocking { session.scope.get<EtiquetaRepository>().create("tag") }
                 is DataOutcome.Success,
-            "A signed-out session is fully editable",
+            "A guest session is fully editable",
         )
         runBlocking { delay(SETTLE_MS) }
         TestNetwork.available.value = false
@@ -146,17 +139,12 @@ class SignedOutSessionBindingsTest {
         runBlocking { delay(SETTLE_MS) }
 
         assertEquals(emptyList(), calls.snapshot())
-        assertEquals(
-            outboxBefore + 1,
-            runBlocking { state.readTransaction { outboxSize() } },
-            "The edit waits in the outbox for the account to sign in again",
-        )
       }
 
   @Test
-  fun `a linked session reacts to the same events, so the silence above is the access`() =
+  fun `a linked session reacts to the same events, so the silence above is the dataset`() =
       withApplication { application, _ ->
-        val session = application.open(google(), DatasetAccess.Linked)
+        val session = application.open(google())
         val coordinator = session.scope.get<SyncCoordinator>()
         runBlocking {
           session.scope.get<SyncStateStore>().create("subject-1", AssociationState.Ready)
@@ -178,7 +166,7 @@ class SignedOutSessionBindingsTest {
 
     fun google() = Dataset.Google(DatasetId.random(), "subject-1")
 
-    // Any resolution of these in a signed-out scope is a bug: resolving builds, and a coordinator
+    // Any resolution of these in a guest scope is a bug: resolving builds, and a coordinator
     // that exists can run cycles, show a status and hold listeners.
     val failIfBuilt: Module = module {
       single<VerifiedDriveTokens> { error("VerifiedDriveTokens must not be built") }
@@ -252,8 +240,8 @@ private class RecordingSyncRemote(private val log: CallLog) : SyncRemote {
       log.record("delete")
 }
 
-private fun KoinApplication.open(dataset: Dataset, access: DatasetAccess): DatasetSession =
-    when (val outcome = runBlocking { koin.get<ActiveDatasetController>().open(dataset, access) }) {
+private fun KoinApplication.open(dataset: Dataset): DatasetSession =
+    when (val outcome = runBlocking { koin.get<ActiveDatasetController>().open(dataset) }) {
       is DataOutcome.Success -> outcome.data
       is DataOutcome.Failure -> throw AssertionError("Opening $dataset failed", outcome.error)
     }
@@ -262,7 +250,7 @@ private fun withApplication(
     overrides: List<Module> = emptyList(),
     block: (KoinApplication, CallLog) -> Unit,
 ) {
-  val directory = createTempDirectory("tallybook-signed-out-")
+  val directory = createTempDirectory("tallybook-guest-session-")
   val calls = CallLog()
   val application =
       datasetApplication(

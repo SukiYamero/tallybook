@@ -21,7 +21,6 @@ import com.kurobello.tallybook.core.database.InMemoryDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackViewModel
 import com.kurobello.tallybook.feature.accounts.viewmodel.AccountsViewModel
@@ -102,7 +101,7 @@ class DatasetScopeTest {
       val controller = application.koin.get<ActiveDatasetController>()
       val scope =
           assertIs<DataOutcome.Success<DatasetSession>>(
-                  runBlocking { controller.open(Dataset.Guest, DatasetAccess.Linked) }
+                  runBlocking { controller.open(Dataset.Guest) }
               )
               .data
               .scope

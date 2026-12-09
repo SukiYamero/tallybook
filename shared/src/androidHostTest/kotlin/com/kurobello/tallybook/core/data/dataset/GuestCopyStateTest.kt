@@ -11,7 +11,6 @@ import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
@@ -144,7 +143,7 @@ class GuestCopyStateTest {
     write(Dataset.Guest, SHARED_ROW, GUEST_ONLY_ROW)
     write(google, SHARED_ROW)
     val world = world()
-    world.fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    world.fixture.controller.open(Dataset.Guest)
 
     assertEquals(GuestCopyState.Diverged, world.eraser.guestCopyState(record(GuestClaim.Moved)))
 
@@ -161,7 +160,7 @@ class GuestCopyStateTest {
         write(google, SHARED_ROW)
         write(B_DATASET, SHARED_ROW)
         val world = world()
-        world.fixture.controller.open(B_DATASET, DatasetAccess.Linked)
+        world.fixture.controller.open(B_DATASET)
 
         assertEquals(GuestCopyState.Moved, world.eraser.guestCopyState(record(GuestClaim.Moved)))
       }
@@ -171,7 +170,7 @@ class GuestCopyStateTest {
     write(Dataset.Guest, SHARED_ROW)
     write(google, SHARED_ROW)
     val world = world()
-    world.fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    world.fixture.controller.open(Dataset.Guest)
     val key = (world.fixture.controller.active.value as ActiveDataset.Open).session.key
     assertTrue(world.fixture.controller.attachShell(key))
     backgroundScope.launch { world.fixture.controller.close() }

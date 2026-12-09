@@ -6,7 +6,7 @@ Blocks: task12, task15, task17. Blocked by: task3, task8, task9, task10.
 
 Erasing the signed-in owner's Google data removes that account's dataset from the phone and every Tallybook file
 from that account's Drive, in an order that is safe to interrupt at any step, never re-uploads while unfinished,
-leaves every other account's data and the guest untouched, and ends signed out on a clean guest. Its crash and
+leaves every other account's data and the guest untouched, and ends signed out, on the welcome screen with a clean guest behind it. Its crash and
 block matrix is task12.
 
 ## Context
@@ -28,9 +28,10 @@ block matrix is task12.
   flagged guest copy is erased with the account's data; there is no local exit that skips this order.
 - The window between the record's clear and the sign-out is **not** left open: `clear(ErasureCompleted)` sets the
   persisted `signOutPending` flag in the same edit (task8), and startup recovery finishes the sign-out before
-  selection, so a kill there restarts signed out on an empty guest with no association offer and no create.
-- After the erase `last` is cleared if it named the owner (task2 invariant); another account's dataset can then be
-  the one a later sign-in opens, and the setting reopens nothing until an account is active again.
+  selection, so a kill there restarts on the welcome screen (link `Undecided`) over an empty guest with no association
+  offer and no create.
+- After the erase another account's dataset stays hidden until that account signs in: signing out clears the link, so
+  nothing but the guest opens (user decision: sign-out goes to the welcome screen; there is no `last` pointer).
 
 ## Behavior
 
@@ -63,7 +64,7 @@ block matrix is task12.
      `Incomplete` outcome;
   1. marker: `retained.markGoogleErasePending(subject)` (skipped on resume) → n=1;
   2. stop everything that could upload: `datasets.close()` when the owner's dataset is the open session (cancels
-     and joins the coordinator's jobs), then `ensureOpen(Guest, Linked)` → n=2. Completes at the next foreground
+     and joins the coordinator's jobs), then `ensureOpen(Guest)` → n=2. Completes at the next foreground
      if the Activity is stopped; only the person's confirmation starts it;
   3. **in-flight create**: read the owner's database `SyncState.staged` through a private driver (the file ID is
      persisted before the create request, so a create accepted by Drive after the cancel is known by ID) →
@@ -79,7 +80,7 @@ block matrix is task12.
      handle shows the deleted rows), the exports, and then **clears that record including the marker and sets
      `signOutPending = <this subject>` in the same edit** (authority `ErasureCompleted`; the eraser then releases the
      gate) → n=6;
-  5. sign out locally: `accountLinks.signOut()` (link `guest`, this device's token cleared, the SDK credential
+  5. sign out locally: `accountLinks.signOut()` (link cleared to `Undecided`, this device's token cleared, the SDK credential
      state cleared) → n=7, then `clearSignOutPending()`. **No revocation** (see Context). A sign-out failure after a
      successful erase is reported and leaves the flag set: startup recovery retries it before selection; the data
      is already gone.
@@ -106,11 +107,11 @@ block matrix is task12.
 
 - Happy path from a linked, open, dirty dataset: gate held before the marker, coordinator stopped before the first
   delete (order recorded), zero Drive files with any `tallybookKind` (check files counted apart), files, protected
-  copies, record and marker gone, exports cleared, link `guest`, no revoke call exists, guest open and fresh; a
+  copies, record and marker gone, exports cleared, link `Undecided`, no revoke call exists, guest open and fresh; a
   Moneta-style file survives; gate released.
 - **Other accounts untouched**: with a second account B's record, dataset, `convergedFrom` leftover and protected
   copies on the phone, erasing A leaves every B file unchanged and B's parsed record equal (not the whole DataStore document, which A's erase rewrites), B's dataset is still openable
-  and syncs once B signs in, and `last` is cleared only if it named A; an orphan proven B's and an unprovable
+  and syncs once B signs in; an orphan proven B's and an unprovable
   orphan survive; the guest survives unless A's record was flagged.
 - Preconditions: offline, wrong or missing link, unreadable store, failing first `list` (401 twice, 403) →
   `Refused`, gate not held, marker not set, nothing deleted, session still open and linked.
@@ -123,8 +124,8 @@ block matrix is task12.
   and completes; a failure **after** the marker (for example the session close) → `Failed` whose Retry resumes;
   cancellation before
   the marker releases it.
-- Kill at `ErasureStep(6)` and at `(7)` (`KillPlan` + restart, as in task12): the restart ends signed out on an empty
-  guest, the flag cleared, the selection `OpenGuest(offerAssociation = false)`, no association sheet state and no
+- Kill at `ErasureStep(6)` and at `(7)` (`KillPlan` + restart, as in task12): the restart lands on the welcome
+  screen (`AppStartupUiState.Onboarding`) over an empty guest, the flag cleared, the selection `OpenGuest(offerAssociation = false)`, no association sheet state and no
   Drive create.
 - **Flagged guest copy**: the owner's record claim `Moved` and, separately, `Diverged`: after the erase the open guest is a
   **new epoch** (the guest session was closed before the file delete and reopened after), its file recreated with

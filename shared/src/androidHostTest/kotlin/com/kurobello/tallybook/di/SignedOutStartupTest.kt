@@ -5,16 +5,18 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.kurobello.tallybook.AppStartupUiState
+import com.kurobello.tallybook.AppStartupViewModel
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
-import com.kurobello.tallybook.core.data.auth.LocalAccessRepository
 import com.kurobello.tallybook.core.data.dataset.ActiveDataset
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.AppForeground
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
+import com.kurobello.tallybook.core.data.dataset.RetainedState
 import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.sync.Listing
@@ -27,7 +29,6 @@ import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.SyncFile
@@ -37,6 +38,11 @@ import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -49,43 +55,61 @@ import org.koin.dsl.module
 
 /**
  * The whole app over real files and DataStores, with a Google client and a Drive remote that fail
- * on any call: startup decides from persisted state alone.
+ * on any call: startup decides from persisted state alone, and a signed-out phone never opens an
+ * account's dataset.
  */
-class LocalAccessStartupTest {
+class SignedOutStartupTest {
   private val subject = "subject-A"
   private val dataset = Dataset.Google(DatasetId.parse("dataset-local-a")!!, subject)
+  private val otherDataset = Dataset.Google(DatasetId.parse("dataset-local-b")!!, "subject-B")
 
   @Test
-  fun `a signed-out cold start makes no Google or Drive call whatever the setting and records`() {
-    listOf(false, true).forEach { enabled ->
-      listOf(false, true).forEach { hasRecord ->
-        withDirectory { directory ->
-          prepare(directory) { koin ->
-            if (hasRecord) createDataset(koin)
-            koin.get<AccountLinkRepository>().continueAsGuest()
-            koin.get<LocalAccessRepository>().set(enabled)
-          }
+  fun `a cold start with the link undecided and retained records makes no Google or Drive call`() {
+    listOf(false, true).forEach { hasRecords ->
+      withDirectory { directory ->
+        prepare(directory) { koin ->
+          if (hasRecords) listOf(dataset, otherDataset).forEach { createDataset(koin, it) }
+        }
 
-          boot(directory) { koin, calls ->
-            val expected = if (enabled && hasRecord) dataset else Dataset.Guest
-            val access =
-                if (expected == Dataset.Guest) DatasetAccess.Linked else DatasetAccess.SignedOut
-            awaitOpen(koin, expected, access)
+        boot(directory) { koin, calls ->
+          awaitOpen(koin, Dataset.Guest)
 
-            exerciseForeground(koin)
+          exerciseForeground(koin)
 
-            assertEquals(emptyList(), calls.snapshot(), "enabled=$enabled record=$hasRecord")
-          }
+          assertEquals(emptyList(), calls.snapshot(), "records=$hasRecords")
+          assertEquals(Dataset.Guest, openDataset(koin))
+          awaitOnboarding(koin)
+          val retained = runBlocking { koin.get<RetainedDatasetRepository>().state.first() }
+          val records = assertIs<DataOutcome.Success<RetainedState>>(retained).data.records
+          assertEquals(if (hasRecords) 2 else 0, records.size)
         }
       }
     }
   }
 
   @Test
-  fun `a stage-2 device state keeps the guest and the setting then reopens that account`() =
+  fun `a guest link with retained records opens the guest and makes no Google or Drive call`() =
       withDirectory { directory ->
         prepare(directory) { koin ->
-          createDataset(koin, retain = false)
+          createDataset(koin, dataset)
+          koin.get<AccountLinkRepository>().continueAsGuest()
+        }
+
+        boot(directory) { koin, calls ->
+          awaitOpen(koin, Dataset.Guest)
+
+          exerciseForeground(koin)
+
+          assertEquals(emptyList(), calls.snapshot())
+          assertEquals(Dataset.Guest, openDataset(koin))
+        }
+      }
+
+  @Test
+  fun `a stage-2 device state migrates its record and opens the guest`() =
+      withDirectory { directory ->
+        prepare(directory) { koin ->
+          createDataset(koin, dataset, retain = false)
           koin.get<AccountLinkRepository>().continueAsGuest()
           koin.get<DataStore<Preferences>>(named(PreferencesFile.DEVICE)).edit {
             it[stringPreferencesKey("retained_dataset_id")] = dataset.id.value
@@ -95,11 +119,15 @@ class LocalAccessStartupTest {
         }
 
         boot(directory) { koin, calls ->
-          awaitOpen(koin, Dataset.Guest, DatasetAccess.Linked)
+          awaitOpen(koin, Dataset.Guest)
 
-          runBlocking { koin.get<LocalAccessRepository>().set(true) }
-
-          awaitOpen(koin, dataset, DatasetAccess.SignedOut)
+          val retained = runBlocking { koin.get<RetainedDatasetRepository>().state.first() }
+          assertEquals(
+              listOf(dataset),
+              assertIs<DataOutcome.Success<RetainedState>>(retained).data.records.map {
+                it.dataset
+              },
+          )
           assertEquals(emptyList(), calls.snapshot())
         }
       }
@@ -107,17 +135,11 @@ class LocalAccessStartupTest {
   @Test
   fun `a linked coordinator that outlives a sign-out stored while stopped makes no client call`() =
       withDirectory { directory ->
-        prepare(directory) { koin ->
-          createDataset(koin)
-          koin.get<AccountLinkRepository>().continueAsGuest()
-        }
+        prepare(directory) { koin -> createDataset(koin, dataset) }
 
         boot(directory, start = false) { koin, calls ->
           val controller = koin.get<ActiveDatasetController>()
-          val session =
-              (runBlocking { controller.open(dataset, DatasetAccess.Linked) }
-                      as DataOutcome.Success)
-                  .data
+          val session = (runBlocking { controller.open(dataset) } as DataOutcome.Success).data
           val coordinator = session.scope.get<SyncCoordinator>()
           runBlocking {
             session.scope.get<SyncStateStore>().create(subject, AssociationState.Ready)
@@ -135,12 +157,27 @@ class LocalAccessStartupTest {
         }
       }
 
-  private fun createDataset(koin: Koin, retain: Boolean = true) {
+  private fun createDataset(koin: Koin, target: Dataset.Google, retain: Boolean = true) {
     val controller = koin.get<ActiveDatasetController>()
     runBlocking {
-      controller.open(dataset, DatasetAccess.SignedOut)
+      controller.open(target)
       controller.close()
-      if (retain) koin.get<RetainedDatasetRepository>().retain(dataset, guestPendingErase = false)
+      if (retain) koin.get<RetainedDatasetRepository>().retain(target, guestPendingErase = false)
+    }
+  }
+
+  private fun openDataset(koin: Koin): Dataset? =
+      (koin.get<ActiveDatasetController>().active.value as? ActiveDataset.Open)?.session?.dataset
+
+  private fun awaitOnboarding(koin: Koin) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    try {
+      val viewModel = AppStartupViewModel(koin.get(), koin.get(), scope)
+      runBlocking {
+        withTimeout(WAIT_MS) { viewModel.uiState.first { it == AppStartupUiState.Onboarding } }
+      }
+    } finally {
+      scope.cancel()
     }
   }
 
@@ -156,12 +193,11 @@ class LocalAccessStartupTest {
     runBlocking { delay(SETTLE_MS) }
   }
 
-  private fun awaitOpen(koin: Koin, expected: Dataset, access: DatasetAccess) {
+  private fun awaitOpen(koin: Koin, expected: Dataset) {
     runBlocking {
       withTimeout(WAIT_MS) {
         koin.get<ActiveDatasetController>().active.first {
-          val session = (it as? ActiveDataset.Open)?.session
-          session?.dataset == expected && session.access == access
+          (it as? ActiveDataset.Open)?.session?.dataset == expected
         }
       }
     }
@@ -217,7 +253,7 @@ class LocalAccessStartupTest {
       )
 
   private fun withDirectory(block: (Path) -> Unit) {
-    val directory = createTempDirectory("tallybook-local-access-")
+    val directory = createTempDirectory("tallybook-signed-out-")
     try {
       block(directory)
     } finally {

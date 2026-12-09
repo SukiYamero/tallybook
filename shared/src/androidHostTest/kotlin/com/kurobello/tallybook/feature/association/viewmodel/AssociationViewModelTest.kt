@@ -9,7 +9,6 @@ import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import kotlin.test.Test
@@ -38,7 +37,6 @@ private val OFFER_MERGE =
     TransitionState.Idle(
         StartupSelection.OpenGoogle(
             TEST_GOOGLE_DATASET,
-            DatasetAccess.Linked,
             offerMergeGuest = true,
         )
     )
@@ -47,7 +45,6 @@ private val NO_OFFER =
     TransitionState.Idle(
         StartupSelection.OpenGoogle(
             TEST_GOOGLE_DATASET,
-            DatasetAccess.Linked,
             offerMergeGuest = false,
         )
     )
@@ -532,7 +529,6 @@ class AssociationViewModelTest {
         TransitionState.Idle(
             StartupSelection.OpenGoogle(
                 TEST_GOOGLE_DATASET,
-                DatasetAccess.Linked,
                 offerMergeGuest = false,
             )
         )

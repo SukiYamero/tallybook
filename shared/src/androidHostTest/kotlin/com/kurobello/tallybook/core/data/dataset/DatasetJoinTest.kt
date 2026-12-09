@@ -24,7 +24,6 @@ import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.AssociationState
@@ -476,8 +475,7 @@ class DatasetJoinTest {
 
   private suspend fun JoinTestBed.openDataset() = run {
     fixture.retained.retain(DRIVE_DATASET, guestPendingErase = false)
-    val session =
-        (fixture.controller.open(DRIVE_DATASET, DatasetAccess.Linked) as DataOutcome.Success).data
+    val session = (fixture.controller.open(DRIVE_DATASET) as DataOutcome.Success).data
     val database = session.scope.get<TallybookDatabase>()
     SyncStateStore(database, Dispatchers.Unconfined).run {
       create(DRIVE_DATASET.subject, AssociationState.Ready)

@@ -9,7 +9,6 @@ import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import java.io.File
@@ -289,7 +288,7 @@ class ActiveDatasetControllerTest {
     assertEquals(ActiveDataset.Closing(guest), fixture.controller.active.value)
     assertFalse(fixture.factory.drivers.single().isClosed)
 
-    val reopening = async { fixture.controller.open(google, DatasetAccess.Linked) }
+    val reopening = async { fixture.controller.open(google) }
     runCurrent()
     assertTrue(reopening.isActive)
     assertEquals(ActiveDataset.Closing(guest), fixture.controller.active.value)
@@ -404,8 +403,8 @@ class ActiveDatasetControllerTest {
   @Test
   fun `ensureOpen opens a dataset once for concurrent callers and then reuses it`() = runTest {
     val fixture = fixture()
-    val first = async { fixture.controller.ensureOpen(Dataset.Guest, DatasetAccess.Linked) }
-    val second = async { fixture.controller.ensureOpen(Dataset.Guest, DatasetAccess.Linked) }
+    val first = async { fixture.controller.ensureOpen(Dataset.Guest) }
+    val second = async { fixture.controller.ensureOpen(Dataset.Guest) }
     runCurrent()
 
     val firstSession = assertIs<DataOutcome.Success<DatasetSession>>(first.await()).data
@@ -415,9 +414,7 @@ class ActiveDatasetControllerTest {
 
     val bumped = assertIs<DataOutcome.Success<DatasetSession>>(fixture.controller.bumpEpoch()).data
     val reused =
-        assertIs<DataOutcome.Success<DatasetSession>>(
-            fixture.controller.ensureOpen(Dataset.Guest, DatasetAccess.Linked)
-        )
+        assertIs<DataOutcome.Success<DatasetSession>>(fixture.controller.ensureOpen(Dataset.Guest))
     assertSame(bumped, reused.data)
     assertEquals(1, fixture.factory.drivers.size)
   }
@@ -427,80 +424,10 @@ class ActiveDatasetControllerTest {
     val fixture = fixture()
     fixture.openSession(Dataset.Guest)
 
-    val outcome = fixture.controller.ensureOpen(google, DatasetAccess.Linked)
+    val outcome = fixture.controller.ensureOpen(google)
 
     assertEquals(google, assertIs<DataOutcome.Success<DatasetSession>>(outcome).data.dataset)
     assertTrue(fixture.factory.driversOf(Dataset.Guest).single().isClosed)
-  }
-
-  @Test
-  fun `a session keeps its access through a bump and declares it in its scope`() = runTest {
-    val fixture = fixture()
-    val session =
-        assertIs<DataOutcome.Success<DatasetSession>>(
-                fixture.controller.open(google, DatasetAccess.SignedOut)
-            )
-            .data
-
-    val bumped = assertIs<DataOutcome.Success<DatasetSession>>(fixture.controller.bumpEpoch()).data
-
-    assertEquals(DatasetAccess.SignedOut, session.access)
-    assertEquals(DatasetAccess.SignedOut, bumped.access)
-    assertEquals(DatasetAccess.SignedOut, bumped.scope.get<DatasetAccess>())
-  }
-
-  @Test
-  fun `ensureOpen with the same dataset and access returns the same session`() = runTest {
-    val fixture = fixture()
-    val first =
-        assertIs<DataOutcome.Success<DatasetSession>>(
-                fixture.controller.ensureOpen(google, DatasetAccess.SignedOut)
-            )
-            .data
-
-    val second =
-        assertIs<DataOutcome.Success<DatasetSession>>(
-                fixture.controller.ensureOpen(google, DatasetAccess.SignedOut)
-            )
-            .data
-
-    assertSame(first, second)
-    assertEquals(1, fixture.factory.driversOf(google).size)
-  }
-
-  @Test
-  fun `ensureOpen with another access reopens the same database under a new epoch`() = runTest {
-    val fixture = fixture()
-    val linked = fixture.openSession(google)
-    assertIs<DataOutcome.Success<Unit>>(fixture.repository(linked).add("row"))
-
-    val signedOut =
-        assertIs<DataOutcome.Success<DatasetSession>>(
-                fixture.controller.ensureOpen(google, DatasetAccess.SignedOut)
-            )
-            .data
-
-    assertEquals(DatasetAccess.SignedOut, signedOut.access)
-    assertNotEquals(linked.key, signedOut.key)
-    assertTrue(linked.scope.closed)
-    assertEquals(listOf("row"), fixture.repository(signedOut).ids())
-    assertEquals(2, fixture.factory.driversOf(google).size)
-    assertTrue(fixture.factory.driversOf(google).first().isClosed)
-  }
-
-  @Test
-  fun `the guest cannot be opened signed out and the previous session stays untouched`() = runTest {
-    val fixture = fixture()
-    val open = fixture.openSession(google)
-
-    val opened = fixture.controller.open(Dataset.Guest, DatasetAccess.SignedOut)
-    val ensured = fixture.controller.ensureOpen(Dataset.Guest, DatasetAccess.SignedOut)
-
-    assertIs<DataError.InvalidInput>(assertIs<DataOutcome.Failure>(opened).error)
-    assertIs<DataError.InvalidInput>(assertIs<DataOutcome.Failure>(ensured).error)
-    assertEquals(ActiveDataset.Open(open), fixture.controller.active.value)
-    assertFalse(open.scope.closed)
-    assertTrue(fixture.factory.driversOf(Dataset.Guest).isEmpty())
   }
 
   @Test
@@ -520,7 +447,7 @@ class ActiveDatasetControllerTest {
     val fixture = fixture(closeFailure = IllegalStateException("driver close"))
     fixture.openSession(Dataset.Guest)
 
-    val outcome = fixture.controller.open(google, DatasetAccess.Linked)
+    val outcome = fixture.controller.open(google)
 
     val session = assertIs<DataOutcome.Success<DatasetSession>>(outcome).data
     assertEquals(ActiveDataset.Open(session), fixture.controller.active.value)
@@ -570,7 +497,7 @@ class ActiveDatasetControllerTest {
     val failure = DataError.Local(IllegalStateException("bootstrap"))
     val fixture = fixture(bootstrap = { DataOutcome.Failure(failure) })
 
-    val outcome = fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    val outcome = fixture.controller.open(Dataset.Guest)
 
     assertEquals(DataOutcome.Failure(failure), outcome)
     assertEquals(ActiveDataset.None, fixture.controller.active.value)
@@ -582,7 +509,7 @@ class ActiveDatasetControllerTest {
   fun `a bootstrap that throws becomes a local failure with the scope closed`() = runTest {
     val fixture = fixture(bootstrap = { error("driver unavailable") })
 
-    val outcome = fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    val outcome = fixture.controller.open(Dataset.Guest)
 
     assertIs<DataError.Local>(assertIs<DataOutcome.Failure>(outcome).error)
     assertEquals(ActiveDataset.None, fixture.controller.active.value)
@@ -601,7 +528,7 @@ class ActiveDatasetControllerTest {
     fixture.openSession(Dataset.Guest)
     failNext = true
 
-    val outcome = fixture.controller.open(google, DatasetAccess.Linked)
+    val outcome = fixture.controller.open(google)
 
     assertIs<DataOutcome.Failure>(outcome)
     assertEquals(ActiveDataset.None, fixture.controller.active.value)
@@ -620,7 +547,7 @@ class ActiveDatasetControllerTest {
               DataOutcome.Success(Unit)
             }
         )
-    val opening = launch { fixture.controller.open(Dataset.Guest, DatasetAccess.Linked) }
+    val opening = launch { fixture.controller.open(Dataset.Guest) }
     runCurrent()
     assertTrue(started.isCompleted)
 
@@ -663,9 +590,9 @@ class ActiveDatasetControllerTest {
               DataOutcome.Success(Unit)
             }
         )
-    val first = async { fixture.controller.open(Dataset.Guest, DatasetAccess.Linked) }
+    val first = async { fixture.controller.open(Dataset.Guest) }
     runCurrent()
-    val second = async { fixture.controller.open(google, DatasetAccess.Linked) }
+    val second = async { fixture.controller.open(google) }
     runCurrent()
 
     assertEquals(listOf("start guest"), events)
@@ -693,7 +620,7 @@ class ActiveDatasetControllerTest {
         val guest = fixture.openSession(Dataset.Guest)
         fixture.controller.attachShell(guest.key)
 
-        val switching = async { fixture.controller.open(google, DatasetAccess.Linked) }
+        val switching = async { fixture.controller.open(google) }
         runCurrent()
 
         assertTrue(fixture.factory.driversOf(google).isEmpty())
@@ -738,7 +665,7 @@ class ActiveDatasetControllerTest {
   fun `a failed bootstrap never calls onOpen`() = runTest {
     val fixture = fixture(bootstrap = { DataOutcome.Failure(DataError.InvalidInput("no")) })
 
-    fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    fixture.controller.open(Dataset.Guest)
 
     assertEquals(emptyList(), fixture.listenerEvents)
   }
@@ -769,7 +696,7 @@ class ActiveDatasetControllerTest {
                 }
             )
 
-        val outcome = fixture.controller.open(google, DatasetAccess.Linked)
+        val outcome = fixture.controller.open(google)
 
         assertIs<DataError.DatasetBuilding>(assertIs<DataOutcome.Failure>(outcome).error)
         assertFalse(bootstrapped)
@@ -785,7 +712,7 @@ class ActiveDatasetControllerTest {
     val fixture = fixture()
     fixture.openSession(Dataset.Guest)
 
-    val outcome = fixture.controller.ensureOpen(google, DatasetAccess.Linked)
+    val outcome = fixture.controller.ensureOpen(google)
 
     assertIs<DataError.DatasetBuilding>(assertIs<DataOutcome.Failure>(outcome).error)
     assertEquals(ActiveDataset.None, fixture.controller.active.value)
@@ -815,9 +742,7 @@ class ActiveDatasetControllerTest {
   fun `the guest dataset opens whatever the sync state says`() = runTest {
     val fixture = fixture()
 
-    assertIs<DataOutcome.Success<DatasetSession>>(
-        fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
-    )
+    assertIs<DataOutcome.Success<DatasetSession>>(fixture.controller.open(Dataset.Guest))
   }
 
   private fun writeSyncState(association: AssociationState) {
@@ -890,10 +815,7 @@ class ActiveDatasetControllerTest {
         }
 
     suspend fun openSession(dataset: Dataset): DatasetSession =
-        assertIs<DataOutcome.Success<DatasetSession>>(
-                controller.open(dataset, DatasetAccess.Linked)
-            )
-            .data
+        assertIs<DataOutcome.Success<DatasetSession>>(controller.open(dataset)).data
 
     fun repository(session: DatasetSession): NoteRepository = session.scope.get()
 

@@ -26,8 +26,6 @@ import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
-import com.kurobello.tallybook.core.data.auth.FakeLocalAccessRepository
-import com.kurobello.tallybook.core.data.auth.LocalAccessRepository
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
@@ -40,15 +38,9 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.MedioPago
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.ThemeMode
-import com.kurobello.tallybook.core.model.auth.AccountLink
-import com.kurobello.tallybook.core.model.auth.GoogleAccount
-import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
-import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.reporting.ErrorReportSink
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.di.DispatcherQualifier
-import com.kurobello.tallybook.di.backupSourceOrNull
 import com.kurobello.tallybook.di.datasetScopeModule
 import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
@@ -57,7 +49,6 @@ import java.sql.DriverManager
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
@@ -66,7 +57,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -75,7 +65,6 @@ import kotlinx.datetime.TimeZone
 import org.junit.runner.RunWith
 import org.koin.core.annotation.KoinInternalApi
 import org.koin.core.qualifier.named
-import org.koin.core.scope.Scope
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import org.koin.viewmodel.defaultExtras
@@ -87,10 +76,79 @@ import org.robolectric.RobolectricTestRunner
 internal class ProfileViewModelGraphHostTest {
   @Test
   fun `production graph persists currency theme and language`() = runTest {
-    val graph = ProfileGraph(StandardTestDispatcher(testScheduler))
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    Dispatchers.setMain(dispatcher)
+    val directory = createTempDirectory("tallybook-profile-vm-")
+    val factory =
+        PreferencesDataStoreFactory(
+            object : PreferencesPathProvider {
+              override fun path(file: PreferencesFile) = directory.resolve(file.fileName).toString()
+            },
+            dispatcher,
+        )
+    // DriverManager may have initialized under a plain JVM test's different class loader.
+    val jdbc =
+        Class.forName("org.sqlite.JDBC")
+            .asSubclass(Driver::class.java)
+            .getDeclaredConstructor()
+            .newInstance()
+    DriverManager.registerDriver(jdbc)
+    val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+    TallybookDatabase.Schema.create(driver)
+    val monedaPrincipal =
+        MonedaPrincipalRepositoryImpl(TallybookDatabase(driver), dispatcher, TestChangeClock())
+    val preferences = AppPreferencesRepositoryImpl(factory.create())
+    val sharer = RecordingSharer()
+    val context = koinApplication {
+      modules(
+          viewModelModule,
+          datasetScopeModule,
+          module {
+            single<AppPreferencesRepository> { preferences }
+            single<MonedaPrincipalRepository> { monedaPrincipal }
+            single<MovimientoRepository> { ProfileFakeMovimientos() }
+            single<EtiquetaRepository> { FakeEtiquetaRepository() }
+            single<CategoriaRepository> { ProfileFakeCategorias }
+            single<CuentaRepository> { FakeCuentaRepository() }
+            single<TransferenciaRepository> { FakeTransferenciaRepository() }
+            single<MovimientoExportSource> {
+              RepositoryExportSource(get(), get(), get(), get(), get())
+            }
+            single<MovimientoExportSharer> { sharer }
+            single<ProblemReportRepository> {
+              ProblemReportRepositoryImpl(factory.create(PreferencesFile.DEVICE))
+            }
+            single { ErrorReporting(ErrorReportSink.None, preferences, CoroutineScope(dispatcher)) }
+            single<Clock> {
+              object : Clock {
+                override fun now() = Instant.parse("2026-10-15T12:00:00Z")
+              }
+            }
+            single<TimeZoneProvider> { TimeZoneProvider { TimeZone.UTC } }
+            single<AppInfo> { AppInfo { "1.0" } }
+            single<StoreLink> {
+              object : StoreLink {
+                override fun detailsUri(): String? = null
+              }
+            }
+            single<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)) { dispatcher }
+            single<AccountLinkRepository> { FakeAccountLinkRepository() }
+          },
+      )
+    }
+    val owner =
+        object : ViewModelStoreOwner {
+          override val viewModelStore = ViewModelStore()
+        }
     try {
-      assertEquals(DataOutcome.Success(Unit), graph.monedaPrincipal.initialize { Moneda.COP })
-      val vm = graph.viewModel()
+      assertEquals(DataOutcome.Success(Unit), monedaPrincipal.initialize { Moneda.COP })
+      val vm =
+          resolveViewModel(
+              vmClass = ProfileViewModel::class,
+              viewModelStore = owner.viewModelStore,
+              extras = defaultExtras(owner),
+              scope = context.koin.testDatasetScope(),
+          )
       runCurrent()
       assertEquals(Moneda.COP, vm.uiState.value.stored?.monedaPrincipal)
 
@@ -109,154 +167,27 @@ internal class ProfileViewModelGraphHostTest {
       assertEquals(ProfileSettings(Moneda.ARS, expected), vm.uiState.value.stored)
       assertEquals(
           DataOutcome.Success(AppPreferencesState.Ready(expected)),
-          graph.preferences.preferences.first(),
+          preferences.preferences.first(),
       )
       assertEquals(
           DataOutcome.Success<Moneda?>(Moneda.ARS),
-          graph.monedaPrincipal.monedaPrincipal.first(),
+          monedaPrincipal.monedaPrincipal.first(),
       )
 
       vm.onExport(LABELS)
       runCurrent()
       assertEquals(ProfileExport.IDLE, vm.uiState.value.export)
-      assertEquals(listOf("tallybook-2026-10-15.csv"), graph.sharer.fileNames)
+      assertEquals(listOf("tallybook-2026-10-15.csv"), sharer.fileNames)
     } finally {
-      graph.close()
+      owner.viewModelStore.clear()
       runCurrent()
+      context.close()
+      factory.close()
+      driver.close()
+      DriverManager.deregisterDriver(jdbc)
+      directory.toFile().deleteRecursively()
+      Dispatchers.resetMain()
     }
-  }
-
-  @Test
-  fun `a signed-out scope resolves Profile with its access and no backup source`() = runTest {
-    val graph = ProfileGraph(StandardTestDispatcher(testScheduler))
-    val dataset = Dataset.Google(DatasetId.random(), "subject-1")
-    try {
-      assertEquals(DataOutcome.Success(Unit), graph.monedaPrincipal.initialize { Moneda.COP })
-      val scope = graph.context.koin.testDatasetScope(dataset, DatasetAccess.SignedOut)
-      assertNull(scope.backupSourceOrNull())
-
-      val vm = graph.viewModel(scope)
-      runCurrent()
-
-      assertEquals(ProfileAccount.SignedOut(canSignIn = true), vm.uiState.value.account)
-      assertNull(vm.uiState.value.backup.status)
-      assertEquals(LocalAccessSetting.Ready(enabled = false), vm.uiState.value.localAccess)
-    } finally {
-      graph.close()
-      runCurrent()
-    }
-  }
-
-  @Test
-  fun `a linked Google scope resolves Profile as a Google account`() = runTest {
-    val graph = ProfileGraph(StandardTestDispatcher(testScheduler), AccountLink.Google(ACCOUNT))
-    val dataset = Dataset.Google(DatasetId.random(), "subject-1")
-    try {
-      assertEquals(DataOutcome.Success(Unit), graph.monedaPrincipal.initialize { Moneda.COP })
-      val vm = graph.viewModel(graph.context.koin.testDatasetScope(dataset, DatasetAccess.Linked))
-      runCurrent()
-
-      assertEquals(ProfileAccount.Google(ACCOUNT.email), vm.uiState.value.account)
-      assertEquals(LocalAccessSetting.Ready(enabled = false), vm.uiState.value.localAccess)
-    } finally {
-      graph.close()
-      runCurrent()
-    }
-  }
-}
-
-private val ACCOUNT = GoogleAccount("subject-1", "person@example.com", null)
-
-@OptIn(ExperimentalCoroutinesApi::class, KoinInternalApi::class)
-private class ProfileGraph(
-    private val dispatcher: TestDispatcher,
-    link: AccountLink = AccountLink.Guest,
-) {
-  private val directory = createTempDirectory("tallybook-profile-vm-")
-  private val factory =
-      PreferencesDataStoreFactory(
-          object : PreferencesPathProvider {
-            override fun path(file: PreferencesFile) = directory.resolve(file.fileName).toString()
-          },
-          dispatcher,
-      )
-  // DriverManager may have initialized under a plain JVM test's different class loader.
-  private val jdbc =
-      Class.forName("org.sqlite.JDBC")
-          .asSubclass(Driver::class.java)
-          .getDeclaredConstructor()
-          .newInstance()
-          .also { DriverManager.registerDriver(it) }
-  private val driver =
-      JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { TallybookDatabase.Schema.create(it) }
-  private val owner =
-      object : ViewModelStoreOwner {
-        override val viewModelStore = ViewModelStore()
-      }
-
-  val monedaPrincipal =
-      MonedaPrincipalRepositoryImpl(TallybookDatabase(driver), dispatcher, TestChangeClock())
-  val preferences = AppPreferencesRepositoryImpl(factory.create())
-  val sharer = RecordingSharer()
-  val context = koinApplication {
-    modules(
-        viewModelModule,
-        datasetScopeModule,
-        module {
-          single<AppPreferencesRepository> { preferences }
-          single<MonedaPrincipalRepository> { monedaPrincipal }
-          single<MovimientoRepository> { ProfileFakeMovimientos() }
-          single<EtiquetaRepository> { FakeEtiquetaRepository() }
-          single<CategoriaRepository> { ProfileFakeCategorias }
-          single<CuentaRepository> { FakeCuentaRepository() }
-          single<TransferenciaRepository> { FakeTransferenciaRepository() }
-          single<MovimientoExportSource> {
-            RepositoryExportSource(get(), get(), get(), get(), get())
-          }
-          single<MovimientoExportSharer> { sharer }
-          single<ProblemReportRepository> {
-            ProblemReportRepositoryImpl(factory.create(PreferencesFile.DEVICE))
-          }
-          single { ErrorReporting(ErrorReportSink.None, preferences, CoroutineScope(dispatcher)) }
-          single<Clock> {
-            object : Clock {
-              override fun now() = Instant.parse("2026-10-15T12:00:00Z")
-            }
-          }
-          single<TimeZoneProvider> { TimeZoneProvider { TimeZone.UTC } }
-          single<AppInfo> { AppInfo { "1.0" } }
-          single<StoreLink> {
-            object : StoreLink {
-              override fun detailsUri(): String? = null
-            }
-          }
-          single<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)) { dispatcher }
-          single<AccountLinkRepository> { FakeAccountLinkRepository(link) }
-          single<LocalAccessRepository> { FakeLocalAccessRepository() }
-        },
-    )
-  }
-
-  init {
-    Dispatchers.setMain(dispatcher)
-  }
-
-  fun viewModel(scope: Scope = context.koin.testDatasetScope()): ProfileViewModel =
-      resolveViewModel(
-          vmClass = ProfileViewModel::class,
-          viewModelStore = owner.viewModelStore,
-          extras = defaultExtras(owner),
-          scope = scope,
-      )
-
-  fun close() {
-    owner.viewModelStore.clear()
-    context.close()
-    factory.close()
-    driver.close()
-    DriverManager.deregisterDriver(jdbc)
-    directory.toFile().deleteRecursively()
-    Dispatchers.resetMain()
   }
 }
 

@@ -6,7 +6,6 @@ import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -83,36 +82,33 @@ class ActiveDatasetController(
   }
 
   /**
-   * Closes the current session, then opens and bootstraps [dataset] with [access]. A combination
-   * that cannot exist, and a dataset the [OpenPolicy] refuses, fail before anything is closed.
+   * Closes the current session, then opens and bootstraps [dataset]. A dataset the [OpenPolicy]
+   * refuses fails before anything is closed.
    */
-  suspend fun open(dataset: Dataset, access: DatasetAccess): DataOutcome<DatasetSession> =
-      operations.withLock {
-        openPolicy.refusing(dataset, access)?.let {
-          return@withLock it
-        }
-        closeCurrent()
-        openLocked(dataset, access)
-      }
+  suspend fun open(dataset: Dataset): DataOutcome<DatasetSession> = operations.withLock {
+    openPolicy.refusal(dataset)?.let {
+      return@withLock DataOutcome.Failure(it)
+    }
+    closeCurrent()
+    openLocked(dataset)
+  }
 
   /**
-   * Returns the open session when it already holds [dataset] with [access], else opens it. The
-   * check and the open share the operation lock so concurrent callers never re-key each other's
-   * session.
+   * Returns the open session when it already holds [dataset], else opens it. The check and the open
+   * share the operation lock so concurrent callers never re-key each other's session.
    */
-  suspend fun ensureOpen(dataset: Dataset, access: DatasetAccess): DataOutcome<DatasetSession> =
-      operations.withLock {
-        openPolicy.refusing(dataset, access)?.let {
-          return@withLock it
-        }
-        val current = (active.value as? ActiveDataset.Open)?.session
-        if (current != null && current.dataset == dataset && current.access == access) {
-          DataOutcome.Success(current)
-        } else {
-          closeCurrent()
-          openLocked(dataset, access)
-        }
-      }
+  suspend fun ensureOpen(dataset: Dataset): DataOutcome<DatasetSession> = operations.withLock {
+    openPolicy.refusal(dataset)?.let {
+      return@withLock DataOutcome.Failure(it)
+    }
+    val current = (active.value as? ActiveDataset.Open)?.session
+    if (current != null && current.dataset == dataset) {
+      DataOutcome.Success(current)
+    } else {
+      closeCurrent()
+      openLocked(dataset)
+    }
+  }
 
   /**
    * The epoch of the open session that owns [scope], `null` when that scope is not the open one
@@ -127,8 +123,7 @@ class ActiveDatasetController(
     if (current == null) {
       DataOutcome.Failure(DataError.InvalidInput("No open dataset session to bump"))
     } else {
-      val bumped =
-          with(current.session) { DatasetSession(dataset, access, ++lastEpoch, scope, jobs) }
+      val bumped = with(current.session) { DatasetSession(dataset, ++lastEpoch, scope, jobs) }
       active.value = ActiveDataset.Open(bumped)
       DataOutcome.Success(bumped)
     }
@@ -169,10 +164,7 @@ class ActiveDatasetController(
 
   // A thrown bootstrap becomes a local failure: driver creation errors surface from the scope.
   @Suppress("TooGenericExceptionCaught")
-  private suspend fun openLocked(
-      dataset: Dataset,
-      access: DatasetAccess,
-  ): DataOutcome<DatasetSession> {
+  private suspend fun openLocked(dataset: Dataset): DataOutcome<DatasetSession> {
     val epoch = ++lastEpoch
     val scope = koin.createScope("dataset-${dataset.id}-$epoch", datasetScopeQualifier)
     // Declared before the bootstrap so scoped components can run on the session's jobs.
@@ -183,7 +175,6 @@ class ActiveDatasetController(
           try {
             withContext(ioDispatcher) {
               scope.declare<Dataset>(dataset)
-              scope.declare<DatasetAccess>(access)
               scope.declare<CoroutineScope>(jobs, qualifier = sessionJobsQualifier)
               if (isBuilding(dataset, scope)) {
                 DataOutcome.Failure(DataError.DatasetBuilding())
@@ -199,7 +190,7 @@ class ActiveDatasetController(
       return when (outcome) {
         is DataOutcome.Failure -> outcome
         is DataOutcome.Success -> {
-          val session = DatasetSession(dataset, access, epoch, scope, jobs)
+          val session = DatasetSession(dataset, epoch, scope, jobs)
           active.value = ActiveDataset.Open(session)
           opened = true
           session.onOpen()
@@ -214,17 +205,3 @@ class ActiveDatasetController(
     }
   }
 }
-
-private suspend fun OpenPolicy.refusing(
-    dataset: Dataset,
-    access: DatasetAccess,
-): DataOutcome.Failure? =
-    invalidAccess(dataset, access) ?: refusal(dataset)?.let { DataOutcome.Failure(it) }
-
-// The guest has no account to be signed out of; it is `Linked` by convention.
-private fun invalidAccess(dataset: Dataset, access: DatasetAccess): DataOutcome.Failure? =
-    if (dataset is Dataset.Guest && access == DatasetAccess.SignedOut) {
-      DataOutcome.Failure(DataError.InvalidInput("The guest dataset cannot be opened signed out"))
-    } else {
-      null
-    }

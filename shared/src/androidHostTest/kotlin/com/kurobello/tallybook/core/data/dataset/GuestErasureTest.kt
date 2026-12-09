@@ -11,7 +11,6 @@ import com.kurobello.tallybook.core.data.LocalDataBootstrapper
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.TestChangeClock
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
-import com.kurobello.tallybook.core.data.auth.FakeLocalAccessRepository
 import com.kurobello.tallybook.core.data.export.LocalArtifacts
 import com.kurobello.tallybook.core.data.maxStoredChangeStamp
 import com.kurobello.tallybook.core.data.seedDefaultCuenta
@@ -31,7 +30,6 @@ import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.di.datasetScopeModule
 import java.io.File
@@ -171,7 +169,6 @@ private class GuestPhone(
           sources =
               StartupSources(
                   retained,
-                  FakeLocalAccessRepository(),
                   googleFileExists = { factory.exists(it) },
                   guestUserData = guestData,
               ),
@@ -259,8 +256,7 @@ class GuestErasureTest {
   private val recordA = RetainedRecord(A_DATASET, GuestClaim.None)
   private val recordB = RetainedRecord(B_DATASET, GuestClaim.None)
 
-  private fun state(vararg records: RetainedRecord) =
-      RetainedState(records.toList(), lastActive = records.firstOrNull()?.dataset?.subject)
+  private fun state(vararg records: RetainedRecord) = RetainedState(records.toList())
 
   private fun TestScope.start(
       state: RetainedState = RetainedState.Empty,
@@ -379,9 +375,9 @@ class GuestErasureTest {
     val phone = start(state(recordA.copy(guestClaim = GuestClaim.Moved)), link = googleLink())
     assertEquals(A_DATASET, phone.open)
     // Written by a previous guest session, closed since.
-    phone.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    phone.controller.open(Dataset.Guest)
     fillGuest(phone)
-    phone.controller.open(A_DATASET, DatasetAccess.Linked)
+    phone.controller.open(A_DATASET)
     val open = (phone.controller.active.value as ActiveDataset.Open).session
     assertTrue(guestFileExists(phone))
 
@@ -441,9 +437,9 @@ class GuestErasureTest {
     bedWithGoogle(recordA)
     val phone = start(state(recordA), link = googleLink())
     assertEquals(A_DATASET, phone.open)
-    phone.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    phone.controller.open(Dataset.Guest)
     fillGuest(phone)
-    phone.controller.open(A_DATASET, DatasetAccess.Linked)
+    phone.controller.open(A_DATASET)
     phone.transitions.retrySelection()
     runCurrent()
     assertEquals(true, (phone.selection as StartupSelection.OpenGoogle).offerMergeGuest)
@@ -568,10 +564,10 @@ class GuestErasureTest {
             link = googleLink(),
             iosSemantics = true,
         )
-    phone.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    phone.controller.open(Dataset.Guest)
     fillGuest(phone)
     // The guest is not the open session, so no reopen puts the file back between the two deletes.
-    phone.controller.open(A_DATASET, DatasetAccess.Linked)
+    phone.controller.open(A_DATASET)
     phone.retained.failClearGuest = true
 
     assertNull(phone.erasure.erase().also { runCurrent() }.await())

@@ -14,7 +14,6 @@ import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.AssociationState
@@ -424,7 +423,7 @@ class AssociationRecoveryTest {
     val device = device(directory, null)
     val unclaimed = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None)
     val holder = RetainedRecord(claimed, GuestClaim.Moved)
-    device.fixture.retained.set(RetainedState(listOf(unclaimed, holder), claimed.subject))
+    device.fixture.retained.set(RetainedState(listOf(unclaimed, holder)))
 
     device.eraser.eraseIfBackedUp()
 
@@ -442,10 +441,7 @@ class AssociationRecoveryTest {
     val device = device(directory, null)
     val unclaimed = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None)
     device.fixture.retained.set(
-        RetainedState(
-            listOf(unclaimed, RetainedRecord(claimed, GuestClaim.Moved)),
-            TEST_GOOGLE_DATASET.subject,
-        )
+        RetainedState(listOf(unclaimed, RetainedRecord(claimed, GuestClaim.Moved)))
     )
 
     device.eraser.eraseIfBackedUp()
@@ -477,7 +473,7 @@ class AssociationRecoveryTest {
     writeGuest(directory)
     writeGoogle(directory, TEST_GOOGLE_DATASET, AssociationState.Ready, verified = true)
     val device = device(directory, pendingRecord())
-    device.fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    device.fixture.controller.open(Dataset.Guest)
 
     device.eraser.eraseIfBackedUp()
 
@@ -522,9 +518,7 @@ class AssociationRecoveryTest {
     assertTrue(device.deletedFiles.isEmpty())
     assertEquals(RetainedRecord(google, GuestClaim.Diverged), device.record)
     assertEquals(
-        TransitionState.Idle(
-            StartupSelection.OpenGoogle(google, DatasetAccess.Linked, offerMergeGuest = true)
-        ),
+        TransitionState.Idle(StartupSelection.OpenGoogle(google, offerMergeGuest = true)),
         device.transitions.state.value,
     )
   }
@@ -573,10 +567,7 @@ class AssociationRecoveryTest {
         val device = device(directory, null)
         val linked = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None)
         device.fixture.retained.set(
-            RetainedState(
-                listOf(linked, RetainedRecord(claimed, GuestClaim.Moved)),
-                TEST_GOOGLE_DATASET.subject,
-            )
+            RetainedState(listOf(linked, RetainedRecord(claimed, GuestClaim.Moved)))
         )
 
         device.eraser.eraseIfBackedUp()
@@ -598,7 +589,6 @@ class AssociationRecoveryTest {
             TransitionState.Idle(
                 StartupSelection.OpenGoogle(
                     TEST_GOOGLE_DATASET,
-                    DatasetAccess.Linked,
                     offerMergeGuest = false,
                 )
             ),
@@ -847,7 +837,7 @@ class AssociationRecoveryTest {
     val fixture = TransitionsFixture(this, directory).also(fixtures::add)
     fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
     val harness = AssociationHarness(fixture, fixture.transitions(backgroundScope), this)
-    fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    fixture.controller.open(Dataset.Guest)
     harness.seedGuest(ALL_GUEST_ROWS)
     val guestRows = harness.guestRows()
     val files = Files.createTempDirectory("killed").toFile()

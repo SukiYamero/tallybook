@@ -37,6 +37,7 @@ private class StoredRecord(
 private class StoredDocument(
     @SerialName("v") val version: Int,
     @SerialName("records") val records: List<StoredRecord>,
+    // Written by earlier builds; ignored, and never written again.
     @SerialName("last") val last: String? = null,
 )
 
@@ -70,7 +71,7 @@ internal object RetainedDocument {
           invalid("The retained store document is not valid")
         }
     if (document.version != VERSION) invalid("The retained store document has an unknown version")
-    val state = RetainedState(document.records.map { it.toRecord() }, lastActive = document.last)
+    val state = RetainedState(document.records.map { it.toRecord() })
     state.violation()?.let(::invalid)
     return state
   }
@@ -145,11 +146,7 @@ internal object RetainedDocument {
 
   fun encode(state: RetainedState): String =
       json.encodeToString(
-          StoredDocument(
-              version = VERSION,
-              records = state.records.map { it.toStored() },
-              last = state.lastActive,
-          )
+          StoredDocument(version = VERSION, records = state.records.map { it.toStored() })
       )
 
   private fun StoredRecord.toRecord(): RetainedRecord {
@@ -191,8 +188,6 @@ internal fun RetainedState.violation(): String? {
     ids.distinct().size != ids.size -> "The retained store reuses a dataset ID"
     records.count { it.guestClaim != GuestClaim.None } > 1 ->
         "The retained store holds more than one guest claim"
-    lastActive != null && recordOf(lastActive) == null ->
-        "The retained store names a last active subject without a record"
     else -> null
   }
 }

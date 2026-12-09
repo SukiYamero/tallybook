@@ -57,7 +57,7 @@ internal class FakeAccountLinkRepository(
   override suspend fun signOut(): DataOutcome<Unit> {
     signOutCalls++
     val result = signOutResult()
-    if (result is DataOutcome.Success) state.value = DataOutcome.Success(AccountLink.Guest)
+    if (result is DataOutcome.Success) state.value = DataOutcome.Success(AccountLink.Undecided)
     return result
   }
 }

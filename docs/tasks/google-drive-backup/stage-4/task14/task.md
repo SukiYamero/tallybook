@@ -20,7 +20,7 @@ Android and on iOS.
 - Profile's data section shows the entry "Borrar los datos del modo invitado" (not "de este teléfono": other accounts'
   data may stay on the phone) whenever the open dataset is the
   guest (guest card, guest with a Google link, guest with a hidden retained dataset). It is not shown for a
-  Google or signed-out Google session (task16 owns those entries).
+  Google session (task16 owns that entry).
 - Tap opens a destructive confirmation (a dialog over Profile, no second question): title "¿Borrar los datos del
   modo invitado?"; body "Se borran los movimientos, cuentas y categorías del modo invitado y no se puede deshacer.
   Los archivos que ya compartiste y las copias del sistema no se borran."; **when the phone holds any account record

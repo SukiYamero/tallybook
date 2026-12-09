@@ -63,9 +63,10 @@ internal class DatasetRecovery(
     // A failed read of the store means no file can be called unrecorded, so nothing is deleted.
     if (outcome !is DataOutcome.Success) return
     val store = outcome.data
-    // Only the active account's former file: another account's files are not touched until that
-    // account is the one in use.
-    finishConvergence(store.recordFor(store.lastActive))
+    // Only the linked account's former file: another account's files, signed out or not, are not
+    // touched until that account is the one in use.
+    val linked = (accountLinks.link.first() as? DataOutcome.Success)?.data as? AccountLink.Google
+    finishConvergence(linked?.let { store.recordOf(it.account.subject) })
     val recorded =
         store.records.flatMapTo(mutableSetOf()) { listOfNotNull(it.dataset.id, it.convergedFrom) }
     val ids =
@@ -104,7 +105,7 @@ internal class DatasetRecovery(
     } catch (error: CancellationException) {
       throw error
     } catch (error: Exception) {
-      failures.onFailure(DataOperation.ACCOUNT_LINK_SET_GUEST, error)
+      failures.onFailure(DataOperation.ACCOUNT_LINK_CLEAR, error)
     }
   }
 

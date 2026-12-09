@@ -15,8 +15,8 @@ unfinished erasure and how to finish it.
   `AccountEntries`, `ProfileRoute`; edited after tasks 13 and 14), `App.kt`, `erasure_strings.xml` (created by
   task3).
 - This is the in-app deletion pathway the Play-readiness increment will point to.
-- **No other erase or removal entry exists.** The signed-out card (task13) has "Iniciar sesión" and the setting
-  only; Profile shows no "remove account data from this phone" row; the replacement flow and the destructive
+- **No other erase or removal entry exists.** Profile has no signed-out card (user decision: sign-out goes
+  to the welcome screen) and shows no "remove account data from this phone" row; the replacement flow and the destructive
   local exit were dropped by user decision. The D3 sheet ("Borrar de este teléfono") remains the only local erase.
 - Copy proposals below are es base; en, es-AR, pt-BR adapted per [wording](../../../wording.md).
 

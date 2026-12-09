@@ -62,7 +62,7 @@ class AccountLinkRepositoryImpl(
   // A failed native clear must not keep the person linked: the stored link is what the app honors.
   override suspend fun signOut(): DataOutcome<Unit> {
     client.signOut()
-    return edit(DataOperation.ACCOUNT_LINK_SET_GUEST) { it.storeGuest() }
+    return edit(DataOperation.ACCOUNT_LINK_CLEAR) { it.clearLink() }
   }
 
   private suspend fun edit(
@@ -113,6 +113,15 @@ class AccountLinkRepositoryImpl(
 
     fun MutablePreferences.storeGuest() {
       this[MODE_KEY] = MODE_GUEST
+      clearAccount()
+    }
+
+    fun MutablePreferences.clearLink() {
+      remove(MODE_KEY)
+      clearAccount()
+    }
+
+    fun MutablePreferences.clearAccount() {
       remove(SUBJECT_KEY)
       remove(EMAIL_KEY)
       remove(DISPLAY_NAME_KEY)

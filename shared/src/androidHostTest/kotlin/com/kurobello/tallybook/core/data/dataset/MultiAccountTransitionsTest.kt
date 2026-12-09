@@ -13,7 +13,6 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.AssociationState
@@ -24,7 +23,6 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -50,11 +48,10 @@ private fun recordOf(
     erasePending: Boolean = false,
 ) = RetainedRecord(dataset, claim, googleErasePending = erasePending)
 
-private fun stateOf(vararg records: RetainedRecord, last: Dataset.Google?) =
-    RetainedState(records.toList(), last?.subject)
+private fun stateOf(vararg records: RetainedRecord) = RetainedState(records.toList())
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class DatasetAccessTransitionsTest {
+class MultiAccountTransitionsTest {
   private lateinit var directory: File
   private val fixtures = mutableListOf<TransitionsFixture>()
 
@@ -70,209 +67,104 @@ class DatasetAccessTransitionsTest {
     directory.deleteRecursively()
   }
 
-  // ---- the setting while signed out --------------------------------------------------------
+  // ---- signing out --------------------------------------------------------------------------
 
   @Test
-  fun `signing out with the setting on reopens the last dataset signed out with its rows`() =
-      runTest {
-        seed(DATASET_A, ROW_A)
-        val fixture = fixture()
-        fixture.localAccess.state.value = DataOutcome.Success(true)
-        fixture.linkGoogleWithRecord()
-        val transitions = fixture.transitions(backgroundScope)
-        transitions.start()
-        runCurrent()
-        val linked = openSession(fixture)
-        assertEquals(DatasetAccess.Linked, linked.access)
-        val seen = recordStates(transitions)
-
-        fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
-        runCurrent()
-
-        val session = openSession(fixture)
-        assertEquals(DATASET_A, session.dataset)
-        assertEquals(DatasetAccess.SignedOut, session.access)
-        assertTrue(TransitionState.Working(TransitionKind.SignOut) in seen)
-        assertEquals(
-            TransitionState.Idle(
-                StartupSelection.OpenGoogle(DATASET_A, DatasetAccess.SignedOut, false)
-            ),
-            transitions.state.value,
-        )
-        assertEquals(listOf(ROW_A), rowsOf(DATASET_A))
-        assertEquals(1, fixture.factory.driversOf(DATASET_A).count { !it.isClosed })
-      }
-
-  @Test
-  fun `signing out with the setting off opens the guest and leaves the Google file untouched`() =
-      runTest {
-        seed(DATASET_A, ROW_A)
-        val fixture = fixture()
-        fixture.linkGoogleWithRecord()
-        val transitions = fixture.transitions(backgroundScope)
-        transitions.start()
-        runCurrent()
-
-        fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
-        runCurrent()
-
-        assertEquals(Dataset.Guest, fixture.openDataset())
-        assertEquals(listOf(ROW_A), rowsOf(DATASET_A))
-        assertEquals(
-            TransitionState.Idle(StartupSelection.OpenGuest(offerAssociation = false)),
-            transitions.state.value,
-        )
-      }
-
-  @Test
-  fun `with two accounts the setting reopens only the one that was active`() = runTest {
-    seed(DATASET_A, ROW_A)
-    seed(DATASET_B, ROW_B)
-    val fixture = fixture()
-    fixture.localAccess.state.value = DataOutcome.Success(true)
-    fixture.retained.set(stateOf(recordOf(DATASET_A), recordOf(DATASET_B), last = DATASET_B))
-    fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
-    val transitions = fixture.transitions(backgroundScope)
-    transitions.start()
-    runCurrent()
-    assertEquals(DATASET_A, fixture.openDataset())
-
-    fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
-    runCurrent()
-
-    assertEquals(DATASET_A, fixture.openDataset())
-    assertEquals(DatasetAccess.SignedOut, openSession(fixture).access)
-    assertEquals(DATASET_A.subject, fixture.retained.current.lastActive)
-
-    fixture.links.state.value = DataOutcome.Success(LINK_B)
-    runCurrent()
-    assertEquals(DATASET_B, fixture.openDataset())
-
-    fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
-    runCurrent()
-
-    assertEquals(DATASET_B, fixture.openDataset())
-    assertEquals(DatasetAccess.SignedOut, openSession(fixture).access)
-  }
-
-  @Test
-  fun `toggling the setting while signed out switches both ways`() = runTest {
+  fun `signing out opens the guest and leaves the account's file hidden and untouched`() = runTest {
     seed(DATASET_A, ROW_A)
     val fixture = fixture()
-    fixture.retained.set(recordOf(DATASET_A))
-    fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
-    val transitions = fixture.transitions(backgroundScope)
-    transitions.start()
-    runCurrent()
-    assertEquals(Dataset.Guest, fixture.openDataset())
-
-    fixture.localAccess.set(true)
-    runCurrent()
-    assertEquals(DATASET_A, fixture.openDataset())
-    assertEquals(DatasetAccess.SignedOut, openSession(fixture).access)
-
-    fixture.localAccess.set(false)
-    runCurrent()
-    assertEquals(Dataset.Guest, fixture.openDataset())
-    assertTrue(fixture.factory.driversOf(DATASET_A).all { it.isClosed })
-  }
-
-  @Test
-  fun `a write made signed out waits in the outbox and survives closing and reopening`() = runTest {
-    val fixture = fixture()
-    fixture.localAccess.state.value = DataOutcome.Success(true)
-    fixture.retained.set(recordOf(DATASET_A))
-    fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
-    val transitions = fixture.transitions(backgroundScope)
-    transitions.start()
-    runCurrent()
-    assertEquals(DatasetAccess.SignedOut, openSession(fixture).access)
-
-    writeUserRow(openSession(fixture))
-    fixture.localAccess.set(false)
-    runCurrent()
-    assertEquals(Dataset.Guest, fixture.openDataset())
-    fixture.localAccess.set(true)
-    runCurrent()
-
-    assertEquals(setOf(AggregateKey("cuenta", "cue-signed-out")), outboxOf(DATASET_A))
-    assertEquals(DATASET_A, fixture.openDataset())
-  }
-
-  @Test
-  fun `a broken setting never blocks a linked device`() = runTest {
-    seed(DATASET_A, ROW_A)
-    val fixture = fixture()
-    fixture.localAccess.failReads()
-    fixture.linkGoogleWithRecord()
-    val transitions = fixture.transitions(backgroundScope)
-
-    transitions.start()
-    runCurrent()
-
-    assertEquals(DATASET_A, fixture.openDataset())
-    assertEquals(DatasetAccess.Linked, openSession(fixture).access)
-  }
-
-  @Test
-  fun `a broken setting signed out reports the error and opens the guest`() = runTest {
-    val fixture = fixture()
-    fixture.localAccess.failReads()
-    fixture.retained.set(recordOf(DATASET_A))
-    fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
-    val transitions = fixture.transitions(backgroundScope)
-
-    transitions.start()
-    runCurrent()
-
-    assertEquals(Dataset.Guest, fixture.openDataset())
-    val idle = assertIs<TransitionState.Idle>(transitions.state.value)
-    assertIs<StartupSelection.GuestWithError>(idle.selection)
-  }
-
-  @Test
-  fun `signing out and turning the setting off at once lands on the guest`() = runTest {
-    val fixture = fixture()
-    fixture.localAccess.state.value = DataOutcome.Success(true)
     fixture.linkGoogleWithRecord()
     val transitions = fixture.transitions(backgroundScope)
     transitions.start()
     runCurrent()
+    assertEquals(DATASET_A, fixture.openDataset())
+    val seen = recordStates(transitions)
+    val bytesBefore = fileBytes(DATASET_A)
 
-    fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
-    fixture.localAccess.set(false)
+    fixture.links.state.value = DataOutcome.Success(AccountLink.Undecided)
     runCurrent()
 
     assertEquals(Dataset.Guest, fixture.openDataset())
+    assertTrue(TransitionState.Working(TransitionKind.SignOut) in seen)
     assertEquals(
         TransitionState.Idle(StartupSelection.OpenGuest(offerAssociation = false)),
         transitions.state.value,
     )
+    assertTrue(fixture.factory.driversOf(DATASET_A).all { it.isClosed })
+    assertEquals(bytesBefore.toList(), fileBytes(DATASET_A).toList())
+    assertEquals(listOf(recordOf(DATASET_A)), fixture.retained.current.records)
+    assertEquals(1, fixture.bootstrapped.count { it == DATASET_A })
   }
 
-  // ---- last mirrors the linked account -----------------------------------------------------
+  @Test
+  fun `signing in again with the same account resumes its dataset with its rows`() = runTest {
+    seed(DATASET_A, ROW_A)
+    val fixture = fixture()
+    fixture.linkGoogleWithRecord()
+    val transitions = fixture.transitions(backgroundScope)
+    transitions.start()
+    runCurrent()
+    fixture.links.state.value = DataOutcome.Success(AccountLink.Undecided)
+    runCurrent()
+
+    fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
+    runCurrent()
+
+    assertEquals(DATASET_A, fixture.openDataset())
+    assertEquals(
+        TransitionState.Idle(StartupSelection.OpenGoogle(DATASET_A, false)),
+        transitions.state.value,
+    )
+    assertEquals(listOf(ROW_A), rowsOf(DATASET_A))
+    assertEquals(listOf(recordOf(DATASET_A)), fixture.retained.current.records)
+  }
 
   @Test
-  fun `last follows the linked account so an account without a dataset signs out to the guest`() =
+  fun `with two accounts a sign-out opens neither dataset and each sign-in opens its own`() =
+      runTest {
+        seed(DATASET_A, ROW_A)
+        seed(DATASET_B, ROW_B)
+        val fixture = fixture()
+        fixture.retained.set(stateOf(recordOf(DATASET_A), recordOf(DATASET_B)))
+        fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
+        val transitions = fixture.transitions(backgroundScope)
+        transitions.start()
+        runCurrent()
+        assertEquals(DATASET_A, fixture.openDataset())
+
+        fixture.links.state.value = DataOutcome.Success(AccountLink.Undecided)
+        runCurrent()
+        assertEquals(Dataset.Guest, fixture.openDataset())
+
+        fixture.links.state.value = DataOutcome.Success(LINK_B)
+        runCurrent()
+        assertEquals(DATASET_B, fixture.openDataset())
+
+        fixture.links.state.value = DataOutcome.Success(AccountLink.Undecided)
+        runCurrent()
+        assertEquals(Dataset.Guest, fixture.openDataset())
+        assertEquals(listOf(ROW_A), rowsOf(DATASET_A))
+        assertEquals(listOf(ROW_B), rowsOf(DATASET_B))
+      }
+
+  @Test
+  fun `an account without a dataset signs out to the guest and no dataset opens behind it`() =
       runTest {
         val fixture = fixture()
-        fixture.localAccess.state.value = DataOutcome.Success(true)
         fixture.linkGoogleWithRecord()
         val transitions = fixture.transitions(backgroundScope)
         val harness = AssociationHarness(fixture, transitions, this)
         transitions.start()
         runCurrent()
-        assertEquals(DATASET_A.subject, fixture.retained.current.lastActive)
 
         fixture.links.state.value = DataOutcome.Success(LINK_B)
         runCurrent()
-        assertNull(fixture.retained.current.lastActive)
         assertEquals(
             TransitionState.Idle(StartupSelection.OpenGuest(offerAssociation = true)),
             transitions.state.value,
         )
 
-        fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
+        fixture.links.state.value = DataOutcome.Success(AccountLink.Undecided)
         runCurrent()
 
         assertEquals(Dataset.Guest, fixture.openDataset())
@@ -283,45 +175,14 @@ class DatasetAccessTransitionsTest {
         assertNotNull(harness.association.createFromSeeds().await())
         runCurrent()
         val created = fixture.retained.current.recordOf(ACCOUNT_B.subject)!!.dataset
-        assertEquals(created.subject, fixture.retained.current.lastActive)
+        assertEquals(created, fixture.openDataset())
 
-        fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
+        fixture.links.state.value = DataOutcome.Success(AccountLink.Undecided)
         runCurrent()
 
-        assertEquals(created, fixture.openDataset())
-        assertEquals(DatasetAccess.SignedOut, openSession(fixture).access)
+        assertEquals(Dataset.Guest, fixture.openDataset())
+        assertEquals(1, fixture.bootstrapped.count { it == DATASET_A })
       }
-
-  @Test
-  fun `last is written only when it differs`() = runTest {
-    val fixture = fixture()
-    fixture.linkGoogleWithRecord()
-    val transitions = fixture.transitions(backgroundScope)
-
-    transitions.start()
-    runCurrent()
-    transitions.retrySelection()
-    runCurrent()
-
-    assertEquals(0, fixture.retained.setLastActiveCalls)
-  }
-
-  @Test
-  fun `a failed write of last never fails or delays the open`() = runTest {
-    val fixture = fixture()
-    fixture.retained.set(stateOf(recordOf(DATASET_A), recordOf(DATASET_B), last = DATASET_B))
-    fixture.retained.failSetLastActive = true
-    fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
-    val transitions = fixture.transitions(backgroundScope)
-
-    transitions.start()
-    runCurrent()
-
-    assertEquals(DATASET_A, fixture.openDataset())
-    assertEquals(DatasetAccess.Linked, openSession(fixture).access)
-    assertTrue(fixture.retained.setLastActiveCalls > 0)
-    assertEquals(DATASET_B.subject, fixture.retained.current.lastActive)
-  }
 
   // ---- several accounts --------------------------------------------------------------------
 
@@ -343,13 +204,13 @@ class DatasetAccessTransitionsTest {
         val bytesBefore = fileBytes(DATASET_A)
         val outboxBefore = bed.outbox(DATASET_A)
         val recordBefore = bed.fixture.retained.current.recordOf(DATASET_A.subject)
-        assertTrue(AggregateKey("cuenta", "cue-signed-out") in outboxBefore)
+        assertTrue(AggregateKey("cuenta", "cue-unsent") in outboxBefore)
 
         assertNotNull(bed.association.createFromSeeds().await())
         runCurrent()
         val datasetB = bed.fixture.retained.current.recordOf(ACCOUNT_B.subject)!!.dataset
         assertEquals(datasetB, bed.fixture.openDataset())
-        bed.fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
+        bed.fixture.links.state.value = DataOutcome.Success(AccountLink.Undecided)
         runCurrent()
         assertEquals(Dataset.Guest, bed.fixture.openDataset())
         val bytesOfB = fileBytes(datasetB)
@@ -358,7 +219,6 @@ class DatasetAccessTransitionsTest {
 
         val session = openSession(bed.fixture)
         assertEquals(DATASET_A, session.dataset)
-        assertEquals(DatasetAccess.Linked, session.access)
         assertEquals(bytesBefore.toList(), fileBytes(DATASET_A).toList())
         assertEquals(outboxBefore, bed.outbox(DATASET_A))
         assertEquals(recordBefore, bed.fixture.retained.current.recordOf(DATASET_A.subject))
@@ -373,19 +233,17 @@ class DatasetAccessTransitionsTest {
     seed(DATASET_A, ROW_A)
     seed(DATASET_B, ROW_B)
     val bed = JoinTestBed(this, directory).also { beds += it }
-    bed.fixture.retained.set(stateOf(recordOf(DATASET_A), recordOf(DATASET_B), last = DATASET_A))
+    bed.fixture.retained.set(stateOf(recordOf(DATASET_A), recordOf(DATASET_B)))
     bed.fixture.links.state.value = DataOutcome.Success(LINK_B)
 
     bed.start()
 
     assertEquals(DATASET_B, bed.fixture.openDataset())
-    assertEquals(DatasetAccess.Linked, openSession(bed.fixture).access)
     assertEquals(
-        TransitionState.Idle(StartupSelection.OpenGoogle(DATASET_B, DatasetAccess.Linked, false)),
+        TransitionState.Idle(StartupSelection.OpenGoogle(DATASET_B, false)),
         bed.transitions.state.value,
     )
     assertTrue(bed.remote.log.isEmpty())
-    assertEquals(DATASET_B.subject, bed.fixture.retained.current.lastActive)
   }
 
   // ---- a retained file that is gone --------------------------------------------------------
@@ -396,7 +254,7 @@ class DatasetAccessTransitionsTest {
         seed(DATASET_B, ROW_B)
         val bBytes = fileBytes(DATASET_B)
         val fixture = fixture(requireGoogleFile = true)
-        fixture.retained.set(stateOf(recordOf(DATASET_A), recordOf(DATASET_B), last = DATASET_A))
+        fixture.retained.set(stateOf(recordOf(DATASET_A), recordOf(DATASET_B)))
         fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
         val transitions = fixture.transitions(backgroundScope)
         transitions.start()
@@ -421,7 +279,7 @@ class DatasetAccessTransitionsTest {
   @Test
   fun `the retry refuses a marked record and a record whose file came back`() = runTest {
     val fixture = fixture(requireGoogleFile = true)
-    fixture.retained.set(stateOf(recordOf(DATASET_A, erasePending = true), last = DATASET_A))
+    fixture.retained.set(stateOf(recordOf(DATASET_A, erasePending = true)))
     fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
     val transitions = fixture.transitions(backgroundScope)
     transitions.start()
@@ -436,7 +294,7 @@ class DatasetAccessTransitionsTest {
         assertIs<TransitionState.Idle>(transitions.state.value).selection,
     )
 
-    fixture.retained.set(stateOf(recordOf(DATASET_A), last = DATASET_A))
+    fixture.retained.set(stateOf(recordOf(DATASET_A)))
     runCurrent()
     seed(DATASET_A, ROW_A)
 
@@ -446,28 +304,6 @@ class DatasetAccessTransitionsTest {
     assertEquals(listOf(recordOf(DATASET_A)), fixture.retained.current.records)
     assertEquals(DATASET_A, fixture.openDataset())
   }
-
-  @Test
-  fun `a signed-out dataset whose file is gone reports it and never opens an empty one`() =
-      runTest {
-        val fixture = fixture(requireGoogleFile = true)
-        fixture.localAccess.state.value = DataOutcome.Success(true)
-        fixture.retained.set(recordOf(DATASET_A))
-        fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
-        val transitions = fixture.transitions(backgroundScope)
-
-        transitions.start()
-        runCurrent()
-
-        assertEquals(Dataset.Guest, fixture.openDataset())
-        assertEquals(
-            TransitionState.Idle(
-                StartupSelection.GuestWithError(DataError.RetainedDatasetFileMissing(DATASET_A))
-            ),
-            transitions.state.value,
-        )
-        assertFalse(fixture.factory.exists(DATASET_A))
-      }
 
   // ---- guest claim -------------------------------------------------------------------------
 
@@ -485,9 +321,7 @@ class DatasetAccessTransitionsTest {
           runCurrent()
 
           assertEquals(
-              TransitionState.Idle(
-                  StartupSelection.OpenGoogle(DATASET_A, DatasetAccess.Linked, offered)
-              ),
+              TransitionState.Idle(StartupSelection.OpenGoogle(DATASET_A, offered)),
               transitions.state.value,
               "$claim",
           )
@@ -498,9 +332,7 @@ class DatasetAccessTransitionsTest {
   fun `another account's claim suppresses the merge offer of the linked one`() = runTest {
     seed(DATASET_A, ROW_A)
     val bed = JoinTestBed(this, directory).also { beds += it }
-    bed.fixture.retained.set(
-        stateOf(recordOf(DATASET_B, GuestClaim.Moved), recordOf(DATASET_A), last = DATASET_B)
-    )
+    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Moved), recordOf(DATASET_A)))
     bed.guest(GUEST_USER_ROWS)
 
     bed.start()
@@ -509,7 +341,6 @@ class DatasetAccessTransitionsTest {
         TransitionState.Idle(
             StartupSelection.OpenGoogle(
                 DATASET_A,
-                DatasetAccess.Linked,
                 offerMergeGuest = false,
             )
         ),
@@ -520,7 +351,7 @@ class DatasetAccessTransitionsTest {
   @Test
   fun `while another account holds the claim create and merge leave the guest alone`() = runTest {
     val bed = JoinTestBed(this, directory).also { beds += it }
-    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Moved), last = DATASET_B))
+    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Moved)))
     val guestRows = bed.guest(GUEST_USER_ROWS)
     bed.start()
 
@@ -543,7 +374,7 @@ class DatasetAccessTransitionsTest {
   fun `while another account holds the claim a join builds from Drive alone`() = runTest {
     val bed = JoinTestBed(this, directory).also { beds += it }
     bed.drive.standardDataset()
-    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Moved), last = DATASET_B))
+    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Moved)))
     val guestRows = bed.guest(GUEST_USER_ROWS)
     bed.start()
 
@@ -628,7 +459,7 @@ class DatasetAccessTransitionsTest {
         .execute(
             null,
             "INSERT INTO cuenta(id, nombre, tipo, moneda, dia_corte, color, created_at, " +
-                "updated_at) VALUES ('cue-signed-out', 'Nequi', 'BANCO', 'COP', NULL, 'blue', " +
+                "updated_at) VALUES ('cue-unsent', 'Nequi', 'BANCO', 'COP', NULL, 'blue', " +
                 "'2026-01-01T00:00:00Z', '$stamp')",
             0,
         )

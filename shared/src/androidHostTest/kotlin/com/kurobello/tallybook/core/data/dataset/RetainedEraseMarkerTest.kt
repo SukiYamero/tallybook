@@ -116,8 +116,6 @@ class RetainedEraseMarkerTest {
               { repository(store).markGuestPendingErase(a.subject) },
               { repository(store).markGuestDiverged(a.subject) },
               { repository(store).clearGuestPendingErase(a.subject) },
-              { repository(store).setLastActive(b.subject) },
-              { repository(store).setLastActive(null) },
           )
       edits.forEach {
         assertEquals(DataOutcome.Success(Unit), it())

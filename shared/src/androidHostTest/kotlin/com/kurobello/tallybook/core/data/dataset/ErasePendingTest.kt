@@ -9,7 +9,6 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import java.io.File
 import java.nio.file.Files
@@ -76,38 +75,33 @@ class ErasePendingTest {
   // ---- the open choke point ----------------------------------------------------------------
 
   @Test
-  fun `a marked account is refused by open and ensureOpen for every access and no scope is made`() =
-      runTest {
-        val fixture = fixture(RetainedState(listOf(MARKED_A, RECORD_B), DATASET_A.subject))
+  fun `a marked account is refused by open and ensureOpen and no scope is made`() = runTest {
+    val fixture = fixture(RetainedState(listOf(MARKED_A, RECORD_B)))
 
-        DatasetAccess.entries.forEach { access ->
-          assertErasePending(fixture.controller.open(DATASET_A, access))
-          assertErasePending(fixture.controller.ensureOpen(DATASET_A, access))
-        }
+    assertErasePending(fixture.controller.open(DATASET_A))
+    assertErasePending(fixture.controller.ensureOpen(DATASET_A))
 
-        assertTrue(fixture.bootstrapped.isEmpty())
-        assertEquals(ActiveDataset.None, fixture.controller.active.value)
-      }
+    assertTrue(fixture.bootstrapped.isEmpty())
+    assertEquals(ActiveDataset.None, fixture.controller.active.value)
+  }
 
   @Test
   fun `another account and the guest open while the first account is marked`() = runTest {
-    val fixture = fixture(RetainedState(listOf(MARKED_A, RECORD_B), DATASET_A.subject))
+    val fixture = fixture(RetainedState(listOf(MARKED_A, RECORD_B)))
 
-    assertIs<DataOutcome.Success<*>>(fixture.controller.open(DATASET_B, DatasetAccess.Linked))
+    assertIs<DataOutcome.Success<*>>(fixture.controller.open(DATASET_B))
     assertEquals(DATASET_B, fixture.openDataset())
-    assertIs<DataOutcome.Success<*>>(
-        fixture.controller.ensureOpen(Dataset.Guest, DatasetAccess.Linked)
-    )
+    assertIs<DataOutcome.Success<*>>(fixture.controller.ensureOpen(Dataset.Guest))
     assertEquals(Dataset.Guest, fixture.openDataset())
   }
 
   @Test
   fun `a refused open leaves the open session as it was`() = runTest {
-    val fixture = fixture(RetainedState(listOf(MARKED_A), DATASET_A.subject))
-    fixture.controller.open(Dataset.Guest, DatasetAccess.Linked)
+    val fixture = fixture(RetainedState(listOf(MARKED_A)))
+    fixture.controller.open(Dataset.Guest)
     val before = (fixture.controller.active.value as ActiveDataset.Open).session
 
-    assertErasePending(fixture.controller.open(DATASET_A, DatasetAccess.Linked))
+    assertErasePending(fixture.controller.open(DATASET_A))
 
     assertEquals(before, (fixture.controller.active.value as ActiveDataset.Open).session)
   }
@@ -118,33 +112,33 @@ class ErasePendingTest {
     fixture.retained.failReads(DataError.Local(IllegalStateException()))
 
     listOf(DATASET_A, DATASET_B).forEach {
-      val failure = assertIs<DataOutcome.Failure>(fixture.controller.open(it, DatasetAccess.Linked))
+      val failure = assertIs<DataOutcome.Failure>(fixture.controller.open(it))
       assertIs<DataError.RetainedStoreUnreadable>(failure.error)
     }
-    assertIs<DataOutcome.Success<*>>(fixture.controller.open(Dataset.Guest, DatasetAccess.Linked))
+    assertIs<DataOutcome.Success<*>>(fixture.controller.open(Dataset.Guest))
   }
 
   @Test
   fun `a gated account without a marker is refused and opens again once released`() = runTest {
-    val fixture = fixture(RetainedState(listOf(RetainedRecord(DATASET_A, GuestClaim.None)), null))
+    val fixture = fixture(RetainedState(listOf(RetainedRecord(DATASET_A, GuestClaim.None))))
     fixture.gate.hold(DATASET_A.subject)
 
-    assertErasePending(fixture.controller.open(DATASET_A, DatasetAccess.Linked))
-    assertIs<DataOutcome.Success<*>>(fixture.controller.open(DATASET_B, DatasetAccess.Linked))
+    assertErasePending(fixture.controller.open(DATASET_A))
+    assertIs<DataOutcome.Success<*>>(fixture.controller.open(DATASET_B))
 
     fixture.gate.release(DATASET_A.subject)
 
-    assertIs<DataOutcome.Success<*>>(fixture.controller.open(DATASET_A, DatasetAccess.Linked))
+    assertIs<DataOutcome.Success<*>>(fixture.controller.open(DATASET_A))
     assertEquals(DATASET_A, fixture.openDataset())
   }
 
   @Test
   fun `a held gate refuses even the dataset that is already open`() = runTest {
-    val fixture = fixture(RetainedState(listOf(RetainedRecord(DATASET_A, GuestClaim.None)), null))
-    fixture.controller.open(DATASET_A, DatasetAccess.Linked)
+    val fixture = fixture(RetainedState(listOf(RetainedRecord(DATASET_A, GuestClaim.None))))
+    fixture.controller.open(DATASET_A)
     fixture.gate.hold(DATASET_A.subject)
 
-    assertErasePending(fixture.controller.ensureOpen(DATASET_A, DatasetAccess.Linked))
+    assertErasePending(fixture.controller.ensureOpen(DATASET_A))
   }
 
   // ---- selection through the transitions ---------------------------------------------------
@@ -152,7 +146,7 @@ class ErasePendingTest {
   @Test
   fun `a marked linked account starts on the guest with no offer and its dataset never opens`() =
       runTest {
-        val fixture = fixture(RetainedState(listOf(MARKED_A), DATASET_A.subject))
+        val fixture = fixture(RetainedState(listOf(MARKED_A)))
         fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
         val transitions = fixture.transitions(backgroundScope)
 
@@ -170,7 +164,7 @@ class ErasePendingTest {
   @Test
   fun `linked as another account with only the first marked opens that account normally`() =
       runTest {
-        val fixture = fixture(RetainedState(listOf(MARKED_A, RECORD_B), DATASET_A.subject))
+        val fixture = fixture(RetainedState(listOf(MARKED_A, RECORD_B)))
         fixture.links.state.value = DataOutcome.Success(LINK_B)
         val transitions = fixture.transitions(backgroundScope)
 
@@ -179,9 +173,7 @@ class ErasePendingTest {
 
         assertEquals(DATASET_B, fixture.openDataset())
         assertEquals(
-            TransitionState.Idle(
-                StartupSelection.OpenGoogle(DATASET_B, DatasetAccess.Linked, false)
-            ),
+            TransitionState.Idle(StartupSelection.OpenGoogle(DATASET_B, false)),
             transitions.state.value,
         )
       }
@@ -206,7 +198,7 @@ class ErasePendingTest {
 
   @Test
   fun `a pending sign-out that cannot be read starts on the guest with the error`() = runTest {
-    val fixture = fixture(RetainedState(listOf(RetainedRecord(DATASET_A, GuestClaim.None)), null))
+    val fixture = fixture(RetainedState(listOf(RetainedRecord(DATASET_A, GuestClaim.None))))
     fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
     fixture.retained.failSignOutPendingReads(DataError.Local(IllegalStateException()))
     val transitions = fixture.transitions(backgroundScope)
@@ -221,7 +213,7 @@ class ErasePendingTest {
 
   @Test
   fun `a successful sign-out clears a stale owed sign-out`() = runTest {
-    val fixture = fixture(RetainedState(listOf(RetainedRecord(DATASET_A, GuestClaim.None)), null))
+    val fixture = fixture(RetainedState(listOf(RetainedRecord(DATASET_A, GuestClaim.None))))
     fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
     val transitions = fixture.transitions(backgroundScope)
     transitions.start()
@@ -238,7 +230,7 @@ class ErasePendingTest {
   @Test
   fun `linking another account makes an owed sign-out stale and never signs that account out`() =
       runTest {
-        val fixture = fixture(RetainedState(listOf(RECORD_B), null))
+        val fixture = fixture(RetainedState(listOf(RECORD_B)))
         fixture.links.state.value = DataOutcome.Success(LINK_B)
         fixture.retained.signOutOwed = DATASET_A.subject
         val transitions = fixture.transitions(backgroundScope)
@@ -263,7 +255,7 @@ class ErasePendingTest {
 
     assertEquals(1, recovery.fixture.links.signOutCalls)
     assertNull(recovery.fixture.retained.signOutOwed)
-    assertEquals(DataOutcome.Success(AccountLink.Guest), recovery.fixture.links.state.value)
+    assertEquals(DataOutcome.Success(AccountLink.Undecided), recovery.fixture.links.state.value)
   }
 
   @Test
@@ -334,7 +326,7 @@ class ErasePendingTest {
     recovery.run()
 
     assertEquals(DATASET_A.subject, recovery.fixture.retained.signOutOwed)
-    assertEquals(listOf(DataOperation.ACCOUNT_LINK_SET_GUEST), recovery.failures.failures)
+    assertEquals(listOf(DataOperation.ACCOUNT_LINK_CLEAR), recovery.failures.failures)
   }
 
   @Test
@@ -361,7 +353,7 @@ class ErasePendingTest {
   }
 
   @Test
-  fun `a crash after the record was cleared restarts signed out on the guest with no offer`() =
+  fun `a crash after the record was cleared restarts on the welcome screen with no offer`() =
       runTest {
         val fixture = fixture(RetainedState.Empty)
         fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
@@ -372,7 +364,7 @@ class ErasePendingTest {
         transitions.start()
         runCurrent()
 
-        assertEquals(DataOutcome.Success(AccountLink.Guest), fixture.links.state.value)
+        assertEquals(DataOutcome.Success(AccountLink.Undecided), fixture.links.state.value)
         assertNull(fixture.retained.signOutOwed)
         assertEquals(Dataset.Guest, fixture.openDataset())
         assertEquals(

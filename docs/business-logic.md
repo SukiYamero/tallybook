@@ -1156,13 +1156,15 @@ Drive persistence; a second device linked to the same account merges the same da
   shows no move entry. Signing in with the first account again, online, finishes the backup.
 - Guest data and retained Google-owned data are isolated. The MVP exposes no multiple-account/profile
   switcher. Its storage ownership must nevertheless support these two access modes without mixing data.
-- A Google-account setting controls local access after explicit sign-out. When enabled, the same
-  retained account dataset remains locally readable and editable without login. Backup requires
-  signing in again to the same account. When disabled, Google-owned data stays inaccessible until
-  authentication; entering guest mode opens separate local data.
+- **Signing out.** "Cerrar sesión" always lands on the welcome screen, with "Continuar con Google" and
+  "Continuar como invitado". The account's data stays on this phone, hidden and untouched, and the
+  app does not show it or mention it; it is back when the same account signs in again, with nothing
+  uploaded twice. No other account and no guest session opens it. A completed Google erasure lands
+  on the same screen, and so does a restart that interrupted either sign-out. "Continuar como
+  invitado" opens the existing guest data, or a fresh empty one when it was erased.
 - Eligible connected sessions back up changes a few seconds after the last edit (at most once every
   few minutes), when the app leaves the foreground, when connectivity returns while it is open, on
-  reopen and on "Back up now"; signed-out local access and guest mode never upload. No closed-app
+  reopen and on "Back up now"; guest mode and the welcome screen never upload. No closed-app
   upload is promised.
 - **Backups disappeared (no erasure record).** When this device's backups are no longer in Drive
   (erased from another device or Google's "Delete hidden app data"), it asks: "Volver a respaldar",

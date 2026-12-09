@@ -7,7 +7,6 @@ import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -113,8 +112,5 @@ class AppStartupViewModelTest {
       AppStartupViewModel(fixture.controller, fixture.links, scope)
 
   private suspend fun TransitionsFixture.openGuest(): DatasetSession =
-      assertIs<DataOutcome.Success<DatasetSession>>(
-              controller.open(Dataset.Guest, DatasetAccess.Linked)
-          )
-          .data
+      assertIs<DataOutcome.Success<DatasetSession>>(controller.open(Dataset.Guest)).data
 }

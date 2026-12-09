@@ -22,8 +22,7 @@ internal class RetainedDatasetMigration : DataMigration<Preferences> {
         if (currentData.asMap()[RetainedDocument.KEY] == null) {
           val record = LegacyRetainedKeys.readRecord(currentData)
           if (record != null) {
-            migrated[RetainedDocument.KEY] =
-                RetainedDocument.encode(RetainedState(listOf(record), record.dataset.subject))
+            migrated[RetainedDocument.KEY] = RetainedDocument.encode(RetainedState(listOf(record)))
           }
           record != null
         } else {

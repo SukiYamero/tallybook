@@ -40,7 +40,7 @@ In B (staged, see [Stages](#stages)):
   triggers, verified acknowledgement, merge of other devices' files in one transaction.
 - Association (guest → Google, moving the data), joining an existing dataset from another device,
   the "backups disappeared" choice (D3), whole-copy choice only for exceptional states.
-- Sign-out local-access setting, account mismatch, guest and Google erasure.
+- Several Google accounts per device, sign-out to the welcome screen, guest and Google erasure.
 
 Out of B: a profile registry or switcher, the iOS runtime (iOS stays guest-only and must keep
 compiling), background scheduling (WorkManager), end-to-end encryption, Moneta data, per-year
@@ -122,7 +122,9 @@ The user decided D1–D4, P1 and P2 on 2026-12-08; the product rules are in
   `DatasetTransitions` running on an app-level scope, never by a session ViewModel: closing a session
   disposes the shell, so work and progress UI that outlive it live above `key(sessionKey)`. It keeps
   observing the account link and the retained record and re-runs startup selection when they change
-  (sign-out closes the Google session and opens the guest; a new link offers association). A failure
+  (sign-out clears the link, closes the Google session and opens the guest behind the welcome screen;
+  a new link offers association). The signed-out account's dataset stays on the phone, hidden: no
+  setting, card or text exposes it, and only a sign-in of the same account opens it again. A failure
   after the guest session was closed reopens the guest, deletes a `building` dataset file and offers
   Retry.
 - `AppDisplayViewModel` keeps only display settings; seeded-category localization runs as a session
@@ -557,7 +559,7 @@ no new backend or analytics ([stage-2/task19](stage-2/task19/task.md)).
 | Fresh install links during onboarding (guest has only seeds) | No move prompt; the Google dataset is created directly | Association / seeds-only fixture (by row identity, not stamp) |
 | Association, then the first upload fails (too large, offline, Drive full) | The guest file is kept until the Google dataset has a verified base; a too-large dataset is caught by a dry-run encode before the move is offered | Association / failure injection |
 | Guest data created after signing out, then the same account signs in | Offered to move into the retained Google dataset (merge); nothing stranded silently | Dataset transitions / fixture |
-| Sign-out while a Google session is open | The Google session closes and the guest opens; no Google screen survives | Dataset transitions / test |
+| Sign-out while a Google session is open | The link is cleared, the Google session closes and the guest opens behind the welcome screen; no Google screen survives and no Google dataset opens until an account signs in | Dataset transitions / restart tests |
 | App upgrade with existing data and a link from increment A | Data stays guest; linking asks before moving it (D2) | Startup selection / migration test |
 | OS backup / device transfer | Google datasets and the device file are never restored by the OS | Platform / exclusion check on device |
 
@@ -568,7 +570,7 @@ no new backend or analytics ([stage-2/task19](stage-2/task19/task.md)).
 | [1 — Dataset boundary](stage-1/tasks.md) (13 tasks) | Moneda in SQL, dataset identity and per-dataset files, `DatasetSession` + `ActiveDatasetController`, session-scoped DI and shell, Drive contract probe on the device. Behavior unchanged for the user (guest dataset only). | Host tests prove isolation and clean switching; app behaves as today on the Xiaomi. | Sonnet boundary review, then the parent session's stage-diff review |
 | [2 — Backup engine on this device](stage-2/tasks.md) (28 tasks) | Row model, canonical hash, pure merge, codec with gzip, outbox, Drive client, tokens, network, listing analysis, clock guard, upload verification, publish cycle, compaction and cleanup, coordinator, telemetry, startup selection and dataset transitions, association (move) and its UI, recovery, D3 choice, debug sync tools, Profile status, single-device simulation. | Verified base + change files on the Xiaomi; compaction verified and cleaned; request counts asserted. | Sonnet boundary review, then the parent session's stage-diff review |
 | [3 — Multi-device sync](stage-3/tasks.md) (27 tasks) | Apply other devices' files (merge transaction, repairs, clock observe), deterministic occurrence IDs, duplicate tolerance, joining an existing dataset, dataset convergence, concurrent compaction, multi-device simulation, exceptional whole-copy choice, update-required hint. | Two Android devices converge, including concurrent edits and compaction. | Sonnet boundary review, then the parent session's stage-diff review |
-| [4 — Access and erasure](stage-4/tasks.md) | Sign-out local-access setting, account replacement, guest and Google erasure. | Both setting modes and erasure verified on device. | Final independent Sonnet review, then the parent session's pre-merge review |
+| [4 — Access and erasure](stage-4/tasks.md) | Several accounts per device, sign-out to the welcome screen, guest and Google erasure. | Sign-out, sign-in again and erasure verified on device. | Final independent Sonnet review, then the parent session's pre-merge review |
 
 First slice: stages 1–2 (D4). Stages 3–4 get per-task files (same granularity) before their execution
 starts.

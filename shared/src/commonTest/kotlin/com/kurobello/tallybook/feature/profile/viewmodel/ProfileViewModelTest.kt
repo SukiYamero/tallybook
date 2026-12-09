@@ -14,7 +14,6 @@ import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
-import com.kurobello.tallybook.core.data.auth.FakeLocalAccessRepository
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
@@ -47,7 +46,6 @@ import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
@@ -112,191 +110,6 @@ class ProfileViewModelTest {
         ProfileAccount.Google(TEST_GOOGLE_ACCOUNT.email, signOutFailed = true),
         vm.uiState.value.account,
     )
-  }
-
-  @Test
-  fun signedOutSessionShowsTheSignedOutCardWhateverTheLinkSaysAboutAGuest() = runTest {
-    val signedOut =
-        profileViewModel(
-            FakePreferences(AppPreferences()),
-            accountLinks = FakeAccountLinkRepository(AccountLink.Guest),
-            access = DatasetAccess.SignedOut,
-        )
-    val noGoogle =
-        profileViewModel(
-            FakePreferences(AppPreferences()),
-            accountLinks = FakeAccountLinkRepository(AccountLink.Guest, googleAvailable = false),
-            access = DatasetAccess.SignedOut,
-        )
-    val unreadableLink =
-        FakeAccountLinkRepository().apply {
-          state.value = DataOutcome.Failure(DataError.Local(IllegalStateException()))
-        }
-    val unreadable =
-        profileViewModel(
-            FakePreferences(AppPreferences()),
-            accountLinks = unreadableLink,
-            access = DatasetAccess.SignedOut,
-        )
-    runCurrent()
-
-    assertEquals(ProfileAccount.SignedOut(canSignIn = true), signedOut.uiState.value.account)
-    assertEquals(ProfileAccount.SignedOut(canSignIn = false), noGoogle.uiState.value.account)
-    assertEquals(ProfileAccount.SignedOut(canSignIn = true), unreadable.uiState.value.account)
-  }
-
-  @Test
-  fun aGuestWithHiddenAccountDataKeepsTheGuestCardAndHasNoToggle() = runTest {
-    // The hidden dataset is the retained store's business: a linked-access guest session is a
-    // guest.
-    val localAccess = FakeLocalAccessRepository(initial = false)
-    val vm =
-        profileViewModel(
-            FakePreferences(AppPreferences()),
-            accountLinks = FakeAccountLinkRepository(AccountLink.Guest),
-            localAccess = localAccess,
-        )
-    runCurrent()
-
-    assertEquals(ProfileAccount.Guest(canLink = true), vm.uiState.value.account)
-    vm.onLocalAccessChanged(true)
-    runCurrent()
-    assertEquals(emptyList(), localAccess.writes)
-  }
-
-  @Test
-  fun theSignedOutCardHasNeitherSignOutNorBackupActions() = runTest {
-    val links = FakeAccountLinkRepository(AccountLink.Guest)
-    var signOuts = 0
-    links.signOutResult = {
-      signOuts++
-      DataOutcome.Success(Unit)
-    }
-    val vm =
-        profileViewModel(
-            FakePreferences(AppPreferences()),
-            accountLinks = links,
-            access = DatasetAccess.SignedOut,
-        )
-    runCurrent()
-
-    vm.onSignOut()
-    vm.onBackUpNow()
-    vm.onReconnect()
-    runCurrent()
-
-    assertEquals(0, signOuts)
-    assertNull(vm.uiState.value.backup.status)
-    assertFalse(vm.uiState.value.backup.isBusy)
-    assertEquals(ProfileAccount.SignedOut(canSignIn = true), vm.uiState.value.account)
-  }
-
-  @Test
-  fun localAccessToggleWritesOncePerTapAndIsDisabledWhilePending() = runTest {
-    val localAccess = FakeLocalAccessRepository(initial = false)
-    val write = CompletableDeferred<DataOutcome<Unit>>()
-    localAccess.setResult = { write.await() }
-    val vm =
-        profileViewModel(
-            FakePreferences(AppPreferences()),
-            accountLinks = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT)),
-            localAccess = localAccess,
-        )
-    assertEquals(LocalAccessSetting.Loading, vm.uiState.value.localAccess)
-    runCurrent()
-    assertEquals(LocalAccessSetting.Ready(enabled = false), vm.uiState.value.localAccess)
-
-    vm.onLocalAccessChanged(true)
-    vm.onLocalAccessChanged(true)
-    vm.onLocalAccessChanged(false)
-    runCurrent()
-
-    assertEquals(listOf(true), localAccess.writes)
-    assertEquals(
-        LocalAccessSetting.Ready(enabled = false, isSaving = true),
-        vm.uiState.value.localAccess,
-    )
-
-    localAccess.state.value = DataOutcome.Success(true)
-    write.complete(DataOutcome.Success(Unit))
-    runCurrent()
-
-    assertEquals(LocalAccessSetting.Ready(enabled = true), vm.uiState.value.localAccess)
-  }
-
-  @Test
-  fun aFailedLocalAccessWriteKeepsTheStoredValueAndShowsTheErrorUntilTheNextTap() = runTest {
-    val localAccess = FakeLocalAccessRepository(initial = true)
-    localAccess.setResult = { DataOutcome.Failure(DataError.Local(IllegalStateException())) }
-    val vm =
-        profileViewModel(
-            FakePreferences(AppPreferences()),
-            accountLinks = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT)),
-            localAccess = localAccess,
-        )
-    runCurrent()
-
-    vm.onLocalAccessChanged(false)
-    runCurrent()
-
-    assertEquals(
-        LocalAccessSetting.Ready(enabled = true, saveFailed = true),
-        vm.uiState.value.localAccess,
-    )
-
-    val retry = CompletableDeferred<DataOutcome<Unit>>()
-    localAccess.setResult = { retry.await() }
-    vm.onLocalAccessChanged(false)
-    runCurrent()
-
-    assertEquals(
-        LocalAccessSetting.Ready(enabled = true, isSaving = true),
-        vm.uiState.value.localAccess,
-    )
-    assertEquals(listOf(false, false), localAccess.writes)
-  }
-
-  @Test
-  fun anUnreadableLocalAccessSettingDisablesTheToggleUntilRetrySucceeds() = runTest {
-    val localAccess = FakeLocalAccessRepository()
-    localAccess.failReads()
-    val vm =
-        profileViewModel(
-            FakePreferences(AppPreferences()),
-            accountLinks = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT)),
-            localAccess = localAccess,
-        )
-    runCurrent()
-    assertEquals(LocalAccessSetting.Unavailable, vm.uiState.value.localAccess)
-
-    vm.onLocalAccessChanged(true)
-    runCurrent()
-    assertEquals(emptyList(), localAccess.writes)
-
-    localAccess.state.value = DataOutcome.Success(true)
-    vm.onRetry()
-    runCurrent()
-
-    assertEquals(LocalAccessSetting.Ready(enabled = true), vm.uiState.value.localAccess)
-  }
-
-  @Test
-  fun theSignedOutCardTogglesTheSettingToo() = runTest {
-    val localAccess = FakeLocalAccessRepository(initial = true)
-    val vm =
-        profileViewModel(
-            FakePreferences(AppPreferences()),
-            accountLinks = FakeAccountLinkRepository(AccountLink.Guest),
-            access = DatasetAccess.SignedOut,
-            localAccess = localAccess,
-        )
-    runCurrent()
-
-    vm.onLocalAccessChanged(false)
-    runCurrent()
-
-    assertEquals(listOf(false), localAccess.writes)
-    assertEquals(LocalAccessSetting.Ready(enabled = false), vm.uiState.value.localAccess)
   }
 
   @Test
@@ -1241,8 +1054,6 @@ private fun TestScope.profileViewModel(
     monedaPrincipal: MonedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
     backupSource: ProfileBackupSource? = null,
     storeLink: StoreLink? = null,
-    access: DatasetAccess = DatasetAccess.Linked,
-    localAccess: FakeLocalAccessRepository = FakeLocalAccessRepository(),
 ): ProfileViewModel {
   val clock =
       object : Clock {
@@ -1274,8 +1085,6 @@ private fun TestScope.profileViewModel(
           ),
       appInfo = { "2.1.0" },
       accountLinks = accountLinks,
-      access = access,
-      localAccess = localAccess,
       computationDispatcher = StandardTestDispatcher(testScheduler),
       backupSource = backupSource,
       storeLink = storeLink,

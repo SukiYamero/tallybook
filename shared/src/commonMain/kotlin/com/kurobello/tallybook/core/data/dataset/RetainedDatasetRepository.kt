@@ -39,8 +39,7 @@ data class RetainedRecord(
     val googleErasePending: Boolean = false,
 )
 
-/** [lastActive] is the subject of the record that was active last, when one still exists. */
-data class RetainedState(val records: List<RetainedRecord>, val lastActive: String?) {
+data class RetainedState(val records: List<RetainedRecord>) {
   fun recordOf(subject: String): RetainedRecord? = records.firstOrNull {
     it.dataset.subject == subject
   }
@@ -64,7 +63,7 @@ data class RetainedState(val records: List<RetainedRecord>, val lastActive: Stri
           .flatMapTo(mutableSetOf()) { listOfNotNull(it.dataset.id, it.convergedFrom) }
 
   companion object {
-    val Empty = RetainedState(emptyList(), lastActive = null)
+    val Empty = RetainedState(emptyList())
   }
 }
 
@@ -91,11 +90,10 @@ interface RetainedDatasetRepository {
   fun record(subject: String): Flow<DataOutcome<RetainedRecord?>>
 
   /**
-   * Adds the record of [dataset]'s subject and makes it the last active. Retaining the dataset that
-   * is already stored leaves its flags alone and only sets the last active. Another ID for the same
-   * subject, or an ID that another record uses, fails with
-   * [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict]; so does
-   * [guestPendingErase] while another subject holds the guest claim; a record that carries the
+   * Adds the record of [dataset]'s subject. Retaining the dataset that is already stored leaves its
+   * flags alone and writes nothing. Another ID for the same subject, or an ID that another record
+   * uses, fails with [com.kurobello.tallybook.core.model.DataError.RetainedDatasetConflict]; so
+   * does [guestPendingErase] while another subject holds the guest claim; a record that carries the
    * erase marker is refused with
    * [com.kurobello.tallybook.core.model.DataError.ErasePendingException].
    */
@@ -134,9 +132,6 @@ interface RetainedDatasetRepository {
   /** Clears only `convergedFrom` of [subject]'s record; without a record it writes nothing. */
   suspend fun clearConvergedFrom(subject: String): DataOutcome<Unit>
 
-  /** [subject] must name a record, or be `null` to leave none active. */
-  suspend fun setLastActive(subject: String?): DataOutcome<Unit>
-
   /**
    * Marks [subject]'s Google erasure as unfinished, in the record itself so no state "record gone,
    * marker alive" exists. Idempotent; without a record it fails with
@@ -146,11 +141,11 @@ interface RetainedDatasetRepository {
   suspend fun markGoogleErasePending(subject: String): DataOutcome<Unit>
 
   /**
-   * Removes the record of [subject] only, and the last active when it named that subject. A record
-   * that carries the erase marker is removed only with [ClearAuthority.ErasureCompleted]; any other
-   * authority fails with [com.kurobello.tallybook.core.model.DataError.ErasePendingException] and
-   * changes nothing. [ClearAuthority.ErasureCompleted] also records, in the same write, that
-   * [subject]'s sign-out is owed ([signOutPending]).
+   * Removes the record of [subject] only. A record that carries the erase marker is removed only
+   * with [ClearAuthority.ErasureCompleted]; any other authority fails with
+   * [com.kurobello.tallybook.core.model.DataError.ErasePendingException] and changes nothing.
+   * [ClearAuthority.ErasureCompleted] also records, in the same write, that [subject]'s sign-out is
+   * owed ([signOutPending]).
    */
   suspend fun clear(subject: String, authority: ClearAuthority): DataOutcome<Unit>
 

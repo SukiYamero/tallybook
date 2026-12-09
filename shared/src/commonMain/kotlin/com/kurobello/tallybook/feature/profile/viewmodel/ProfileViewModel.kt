@@ -10,7 +10,6 @@ import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
-import com.kurobello.tallybook.core.data.auth.LocalAccessRepository
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
@@ -27,7 +26,6 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.canSendProblemReport
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
 import com.kurobello.tallybook.core.ui.feedback.ManagementSubject
@@ -58,11 +56,7 @@ internal interface ProblemReportActions {
   fun onSendProblemReport()
 }
 
-internal interface LocalAccessActions {
-  fun onLocalAccessChanged(enabled: Boolean)
-}
-
-internal interface ProfileActions : ProblemReportActions, BackupActions, LocalAccessActions {
+internal interface ProfileActions : ProblemReportActions, BackupActions {
   fun onOpenSheet(kind: ProfileSheetKind): Boolean
 
   fun onDismissSheet()
@@ -107,8 +101,6 @@ internal class ProfileViewModel(
     private val problemReport: ProfileProblemReportDependencies,
     appInfo: AppInfo,
     private val accountLinks: AccountLinkRepository,
-    private val access: DatasetAccess,
-    private val localAccess: LocalAccessRepository,
     private val computationDispatcher: CoroutineDispatcher,
     private val backupSource: ProfileBackupSource? = null,
     private val storeLink: StoreLink? = null,
@@ -137,21 +129,8 @@ internal class ProfileViewModel(
     coroutineScope.launch {
       accountLinks.link.collect { link ->
         linkedAccount = ((link as? DataOutcome.Success)?.data as? AccountLink.Google)?.account
-        uiState.update {
-          it.copy(account = link.toProfileAccount(access, accountLinks.googleAvailable))
-        }
+        uiState.update { it.copy(account = link.toProfileAccount(accountLinks.googleAvailable)) }
       }
-    }
-    coroutineScope.launch {
-      retryRequests
-          .flatMapLatest {
-            localAccess.enabled.onStart {
-              uiState.update { it.copy(localAccess = LocalAccessSetting.Loading) }
-            }
-          }
-          .collect { outcome ->
-            uiState.update { it.copy(localAccess = it.localAccess.after(outcome)) }
-          }
     }
     backupSource?.let { source ->
       coroutineScope.launch {
@@ -236,19 +215,6 @@ internal class ProfileViewModel(
     if (!current.canEdit || current.sheet != null || stored == null) return
     if (enabled == stored.device.errorReportsEnabled) return
     write(ProfileSetting.ERROR_REPORTS) { preferencesRepository.setErrorReportsEnabled(enabled) }
-  }
-
-  override fun onLocalAccessChanged(enabled: Boolean) {
-    val current = uiState.value
-    val setting = current.localAccess as? LocalAccessSetting.Ready ?: return
-    val hasToggle =
-        current.account is ProfileAccount.Google || current.account is ProfileAccount.SignedOut
-    if (!hasToggle || setting.isSaving || setting.enabled == enabled) return
-    updateLocalAccess { it.copy(isSaving = true, saveFailed = false) }
-    coroutineScope.launch {
-      val failed = localAccess.set(enabled) is DataOutcome.Failure
-      updateLocalAccess { it.copy(isSaving = false, saveFailed = failed) }
-    }
   }
 
   override fun onProblemReportMessageChanged(message: String) {
@@ -370,13 +336,6 @@ internal class ProfileViewModel(
     uiState.update { it.copy(backup = change(it.backup)) }
   }
 
-  private fun updateLocalAccess(change: (LocalAccessSetting.Ready) -> LocalAccessSetting.Ready) {
-    uiState.update { state ->
-      val setting = state.localAccess as? LocalAccessSetting.Ready ?: return@update state
-      state.copy(localAccess = change(setting))
-    }
-  }
-
   private fun updateProblemReport(change: (ProblemReportForm) -> ProblemReportForm) {
     uiState.update { it.copy(problemReport = change(it.problemReport)) }
   }
@@ -441,25 +400,11 @@ private fun toProfilePreferences(
   else ProfilePreferences.Ready(ProfileSettings(primary, state.value))
 }
 
-private fun LocalAccessSetting.after(outcome: DataOutcome<Boolean>): LocalAccessSetting =
-    when (outcome) {
-      is DataOutcome.Success ->
-          (this as? LocalAccessSetting.Ready)?.copy(enabled = outcome.data)
-              ?: LocalAccessSetting.Ready(outcome.data)
-      is DataOutcome.Failure -> LocalAccessSetting.Unavailable
-    }
-
-// An unreadable link reads as guest, as startup treats it, unless the open session itself proves a
-// Google dataset is open with nobody signed in.
-private fun DataOutcome<AccountLink>.toProfileAccount(
-    access: DatasetAccess,
-    googleAvailable: Boolean,
-): ProfileAccount =
+// An unreadable link reads as guest, as startup treats it.
+private fun DataOutcome<AccountLink>.toProfileAccount(googleAvailable: Boolean): ProfileAccount =
     when (val link = (this as? DataOutcome.Success)?.data) {
       is AccountLink.Google -> ProfileAccount.Google(link.account.email)
       AccountLink.Guest,
       AccountLink.Undecided,
-      null ->
-          if (access == DatasetAccess.SignedOut) ProfileAccount.SignedOut(googleAvailable)
-          else ProfileAccount.Guest(canLink = googleAvailable)
+      null -> ProfileAccount.Guest(canLink = googleAvailable)
     }

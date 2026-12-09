@@ -103,7 +103,6 @@ val datasetModule = module {
         sources =
             StartupSources(
                 retained = get(),
-                localAccess = get(),
                 googleFileExists = get<DatabaseDriverFactory>()::exists,
                 guestUserData = get(),
             ),

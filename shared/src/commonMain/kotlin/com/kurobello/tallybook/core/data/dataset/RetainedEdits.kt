@@ -29,17 +29,14 @@ internal fun RetainedState.retaining(
     // The flags of a stored record are never re-armed or cleared by a repeated association.
     existing != null ->
         if (existing.dataset.id == dataset.id) {
-          DataOutcome.Success(copy(lastActive = dataset.subject))
+          DataOutcome.Success(this)
         } else {
           conflict()
         }
     dataset.id in idsUsedExcept(dataset.subject) -> conflict()
     // No record of this subject exists, so a claim that is held belongs to another account.
     claim != GuestClaim.None && claimed != null -> conflict()
-    else ->
-        DataOutcome.Success(
-            RetainedState(records + RetainedRecord(dataset, claim), dataset.subject)
-        )
+    else -> DataOutcome.Success(RetainedState(records + RetainedRecord(dataset, claim)))
   }
 }
 
@@ -85,13 +82,6 @@ internal fun RetainedState.convergingTo(
 internal fun RetainedState.clearingConvergedFrom(subject: String): DataOutcome<RetainedState> =
     DataOutcome.Success(replacing(subject) { it.copy(convergedFrom = null) })
 
-internal fun RetainedState.activating(subject: String?): DataOutcome<RetainedState> =
-    if (subject != null && recordOf(subject) == null) {
-      invalid("The last active subject has no record")
-    } else {
-      DataOutcome.Success(copy(lastActive = subject))
-    }
-
 internal fun RetainedState.markingGoogleErasePending(subject: String): DataOutcome<RetainedState> =
     if (recordOf(subject) == null) {
       invalid("No retained dataset to mark")
@@ -109,10 +99,5 @@ internal fun RetainedState.removing(
     ) {
       erasePending()
     } else {
-      DataOutcome.Success(
-          RetainedState(
-              records = records.filterNot { it.dataset.subject == subject },
-              lastActive = lastActive.takeUnless { it == subject },
-          )
-      )
+      DataOutcome.Success(copy(records = records.filterNot { it.dataset.subject == subject }))
     }

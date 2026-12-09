@@ -15,11 +15,6 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
   private val store = MutableStateFlow<DataOutcome<RetainedState>>(initial.asState())
 
   var failClear = false
-  var failSetLastActive = false
-
-  /** How many times [setLastActive] was asked to write. */
-  var setLastActiveCalls = 0
-    private set
 
   private val owedSignOut = MutableStateFlow<DataOutcome<String?>>(DataOutcome.Success(null))
 
@@ -45,7 +40,7 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
   val current: RetainedState
     get() = (store.value as DataOutcome.Success).data
 
-  /** Replaces the whole store with [record] as the only (and last active) record. */
+  /** Replaces the whole store with [record] as the only record. */
   fun set(record: RetainedRecord?) {
     store.value = record.asState()
   }
@@ -90,13 +85,6 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
     return edit { it.clearingConvergedFrom(subject) }
   }
 
-  override suspend fun setLastActive(subject: String?): DataOutcome<Unit> {
-    setLastActiveCalls++
-    if (failSetLastActive)
-        return DataOutcome.Failure(DataError.Local(IllegalStateException("write")))
-    return edit { it.activating(subject) }
-  }
-
   override suspend fun markGoogleErasePending(subject: String): DataOutcome<Unit> = edit {
     it.markingGoogleErasePending(subject)
   }
@@ -129,9 +117,6 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
 
   private companion object {
     fun RetainedRecord?.asState(): DataOutcome<RetainedState> =
-        DataOutcome.Success(
-            if (this == null) RetainedState.Empty
-            else RetainedState(listOf(this), lastActive = dataset.subject)
-        )
+        DataOutcome.Success(if (this == null) RetainedState.Empty else RetainedState(listOf(this)))
   }
 }

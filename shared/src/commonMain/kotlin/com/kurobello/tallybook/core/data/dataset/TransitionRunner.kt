@@ -2,7 +2,6 @@ package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -72,7 +71,7 @@ internal class TransitionRunner(
     // A failed guest open already was the attempt to reach the guest dataset.
     val guestOpenFailed = (error as? OpenFailure)?.dataset == Dataset.Guest
     if (!guestOpenFailed && datasets.active.value !is ActiveDataset.Open) {
-      runCatching { datasets.ensureOpen(Dataset.Guest, DatasetAccess.Linked) }
+      runCatching { datasets.ensureOpen(Dataset.Guest) }
     }
   }
 

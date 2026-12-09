@@ -22,6 +22,9 @@ interface AccountLinkRepository {
 
   suspend fun continueAsGuest(): DataOutcome<Unit>
 
-  /** Clears the platform credential state and returns this installation to guest use. */
+  /**
+   * Clears the platform credential state and the stored link, so the app asks again how it is used;
+   * no dataset is touched.
+   */
   suspend fun signOut(): DataOutcome<Unit>
 }

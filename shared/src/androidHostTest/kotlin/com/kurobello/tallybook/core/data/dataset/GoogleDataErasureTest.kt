@@ -260,9 +260,7 @@ class GoogleDataErasureTest {
         seed(other, GOOGLE_ROW)
         val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None)
         val phone = start(record)
-        phone.fixture.retained.set(
-            RetainedState(listOf(record, otherRecord), record.dataset.subject)
-        )
+        phone.fixture.retained.set(RetainedState(listOf(record, otherRecord)))
         phone.bed.saveCopy(TEST_GOOGLE_DATASET)
         phone.bed.saveCopy(other)
         val before = phone.bed.snapshot(other.subject, listOf(other))
@@ -372,8 +370,7 @@ class GoogleDataErasureTest {
             listOf(
                 RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None),
                 RetainedRecord(other, GuestClaim.Diverged),
-            ),
-            TEST_GOOGLE_DATASET.subject,
+            )
         )
     )
 

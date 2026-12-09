@@ -5,7 +5,6 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,22 +15,19 @@ class StartupSelectionTest {
   private val datasetA = Dataset.Google(DatasetId.parse("dataset-a")!!, "subject-A")
   private val datasetB = Dataset.Google(DatasetId.parse("dataset-b")!!, "subject-B")
   private val googleA = AccountLink.Google(GoogleAccount("subject-A", "a@example.com", null))
-  private val localAccessOn = DataOutcome.Success(true)
-  private val localAccessOff = DataOutcome.Success(false)
   private val noSignOut = DataOutcome.Success(null)
   private val googleB = AccountLink.Google(GoogleAccount("subject-B", "b@example.com", null))
 
   private fun recordOf(dataset: Dataset.Google, claim: GuestClaim = GuestClaim.None) =
       RetainedRecord(dataset, claim)
 
-  private fun store(vararg records: RetainedRecord, last: Dataset.Google? = null) =
-      DataOutcome.Success(RetainedState(records.toList(), last?.subject))
+  private fun store(vararg records: RetainedRecord) =
+      DataOutcome.Success(RetainedState(records.toList()))
 
   private fun select(
       link: AccountLink,
       store: DataOutcome<RetainedState>,
       guestHasUserData: Boolean = false,
-      localAccess: DataOutcome<Boolean> = localAccessOff,
       signOutPending: String? = null,
       fileExists: (Dataset.Google) -> Boolean = { true },
   ) =
@@ -39,21 +35,18 @@ class StartupSelectionTest {
           DataOutcome.Success(link),
           store,
           guestHasUserData,
-          localAccess,
           DataOutcome.Success(signOutPending),
           fileExists,
       )
 
-  private fun openA(
-      offerMergeGuest: Boolean = false,
-      access: DatasetAccess = DatasetAccess.Linked,
-  ) = StartupSelection.OpenGoogle(datasetA, access, offerMergeGuest)
+  private fun openA(offerMergeGuest: Boolean = false) =
+      StartupSelection.OpenGoogle(datasetA, offerMergeGuest)
 
   // ---- linked ------------------------------------------------------------------------------
 
   @Test
   fun `a linked account with its own record opens it linked`() {
-    assertEquals(openA(), select(googleA, store(recordOf(datasetA), last = datasetA)))
+    assertEquals(openA(), select(googleA, store(recordOf(datasetA))))
   }
 
   @Test
@@ -66,7 +59,7 @@ class StartupSelectionTest {
 
   @Test
   fun `a linked account opens its own record whatever other accounts hold`() {
-    val state = store(recordOf(datasetB), recordOf(datasetA), last = datasetB)
+    val state = store(recordOf(datasetB), recordOf(datasetA))
 
     assertEquals(openA(), select(googleA, state))
   }
@@ -100,20 +93,19 @@ class StartupSelectionTest {
 
   @Test
   fun `a linked account without its own record offers the association whatever else is stored`() {
-    listOf(store(), store(recordOf(datasetB), last = datasetB), store(recordOf(datasetB)))
-        .forEach { state ->
-          listOf(false, true).forEach { guestData ->
-            assertEquals(
-                StartupSelection.OpenGuest(offerAssociation = true),
-                select(googleA, state, guestHasUserData = guestData, localAccess = localAccessOn),
-            )
-          }
-        }
+    listOf(store(), store(recordOf(datasetB)), store(recordOf(datasetB))).forEach { state ->
+      listOf(false, true).forEach { guestData ->
+        assertEquals(
+            StartupSelection.OpenGuest(offerAssociation = true),
+            select(googleA, state, guestHasUserData = guestData),
+        )
+      }
+    }
   }
 
   @Test
   fun `a linked account whose file is gone reports that dataset`() {
-    val state = store(recordOf(datasetA), recordOf(datasetB), last = datasetA)
+    val state = store(recordOf(datasetA), recordOf(datasetB))
 
     assertEquals(
         StartupSelection.GuestWithError(DataError.RetainedDatasetFileMissing(datasetA)),
@@ -128,111 +120,25 @@ class StartupSelectionTest {
     assertEquals(openA(), select(googleA, state, fileExists = { it != datasetB }))
   }
 
-  @Test
-  fun `the setting is ignored while linked`() {
-    val state = store(recordOf(datasetA))
-    val broken = DataOutcome.Failure(DataError.Local(IllegalStateException()))
-
-    listOf(localAccessOn, localAccessOff, broken).forEach {
-      assertEquals(openA(), select(googleA, state, localAccess = it))
-    }
-  }
-
   // ---- signed out --------------------------------------------------------------------------
 
   @Test
-  fun `signed out with the setting on opens the last active account's dataset signed out`() {
-    val state = store(recordOf(datasetA), recordOf(datasetB), last = datasetB)
-
-    assertEquals(
-        StartupSelection.OpenGoogle(datasetB, DatasetAccess.SignedOut, offerMergeGuest = false),
-        select(AccountLink.Guest, state, guestHasUserData = true, localAccess = localAccessOn),
-    )
-  }
-
-  @Test
-  fun `signed out with the setting on and its file gone reports that dataset`() {
-    val state = store(recordOf(datasetA), recordOf(datasetB), last = datasetB)
-
-    assertEquals(
-        StartupSelection.GuestWithError(DataError.RetainedDatasetFileMissing(datasetB)),
-        select(
-            AccountLink.Guest,
-            state,
-            localAccess = localAccessOn,
-            fileExists = { it != datasetB },
-        ),
-    )
-  }
-
-  @Test
-  fun `signed out with the setting off opens the guest even when the file is gone`() {
-    val state = store(recordOf(datasetA), last = datasetA)
-
-    assertEquals(
-        StartupSelection.OpenGuest(offerAssociation = false),
-        select(AccountLink.Guest, state, localAccess = localAccessOff, fileExists = { false }),
-    )
-  }
-
-  @Test
-  fun `signed out opens the guest when no record is the last active`() {
-    listOf(store(), store(recordOf(datasetA)), store(recordOf(datasetA), recordOf(datasetB)))
-        .forEach { state ->
+  fun `a signed-out link never opens a Google dataset whatever is stored`() {
+    val states =
+        listOf(
+            store(),
+            store(recordOf(datasetA)),
+            store(recordOf(datasetA), recordOf(datasetB, GuestClaim.Diverged)),
+            store(marked(datasetA)),
+        )
+    listOf(AccountLink.Undecided, AccountLink.Guest).forEach { link ->
+      states.forEach { state ->
+        listOf(false, true).forEach { guestData ->
           assertEquals(
               StartupSelection.OpenGuest(offerAssociation = false),
-              select(AccountLink.Guest, state, localAccess = localAccessOn),
+              select(link, state, guestHasUserData = guestData, fileExists = { false }),
           )
         }
-  }
-
-  @Test
-  fun `a last active subject without a record opens the guest`() {
-    val stale = DataOutcome.Success(RetainedState(listOf(recordOf(datasetB)), datasetA.subject))
-
-    assertEquals(
-        StartupSelection.OpenGuest(offerAssociation = false),
-        select(AccountLink.Guest, stale, localAccess = localAccessOn),
-    )
-  }
-
-  @Test
-  fun `a setting read failure with a dataset that could open reports it`() {
-    val error = DataError.Local(IllegalStateException())
-
-    val selection =
-        select(
-            AccountLink.Guest,
-            store(recordOf(datasetA), last = datasetA),
-            localAccess = DataOutcome.Failure(error),
-        )
-
-    assertSame(error, assertIs<StartupSelection.GuestWithError>(selection).reason)
-  }
-
-  @Test
-  fun `a setting read failure with nothing that could open leaves the guest`() {
-    val error = DataOutcome.Failure(DataError.Local(IllegalStateException()))
-
-    assertEquals(
-        StartupSelection.OpenGuest(offerAssociation = false),
-        select(AccountLink.Guest, store(recordOf(datasetA)), localAccess = error),
-    )
-  }
-
-  @Test
-  fun `undecided opens the guest without offers whatever is stored`() {
-    listOf(store(), store(recordOf(datasetA), last = datasetA)).forEach { state ->
-      listOf(false, true).forEach { guestData ->
-        assertEquals(
-            StartupSelection.OpenGuest(offerAssociation = false),
-            select(
-                AccountLink.Undecided,
-                state,
-                guestHasUserData = guestData,
-                localAccess = localAccessOn,
-            ),
-        )
       }
     }
   }
@@ -243,7 +149,7 @@ class StartupSelectionTest {
 
   @Test
   fun `a marked record of the linked account selects erase pending whatever else is stored`() {
-    val state = store(marked(datasetA), recordOf(datasetB), last = datasetA)
+    val state = store(marked(datasetA), recordOf(datasetB))
 
     assertEquals(StartupSelection.ErasePending(datasetA), select(googleA, state, true))
     assertEquals(
@@ -253,44 +159,20 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `signed out with the setting on and the last record marked selects erase pending`() {
-    val state = store(marked(datasetA), last = datasetA)
-
-    assertEquals(
-        StartupSelection.ErasePending(datasetA),
-        select(AccountLink.Guest, state, localAccess = localAccessOn),
-    )
-    assertEquals(
-        StartupSelection.ErasePending(datasetA),
-        select(AccountLink.Guest, state, localAccess = localAccessOn, fileExists = { false }),
-    )
-  }
-
-  @Test
-  fun `signed out with the setting off opens the guest even when the last record is marked`() {
-    val state = store(marked(datasetA), last = datasetA)
-
-    assertEquals(
-        StartupSelection.OpenGuest(offerAssociation = false),
-        select(AccountLink.Guest, state, localAccess = localAccessOff),
-    )
-  }
-
-  @Test
   fun `undecided never selects erase pending`() {
     assertEquals(
         StartupSelection.OpenGuest(offerAssociation = false),
-        select(AccountLink.Undecided, store(marked(datasetA), last = datasetA)),
+        select(AccountLink.Undecided, store(marked(datasetA))),
     )
   }
 
   @Test
   fun `another account's marker never blocks the linked account`() {
-    val state = store(marked(datasetA), recordOf(datasetB), last = datasetA)
+    val state = store(marked(datasetA), recordOf(datasetB))
     val linkedB = AccountLink.Google(GoogleAccount("subject-B", "b@example.com", null))
 
     assertEquals(
-        StartupSelection.OpenGoogle(datasetB, DatasetAccess.Linked, false),
+        StartupSelection.OpenGoogle(datasetB, false),
         select(linkedB, state),
     )
   }
@@ -299,13 +181,13 @@ class StartupSelectionTest {
   fun `another account's marker leaves the association offer of a linked account without a record`() {
     assertEquals(
         StartupSelection.OpenGuest(offerAssociation = true),
-        select(googleB, store(marked(datasetA), last = datasetA)),
+        select(googleB, store(marked(datasetA))),
     )
   }
 
   @Test
   fun `a record without the marker and without its file is unchanged`() {
-    val state = store(recordOf(datasetA), last = datasetA)
+    val state = store(recordOf(datasetA))
 
     assertEquals(
         StartupSelection.GuestWithError(DataError.RetainedDatasetFileMissing(datasetA)),
@@ -328,7 +210,7 @@ class StartupSelectionTest {
         select(googleB, store(), signOutPending = "subject-A"),
     )
     assertEquals(
-        StartupSelection.OpenGoogle(datasetB, DatasetAccess.Linked, false),
+        StartupSelection.OpenGoogle(datasetB, false),
         select(googleB, store(recordOf(datasetB)), signOutPending = "subject-A"),
     )
   }
@@ -342,7 +224,6 @@ class StartupSelectionTest {
             DataOutcome.Success(googleA),
             store(recordOf(datasetA)),
             false,
-            localAccessOff,
             DataOutcome.Failure(error),
         ) {
           true
@@ -356,9 +237,8 @@ class StartupSelectionTest {
   @Test
   fun `a link read failure opens the guest with the error`() {
     val error = DataError.Local(IllegalStateException())
-    listOf(store(), store(recordOf(datasetA), last = datasetA)).forEach { state ->
-      val selection =
-          selectStartup(DataOutcome.Failure(error), state, true, localAccessOn, noSignOut) { true }
+    listOf(store(), store(recordOf(datasetA))).forEach { state ->
+      val selection = selectStartup(DataOutcome.Failure(error), state, true, noSignOut) { true }
 
       assertSame(error, assertIs<StartupSelection.GuestWithError>(selection).reason)
     }
@@ -369,7 +249,7 @@ class StartupSelectionTest {
     val error = DataError.Local(IllegalStateException())
     listOf(AccountLink.Undecided, AccountLink.Guest, googleA).forEach { link ->
       listOf(false, true).forEach { guestData ->
-        val selection = select(link, DataOutcome.Failure(error), guestData, localAccessOn)
+        val selection = select(link, DataOutcome.Failure(error), guestData)
 
         assertEquals(
             StartupSelection.GuestWithError(DataError.RetainedStoreUnreadable(error)),
@@ -389,7 +269,6 @@ class StartupSelectionTest {
             DataOutcome.Failure(linkError),
             DataOutcome.Failure(storeError),
             false,
-            localAccessOff,
             noSignOut,
         ) {
           true
@@ -400,12 +279,12 @@ class StartupSelectionTest {
 
   @Test
   fun `the record for a subject never falls back to another account's`() {
-    val state = RetainedState(listOf(recordOf(datasetA), recordOf(datasetB)), datasetB.subject)
+    val state = RetainedState(listOf(recordOf(datasetA), recordOf(datasetB)))
 
     assertEquals(datasetA, state.recordFor("subject-A")?.dataset)
     assertEquals(null, state.recordFor("subject-C"))
     assertEquals(null, state.recordFor(null))
-    assertEquals(null, RetainedState(listOf(recordOf(datasetB)), null).recordFor("subject-A"))
-    assertEquals(datasetB, RetainedState(listOf(recordOf(datasetB)), null).recordFor(null)?.dataset)
+    assertEquals(null, RetainedState(listOf(recordOf(datasetB))).recordFor("subject-A"))
+    assertEquals(datasetB, RetainedState(listOf(recordOf(datasetB))).recordFor(null)?.dataset)
   }
 }

@@ -22,6 +22,7 @@ import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -67,8 +68,7 @@ class RetainedDatasetRepositoryTest {
                   listOf(
                       RetainedRecord(a, GuestClaim.None),
                       RetainedRecord(b, GuestClaim.None),
-                  ),
-                  lastActive = b.subject,
+                  )
               )
           ),
           repository(store).state.first(),
@@ -88,8 +88,7 @@ class RetainedDatasetRepositoryTest {
       val stored = store.data.first().asMap().mapKeys { it.key.name }
       assertEquals(setOf("retained_datasets"), stored.keys)
       assertEquals(
-          """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"moved","e":false}],""" +
-              """"last":"subject-A"}""",
+          """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"moved","e":false}]}""",
           stored.getValue("retained_datasets"),
       )
     }
@@ -113,7 +112,6 @@ class RetainedDatasetRepositoryTest {
                 """{"v":2,"records":[$record,{"s":"subject-B","d":"dataset-b","g":"absent","c":"dataset-a","e":false}]}""",
             "two claims" to
                 """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"moved","e":false},{"s":"subject-B","d":"dataset-b","g":"diverged","e":false}]}""",
-            "last without a record" to """{"v":2,"records":[$record],"last":"subject-B"}""",
             "invalid dataset ID" to
                 """{"v":2,"records":[{"s":"subject-A","d":"NOT VALID","g":"absent","e":false}]}""",
             "guest dataset ID" to
@@ -156,14 +154,13 @@ class RetainedDatasetRepositoryTest {
     val claimedB = RetainedRecord(b, GuestClaim.Diverged)
     val invalid =
         listOf(
-            RetainedState(listOf(first, sameSubject), null),
-            RetainedState(listOf(first, reusedId), null),
-            RetainedState(listOf(first, reusedFormer), null),
-            RetainedState(listOf(claimedA, claimedB), null),
-            RetainedState(listOf(first, second), "subject-C"),
+            RetainedState(listOf(first, sameSubject)),
+            RetainedState(listOf(first, reusedId)),
+            RetainedState(listOf(first, reusedFormer)),
+            RetainedState(listOf(claimedA, claimedB)),
         )
     invalid.forEach { assertNotNull(it.violation()) }
-    assertNull(RetainedState(listOf(claimedA, second), a.subject).violation())
+    assertNull(RetainedState(listOf(claimedA, second)).violation())
   }
 
   @Test
@@ -180,7 +177,6 @@ class RetainedDatasetRepositoryTest {
               repository.clearGuestPendingErase(a.subject),
               repository.convergeTo(a, aFormer),
               repository.clearConvergedFrom(a.subject),
-              repository.setLastActive(null),
               repository.clear(a.subject, ClearAuthority.LocalErase),
           )
           .forEach { assertIs<DataOutcome.Failure>(it) }
@@ -259,7 +255,6 @@ class RetainedDatasetRepositoryTest {
       assertIs<DataOutcome.Failure>(failing.clearGuestPendingErase(a.subject))
       assertIs<DataOutcome.Failure>(failing.convergeTo(a, aFormer))
       assertIs<DataOutcome.Failure>(failing.clearConvergedFrom(a.subject))
-      assertIs<DataOutcome.Failure>(failing.setLastActive(null))
       assertIs<DataOutcome.Failure>(failing.clear(a.subject, ClearAuthority.LocalErase))
 
       assertEquals(
@@ -270,7 +265,6 @@ class RetainedDatasetRepositoryTest {
               DataOperation.RETAINED_DATASET_CLEAR_GUEST_PENDING_ERASE,
               DataOperation.RETAINED_DATASET_CONVERGE_TO,
               DataOperation.RETAINED_DATASET_CLEAR_CONVERGED_FROM,
-              DataOperation.RETAINED_DATASET_SET_LAST_ACTIVE,
               DataOperation.RETAINED_DATASET_CLEAR,
           ),
           reporter.failures,
@@ -293,7 +287,6 @@ class RetainedDatasetRepositoryTest {
               { repository.convergeTo(a, aFormer) },
               { repository.clearConvergedFrom(a.subject) },
               { repository.retain(b, false) },
-              { repository.setLastActive(a.subject) },
               { repository.clear(b.subject, ClearAuthority.LocalErase) },
           )
 
@@ -359,17 +352,13 @@ class RetainedDatasetRepositoryTest {
   }
 
   @Test
-  fun `a repeated retain sets the last active only when it differs`() = runTest {
+  fun `a repeated retain of a stored dataset writes nothing`() = runTest {
     withDeviceStore { store ->
       val repository = repository(store)
       repository.retain(a, false)
       repository.retain(b, false)
-      assertEquals(b.subject, repository.current().lastActive)
-
-      assertEquals(DataOutcome.Success(Unit), repository.retain(a, false))
-      assertEquals(a.subject, repository.current().lastActive)
-
       val before = store.data.first()
+
       assertEquals(DataOutcome.Success(Unit), repository.retain(a, false))
       assertEquals(before, store.data.first())
     }
@@ -633,30 +622,10 @@ class RetainedDatasetRepositoryTest {
     }
   }
 
-  // ---- last active and clear ---------------------------------------------------------------
+  // ---- clear -------------------------------------------------------------------------------
 
   @Test
-  fun `setLastActive names a record or none and refuses an unknown subject`() = runTest {
-    withDeviceStore { store ->
-      val repository = repository(store)
-      repository.retain(a, false)
-      repository.retain(b, false)
-
-      assertEquals(DataOutcome.Success(Unit), repository.setLastActive(a.subject))
-      assertEquals(a.subject, repository.current().lastActive)
-      assertEquals(DataOutcome.Success(Unit), repository.setLastActive(null))
-      assertNull(repository.current().lastActive)
-      val before = store.data.first()
-
-      val outcome = repository.setLastActive("subject-unknown")
-
-      assertIs<DataError.InvalidInput>(assertIs<DataOutcome.Failure>(outcome).error)
-      assertEquals(before, store.data.first())
-    }
-  }
-
-  @Test
-  fun `clear removes that record only and the last active only when it named it`() = runTest {
+  fun `clear removes that record only`() = runTest {
     withDeviceStore { store ->
       val repository = repository(store)
       repository.retain(a, true)
@@ -669,13 +638,7 @@ class RetainedDatasetRepositoryTest {
       )
 
       assertEquals(listOf(untouched), repository.current().records)
-      assertEquals(b.subject, repository.current().lastActive)
 
-      repository.retain(a, false)
-      repository.setLastActive(b.subject)
-      repository.clear(a.subject, ClearAuthority.LocalErase)
-
-      assertEquals(b.subject, repository.current().lastActive)
       repository.clear(b.subject, ClearAuthority.LocalErase)
       assertEquals(RetainedState.Empty, repository.current())
     }
@@ -716,9 +679,7 @@ class RetainedDatasetRepositoryTest {
         listOf(true to GuestClaim.Moved, false to GuestClaim.None).forEach { (flag, claim) ->
           withLegacyDevice(seed = { legacy(a.id.value, a.subject, flag) }) { store ->
             assertEquals(
-                DataOutcome.Success(
-                    RetainedState(listOf(RetainedRecord(a, claim)), lastActive = a.subject)
-                ),
+                DataOutcome.Success(RetainedState(listOf(RetainedRecord(a, claim)))),
                 repository(store).state.first(),
             )
             assertEquals(setOf("retained_datasets"), store.data.first().keyNames())
@@ -746,7 +707,25 @@ class RetainedDatasetRepositoryTest {
     ) { store ->
       val state = assertIs<DataOutcome.Success<RetainedState>>(repository(store).state.first())
 
-      assertEquals(aFormer.id, state.data.recordFor(state.data.lastActive)?.convergedFrom)
+      assertEquals(aFormer.id, state.data.recordOf(a.subject)?.convergedFrom)
+    }
+  }
+
+  @Test
+  fun `a stored last pointer is ignored and the next write drops it`() = runTest {
+    withDeviceStore { store ->
+      store.edit {
+        it[DOCUMENT] =
+            """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"absent","e":false}],""" +
+                """"last":"subject-unknown"}"""
+      }
+      val repository = repository(store)
+
+      assertEquals(listOf(RetainedRecord(a, GuestClaim.None)), repository.current().records)
+
+      repository.retain(b, false)
+
+      assertFalse(store.data.first()[DOCUMENT]!!.contains("last"))
     }
   }
 
@@ -763,7 +742,6 @@ class RetainedDatasetRepositoryTest {
           RetainedRecord(a, GuestClaim.None, googleErasePending = true),
           repository(store).current().recordOf(a.subject),
       )
-      repository(store).setLastActive(null)
       assertTrue(repository(store).current().recordOf(a.subject)?.googleErasePending == true)
     }
   }
@@ -873,7 +851,6 @@ class RetainedDatasetRepositoryTest {
                 repository.retain(a, false),
                 repository.markGuestPendingErase(a.subject),
                 repository.clear(a.subject, ClearAuthority.LocalErase),
-                repository.setLastActive(null),
             )
             .forEach { assertIs<DataError.Local>(assertIs<DataOutcome.Failure>(it, name).error) }
         assertEquals(before, store.data.first(), name)
@@ -893,7 +870,7 @@ class RetainedDatasetRepositoryTest {
         }
     ) { store ->
       assertEquals(
-          RetainedState(listOf(RetainedRecord(b, GuestClaim.None)), lastActive = b.subject),
+          RetainedState(listOf(RetainedRecord(b, GuestClaim.None))),
           repository(store).current(),
       )
       assertEquals(setOf("retained_datasets"), store.data.first().keyNames())
