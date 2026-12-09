@@ -16,6 +16,8 @@ import com.kurobello.tallybook.core.network.google.toDriveProperties
 import com.kurobello.tallybook.core.network.google.toSyncFile
 import kotlin.random.Random
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 
 /** The calls a [FakeDrive] answers, the unit a fault is aimed at. */
 internal enum class DriveOp {
@@ -76,7 +78,20 @@ internal sealed interface DriveEvent {
       val corrupted: Boolean,
       val serverTime: Instant,
       override val device: Int = 0,
-  ) : DriveEvent
+      private val rawKind: String? = null,
+  ) : DriveEvent {
+    /**
+     * The `tallybookKind` Drive stored: for a raw file, the one it was created with, which no typed
+     * [SyncFileKind] may express (`access-check`).
+     */
+    val tallybookKind: String
+      get() = rawKind ?: properties.kind.wireName
+
+    val isSyncFile: Boolean
+      get() =
+          tallybookKind == SyncFileKind.Base.wireName ||
+              tallybookKind == SyncFileKind.Change.wireName
+  }
 
   class Deleted(
       override val seq: Int,
@@ -91,7 +106,7 @@ internal sealed interface DriveEvent {
  * `appProperties` of a file no typed create could express (a missing key); [properties] then holds
  * what could be read of it.
  */
-private class Stored(
+internal class Stored(
     val properties: SyncFileProperties,
     val bytes: ByteArray,
     val hiddenListings: MutableMap<Int, Int>,
@@ -106,7 +121,7 @@ private class CallHook(val op: DriveOp, val nth: Int, val action: suspend () -> 
 }
 
 /** A file Drive deleted that one device's listings keep showing for a few more calls. */
-private class Ghost(val file: SyncFile, var remaining: Int)
+private class Ghost(val account: FakeDrive.Account, val file: SyncFile, var remaining: Int)
 
 /**
  * An in-memory Drive `appDataFolder` for the simulation. Files are immutable and keep real bytes;
@@ -118,10 +133,52 @@ private class Ghost(val file: SyncFile, var remaining: Int)
  * The drive itself is the single-device [SyncRemote]: it forwards to view 0 and exposes that view's
  * knobs, which is how the single-device simulation uses it.
  *
+ * Every Google account has its own `appDataFolder` and audit log ([account]); a call lands in the
+ * folder of the account whose token it carries (see [SimAccounts.subjectOf]). A token that names no
+ * account, the by-hand grants of unit tests, lands in the [SIM_ACCOUNT_A] account's, and so do the
+ * members below that are not about one account: they are the single-account API every existing
+ * caller uses.
+ *
  * Everything random draws from [random], so a seed replays the same Drive.
  */
 internal class FakeDrive(private val random: Random, private val serverNow: () -> Instant) :
     SyncRemote {
+  /** One account's `appDataFolder`: its files, its history and the calls it received. */
+  inner class Account internal constructor(val subject: String) {
+    internal val stored = linkedMapOf<String, Stored>()
+    val audit = mutableListOf<DriveEvent>()
+    val calls = mutableListOf<String>()
+
+    val files: Map<String, ByteArray>
+      get() = stored.mapValues { it.value.bytes }
+
+    val propertiesById: Map<String, SyncFileProperties>
+      get() = stored.mapValues { it.value.properties }
+
+    fun hasFile(id: String): Boolean = id in stored
+
+    /** The kinds of the files this folder holds right now, in creation order. */
+    fun kinds(): List<SyncFileKind> = stored.values.map { it.properties.kind }
+
+    /** The sync files (kind `base` or `change`) created from audit entry [seq] on, in order. */
+    fun syncFilesCreatedSince(seq: Int): List<DriveEvent.Created> =
+        audit.drop(seq).filterIsInstance<DriveEvent.Created>().filter { it.isSyncFile }
+
+    /** Every file created from audit entry [seq] on, whatever its kind. */
+    fun createdSince(seq: Int): List<DriveEvent.Created> =
+        audit.drop(seq).filterIsInstance<DriveEvent.Created>()
+  }
+
+  private val accounts = linkedMapOf<String, Account>()
+
+  /** The folder of the account [subject]; it exists, empty, from the first time it is asked for. */
+  fun account(subject: String): Account = accounts.getOrPut(subject) { Account(subject) }
+
+  private val primary = account(SIM_ACCOUNT_A.subject)
+
+  private fun accountOf(grant: DriveAccessGrant): Account =
+      SimAccounts.subjectOf(grant.accessToken)?.let(::account) ?: primary
+
   var checksums = ChecksumMode.Md5AndSize
 
   /** Every create fails with `StorageFull` until cleared: the account's quota is shared. */
@@ -130,12 +187,12 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
   /** Whether responses carry a `Date` header. */
   var sendsDate = true
 
-  val audit = mutableListOf<DriveEvent>()
+  val audit: MutableList<DriveEvent>
+    get() = primary.audit
 
   /** How many times each fault was applied, as `op:fault`. */
   val injected = sortedMapOf<String, Int>()
 
-  private val stored = linkedMapOf<String, Stored>()
   private val views = sortedMapOf<Int, View>()
   private var generated = 0
 
@@ -163,12 +220,12 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
     get() = single.calls
 
   val files: Map<String, ByteArray>
-    get() = stored.mapValues { it.value.bytes }
+    get() = primary.files
 
   val propertiesById: Map<String, SyncFileProperties>
-    get() = stored.mapValues { it.value.properties }
+    get() = primary.propertiesById
 
-  fun hasFile(id: String): Boolean = id in stored
+  fun hasFile(id: String): Boolean = primary.hasFile(id)
 
   /**
    * Whether some listing of one of the [devices] still hides a created file or shows a deleted one.
@@ -179,12 +236,12 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
 
   /** Makes every file vanish without an audit entry, the damage a test checks is noticed. */
   fun loseCurrentFiles() {
-    stored.clear()
+    primary.stored.clear()
   }
 
   /** Makes the file [id] vanish without an audit entry, as if someone deleted it in Drive. */
   fun lose(id: String) {
-    check(stored.remove(id) != null) { "$id is not on Drive" }
+    check(primary.stored.remove(id) != null) { "$id is not on Drive" }
   }
 
   /** The next call of [op] of the first device fails with [fault], once. */
@@ -275,7 +332,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
   override suspend fun delete(grant: DriveAccessGrant, id: String) = single.delete(grant, id)
 
   /** The kinds of the files Drive holds right now, in creation order. */
-  fun kinds(): List<SyncFileKind> = stored.values.map { it.properties.kind }
+  fun kinds(): List<SyncFileKind> = primary.kinds()
 
   /**
    * One device's connection: the [SyncRemote] its production graph gets. The calls, the lag
@@ -298,6 +355,9 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
     var deleteProbe: () -> DeleteEvidence? = { null }
 
     val calls = mutableListOf<String>()
+
+    /** The create the next call of this view holds, until its test lets it through. */
+    private var heldCreate: HeldCreate? = null
 
     private val queued = mutableMapOf<DriveOp, ArrayDeque<DriveFault>>()
     private val hooks = mutableListOf<CallHook>()
@@ -330,7 +390,16 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
     }
 
     fun listingLags(): Boolean =
-        stored.values.any { (it.hiddenListings[device] ?: 0) > 0 } || ghosts.isNotEmpty()
+        accounts.values.any { account ->
+          account.stored.values.any { (it.hiddenListings[device] ?: 0) > 0 }
+        } || ghosts.isNotEmpty()
+
+    /**
+     * The next create of this view reaches Drive and waits there: whoever sent it is suspended, and
+     * if it is cancelled meanwhile (the session was closed), [HeldCreate.release] still lets Drive
+     * accept it late, as a request already on the wire is.
+     */
+    fun holdNextCreate(): HeldCreate = HeldCreate().also { heldCreate = it }
 
     private fun faultFor(op: DriveOp): DriveFault? {
       val fault = nextFault(op)
@@ -353,19 +422,21 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
 
     override suspend fun list(grant: DriveAccessGrant): GoogleApiResult<Listing> {
       hooksBefore(DriveOp.List)
-      calls += "list"
+      val account = accountOf(grant)
+      record(account, "list")
       (faultFor(DriveOp.List) as? DriveFault.Fail)?.let {
         return GoogleApiResult.Failure(it.error)
       }
+      val mine = ghosts.filter { it.account === account }
       val visible =
-          stored
+          account.stored
               .filterValues { (it.hiddenListings[device] ?: 0) == 0 }
               .map { (id, file) -> classify(id, file) } +
-              ghosts.filter { it.remaining > 0 }.map { it.file }
-      stored.values.forEach { file ->
+              mine.filter { it.remaining > 0 }.map { it.file }
+      account.stored.values.forEach { file ->
         file.hiddenListings.computeIfPresent(device) { _, left -> maxOf(left - 1, 0) }
       }
-      ghosts.forEach { it.remaining-- }
+      mine.forEach { it.remaining-- }
       ghosts.removeAll { it.remaining <= 0 }
       return GoogleApiResult.Success(Listing(visible, date()), date())
     }
@@ -375,7 +446,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
         count: Int,
     ): GoogleApiResult<List<String>> {
       hooksBefore(DriveOp.GenerateIds)
-      calls += "generateIds"
+      record(accountOf(grant), "generateIds")
       (faultFor(DriveOp.GenerateIds) as? DriveFault.Fail)?.let {
         return GoogleApiResult.Failure(it.error)
       }
@@ -392,21 +463,51 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
         bytes: ByteArray,
     ): GoogleApiResult<SyncFile.Recognized> {
       hooksBefore(DriveOp.Create)
-      calls += "create:$id:${properties.kind.name.lowercase()}"
+      val account = accountOf(grant)
+      record(account, "create:$id:${properties.kind.name.lowercase()}")
       val fault = faultFor(DriveOp.Create)
       if (fault is DriveFault.Fail) return GoogleApiResult.Failure(fault.error)
-      if (id in stored) return GoogleApiResult.Failure(GoogleApiError.Conflict)
-      val corrupt = fault == DriveFault.CorruptUpload
-      val lags = views.mapValuesTo(mutableMapOf()) { it.value.createLag }
-      val file = Stored(properties, if (corrupt) bytes + 1 else bytes, lags)
-      stored[id] = file
-      audit +=
-          DriveEvent.Created(audit.size, id, properties, file.bytes, corrupt, serverNow(), device)
+      if (id in account.stored) return GoogleApiResult.Failure(GoogleApiError.Conflict)
+      heldCreate?.let { held ->
+        heldCreate = null
+        held.wait { accept(account, id, properties, bytes, fault == DriveFault.CorruptUpload) }
+      }
+      if (id in account.stored) return GoogleApiResult.Failure(GoogleApiError.Conflict)
+      val file = accept(account, id, properties, bytes, fault == DriveFault.CorruptUpload)
       return if (fault == DriveFault.TimeoutAfterEffect) {
         GoogleApiResult.Failure(GoogleApiError.Network)
       } else {
         GoogleApiResult.Success(describe(id, file), date())
       }
+    }
+
+    private fun record(account: Account, call: String) {
+      calls += call
+      account.calls += call
+    }
+
+    /** The create takes effect: Drive stores the file and the history says who made it. */
+    private fun accept(
+        account: Account,
+        id: String,
+        properties: SyncFileProperties,
+        bytes: ByteArray,
+        corrupt: Boolean,
+    ): Stored {
+      val lags = views.mapValuesTo(mutableMapOf()) { it.value.createLag }
+      val file = Stored(properties, if (corrupt) bytes + 1 else bytes, lags)
+      account.stored[id] = file
+      account.audit +=
+          DriveEvent.Created(
+              account.audit.size,
+              id,
+              properties,
+              file.bytes,
+              corrupt,
+              serverNow(),
+              device,
+          )
+      return file
     }
 
     /**
@@ -419,16 +520,27 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
         id: String,
         properties: Map<String, String>,
         bytes: ByteArray,
+        account: Account = primary,
     ): GoogleApiResult<Unit> {
       hooksBefore(DriveOp.Create)
-      calls += "create:$id:raw"
+      record(account, "create:$id:raw")
       val fault = faultFor(DriveOp.Create)
       if (fault is DriveFault.Fail) return GoogleApiResult.Failure(fault.error)
-      if (id in stored) return GoogleApiResult.Failure(GoogleApiError.Conflict)
+      if (id in account.stored) return GoogleApiResult.Failure(GoogleApiError.Conflict)
       val read = readableProperties(properties)
       val lags = views.mapValuesTo(mutableMapOf()) { it.value.createLag }
-      stored[id] = Stored(read, bytes, lags, raw = properties)
-      audit += DriveEvent.Created(audit.size, id, read, bytes, false, serverNow(), device)
+      account.stored[id] = Stored(read, bytes, lags, raw = properties)
+      account.audit +=
+          DriveEvent.Created(
+              account.audit.size,
+              id,
+              read,
+              bytes,
+              false,
+              serverNow(),
+              device,
+              rawKind = properties[KIND_KEY],
+          )
       return GoogleApiResult.Success(Unit, date())
     }
 
@@ -437,11 +549,12 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
         id: String,
     ): GoogleApiResult<SyncFile?> {
       hooksBefore(DriveOp.Metadata)
-      calls += "metadata:$id"
+      val account = accountOf(grant)
+      record(account, "metadata:$id")
       (faultFor(DriveOp.Metadata) as? DriveFault.Fail)?.let {
         return GoogleApiResult.Failure(it.error)
       }
-      return GoogleApiResult.Success(stored[id]?.let { classify(id, it) }, date())
+      return GoogleApiResult.Success(account.stored[id]?.let { classify(id, it) }, date())
     }
 
     override suspend fun download(
@@ -450,11 +563,12 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
         maxBytes: Long,
     ): GoogleApiResult<ByteArray> {
       hooksBefore(DriveOp.Download)
-      calls += "download:$id"
+      val account = accountOf(grant)
+      record(account, "download:$id")
       (faultFor(DriveOp.Download) as? DriveFault.Fail)?.let {
         return GoogleApiResult.Failure(it.error)
       }
-      val file = stored[id] ?: return GoogleApiResult.Failure(GoogleApiError.NotFound)
+      val file = account.stored[id] ?: return GoogleApiResult.Failure(GoogleApiError.NotFound)
       return if (file.bytes.size > maxBytes) {
         GoogleApiResult.Failure(GoogleApiError.InvalidResponse)
       } else {
@@ -464,22 +578,57 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
 
     override suspend fun delete(grant: DriveAccessGrant, id: String): GoogleApiResult<Unit> {
       hooksBefore(DriveOp.Delete)
-      calls += "delete:$id"
+      val account = accountOf(grant)
+      record(account, "delete:$id")
       val fault = faultFor(DriveOp.Delete)
       if (fault is DriveFault.Fail) return GoogleApiResult.Failure(fault.error)
-      val file = stored[id]
+      val file = account.stored[id]
       if (file != null) {
-        audit += DriveEvent.Deleted(audit.size, id, deleteProbe(), device)
+        account.audit += DriveEvent.Deleted(account.audit.size, id, deleteProbe(), device)
         views.values.forEach { view ->
-          if (view.deleteLag > 0) view.ghosts += Ghost(classify(id, file), view.deleteLag)
+          if (view.deleteLag > 0) {
+            view.ghosts += Ghost(account, classify(id, file), view.deleteLag)
+          }
         }
-        stored.remove(id)
+        account.stored.remove(id)
       }
       return if (fault == DriveFault.TimeoutAfterEffect) {
         GoogleApiResult.Failure(GoogleApiError.Network)
       } else {
         GoogleApiResult.Success(Unit, date())
       }
+    }
+  }
+
+  /**
+   * A create that reached Drive and has not been answered. A caller that was cancelled while it
+   * waited has gone, but its request still lands on [release].
+   */
+  class HeldCreate internal constructor() {
+    private val open = CompletableDeferred<Unit>()
+    private var late: (() -> Unit)? = null
+    private var callerGone = false
+
+    /** The request is on Drive's side and the caller waits for the answer. */
+    var isSent = false
+      private set
+
+    internal suspend fun wait(lateEffect: () -> Unit) {
+      isSent = true
+      late = lateEffect
+      try {
+        open.await()
+      } catch (error: CancellationException) {
+        callerGone = true
+        throw error
+      }
+    }
+
+    /** Answers a waiting caller, or lets Drive accept the request of one that has gone. */
+    fun release() {
+      open.complete(Unit)
+      if (callerGone) late?.invoke()
+      late = null
     }
   }
 
