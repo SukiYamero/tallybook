@@ -1,5 +1,9 @@
 # Stage 4 / Task 7 — Guest claim: diverged state and explanation
 
+> **Superseded (user decision):** no other account is told why the guest data is not offered. The explanation sheet,
+> the Profile entry for it, `OfferTarget.ExplainClaim` and the `guestClaimedByAnother` flags were removed; the claim
+> suppression, the refusals and the Diverged state below stay.
+
 Blocks: task8. Blocked by: task2, task6.
 
 ## Goal

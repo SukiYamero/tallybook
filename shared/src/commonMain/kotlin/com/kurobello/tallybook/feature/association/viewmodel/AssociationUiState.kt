@@ -33,12 +33,6 @@ internal sealed interface AssociationSheet {
   /** A backup of the guest data would not fit, so nothing moves. */
   data object TooLarge : AssociationSheet
 
-  /**
-   * The guest data is held by another account until that account finishes backing it up. Nothing
-   * here moves or copies it: the person can only close the sheet or sign in with that account.
-   */
-  data object GuestClaimedElsewhere : AssociationSheet
-
   /** Drive or the guest data could not be read; asking again is safe. */
   data object InspectFailed : AssociationSheet
 }

@@ -12,14 +12,11 @@ sealed interface StartupSelection {
   /**
    * [access] is [DatasetAccess.SignedOut] when the dataset of the last active account is kept open
    * after signing out. [offerMergeGuest]: the guest dataset holds data created after a sign-out.
-   * [guestClaimedByAnother]: the guest has user data that another account holds the claim on, so it
-   * is not offered here and the person is told why.
    */
   data class OpenGoogle(
       val dataset: Dataset.Google,
       val access: DatasetAccess,
       val offerMergeGuest: Boolean,
-      val guestClaimedByAnother: Boolean = false,
   ) : StartupSelection
 
   /**
@@ -89,8 +86,6 @@ private fun linked(
             record.dataset,
             DatasetAccess.Linked,
             offerMergeGuest = guestHasUserData && mergeAllowed(state.claimed, record),
-            guestClaimedByAnother =
-                guestHasUserData && state.claimed.let { it != null && it != record },
         )
   }
 }

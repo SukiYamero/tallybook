@@ -28,8 +28,6 @@ import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
-import tallybook.shared.generated.resources.association_claimed_body
-import tallybook.shared.generated.resources.association_claimed_title
 import tallybook.shared.generated.resources.association_count_categorias
 import tallybook.shared.generated.resources.association_count_cuentas
 import tallybook.shared.generated.resources.association_count_movimientos
@@ -125,7 +123,6 @@ internal fun AssociationSheetContent(
       is AssociationSheet.UpdateRequired,
       AssociationSheet.Unreadable,
       AssociationSheet.TooLarge,
-      AssociationSheet.GuestClaimedElsewhere,
       AssociationSheet.InspectFailed -> Unit
     }
     SheetActions(sheet, canConfirm, actions)
@@ -142,7 +139,6 @@ private fun sheetTitle(sheet: AssociationSheet): String =
           is AssociationSheet.UpdateRequired -> Res.string.association_update_required_title
           AssociationSheet.Unreadable -> Res.string.association_unreadable_title
           AssociationSheet.TooLarge -> Res.string.association_too_large_title
-          AssociationSheet.GuestClaimedElsewhere -> Res.string.association_claimed_title
           AssociationSheet.InspectFailed -> Res.string.association_inspect_failed_title
         }
     )
@@ -157,7 +153,6 @@ private fun sheetBody(sheet: AssociationSheet): String =
           stringResource(Res.string.association_update_required_body)
       AssociationSheet.Unreadable -> stringResource(Res.string.association_unreadable_body)
       AssociationSheet.TooLarge -> stringResource(Res.string.association_too_large_body)
-      AssociationSheet.GuestClaimedElsewhere -> stringResource(Res.string.association_claimed_body)
       AssociationSheet.InspectFailed -> stringResource(Res.string.association_inspect_failed_body)
     }
 
