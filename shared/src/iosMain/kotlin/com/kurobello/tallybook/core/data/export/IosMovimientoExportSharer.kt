@@ -8,8 +8,8 @@ import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
+import okio.IOException
 import platform.Foundation.NSString
-import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
@@ -26,26 +26,42 @@ class IosMovimientoExportSharer(
     private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : MovimientoExportSharer {
 
-  override suspend fun share(fileName: String, csv: String): DataOutcome<Unit> {
+  override suspend fun share(
+      owner: ExportOwner,
+      fileName: String,
+      csv: String,
+  ): DataOutcome<Unit> {
     invalidExportFileName(fileName)?.let {
       return it
     }
-    val path = NSTemporaryDirectory().trimEnd('/') + "/" + fileName
     failures.onWrite(DataOperation.EXPORT_SHARE)
-    val written = withContext(ioDispatcher) { writeUtf8(path, csv) }
-    return if (written) {
+    val path = withContext(ioDispatcher) { writeUtf8(owner, fileName, csv) }
+    return if (path != null) {
       withContext(mainDispatcher) { presentShareSheet(path) }
     } else {
-      val failure = IllegalStateException("Could not write $path")
+      val failure = IllegalStateException("Could not write the export")
       failures.onFailure(DataOperation.EXPORT_SHARE, failure)
       DataOutcome.Failure(DataError.Local(failure))
     }
   }
 
+  /**
+   * The written file's path, or `null` when the owner's folder or the file could not be written.
+   */
   @OptIn(BetaInteropApi::class, ExperimentalForeignApi::class)
-  private fun writeUtf8(path: String, csv: String): Boolean =
-      NSString.create(string = csv)
-          .writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding, error = null)
+  private fun writeUtf8(owner: ExportOwner, fileName: String, csv: String): String? {
+    val directory =
+        try {
+          IosExportFiles().prepare(owner)
+        } catch (_: IOException) {
+          return null
+        }
+    val path = (directory / fileName).toString()
+    val written =
+        NSString.create(string = csv)
+            .writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding, error = null)
+    return path.takeIf { written }
+  }
 
   private fun presentShareSheet(path: String): DataOutcome<Unit> {
     val presenter =

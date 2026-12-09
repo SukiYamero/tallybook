@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
@@ -79,6 +80,7 @@ internal interface ProfileActions : ProblemReportActions, BackupActions {
 }
 
 internal class ProfileExportDependencies(
+    val owner: ExportOwner,
     val source: MovimientoExportSource,
     val sharer: MovimientoExportSharer,
     val clock: Clock,
@@ -388,7 +390,7 @@ internal class ProfileViewModel(
       export.source.read().andThen { content ->
         val csv = withContext(computationDispatcher) { buildMovimientoCsv(content, labels) }
         val today = export.clock.now().toLocalDateTime(export.timeZoneProvider.current()).date
-        export.sharer.share("tallybook-$today.csv", csv)
+        export.sharer.share(export.owner, "tallybook-$today.csv", csv)
       }
 }
 

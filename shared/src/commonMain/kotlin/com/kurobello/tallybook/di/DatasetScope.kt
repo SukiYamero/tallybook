@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.dataset.DatasetConvergenceTrigger
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
@@ -143,6 +144,7 @@ val datasetScopeModule = module {
           monedaPrincipal = get(),
           export =
               ProfileExportDependencies(
+                  owner = ExportOwner.of(get<Dataset>()),
                   source = get(),
                   sharer = get(),
                   clock = get(),

@@ -26,10 +26,10 @@ class AndroidMovimientoExportSharer(
 
   private val context = context.applicationContext
 
-  override suspend fun share(fileName: String, csv: String): DataOutcome<Unit> =
+  override suspend fun share(owner: ExportOwner, fileName: String, csv: String): DataOutcome<Unit> =
       invalidExportFileName(fileName)
           ?: runLocalDataOperation(ioDispatcher, failures, DataOperation.EXPORT_SHARE) {
-                writeExport(fileName, csv)
+                writeExport(owner, fileName, csv)
               }
               .fold(onSuccess = ::openChooser, onFailure = { DataOutcome.Failure(it) })
 
@@ -49,12 +49,8 @@ class AndroidMovimientoExportSharer(
     return DataOutcome.Failure(DataError.Unknown(error))
   }
 
-  private fun writeExport(fileName: String, csv: String): File {
-    val directory = File(context.cacheDir, EXPORTS_DIRECTORY).apply { mkdirs() }
-    // Only the newest copy of the user's financial data stays on disk.
-    directory.listFiles()?.forEach { it.delete() }
-    return File(directory, fileName).apply { writeText(csv, Charsets.UTF_8) }
-  }
+  private fun writeExport(owner: ExportOwner, fileName: String, csv: String): File =
+      AndroidExportFiles(File(context.cacheDir, EXPORTS_DIRECTORY)).write(owner, fileName, csv)
 
   private fun chooserIntent(uri: Uri): Intent {
     // ClipData is what createChooser forwards, with the read grant, to the chooser and the target.

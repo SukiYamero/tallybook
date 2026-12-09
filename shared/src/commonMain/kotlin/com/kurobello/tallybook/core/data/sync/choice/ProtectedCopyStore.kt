@@ -1,6 +1,6 @@
 package com.kurobello.tallybook.core.data.sync.choice
 
-import com.kurobello.tallybook.core.data.sync.sha256Digest
+import com.kurobello.tallybook.core.data.OwnerTag
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
@@ -67,7 +67,6 @@ interface ProtectedCopyStore {
  */
 internal object ProtectedCopyName {
   const val DIRECTORY = "protected-copies"
-  private const val TAG_LENGTH = 16
   private const val SUFFIX = ".tallybook.gz"
   private const val FIELD_WIDTH = 2
   private const val YEAR_WIDTH = 4
@@ -75,8 +74,7 @@ internal object ProtectedCopyName {
   private val FORMAT = Regex("""^([0-9a-f]{16})-(.+)-(\d{8})T(\d{6})\.tallybook\.gz$""")
   private val PRE_TAG_FORMAT = Regex("""^(.+)-(\d{8})T(\d{6})\.tallybook\.gz$""")
 
-  fun ownerTag(subject: String): String =
-      sha256Digest().also { it.update(subject.encodeToByteArray()) }.hex().take(TAG_LENGTH)
+  fun ownerTag(subject: String): String = OwnerTag.of(subject)
 
   fun format(owner: Dataset.Google, at: Instant): String {
     val time = at.toLocalDateTime(TimeZone.UTC)

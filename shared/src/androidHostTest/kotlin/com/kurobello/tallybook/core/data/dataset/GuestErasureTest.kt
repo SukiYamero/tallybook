@@ -13,6 +13,7 @@ import com.kurobello.tallybook.core.data.LocalDataBootstrapper
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.TestChangeClock
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.LocalArtifacts
 import com.kurobello.tallybook.core.data.maxStoredChangeStamp
 import com.kurobello.tallybook.core.data.seedDefaultCuenta
@@ -72,16 +73,23 @@ private object GuestErasureNode : InstallationIdRepository {
   override suspend fun nodeId(): DataOutcome<String> = DataOutcome.Success(OWN_NODE)
 }
 
-/** A real export cache stand-in: [present] is the CSV the share sheet left behind. */
+/**
+ * A real export cache stand-in: [present] is the guest's CSV the share sheet left behind and
+ * [accountPresent] an account's, which only that account's clear removes.
+ */
 private class ExportCache : LocalArtifacts {
   var present = false
+  var accountPresent = false
   var failing = false
   var onCleared: (() -> Unit)? = null
 
-  override suspend fun clearExports(): DataOutcome<Unit> {
+  override suspend fun clearExports(owner: ExportOwner): DataOutcome<Unit> {
     onCleared?.invoke()
     if (failing) return DataOutcome.Failure(DataError.Local(IllegalStateException("exports")))
-    present = false
+    when (owner) {
+      ExportOwner.Guest -> present = false
+      is ExportOwner.Account -> accountPresent = false
+    }
     return DataOutcome.Success(Unit)
   }
 }
@@ -322,6 +330,7 @@ class GuestErasureTest {
     )
     phone.setPrimaryCurrency(OTHER_MONEDA)
     phone.exports.present = true
+    phone.exports.accountPresent = true
     assertEquals(DataOutcome.Success(true), phone.hasUserData())
   }
 
@@ -361,6 +370,7 @@ class GuestErasureTest {
         val after = (phone.controller.active.value as ActiveDataset.Open).session
         assertNotEquals(before.epoch, after.epoch)
         assertFalse(phone.exports.present)
+        assertTrue(phone.exports.accountPresent)
         assertEquals(recordB, phone.fakeRetained.current.recordOf(SUBJECT_B))
         assertNull(phone.fakeRetained.current.recordOf(SUBJECT_A))
         assertEquals(aBefore, phone.bed.snapshot(SUBJECT_A, listOf(A_DATASET)))

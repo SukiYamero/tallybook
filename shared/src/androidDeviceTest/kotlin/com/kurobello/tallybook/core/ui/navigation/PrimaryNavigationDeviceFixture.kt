@@ -44,6 +44,7 @@ import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.export.RepositoryExportSource
@@ -178,7 +179,8 @@ internal class PrimaryDeviceShell(monedaPrincipal: Moneda = Moneda.USD) {
           }
           single<MovimientoExportSharer> {
             object : MovimientoExportSharer {
-              override suspend fun share(fileName: String, csv: String) = DataOutcome.Success(Unit)
+              override suspend fun share(owner: ExportOwner, fileName: String, csv: String) =
+                  DataOutcome.Success(Unit)
             }
           }
           single<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)) { Dispatchers.Default }

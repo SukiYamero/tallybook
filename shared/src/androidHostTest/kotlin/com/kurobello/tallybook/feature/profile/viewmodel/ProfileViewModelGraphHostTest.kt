@@ -26,6 +26,7 @@ import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
@@ -221,7 +222,7 @@ private val LABELS =
 private class RecordingSharer : MovimientoExportSharer {
   val fileNames = mutableListOf<String>()
 
-  override suspend fun share(fileName: String, csv: String): DataOutcome<Unit> {
+  override suspend fun share(owner: ExportOwner, fileName: String, csv: String): DataOutcome<Unit> {
     fileNames += fileName
     return DataOutcome.Success(Unit)
   }
