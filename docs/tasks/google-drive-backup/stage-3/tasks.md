@@ -199,7 +199,7 @@ sizes). Items marked **DECIDED** or **ACCEPTED** are settled; **USER (copy)** is
     dataset yet.
 11. **DECIDED — the protected copy is the internal copy only** (tasks 18, 22): no export gate and no CSV
     export step; the confirmation says honestly that the previous copy stays inside the app and the person
-    cannot open it. Stage-4 erasure must call `ProtectedCopyStore.deleteAll()` (task18).
+    cannot open it. Stage-4 erasure deletes per owner with `ProtectedCopyStore.deleteFor(subject)`; copy names carry a hashed owner tag (task18).
 12. **Dataset IDs are injectable** (task12) so the simulation is byte-identical and can fix the P2 winner;
     both convergence directions are tested.
 13. **More than eight current bases** (task6): the plan supersedes eight, folds and keeps all; each round

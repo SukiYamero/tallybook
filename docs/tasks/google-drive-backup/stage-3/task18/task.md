@@ -67,11 +67,17 @@ task22.
 - **`useDriveCopy()`**:
   1. `ProtectedCopyStore.save` of this phone's copy: `captureBase()` → a base envelope encoded with
      `SyncCodec` (gzip) and decoded back once as verification, written to
-     `<noBackupFilesDir>/protected-copies/<datasetId>-<yyyyMMdd'T'HHmmss>.tallybook.gz`
-     (`interface ProtectedCopyStore { save; list; deleteAll }` in commonMain; Android writes under
+     `<noBackupFilesDir>/protected-copies/<ownerTag>-<datasetId>-<yyyyMMdd'T'HHmmss>.tallybook.gz`,
+     where `ownerTag` is the first 16 lowercase hex characters of `SHA-256(UTF-8 subject)` of the
+     dataset's owner (so a copy stays attributable to its account after the dataset converges or its
+     record is cleared; the tag is a hash, never the subject itself); names parse with
+     `^([0-9a-f]{16})-(.+)-(\d{8}T\d{6})\.tallybook\.gz$`
+     (`interface ProtectedCopyStore { save(owner: Dataset.Google, …); list(): List<ProtectedCopy>; deleteAll }`
+     in commonMain, `ProtectedCopy(ownerTag, datasetId, timestamp)`; stage 4 adds `deleteFor(subject)`
+     and `hasAny(subject)`; Android writes under
      `noBackupFilesDir` so Auto Backup never copies it; iOS returns a failure, it stays guest-only). A copy
      that does not encode (too large) or a failed write returns `CannotProtect` and **nothing else
-     changes**. `deleteAll()` exists for stage-4 erasure, which must call it (the files hold the
+     changes**. `deleteAll()` exists for tests and the debug tools; stage-4 erasure deletes per owner with `deleteFor(subject)` (the files hold the
      person's data, nothing else deletes them, and the person cannot open or remove them);
   2. fetch and fold the set above;
   3. one `SyncLocalStore.replaceWith(folded)` transaction that also records the folded files as applied
@@ -96,7 +102,9 @@ the protected file decodes to
 exactly the local rows, then the local rows equal the fold, the unreadable base is `Declined` and still on
 Drive, the clock is above the stored maximum, the epoch changed, a later cycle neither republishes the
 replaced rows nor re-pauses; an unencodable local copy returns `CannotProtect` and changes nothing; a
-failing write likewise; `deleteAll` removes the files and nothing else; `keepThisPhone`: rows unchanged,
+failing write likewise; the saved file name carries the owner tag of the dataset's subject and `list()`
+parses it back (owner tag, dataset ID, timestamp), and a name that does not parse is listed as unknown, never
+deleted by name; `deleteAll` removes the files and nothing else; `keepThisPhone`: rows unchanged,
 pause cleared, the next cycle publishes a first base (declined base only) whose manifest names only applied
 files, and compaction is not blocked by the declined file; wrong-owner variant; both actions refuse without
 the pause; a kill between the protected write and the replace leaves the pause and the local rows intact
