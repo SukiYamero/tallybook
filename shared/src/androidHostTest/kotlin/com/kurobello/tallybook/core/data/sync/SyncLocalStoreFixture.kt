@@ -70,7 +70,7 @@ internal fun categoriaAggregate(
             id = id,
             nombre = nombre,
             padreId = null,
-            icono = "UTENSILS",
+            icono = "utensils",
             color = "emerald",
             descripcion = null,
             origen = origen,
