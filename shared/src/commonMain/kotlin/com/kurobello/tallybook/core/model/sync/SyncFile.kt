@@ -5,6 +5,7 @@ import com.kurobello.tallybook.core.model.dataset.DatasetId
 /**
  * The newest `formatVersion` of a stored sync file this app reads; a newer file is unrecognized.
  */
+/** Bumped by any change to the file layout or to the synced data an older app would drop. */
 const val SYNC_FILE_FORMAT_VERSION = 1
 
 /** What the listing of `appDataFolder` knows about one Tallybook file, from its `appProperties`. */

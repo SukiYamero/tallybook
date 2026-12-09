@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.sync
 
+import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import kotlinx.serialization.Serializable
 import okio.Buffer
@@ -17,8 +18,7 @@ import okio.Timeout
 internal object SyncFileFormat {
   const val NAME = "tallybook.sync"
 
-  /** Bumped by any change to the file layout or to the synced data an older app would drop. */
-  const val VERSION = 1
+  const val VERSION = SYNC_FILE_FORMAT_VERSION
 
   // Header and aggregate lines are far smaller; the bound only stops a newline-less hostile stream.
   const val MAX_LINE_BYTES = 8L * 1024 * 1024

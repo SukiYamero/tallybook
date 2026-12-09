@@ -1,12 +1,12 @@
 package com.kurobello.tallybook.core.network.google
 
+import com.kurobello.tallybook.core.data.sync.SyncFileFormat
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import kotlinx.serialization.Serializable
 
-internal const val SYNC_FORMAT_NAME = "tallybook.sync"
 internal const val DRIVE_FILE_FIELDS = "id,appProperties,size,md5Checksum,sha256Checksum"
 internal val driveFileIdPattern = Regex("[A-Za-z0-9_-]{1,256}")
 
@@ -46,7 +46,7 @@ internal fun SyncFileProperties.toDriveProperties(): Map<String, String> {
   }
   val properties = buildMap {
     put(KIND_KEY, kind.wireName)
-    put(FORMAT_KEY, SYNC_FORMAT_NAME)
+    put(FORMAT_KEY, SyncFileFormat.NAME)
     put(FORMAT_VERSION_KEY, formatVersion.toString())
     put(DATASET_ID_KEY, datasetId.value)
     put(NODE_KEY, node)
