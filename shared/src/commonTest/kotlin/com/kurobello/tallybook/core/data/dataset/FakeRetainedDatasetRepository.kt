@@ -89,10 +89,6 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
     it.claiming(subject, GuestClaim.Moved)
   }
 
-  override suspend fun markGuestDiverged(subject: String): DataOutcome<Unit> = edit {
-    it.claiming(subject, GuestClaim.Diverged)
-  }
-
   override suspend fun clearGuestPendingErase(subject: String): DataOutcome<Unit> = edit {
     it.releasingClaim(subject)
   }

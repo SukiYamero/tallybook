@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kurobello.tallybook.core.data.dataset.LocalEraseRefusal
 import com.kurobello.tallybook.core.ui.component.TallybookButton
 import com.kurobello.tallybook.core.ui.component.TallybookButtonColors
 import com.kurobello.tallybook.core.ui.component.TallybookButtonDefaults
@@ -24,7 +23,6 @@ import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import com.kurobello.tallybook.feature.sync.viewmodel.BackupsMissingActions
 import com.kurobello.tallybook.feature.sync.viewmodel.BackupsMissingUiState
 import com.kurobello.tallybook.feature.sync.viewmodel.BackupsMissingViewModel
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.cancel
@@ -34,16 +32,8 @@ import tallybook.shared.generated.resources.sync_backups_missing_erase
 import tallybook.shared.generated.resources.sync_backups_missing_erase_confirm_action
 import tallybook.shared.generated.resources.sync_backups_missing_erase_confirm_body
 import tallybook.shared.generated.resources.sync_backups_missing_erase_confirm_title
-import tallybook.shared.generated.resources.sync_backups_missing_erase_refused
-import tallybook.shared.generated.resources.sync_backups_missing_erase_unchecked
 import tallybook.shared.generated.resources.sync_backups_missing_not_now
 import tallybook.shared.generated.resources.sync_backups_missing_title
-
-internal val eraseRefusalCopy: Map<LocalEraseRefusal, StringResource> =
-    mapOf(
-        LocalEraseRefusal.GuestCopyDiverged to Res.string.sync_backups_missing_erase_refused,
-        LocalEraseRefusal.GuestCopyUnchecked to Res.string.sync_backups_missing_erase_unchecked,
-    )
 
 /**
  * Draws the D3 choice above the dataset session: it sits outside `key(sessionKey)` so the erase
@@ -62,7 +52,7 @@ internal fun BackupsMissingSheetHost(state: BackupsMissingUiState, actions: Back
       paneTitle = stringResource(Res.string.sync_backups_missing_title),
       onDismiss = actions::onNotNow,
   ) {
-    BackupsMissingSheetContent(actions = actions, eraseRefusal = state.eraseRefusal)
+    BackupsMissingSheetContent(actions = actions)
   }
   TallybookConfirmationDialog(
       visible = state.isConfirmingErase,
@@ -83,7 +73,6 @@ internal fun BackupsMissingSheetHost(state: BackupsMissingUiState, actions: Back
 internal fun BackupsMissingSheetContent(
     actions: BackupsMissingActions,
     modifier: Modifier = Modifier,
-    eraseRefusal: LocalEraseRefusal? = null,
 ) {
   Column(
       modifier =
@@ -102,13 +91,6 @@ internal fun BackupsMissingSheetContent(
         color = TallybookTheme.colors.foreground.secondary,
         style = TallybookTheme.typography.body,
     )
-    if (eraseRefusal != null) {
-      TallybookText(
-          text = stringResource(eraseRefusalCopy.getValue(eraseRefusal)),
-          color = TallybookTheme.colors.status.danger.base,
-          style = TallybookTheme.typography.body,
-      )
-    }
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = TallybookTheme.spacing.space8),
         verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space4),

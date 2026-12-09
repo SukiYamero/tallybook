@@ -59,6 +59,7 @@ internal class DatasetRecovery(
   @Suppress("TooGenericExceptionCaught")
   override suspend fun recover(scope: TransitionScope) {
     finishOwedSignOut()
+    releaseForeignClaim()
     val outcome = retained.state.first()
     // A failed read of the store means no file can be called unrecorded, so nothing is deleted.
     if (outcome !is DataOutcome.Success) return
@@ -122,6 +123,28 @@ internal class DatasetRecovery(
       throw error
     } catch (error: Exception) {
       failures.onFailure(DataOperation.ACCOUNT_LINK_CLEAR, error)
+    }
+  }
+
+  /**
+   * Releases a guest claim that the linked account does not hold, which only earlier builds could
+   * leave (a signed-out account's, or another account's): with the lock, nobody can use the guest
+   * while a claim is held, and nothing could finish passing that data on. The guest is never
+   * touched, and a claim of the linked account stays, since the lock keeps its guest safe. A store
+   * or link that cannot be read releases nothing; it never throws.
+   */
+  @Suppress("TooGenericExceptionCaught")
+  private suspend fun releaseForeignClaim() {
+    try {
+      val holder = (retained.state.first() as? DataOutcome.Success)?.data?.claimed ?: return
+      val link = (accountLinks.link.first() as? DataOutcome.Success)?.data ?: return
+      if ((link as? AccountLink.Google)?.account?.subject != holder.dataset.subject) {
+        retained.clearGuestPendingErase(holder.dataset.subject)
+      }
+    } catch (error: CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      failures.onFailure(DataOperation.RETAINED_DATASET_CLEAR_GUEST_PENDING_ERASE, error)
     }
   }
 

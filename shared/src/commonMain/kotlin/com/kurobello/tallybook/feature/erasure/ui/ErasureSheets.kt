@@ -69,9 +69,7 @@ private fun Body(text: String, modifier: Modifier = Modifier) {
   )
 }
 
-/**
- * The facts the person decides on; the lines that depend on what the preflight read are optional.
- */
+/** The facts the person decides on. */
 @Composable
 internal fun ExplainSheetContent(explain: ErasureStep.Explain, actions: ErasureActions) {
   SheetColumn {
@@ -100,7 +98,6 @@ private fun ExplainFacts(explain: ErasureStep.Explain) {
   )
   Body(otherPhonesText())
   Body(stringResource(Res.string.erasure_explain_untouched))
-  explain.facts.factLines().forEach { Body(stringResource(it)) }
   Body(stringResource(Res.string.erasure_explain_shared_files))
 }
 

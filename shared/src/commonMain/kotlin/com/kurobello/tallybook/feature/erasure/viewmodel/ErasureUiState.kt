@@ -3,8 +3,6 @@ package com.kurobello.tallybook.feature.erasure.viewmodel
 import com.kurobello.tallybook.core.data.dataset.ErasePreflight
 import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.dataset.ErasureRefusal
-import com.kurobello.tallybook.core.data.dataset.GuestCopyState
-import com.kurobello.tallybook.core.data.dataset.RetainedFacts
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.dataset.Dataset
 
@@ -45,33 +43,21 @@ internal sealed interface ErasureStep {
   data object Idle : ErasureStep
 
   /**
-   * [facts] is what the erasure deletes besides the dataset, known only while [block] is `null`
-   * (the preflight reads nothing while offline). [owner] is the account that must authenticate and
-   * [email] names its Drive, `null` when the link could not be read.
+   * [owner] is the account that must authenticate and [email] names its Drive, `null` when the link
+   * could not be read.
    */
   data class Explain(
       val owner: Dataset.Google?,
-      val facts: RetainedFacts?,
       val block: ErasureBlock?,
       val problem: ErasureProblem? = null,
       val email: String? = null,
   ) : ErasureStep {
     val canContinue: Boolean
       get() = block == null
-
-    /** Whether the guest-mode data on this phone is erased too, moved into the account or not. */
-    val erasesGuestCopy: Boolean
-      get() = facts != null && facts.guestCopy != GuestCopyState.NotPending
   }
 
   /** The last question; [explain] is what the person was shown and returns on cancel. */
-  data class ConfirmFinal(val explain: Explain) : ErasureStep {
-    val facts: RetainedFacts?
-      get() = explain.facts
-
-    val erasesGuestCopy: Boolean
-      get() = explain.erasesGuestCopy
-  }
+  data class ConfirmFinal(val explain: Explain) : ErasureStep
 
   data object Authenticating : ErasureStep
 
@@ -125,7 +111,7 @@ internal fun GoogleAccessError.toProblem(): ErasureProblem? =
 
 internal fun ErasePreflight.toStep(): ErasureStep =
     when (this) {
-      is ErasePreflight.Ready -> ErasureStep.Explain(owner, facts, block = null)
+      is ErasePreflight.Ready -> ErasureStep.Explain(owner, block = null)
       ErasePreflight.Offline -> blocked(ErasureBlock.Offline)
       ErasePreflight.NotSignedInAsOwner -> blocked(ErasureBlock.NotSignedInAsOwner)
       ErasePreflight.NoRetained -> blocked(ErasureBlock.NoRetained)
@@ -135,4 +121,4 @@ internal fun ErasePreflight.toStep(): ErasureStep =
 internal fun ErasureStep.withEmail(email: String?): ErasureStep =
     if (this is ErasureStep.Explain) copy(email = email) else this
 
-private fun blocked(block: ErasureBlock) = ErasureStep.Explain(owner = null, facts = null, block)
+private fun blocked(block: ErasureBlock) = ErasureStep.Explain(owner = null, block)

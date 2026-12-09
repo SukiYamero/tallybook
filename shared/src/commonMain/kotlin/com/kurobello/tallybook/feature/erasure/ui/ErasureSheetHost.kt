@@ -42,7 +42,6 @@ import tallybook.shared.generated.resources.cancel
 import tallybook.shared.generated.resources.erasure_done_title
 import tallybook.shared.generated.resources.erasure_explain_title
 import tallybook.shared.generated.resources.erasure_final_confirm
-import tallybook.shared.generated.resources.erasure_final_guest_data
 import tallybook.shared.generated.resources.erasure_final_message
 import tallybook.shared.generated.resources.erasure_pending_title
 
@@ -101,7 +100,6 @@ internal fun ErasureSheetHost(
   )
   FinalDialog(
       surfaces = surfaces,
-      explain = explain.resolve(surfaces.explain != null, surfaces.explain),
       actions = actions,
       overlay = { snackbar.LayerOverlay(SnackbarLayer.FinalDialog, surfaces) },
   )
@@ -164,22 +162,15 @@ private fun ExplainSheet(
 @Composable
 private fun FinalDialog(
     surfaces: ErasureSurfaces,
-    explain: ErasureStep.Explain?,
     actions: ErasureActions,
     overlay: @Composable BoxScope.() -> Unit,
 ) {
-  val guestData =
-      if (explain?.erasesGuestCopy == true) {
-        " " + stringResource(Res.string.erasure_final_guest_data)
-      } else {
-        ""
-      }
   TallybookConfirmationDialog(
       visible = surfaces.asksFinal,
       copy =
           TallybookConfirmationDialogCopy(
               title = stringResource(Res.string.erasure_explain_title),
-              message = stringResource(Res.string.erasure_final_message) + guestData,
+              message = stringResource(Res.string.erasure_final_message),
               confirmLabel = stringResource(Res.string.erasure_final_confirm),
               dismissLabel = stringResource(Res.string.cancel),
           ),

@@ -32,7 +32,6 @@ import com.kurobello.tallybook.core.data.dataset.OwedGuestErase
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetEraser
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
-import com.kurobello.tallybook.core.data.dataset.RetainedFactsReader
 import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
 import com.kurobello.tallybook.core.data.dataset.StartupRecovery
 import com.kurobello.tallybook.core.data.dataset.StartupSources
@@ -211,14 +210,12 @@ val datasetModule = module {
         gate = get(),
     )
   }
-  single { RetainedFactsReader(protectedCopies = get(), guestEraser = get()) }
   single {
     GoogleDataErasure(
         transitions = get(),
         datasets = get(),
         eraser = get(),
         retained = get(),
-        guestEraser = get(),
     )
   }
   single {
@@ -228,7 +225,6 @@ val datasetModule = module {
         retained = get(),
         accountLinks = get(),
         network = get(),
-        facts = get(),
         eraser = get(),
         storage = get(),
         gate = get(),

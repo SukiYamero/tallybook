@@ -10,8 +10,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
-import com.kurobello.tallybook.core.data.dataset.GuestCopyState
-import com.kurobello.tallybook.core.data.dataset.RetainedFacts
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
@@ -28,9 +26,7 @@ import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.erasure_done_open_permissions
 import tallybook.shared.generated.resources.erasure_explain_continue
-import tallybook.shared.generated.resources.erasure_explain_guest_copy_diverged
 import tallybook.shared.generated.resources.erasure_explain_offline
-import tallybook.shared.generated.resources.erasure_explain_protected
 import tallybook.shared.generated.resources.erasure_explain_shared_files
 import tallybook.shared.generated.resources.erasure_explain_untouched
 import tallybook.shared.generated.resources.erasure_pending_not_now
@@ -71,26 +67,16 @@ class ErasureSheetsTest {
     TallybookTheme { content() }
   }
 
-  private val ready =
-      ErasureStep.Explain(
-          OWNER,
-          RetainedFacts(hasProtectedCopy = true, guestCopy = GuestCopyState.Diverged),
-          block = null,
-          email = "a@example.com",
-      )
+  private val ready = ErasureStep.Explain(OWNER, block = null, email = "a@example.com")
 
   @Test
-  fun theConfirmationListsExactlyWhatTheFactsFlagAndContinues() = runComposeUiTest {
+  fun theConfirmationListsWhatIsKeptAndContinues() = runComposeUiTest {
     val actions = RecordingErasureActions()
-    var protected = ""
-    var diverged = ""
     var untouched = ""
     var shared = ""
     var offline = ""
     var next = ""
     show {
-      protected = stringResource(Res.string.erasure_explain_protected)
-      diverged = stringResource(Res.string.erasure_explain_guest_copy_diverged)
       untouched = stringResource(Res.string.erasure_explain_untouched)
       shared = stringResource(Res.string.erasure_explain_shared_files)
       offline = stringResource(Res.string.erasure_explain_offline)
@@ -98,8 +84,6 @@ class ErasureSheetsTest {
       ExplainSheetContent(ready, actions)
     }
 
-    onNodeWithText(protected).assertExists()
-    onNodeWithText(diverged).assertExists()
     onNodeWithText(untouched).assertExists()
     onNodeWithText(shared).assertExists()
     onNodeWithText(offline).assertDoesNotExist()
@@ -111,7 +95,7 @@ class ErasureSheetsTest {
   @Test
   fun offlineDisablesContinueAndSaysWhy() = runComposeUiTest {
     val actions = RecordingErasureActions()
-    val offline = ErasureStep.Explain(owner = null, facts = null, block = ErasureBlock.Offline)
+    val offline = ErasureStep.Explain(owner = null, block = ErasureBlock.Offline)
     var note = ""
     var next = ""
     show {

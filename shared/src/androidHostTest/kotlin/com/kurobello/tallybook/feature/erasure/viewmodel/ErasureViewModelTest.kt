@@ -4,10 +4,9 @@ import com.kurobello.tallybook.core.data.dataset.AppForeground
 import com.kurobello.tallybook.core.data.dataset.ErasePreflight
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.ACCOUNT_A
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.A_DATASET
+import com.kurobello.tallybook.core.data.dataset.ErasureCast.B_DATASET
 import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.dataset.ErasureRefusal
-import com.kurobello.tallybook.core.data.dataset.GuestCopyState
-import com.kurobello.tallybook.core.data.dataset.RetainedFacts
 import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.data.sync.DriveErasureReason
@@ -26,8 +25,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-
-private val PROTECTED_AND_MOVED = RetainedFacts(true, GuestCopyState.Moved)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ErasureViewModelTest {
@@ -50,15 +47,13 @@ class ErasureViewModelTest {
   }
 
   @Test
-  fun `start explains with the facts of the preflight`() = runTest {
-    gateway.facts = PROTECTED_AND_MOVED
+  fun `start explains the erasure of the account of the preflight`() = runTest {
     val viewModel = viewModel()
 
     viewModel.start()
 
     val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
     assertEquals(A_DATASET, explain.owner)
-    assertEquals(PROTECTED_AND_MOVED, explain.facts)
     assertTrue(explain.canContinue)
     assertNull(explain.problem)
     assertEquals(0, gateway.eraseCalls)
@@ -66,55 +61,14 @@ class ErasureViewModelTest {
   }
 
   @Test
-  fun `the guest copy flag follows every state of the guest claim`() = runTest {
-    val expected =
-        mapOf(
-            GuestCopyState.NotPending to false,
-            GuestCopyState.Moved to true,
-            GuestCopyState.Diverged to true,
-            GuestCopyState.Unknown to true,
-        )
-    for ((state, erasesGuest) in expected) {
-      gateway.facts = RetainedFacts(false, state)
-      val viewModel = viewModel()
-      viewModel.start()
-      runCurrent()
-      val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
-      assertEquals(erasesGuest, explain.erasesGuestCopy, "explain $state")
-
-      viewModel.continueToFinal()
-      val confirmation = assertIs<ErasureStep.ConfirmFinal>(stepOf(viewModel))
-      assertEquals(erasesGuest, confirmation.erasesGuestCopy, "confirm $state")
-      assertEquals(RetainedFacts(false, state), confirmation.facts)
-      viewModel.cancel()
-      viewModel.cancel()
-      runCurrent()
-    }
-  }
-
-  @Test
-  fun `the confirmation carries the protected copy fact`() = runTest {
-    gateway.facts = RetainedFacts(hasProtectedCopy = true, guestCopy = GuestCopyState.NotPending)
-    val viewModel = viewModel()
-
-    openConfirmation(viewModel)
-
-    val confirmation = assertIs<ErasureStep.ConfirmFinal>(stepOf(viewModel))
-    assertEquals(true, confirmation.facts?.hasProtectedCopy)
-    assertFalse(confirmation.erasesGuestCopy)
-  }
-
-  @Test
-  fun `offline disables continue and the monitor re-enables it with the facts`() = runTest {
+  fun `offline disables continue and the monitor re-enables it`() = runTest {
     gateway.network.value = false
-    gateway.facts = PROTECTED_AND_MOVED
     val viewModel = viewModel()
 
     viewModel.start()
     val offline = assertIs<ErasureStep.Explain>(stepOf(viewModel))
     assertEquals(ErasureBlock.Offline, offline.block)
     assertFalse(offline.canContinue)
-    assertNull(offline.facts)
     viewModel.continueToFinal()
     assertEquals(offline, stepOf(viewModel))
 
@@ -122,7 +76,6 @@ class ErasureViewModelTest {
     val online = assertIs<ErasureStep.Explain>(stepOf(viewModel))
     assertNull(online.block)
     assertTrue(online.canContinue)
-    assertEquals(PROTECTED_AND_MOVED, online.facts)
 
     gateway.network.value = false
     assertEquals(ErasureBlock.Offline, assertIs<ErasureStep.Explain>(stepOf(viewModel)).block)
@@ -156,7 +109,6 @@ class ErasureViewModelTest {
       val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
       assertEquals(block, explain.block, "$preflight")
       assertFalse(explain.canContinue)
-      assertFalse(explain.erasesGuestCopy)
       viewModel.cancel()
       assertEquals(ErasureStep.Idle, stepOf(viewModel))
     }
@@ -340,18 +292,18 @@ class ErasureViewModelTest {
   }
 
   @Test
-  fun `facts that changed since the confirmation return to it and erase nothing`() = runTest {
-    val viewModel = viewModel()
-    openConfirmation(viewModel)
-    gateway.facts = RetainedFacts(hasProtectedCopy = true, guestCopy = GuestCopyState.Diverged)
+  fun `an account that changed since the confirmation returns to it and erases nothing`() =
+      runTest {
+        val viewModel = viewModel()
+        openConfirmation(viewModel)
+        gateway.preflightResult = { ErasePreflight.Ready(B_DATASET) }
 
-    viewModel.confirm()
+        viewModel.confirm()
 
-    val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
-    assertEquals(gateway.facts, explain.facts)
-    assertTrue(explain.erasesGuestCopy)
-    assertEquals(0, gateway.eraseCalls)
-  }
+        val explain = assertIs<ErasureStep.Explain>(stepOf(viewModel))
+        assertEquals(B_DATASET, explain.owner)
+        assertEquals(0, gateway.eraseCalls)
+      }
 
   @Test
   fun `a preflight that turned offline after authenticating returns to the blocked confirmation`() =

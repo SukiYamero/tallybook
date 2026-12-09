@@ -3,8 +3,6 @@ package com.kurobello.tallybook.feature.sync.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.dataset.AppForeground
-import com.kurobello.tallybook.core.data.dataset.LocalEraseRefusal
-import com.kurobello.tallybook.core.data.dataset.LocalEraseResult
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import kotlinx.coroutines.CoroutineScope
@@ -32,18 +30,13 @@ internal class BackupsMissingViewModel(
   private val coroutineScope = scope ?: viewModelScope
   private val step = MutableStateFlow<BackupsMissingStep?>(null)
   private val missing = MutableStateFlow(false)
-  private val eraseRefusal = MutableStateFlow<LocalEraseRefusal?>(null)
   private var shownThisForeground = false
 
   override val isAvailable: StateFlow<Boolean> = missing
 
   val uiState: StateFlow<BackupsMissingUiState> =
-      combine(step, gateway.transition, eraseRefusal) { step, transition, refusal ->
-            BackupsMissingUiState(
-                step,
-                isWorking = transition is TransitionState.Working,
-                eraseRefusal = refusal,
-            )
+      combine(step, gateway.transition) { step, transition ->
+            BackupsMissingUiState(step, isWorking = transition is TransitionState.Working)
           }
           .stateIn(coroutineScope, SharingStarted.Eagerly, BackupsMissingUiState())
 
@@ -58,15 +51,11 @@ internal class BackupsMissingViewModel(
   override fun onBackUpAgain() {
     if (!canAct(BackupsMissingStep.Choice)) return
     step.value = null
-    eraseRefusal.value = null
     coroutineScope.launch { gateway.backUpAgain() }
   }
 
   override fun onNotNow() {
-    if (!isWorking()) {
-      step.value = null
-      eraseRefusal.value = null
-    }
+    if (!isWorking()) step.value = null
   }
 
   override fun onAskErase() {
@@ -76,13 +65,7 @@ internal class BackupsMissingViewModel(
   override fun onConfirmErase() {
     if (!canAct(BackupsMissingStep.ConfirmErase)) return
     step.value = null
-    coroutineScope.launch {
-      val result = gateway.erase().await()
-      if (result is LocalEraseResult.Refused) {
-        eraseRefusal.value = result.reason
-        step.value = BackupsMissingStep.Choice
-      }
-    }
+    gateway.erase()
   }
 
   override fun onCancelErase() {

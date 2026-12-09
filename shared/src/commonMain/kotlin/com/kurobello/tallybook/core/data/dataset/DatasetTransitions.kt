@@ -171,32 +171,12 @@ class DatasetTransitions(
         sources.googleFileExists,
     )
   }
-
-  /**
-   * Recomputes the merge offer of the current [StartupSelection.OpenGoogle] with the rule `select`
-   * applies, for a change to the guest data that the retained store does not announce. Every other
-   * selection value stays, so a record whose file is missing is not forgotten. Callers hold the
-   * transition lock.
-   */
-  internal suspend fun refreshMergeOffer() {
-    val current = runner.selection as? StartupSelection.OpenGoogle ?: return
-    val offer = sources.mergeOffered(current.dataset) ?: return
-    if (offer != current.offerMergeGuest) runner.settle(current.copy(offerMergeGuest = offer))
-  }
 }
 
 // A failed read is already reported by the source and only decides the merge offer, so it never
 // blocks opening the Google dataset.
 private suspend fun StartupSources.guestHasUserData(): Boolean =
     guestUserData.hasUserData().fold({ it }, { false })
-
-/** `null` when the record that would own the guest data is gone, marked or unreadable. */
-private suspend fun StartupSources.mergeOffered(dataset: Dataset.Google): Boolean? {
-  val state = (retained.state.first() as? DataOutcome.Success)?.data ?: return null
-  val record =
-      state.recordOf(dataset.subject)?.takeIf { it.dataset == dataset && !it.googleErasePending }
-  return record?.let { guestHasUserData() && mergeAllowed(state.claimed, it) }
-}
 
 /**
  * A sign-out that an erasure owed is stale once the link is no longer that account's: the person

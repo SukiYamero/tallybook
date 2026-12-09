@@ -11,7 +11,6 @@ import com.kurobello.tallybook.core.data.dataset.ErasureCast.A_ROW
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.B_DATASET
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.B_FORMER
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.B_ROW
-import com.kurobello.tallybook.core.data.dataset.GuestCopyState
 import com.kurobello.tallybook.core.data.dataset.RetainedState
 import com.kurobello.tallybook.core.data.dataset.linkOf
 import com.kurobello.tallybook.core.data.dataset.newFakeDrive
@@ -150,7 +149,6 @@ class ErasureGraphHostTest {
         val explain = assertIs<ErasureStep.Explain>(graph.viewModel.uiState.value.step)
         assertEquals(A_DATASET, explain.owner)
         assertEquals(ACCOUNT_A.email, explain.email)
-        assertEquals(GuestCopyState.NotPending, explain.facts?.guestCopy)
         assertEquals(0, picker.signIns)
         assertTrue(drive.audit.none { it is DriveEvent.Deleted })
 

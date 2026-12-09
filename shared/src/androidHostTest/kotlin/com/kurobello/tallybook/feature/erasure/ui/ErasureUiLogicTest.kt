@@ -1,8 +1,6 @@
 package com.kurobello.tallybook.feature.erasure.ui
 
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.A_DATASET
-import com.kurobello.tallybook.core.data.dataset.GuestCopyState
-import com.kurobello.tallybook.core.data.dataset.RetainedFacts
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureBlock
 import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureMessage
@@ -16,50 +14,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import tallybook.shared.generated.resources.Res
-import tallybook.shared.generated.resources.erasure_explain_guest_copy
-import tallybook.shared.generated.resources.erasure_explain_guest_copy_diverged
-import tallybook.shared.generated.resources.erasure_explain_guest_copy_unknown
-import tallybook.shared.generated.resources.erasure_explain_protected
 import tallybook.shared.generated.resources.erasure_message_could_not_start
 import tallybook.shared.generated.resources.erasure_problem_cleanup_pending
 import tallybook.shared.generated.resources.erasure_problem_wrong_account
 
-private val FACTS_NONE =
-    RetainedFacts(hasProtectedCopy = false, guestCopy = GuestCopyState.NotPending)
 private val OWN = PendingErase(A_DATASET, ownerSignedIn = true, isActiveSelection = true)
 private val SHEET = PendingSheet(OWN, problem = null)
-private val EXPLAIN =
-    ErasureStep.Explain(A_DATASET, FACTS_NONE, block = null, email = "a@example.com")
+private val EXPLAIN = ErasureStep.Explain(A_DATASET, block = null, email = "a@example.com")
 
 class ErasureUiLogicTest {
   @Test
-  fun `the confirmation shows exactly the lines the facts flag`() {
-    assertEquals(emptyList(), null.factLines())
-    assertEquals(emptyList(), FACTS_NONE.factLines())
-    assertEquals(
-        listOf(Res.string.erasure_explain_protected),
-        FACTS_NONE.copy(hasProtectedCopy = true).factLines(),
-    )
-    assertEquals(
-        listOf(Res.string.erasure_explain_guest_copy),
-        FACTS_NONE.copy(guestCopy = GuestCopyState.Moved).factLines(),
-    )
-    assertEquals(
-        listOf(
-            Res.string.erasure_explain_protected,
-            Res.string.erasure_explain_guest_copy_diverged,
-        ),
-        RetainedFacts(true, GuestCopyState.Diverged).factLines(),
-    )
-    assertEquals(
-        listOf(Res.string.erasure_explain_guest_copy_unknown),
-        FACTS_NONE.copy(guestCopy = GuestCopyState.Unknown).factLines(),
-    )
-  }
-
-  @Test
-  fun `every guest copy state and every block has a line`() {
-    GuestCopyState.entries.forEach { assertEquals(true, it in guestCopyLines, "$it") }
+  fun `every block has a line`() {
     ErasureBlock.entries.forEach { assertEquals(true, it in blockCopy, "$it") }
   }
 

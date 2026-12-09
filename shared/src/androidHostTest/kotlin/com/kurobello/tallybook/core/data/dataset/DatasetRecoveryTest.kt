@@ -24,6 +24,7 @@ import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -322,6 +323,143 @@ class DatasetRecoveryTest {
               RetainedRecord(winner, GuestClaim.None),
               (migrated.state.first() as DataOutcome.Success).data.recordOf(winner.subject),
           )
+        } finally {
+          factory.close()
+          preferences.toFile().deleteRecursively()
+        }
+      }
+
+  // ---- migration of the guest claim ----------------------------------------------------------
+
+  private val other = Dataset.Google(DatasetId.parse("0c0c0c0c-0c0c")!!, "subject-other")
+
+  private fun guestBytes() = fileOf(Dataset.Guest).readBytes()
+
+  @Test
+  fun `a claim held by the linked account stays and the guest is untouched`() = runTest {
+    val claimed = RetainedRecord(winner, GuestClaim.Moved)
+    val world = world(claimed)
+    writeGuest()
+    writeGoogle(winner, AssociationState.Ready)
+    val before = guestBytes()
+
+    world.recover()
+
+    assertEquals(claimed, world.record)
+    assertContentEquals(before, guestBytes())
+  }
+
+  @Test
+  fun `a claim held by another account than the linked one is released and the guest is untouched`() =
+      runTest {
+        val world = world(RetainedRecord(other, GuestClaim.Moved))
+        writeGuest()
+        writeGoogle(other, AssociationState.Ready)
+        val before = guestBytes()
+
+        world.recover()
+
+        assertEquals(RetainedRecord(other, GuestClaim.None), world.record)
+        assertContentEquals(before, guestBytes())
+        assertTrue(world.fixture.factory.deleted.isEmpty())
+      }
+
+  @Test
+  fun `a claim is released whatever the signed-out link is`() = runTest {
+    writeGuest()
+    writeGoogle(winner, AssociationState.Ready)
+    val before = guestBytes()
+    listOf(AccountLink.Undecided, AccountLink.Guest).forEach { link ->
+      val world = world(RetainedRecord(winner, GuestClaim.Moved))
+      world.fixture.links.state.value = DataOutcome.Success(link)
+
+      world.recover()
+
+      assertEquals(RetainedRecord(winner, GuestClaim.None), world.record, "$link")
+      assertContentEquals(before, guestBytes(), "$link")
+    }
+  }
+
+  @Test
+  fun `the claim of a record that is not linked is released even while its erase is pending`() =
+      runTest {
+        val world = world(RetainedRecord(other, GuestClaim.Moved, googleErasePending = true))
+        writeGuest()
+        val before = guestBytes()
+
+        world.recover()
+
+        assertEquals(
+            RetainedRecord(other, GuestClaim.None, googleErasePending = true),
+            world.record,
+        )
+        assertContentEquals(before, guestBytes())
+      }
+
+  @Test
+  fun `the migration changes nothing a second time`() = runTest {
+    val world = world(RetainedRecord(other, GuestClaim.Moved))
+    writeGuest()
+
+    world.recover()
+    val once = world.fixture.retained.current
+    world.recover()
+
+    assertEquals(once, world.fixture.retained.current)
+    assertEquals(RetainedRecord(other, GuestClaim.None), world.record)
+  }
+
+  @Test
+  fun `a link that cannot be read releases no claim`() = runTest {
+    val claimed = RetainedRecord(other, GuestClaim.Moved)
+    val world = world(claimed)
+    world.fixture.links.state.value = DataOutcome.Failure(DataError.Local(Exception("link")))
+    writeGuest()
+
+    world.recover()
+
+    assertEquals(claimed, world.record)
+  }
+
+  @Test
+  fun `a stored diverged claim of the linked account reads as none and the guest is untouched`() =
+      runTest {
+        val world = world(null)
+        writeGuest()
+        writeGoogle(winner, AssociationState.Ready)
+        val before = guestBytes()
+        val preferences = Files.createTempDirectory("device-preferences")
+        val factory =
+            PreferencesDataStoreFactory(
+                object : PreferencesPathProvider {
+                  override fun path(file: PreferencesFile) =
+                      preferences.resolve(file.fileName).toString()
+                },
+                StandardTestDispatcher(testScheduler),
+            )
+        try {
+          val seeding = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+          PreferenceDataStoreFactory.createWithPath(
+                  scope = seeding,
+                  produceFile = {
+                    preferences.resolve(PreferencesFile.DEVICE.fileName).toString().toPath()
+                  },
+              )
+              .edit {
+                it[stringPreferencesKey("retained_datasets")] =
+                    """{"v":2,"records":[{"s":"${winner.subject}","d":"${winner.id.value}","g":"diverged","e":false}]}"""
+              }
+          seeding.cancel()
+          val stored = RetainedDatasetRepositoryImpl(factory.create(PreferencesFile.DEVICE))
+
+          world.recover(stored)
+          world.recover(stored)
+
+          assertEquals(
+              RetainedRecord(winner, GuestClaim.None),
+              (stored.state.first() as DataOutcome.Success).data.recordOf(winner.subject),
+          )
+          assertContentEquals(before, guestBytes())
         } finally {
           factory.close()
           preferences.toFile().deleteRecursively()

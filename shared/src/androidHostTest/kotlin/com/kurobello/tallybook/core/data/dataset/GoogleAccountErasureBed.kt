@@ -161,7 +161,6 @@ internal class ErasureBed(
           retained = retained,
           accountLinks = fixture.links,
           network = network,
-          facts = RetainedFactsReader(files.protectedCopies, guestEraser),
           eraser = eraser,
           storage = storage,
           gate = gate,

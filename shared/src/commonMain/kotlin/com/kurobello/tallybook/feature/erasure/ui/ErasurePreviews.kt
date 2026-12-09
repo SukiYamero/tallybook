@@ -12,8 +12,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.kurobello.tallybook.core.data.dataset.GuestCopyState
-import com.kurobello.tallybook.core.data.dataset.RetainedFacts
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
@@ -48,11 +46,10 @@ private object PreviewActions : ErasureActions {
 private val everything =
     ErasureStep.Explain(
         owner = OWNER,
-        facts = RetainedFacts(hasProtectedCopy = true, guestCopy = GuestCopyState.Diverged),
         block = null,
         email = "ana@example.com",
     )
-private val offline = ErasureStep.Explain(owner = null, facts = null, block = ErasureBlock.Offline)
+private val offline = ErasureStep.Explain(owner = null, block = ErasureBlock.Offline)
 private val ownPending = PendingErase(OWNER, ownerSignedIn = true, isActiveSelection = true)
 private val otherPending = PendingErase(OWNER, ownerSignedIn = false, isActiveSelection = false)
 
