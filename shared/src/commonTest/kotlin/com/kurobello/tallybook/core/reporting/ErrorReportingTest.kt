@@ -9,6 +9,19 @@ import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.ProblemReport
 import com.kurobello.tallybook.core.model.ThemeMode
+import com.kurobello.tallybook.core.model.sync.DurationBucket
+import com.kurobello.tallybook.core.model.sync.SizeBucket
+import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
+import com.kurobello.tallybook.core.model.sync.SyncCountKey
+import com.kurobello.tallybook.core.model.sync.SyncEventKey
+import com.kurobello.tallybook.core.model.sync.SyncOutcome
+import com.kurobello.tallybook.core.model.sync.SyncPause
+import com.kurobello.tallybook.core.model.sync.SyncReasonCode
+import com.kurobello.tallybook.core.model.sync.SyncReport
+import com.kurobello.tallybook.core.model.sync.SyncStatus
+import com.kurobello.tallybook.core.model.sync.SyncStep
+import com.kurobello.tallybook.core.model.sync.SyncTagKeys
+import com.kurobello.tallybook.core.model.sync.toOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -205,7 +218,179 @@ class ErrorReportingTest {
     assertEquals(listOf(false, true), sink.feedbackContexts)
   }
 
+  @Test
+  fun syncEventReachesTheSinkWithItsKeyAndTags() = runTest {
+    val reporting = reporting()
+
+    reporting.event(
+        SyncReport(
+            SyncEventKey.COMPACTION_ABORTED,
+            reason = SyncReasonCode.OUTBOX_CHANGED,
+            counts = mapOf(SyncCountKey.FILES to 4),
+        )
+    )
+
+    assertEquals(
+        listOf(
+            "sync.compaction.aborted" to mapOf("reason" to "outbox_changed", "count.files" to "4")
+        ),
+        sink.events,
+    )
+  }
+
+  @Test
+  fun syncBreadcrumbReachesTheSinkAsItsMessage() = runTest {
+    val reporting = reporting()
+
+    reporting.breadcrumb(SyncBreadcrumb.CycleStart)
+    reporting.breadcrumb(SyncBreadcrumb.Pause(SyncPause.DriveFull))
+
+    assertEquals(listOf("sync:cycle.start", "sync:pause:drive_full"), sink.breadcrumbs)
+    assertTrue(sink.events.isEmpty())
+  }
+
+  @Test
+  fun syncSignalsAreHeldUntilConsentResolvesThenFlushedInOrder() = runTest {
+    preferences.value = ready(enabled = true)
+    val reporting = deferredReporting()
+
+    reporting.breadcrumb(SyncBreadcrumb.CycleStart)
+    reporting.event(SyncReport(SyncEventKey.DRIVE_FULL))
+    assertTrue(sink.events.isEmpty())
+    assertTrue(sink.breadcrumbs.isEmpty())
+    runCurrent()
+
+    assertEquals(listOf("sync:cycle.start"), sink.breadcrumbs)
+    assertEquals(listOf("sync.drive.full"), sink.events.map { it.first })
+  }
+
+  @Test
+  fun syncSignalsHeldBeforeConsentAreDroppedWhenTheSwitchIsOff() = runTest {
+    preferences.value = ready(enabled = false)
+    val reporting = deferredReporting()
+
+    reporting.breadcrumb(SyncBreadcrumb.CycleStart)
+    reporting.event(SyncReport(SyncEventKey.DRIVE_FULL))
+    runCurrent()
+    reporting.event(SyncReport(SyncEventKey.MERGE_INVARIANT))
+    reporting.breadcrumb(SyncBreadcrumb.CompactionVerified)
+
+    assertTrue(sink.events.isEmpty())
+    assertTrue(sink.breadcrumbs.isEmpty())
+  }
+
+  @Test
+  fun syncSignalsStopWhenTheSwitchIsTurnedOff() = runTest {
+    val reporting = reporting()
+    reporting.event(SyncReport(SyncEventKey.DRIVE_FULL))
+
+    preferences.value = ready(enabled = false)
+    reporting.event(SyncReport(SyncEventKey.MERGE_INVARIANT))
+    reporting.breadcrumb(SyncBreadcrumb.CycleStart)
+
+    assertEquals(listOf("sync.drive.full"), sink.events.map { it.first })
+    assertTrue(sink.breadcrumbs.isEmpty())
+  }
+
+  @Test
+  fun syncEventsOffSwitchDoNotSpendTheirDedupeKey() = runTest {
+    preferences.value = ready(enabled = false)
+    val reporting = reporting()
+    reporting.event(SyncReport(SyncEventKey.DRIVE_FULL))
+
+    preferences.value = ready(enabled = true)
+    reporting.event(SyncReport(SyncEventKey.DRIVE_FULL))
+
+    assertEquals(1, sink.events.size)
+  }
+
+  @Test
+  fun syncEventIsSentOncePerKeyAndReason() = runTest {
+    val reporting = reporting()
+    val streak = SyncReport(SyncEventKey.REPEATED_FAILURE, reason = SyncReasonCode.CONFIGURATION)
+
+    reporting.event(streak)
+    reporting.event(streak.copy(counts = mapOf(SyncCountKey.FAILURE_STREAK to 3)))
+    assertEquals(1, sink.events.size)
+    reporting.event(streak.copy(reason = SyncReasonCode.PERMISSION_DENIED))
+    reporting.event(SyncReport(SyncEventKey.DRIVE_FULL, reason = SyncReasonCode.CONFIGURATION))
+    reporting.event(SyncReport(SyncEventKey.REPEATED_FAILURE))
+    reporting.event(SyncReport(SyncEventKey.REPEATED_FAILURE))
+
+    assertEquals(4, sink.events.size)
+  }
+
+  @Test
+  fun nothingAroundASyncFailureLeavesTheDeviceInAnyPayload() = runTest {
+    val driveFileId = "1AbC_driveFileId_9xYz"
+    val email = "ada.lovelace@example.com"
+    val googleSubject = "109876543210987654321"
+    val token = "ya29.a0AfH6SMBtokenValue"
+    val amount = "12345.67"
+    val categoryName = "Almuerzo"
+    val surroundingState = listOf(driveFileId, email, googleSubject, token, amount, categoryName)
+    val reporting = reporting()
+
+    SyncEventKey.entries.forEach { key ->
+      reporting.event(
+          SyncReport(
+              key = key,
+              reason = SyncReasonCode.UNKNOWN,
+              step = SyncStep.UPLOAD,
+              counts = SyncCountKey.entries.associateWith { Int.MAX_VALUE },
+              sizeBucket = SizeBucket.FROM_5_MIB,
+              durationBucket = DurationBucket.FROM_2_MIN,
+              formatVersion = Int.MAX_VALUE,
+              schemaVersion = Int.MAX_VALUE,
+          )
+      )
+    }
+    reporting.breadcrumb(
+        SyncBreadcrumb.CycleEnd(
+            SyncStep.UPLOAD,
+            SyncStatus.Failed("$email $token $driveFileId", retryable = false).toOutcome(),
+        )
+    )
+    reporting.breadcrumb(SyncBreadcrumb.Cleanup(Int.MAX_VALUE, Int.MAX_VALUE))
+
+    assertEquals(SyncEventKey.entries.map { it.key }, sink.events.map { it.first })
+    val allowedKeys =
+        SyncTagKeys.fixed + SyncCountKey.entries.map { SyncTagKeys.COUNT_PREFIX + it.code }
+    val tagValue = Regex("[A-Za-z0-9_.<≥]{1,32}")
+    sink.events.forEach { (_, tags) ->
+      assertTrue(allowedKeys.containsAll(tags.keys), tags.keys.toString())
+      assertTrue(tags.values.all(tagValue::matches), tags.values.toString())
+    }
+    val everythingSent =
+        sink.events.flatMap { (key, tags) -> listOf(key) + tags.keys + tags.values } +
+            sink.breadcrumbs
+    surroundingState.forEach { secret ->
+      assertTrue(everythingSent.none { secret in it }, "$secret reached a payload")
+    }
+  }
+
+  @Test
+  fun syncBreadcrumbsAreNotDeduped() = runTest {
+    val reporting = reporting()
+
+    reporting.breadcrumb(SyncBreadcrumb.CycleStart)
+    reporting.breadcrumb(SyncBreadcrumb.CycleStart)
+
+    assertEquals(2, sink.breadcrumbs.size)
+  }
+
+  @Test
+  fun throwingSinkDoesNotBreakSyncSignals() = runTest {
+    val reporting = reporting(ThrowingSink)
+
+    SyncEventKey.entries.forEach { reporting.event(SyncReport(it)) }
+    SyncStep.entries.forEach {
+      reporting.breadcrumb(SyncBreadcrumb.CycleEnd(it, SyncOutcome.FAILED))
+    }
+  }
+
   private class RecordingSink : ErrorReportSink {
+    val events = mutableListOf<Pair<String, Map<String, String>>>()
     val enabledChanges = mutableListOf<Boolean>()
     val breadcrumbs = mutableListOf<String>()
     val captured = mutableListOf<ReportedFailure>()
@@ -230,6 +415,10 @@ class ErrorReportingTest {
       log += "capture"
     }
 
+    override fun captureEvent(key: String, tags: Map<String, String>) {
+      events += key to tags
+    }
+
     override suspend fun sendFeedback(feedback: ProblemReport, includeContext: Boolean): Boolean {
       feedbackContexts += includeContext
       return true
@@ -244,6 +433,8 @@ class ErrorReportingTest {
     override fun breadcrumb(message: String) = error("boom")
 
     override fun capture(failure: ReportedFailure) = error("boom")
+
+    override fun captureEvent(key: String, tags: Map<String, String>) = error("boom")
 
     override suspend fun sendFeedback(feedback: ProblemReport, includeContext: Boolean): Boolean =
         error("boom")

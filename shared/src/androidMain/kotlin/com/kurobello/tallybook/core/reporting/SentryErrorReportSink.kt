@@ -7,6 +7,7 @@ import io.sentry.SentryItemType
 import io.sentry.SentryOptions
 import io.sentry.android.core.SentryAndroidOptions
 import io.sentry.kotlin.multiplatform.Sentry
+import io.sentry.kotlin.multiplatform.SentryLevel
 import io.sentry.kotlin.multiplatform.protocol.Breadcrumb
 import io.sentry.kotlin.multiplatform.protocol.SentryId
 import io.sentry.kotlin.multiplatform.protocol.UserFeedback
@@ -52,6 +53,13 @@ internal class SentryErrorReportSink(
       scope.setTag(OPERATION_TAG, operation.key)
       scope.setTag(KIND_TAG, operation.kind.name.lowercase())
       scope.setTag(CRITICAL_TAG, operation.critical.toString())
+    }
+  }
+
+  override fun captureEvent(key: String, tags: Map<String, String>) = guarded {
+    Sentry.captureMessage(key) { scope ->
+      scope.level = SentryLevel.WARNING
+      tags.forEach { (name, value) -> scope.setTag(name, value) }
     }
   }
 

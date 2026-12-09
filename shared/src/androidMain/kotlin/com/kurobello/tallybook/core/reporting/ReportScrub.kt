@@ -1,10 +1,14 @@
 package com.kurobello.tallybook.core.reporting
 
+import com.kurobello.tallybook.core.model.sync.SyncCountKey
+import com.kurobello.tallybook.core.model.sync.SyncEventKey
+import com.kurobello.tallybook.core.model.sync.SyncTagKeys
 import io.sentry.SentryEvent
 import io.sentry.SpanContext
 import io.sentry.protocol.App
 import io.sentry.protocol.Device
 import io.sentry.protocol.Gpu
+import io.sentry.protocol.Message
 import io.sentry.protocol.OperatingSystem
 import io.sentry.protocol.SentryRuntime
 import io.sentry.protocol.User
@@ -35,7 +39,13 @@ internal object ReportScrub {
       exception.value = operation
       exception.mechanism?.description = null
     }
-    if (!isProblemReport()) message = null
+    val syncKey = syncEventKey()
+    if (syncKey != null) {
+      message = Message().apply { formatted = syncKey.key }
+      setTags(tags.orEmpty().filter { (name, value) -> SyncTagPolicy.admits(name, value) })
+    } else if (!isProblemReport()) {
+      message = null
+    }
     request = null
     user = user?.id?.let { sentryInstallId -> User().apply { id = sentryInstallId } }
     extras = null
@@ -55,6 +65,20 @@ private fun Device.dropVolatileState() {
   bootTime = null
   isLowMemory = null
 }
+
+/** Only the tag keys a `SyncReport` produces, with values shaped like enum names and buckets. */
+internal object SyncTagPolicy {
+  private val valueShape = Regex("[A-Za-z0-9_.<≥]{1,32}")
+  private val countKeys =
+      SyncCountKey.entries.mapTo(HashSet()) { SyncTagKeys.COUNT_PREFIX + it.code }
+
+  fun admits(name: String, value: String): Boolean =
+      (name in SyncTagKeys.fixed || name in countKeys) && valueShape.matches(value)
+}
+
+/** The event's message when it is exactly one of the app's own sync keys. */
+internal fun SentryEvent.syncEventKey(): SyncEventKey? =
+    SyncEventKey.fromKey(message?.formatted ?: message?.message)
 
 /** Problem reports carry only a fixed message of the app's own; the person's text travels apart. */
 internal fun SentryEvent.isProblemReport(): Boolean = getTag(PROBLEM_REPORT_TAG) == true.toString()
