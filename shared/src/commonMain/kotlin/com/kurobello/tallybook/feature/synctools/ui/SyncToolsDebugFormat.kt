@@ -45,4 +45,4 @@ internal fun poisonDeleteResult(wipe: DriveWipe): String =
 
 internal const val POISON_NOTE =
     "Poison files stay on Drive, and every device that lists one reacts to it, until " +
-        "\"Delete poison files\" runs."
+        "\"Delete poison files\" runs. It removes only the files these uploads planted."

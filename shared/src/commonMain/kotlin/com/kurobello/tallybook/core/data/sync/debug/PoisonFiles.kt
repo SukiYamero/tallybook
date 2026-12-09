@@ -8,15 +8,14 @@ import com.kurobello.tallybook.core.data.sync.SyncEncodeResult
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
-import com.kurobello.tallybook.core.model.sync.ACCESS_CHECK_KIND
 import com.kurobello.tallybook.core.model.sync.EtiquetaRow
-import com.kurobello.tallybook.core.model.sync.QuarantineReason
 import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import com.kurobello.tallybook.core.model.sync.SyncEnvelope
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
+import com.kurobello.tallybook.core.network.google.debugPoisonProperties
 import com.kurobello.tallybook.core.network.google.toDriveProperties
 import kotlin.random.Random
 import kotlin.time.Clock
@@ -48,31 +47,17 @@ private const val NAME_BYTES = 3
 private const val PLACEHOLDER_HASH =
     "0000000000000000000000000000000000000000000000000000000000000000"
 
-/** The quarantine reasons whose files "Delete poison files" removes; the others are good files. */
-private val DeletableQuarantine =
-    setOf(QuarantineReason.FutureStamp, QuarantineReason.DecodeFailed, QuarantineReason.WrongOwner)
-
 /**
- * The listed files "Delete poison files" removes: every file this app cannot recognize or read, and
- * every recognized one this database quarantined as a future stamp, a failed decode or another
- * owner's. A good change, base or protection base is never among them.
+ * The listed files "Delete poison files" removes: only those the debug uploads marked. On a shared
+ * account an unrecognized or quarantined file may be a newer app's real data, so nothing is deleted
+ * on what it looks like.
  */
-internal fun Listing.poisonFiles(quarantined: Map<String, QuarantineReason>): List<SyncFile> =
-    files.filter {
-      it.isPoison(quarantined[it.fileId])
-    }
-
-private fun SyncFile.isPoison(quarantine: QuarantineReason?): Boolean =
-    when (this) {
-      is SyncFile.Unrecognized -> kindValue != ACCESS_CHECK_KIND
-      is SyncFile.Unreadable -> true
-      is SyncFile.Recognized -> quarantine != null && quarantine in DeletableQuarantine
-    }
+internal fun Listing.poisonFiles(): List<SyncFile> = files.filter { it.debugPoison }
 
 /**
  * Plants poison files in the open dataset and removes them again, as a foreign installation would
- * leave them. [rawCreate] is the transport call that takes arbitrary properties; the typed
- * production create is used wherever it can express the file.
+ * leave them. Every file goes through [rawCreate], the transport call that takes arbitrary
+ * properties, because only it can add the marker [delete] looks for.
  */
 internal class PoisonFiles(
     private val drive: OwnerDrive,
@@ -90,10 +75,10 @@ internal class PoisonFiles(
       }
 
   /** Removes every [poisonFiles] entry of the listing, stopping at the first failure. */
-  suspend fun delete(quarantined: Map<String, QuarantineReason>): DriveWipe =
+  suspend fun delete(): DriveWipe =
       when (val listed = drive.call { list(it) }.outcome()) {
         is Outcome.Failure -> DriveWipe.Failed(listed.code, 0)
-        is Outcome.Value -> deleteAll(listed.value.poisonFiles(quarantined))
+        is Outcome.Value -> deleteAll(listed.value.poisonFiles())
       }
 
   private suspend fun deleteAll(files: List<SyncFile>): DriveWipe {
@@ -184,13 +169,10 @@ internal class PoisonFiles(
         is Outcome.Failure -> PoisonUpload.Failed(ids.code)
         is Outcome.Value -> {
           val id = ids.value.single()
-          val created =
-              if (withoutSha256) {
-                val properties = file.properties.toDriveProperties() - SHA256_KEY
-                drive.call { rawCreate(it, id, properties, file.bytes) }
-              } else {
-                drive.call { create(it, id, file.properties, file.bytes) }
-              }
+          val typed = file.properties.toDriveProperties()
+          val properties =
+              (if (withoutSha256) typed - SHA256_KEY else typed) + debugPoisonProperties
+          val created = drive.call { rawCreate(it, id, properties, file.bytes) }
           created.failureCode()?.let(PoisonUpload::Failed) ?: PoisonUpload.Uploaded
         }
       }

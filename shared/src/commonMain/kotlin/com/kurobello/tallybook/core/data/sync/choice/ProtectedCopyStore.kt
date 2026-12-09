@@ -22,7 +22,9 @@ sealed interface ProtectedCopy {
 
 /**
  * The copies of this phone that a whole-copy replacement kept before it replaced them. They are
- * internal: nothing opens, shares or restores them, and the app's backup never copies them.
+ * internal: nothing opens, shares or restores them, and the app's backup never copies them. The
+ * interface has no bulk delete on purpose: the copies are the only record of rows a replacement
+ * overwrote, so a removal must name one owner.
  */
 interface ProtectedCopyStore {
   /** Writes [bytes], an encoded base of [owner]'s dataset, named after [owner] and [at]. */
@@ -33,9 +35,6 @@ interface ProtectedCopyStore {
   ): DataOutcome<ProtectedCopy.Owned>
 
   suspend fun list(): DataOutcome<List<ProtectedCopy>>
-
-  /** Removes every file of the store and nothing outside it: for tests and the debug tools. */
-  suspend fun deleteAll(): DataOutcome<Unit>
 }
 
 /**

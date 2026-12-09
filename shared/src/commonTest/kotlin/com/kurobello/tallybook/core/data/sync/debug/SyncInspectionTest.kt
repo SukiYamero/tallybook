@@ -315,7 +315,7 @@ internal class SyncInspectionTest {
   }
 
   @Test
-  fun theInspectionCountsExactlyThePoisonFilesTheDeleteActionWouldRemove() {
+  fun theInspectionCountsExactlyTheMarkedPoisonFilesTheDeleteActionWouldRemove() {
     val files =
         listOf(
             recognized("good-chg", SyncFileKind.Change),
@@ -324,6 +324,9 @@ internal class SyncInspectionTest {
             recognized("tiny-chg", SyncFileKind.Change),
             SyncFile.Unrecognized("newer-fmt", "change", formatVersion = 2),
             SyncFile.Unreadable("bad-base", "missing:sha256", SyncFileKind.Base),
+            SyncFile.Unrecognized("planted-fmt", "change", formatVersion = 2, debugPoison = true),
+            SyncFile.Unreadable("planted-base", "missing:sha256", SyncFileKind.Base, true),
+            recognized("planted-chg", SyncFileKind.Change).copy(debugPoison = true),
         )
     val inspection =
         inspectListing(

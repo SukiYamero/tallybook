@@ -53,12 +53,6 @@ class AndroidProtectedCopyStore(
     }
   }
 
-  override suspend fun deleteAll(): DataOutcome<Unit> = io {
-    if (directory.exists() && !directory.deleteRecursively()) {
-      throw IOException("Could not remove the protected copies")
-    }
-  }
-
   private suspend fun <T> io(block: () -> T): DataOutcome<T> =
       withContext(dispatcher) {
         try {

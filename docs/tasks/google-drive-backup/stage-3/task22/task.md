@@ -20,8 +20,8 @@ replaced, and ends with a verified state.
   only the internal copy and say so honestly. It is a gzip file under the app's `no_backup` directory; there
   is no restore, share or export feature for it. There is **no export gate**: the app's CSV export is not
   used here, so no step claims that the person "saved" anything. The confirmation states plainly that the
-  previous copy stays inside the app and the person cannot open it. Stage-4 erasure still calls
-  `ProtectedCopyStore.deleteAll()` (task18).
+  previous copy stays inside the app and the person cannot open it. Stage-4 erasure deletes per owner with
+  `ProtectedCopyStore.deleteFor(subject)` (task18).
 - Copy is proposed for the product owner's review at the stage checkpoint (es base, then en, es-rAR,
   pt-BR per [wording](../../../../wording.md)).
 
