@@ -3,6 +3,7 @@ package com.kurobello.tallybook
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,6 +31,9 @@ import com.kurobello.tallybook.core.ui.navigation.Home
 import com.kurobello.tallybook.core.ui.navigation.TallybookNavHost
 import com.kurobello.tallybook.core.ui.navigation.UiCatalog
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import com.kurobello.tallybook.feature.association.ui.AssociationSheetHost
+import com.kurobello.tallybook.feature.association.ui.LocalAssociationOfferEntry
+import com.kurobello.tallybook.feature.association.viewmodel.AssociationViewModel
 import com.kurobello.tallybook.feature.onboarding.ui.OnboardingRoute
 import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingEntry
 import org.jetbrains.compose.resources.stringResource
@@ -66,6 +70,7 @@ fun App(
     TallybookTheme(darkTheme = resolved.themeMode.isDark(isSystemInDarkTheme())) {
       TallybookViewportOverlayHost {
         val viewModel: AppStartupViewModel = koinViewModel()
+        val association: AssociationViewModel = koinViewModel()
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
         // Not lifecycle-aware: the first frame after a restart must already show the latest state.
         val transitionState by transitions.state.collectAsState()
@@ -74,12 +79,15 @@ fun App(
             onSignOut = transitions::signOut,
             onRetrySelection = transitions::retrySelection,
         ) {
-          AppStartupContent(
-              uiState = uiState,
-              launchMode = launchMode,
-              developmentToolsEnabled = developmentToolsEnabled,
-              appLocale = resolved.appLocale,
-          )
+          CompositionLocalProvider(LocalAssociationOfferEntry provides association) {
+            AppStartupContent(
+                uiState = uiState,
+                launchMode = launchMode,
+                developmentToolsEnabled = developmentToolsEnabled,
+                appLocale = resolved.appLocale,
+            )
+          }
+          AssociationSheetHost(association)
         }
         TallybookRotateNotice()
       }

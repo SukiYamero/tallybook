@@ -82,6 +82,17 @@ class DatasetAssociationTest {
   }
 
   @Test
+  fun `guest counts list what a merge brings and change nothing`() = runTest {
+    val harness = harness().apply { seedGuest(ALL_GUEST_ROWS) }
+    val before = harness.guestRows()
+
+    assertEquals(AssociationCounts(1, 2, 2), harness.association.guestCounts())
+
+    assertEquals(before, harness.guestRows())
+    assertIs<TransitionState.Idle>(harness.transitions.state.value)
+  }
+
+  @Test
   fun `guest data that could not be backed up is offered as too large`() = runTest {
     val harness = harness(codec = SyncCodec(maxBytes = 50)).apply { seedGuest(ALL_GUEST_ROWS) }
 
