@@ -26,6 +26,7 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
@@ -63,7 +64,14 @@ private class Reports : DataFailureReporter {
   }
 }
 
-private val STEPS: List<SyncCheckpoint> = listOf(2, 7, 8, 9).map(SyncCheckpoint::ErasureStep)
+private val STEPS: List<SyncCheckpoint> =
+    listOf(
+            ErasureSteps.SessionClosed,
+            ErasureSteps.LocalFiles,
+            ErasureSteps.RecordCleared,
+            ErasureSteps.SignedOut,
+        )
+        .map(ErasureSteps::checkpoint)
 private val A_NEW = Dataset.Google(DatasetId.parse("0a1b2c3d-0010")!!, A_DATASET.subject)
 
 /** The reaction over real files: A (and optionally B and the guest) on one phone. */
@@ -518,7 +526,9 @@ class ErasedElsewhereReactionTest {
         val bed = bed(retainedOf(recordA()))
         bed.files.writeDatabase(A_DATASET)
         bed.start()
-        bed.atCheckpoint = { if (it == SyncCheckpoint.ErasureStep(7)) throw IOException("disk") }
+        bed.atCheckpoint = {
+          if (it == ErasureSteps.checkpoint(ErasureSteps.LocalFiles)) throw IOException("disk")
+        }
 
         bed.request()
 

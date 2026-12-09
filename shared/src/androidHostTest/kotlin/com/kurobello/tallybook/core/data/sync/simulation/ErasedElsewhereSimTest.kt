@@ -9,6 +9,7 @@ import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,7 +25,13 @@ private const val DEVICE = "Pixel 8"
 
 // The checkpoints the reaction reaches: its session closed, its files deleted, its record cleared
 // and its sign-out done.
-private val KILL_STEPS = listOf(2, 7, 8, 9)
+private val KILL_STEPS =
+    listOf(
+        ErasureSteps.SessionClosed,
+        ErasureSteps.LocalFiles,
+        ErasureSteps.RecordCleared,
+        ErasureSteps.SignedOut,
+    )
 
 /**
  * The reaction to an erase made on another device, through the production graph over files: the
@@ -65,7 +72,7 @@ class ErasedElsewhereSimTest {
           openAccount(a, guestRows = 2)
           val d = device
           val record = checkNotNull(d.retainedRecord(a))
-          val point = SyncCheckpoint.ErasureStep(step)
+          val point = ErasureSteps.checkpoint(step)
           val held = d.suspendAt(point, 1)
           d.arm(KillPlan(point, 1))
           val calls = drive.calls.size
@@ -199,7 +206,7 @@ class ErasedElsewhereSimTest {
         openAccount(a, guestRows = 2)
         val d = device
         val record = checkNotNull(d.retainedRecord(a))
-        d.failAt(SyncCheckpoint.ErasureStep(7))
+        d.failAt(ErasureSteps.checkpoint(ErasureSteps.LocalFiles))
 
         request(record.dataset)
         d.advance(10.minutes)

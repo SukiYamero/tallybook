@@ -6,20 +6,13 @@ import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.fold
-import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
-
-// The erasure steps that this finisher shares with the Profile erase keep the same numbers, so one
-// kill or hold point names the same state in both.
-private const val SESSION_CLOSED = 2
-private const val LOCAL_FILES = 7
-private const val RECORD_CLEARED = 8
-private const val SIGNED_OUT = 9
 
 // A fixed message: a report must carry neither an ID nor a device name.
 private class ErasedElsewhereFailedException :
@@ -101,17 +94,17 @@ internal constructor(
             .fold(onSuccess = {}, onFailure = { throw OpenFailure(Dataset.Guest, it) })
       }
     }
-    checkpoints.reached(SyncCheckpoint.ErasureStep(SESSION_CLOSED))
+    checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.SessionClosed))
     eraser()
         .eraseLocal(
             subject = subject,
             scope = LocalEraseScope.AllGoogleData,
             authority = ClearAuthority.ErasedElsewhere,
             alsoGuestCopy = alsoGuestCopy,
-            afterFile = { checkpoints.reached(SyncCheckpoint.ErasureStep(LOCAL_FILES)) },
+            afterFile = { checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.LocalFiles)) },
         )
-    checkpoints.reached(SyncCheckpoint.ErasureStep(RECORD_CLEARED))
-    owedSignOut.finish { checkpoints.reached(SyncCheckpoint.ErasureStep(SIGNED_OUT)) }
+    checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.RecordCleared))
+    owedSignOut.finish { checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.SignedOut)) }
   }
 }
 
