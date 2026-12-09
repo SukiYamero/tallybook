@@ -87,7 +87,11 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   about 8 GB). Check first that the static Kotlin framework links Speech and AVFAudio: a missing
   link fails the whole app build, not only dictation (fix with `OTHER_LDFLAGS` in
   `iosApp/Configuration/Config.xcconfig`). Confirm the authorized connected iPhone and developer
-  services, then run the app from Xcode using the existing shared `TEAM_ID`. Validate Home/History/Search, filters, creation (sentence dialog keyboard
+  services, then run the app from Xcode using the existing shared `TEAM_ID`. Deferred here by the user
+  (2026-12-09) from increment B stage 4: run `NativeDatabasePathTest` (iosTest; needs the simulator runtime the
+  iOS 26.5 platform bundles), then on the iPhone add guest data, erase it from Profile ("Borrar los datos del modo
+  invitado"), check Xcode › Devices and Simulators › Download Container shows no `tallybook.db`, `-wal` or
+  `-shm` before the reopen and one fresh `tallybook.db` after, and that the relaunch shows an empty guest. Validate Home/History/Search, filters, creation (sentence dialog keyboard
   placement, review sheet, the Category section switch and single-select
   picker, the Tags section and tag picker with create), lifecycle and safe areas,
   including management scene teardown, edit/delete/Undo and VoiceOver action-window usability, and

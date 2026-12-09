@@ -46,5 +46,5 @@ Android and on iOS.
 ## Checks
 
 detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`;
-Xiaomi: the Exit sequence "Guest erase" in airplane mode; iPhone: the same, plus Download Container (task4);
-if no iPhone is available the step stops and the user is asked.
+Xiaomi: the Exit sequence "Guest erase" in airplane mode. iPhone (the same, plus Download Container, task4):
+**deferred by the user's decision (2026-12-09)** to the backlog item "iOS physical end-to-end".

@@ -56,7 +56,7 @@ Backlog item "iOS guest `deleteDatabase`" is closed by this task.
 - iOS test source (compiles under `:shared:compileKotlinIosArm64` and the iOS test compile; no simulator
   run, per AGENTS.md): the pure path formula and the sidecar list.
 - Host (`androidHostTest`) tests of `deleteDatabaseFiles` already cover the sidecar order; add none.
-- iPhone acceptance (the user's device, one confirmed device; Xcode run with the shared `TEAM_ID`): launch
+- iPhone acceptance — **deferred by the user's decision (2026-12-09) to the backlog item "iOS physical end-to-end"**; kept here for that run (the user's device, one confirmed device; Xcode run with the shared `TEAM_ID`): launch
   with some guest data, erase through task14's entry (until then, call the factory from a temporary
   debug hook that is removed before the task is reported), relaunch → empty guest; Xcode › Window ›
   Devices and Simulators › the iPhone › app › Download Container shows no `tallybook.db`, `-wal` or

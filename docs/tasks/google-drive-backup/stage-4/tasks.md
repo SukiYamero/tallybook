@@ -203,9 +203,10 @@ adds the explanation and the Diverged state.
   - A pending erase of A while linked as B: B works and syncs, the sheet asks to sign in with A to finish.
   - With the Android tablet linked to the same account first: after the Xiaomi erases, two foreground cycles on the
     tablet show the D3 sheet (not a permission prompt) and it never uploads on its own.
-  - iPhone (task4/task14): guest erase, then Xcode › Devices and Simulators › Download Container shows no `.db`, `-wal`
-    or `-shm`, and the relaunch shows an empty guest. If no iPhone is connected the step stops and the user is asked;
-    the rest of the stage does not wait for it.
+  - iPhone (task4/task14): **deferred by the user's decision (2026-12-09, "Sí, para después")** to the backlog item
+    "iOS physical end-to-end" — the guest erase with the Download Container check, the relaunch to an empty guest,
+    and the `NativeDatabasePathTest` run. The stage-4 exit runs on the Xiaomi and the tablet only; every stage-4
+    check still includes `:shared:compileKotlinIosArm64` and the iOS test-source compile.
 - Final independent review of the whole increment B (stages 1–4, branch diff against `main`): Sonnet, high effort,
   adversarial, reading the spec and the code and challenging both; every finding is fixed with a test that failed
   before, or rejected with a reason in the task it affects; reruns only the affected checks. Then the user's acceptance
