@@ -14,6 +14,7 @@ import com.kurobello.tallybook.core.data.sync.SyncExpectation
 import com.kurobello.tallybook.core.data.sync.SyncFileFetcher
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.data.sync.SyncRemote
+import com.kurobello.tallybook.core.data.sync.unsupportedMarkerCreate
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
@@ -24,6 +25,7 @@ import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.ACCESS_CHECK_KIND
 import com.kurobello.tallybook.core.model.sync.ChoiceReason
+import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.ListingInput
 import com.kurobello.tallybook.core.model.sync.QuarantineReason
@@ -94,6 +96,12 @@ private class InMemoryRemote : SyncRemote {
     return if (id == failDeleteOf) GoogleApiResult.Failure(GoogleApiError.PermissionDenied)
     else GoogleApiResult.Success(Unit, null)
   }
+
+  override suspend fun createEraseMarker(
+      grant: DriveAccessGrant,
+      id: String,
+      data: EraseMarkerData,
+  ): GoogleApiResult<SyncFile.EraseMarker> = unsupportedMarkerCreate()
 
   override suspend fun metadata(grant: DriveAccessGrant, id: String) = error("not used")
 
@@ -271,7 +279,13 @@ internal class PoisonFilesTest {
     assertEquals(OWN.value, properties["datasetId"])
     val listed = fixture.remote.files.single()
     assertEquals(
-        SyncFile.Unreadable(planted.id, "missing:sha256", SyncFileKind.Base, debugPoison = true),
+        SyncFile.Unreadable(
+            planted.id,
+            "missing:sha256",
+            SyncFileKind.Base,
+            debugPoison = true,
+            datasetId = OWN,
+        ),
         listed,
     )
 

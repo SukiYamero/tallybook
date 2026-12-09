@@ -19,6 +19,7 @@ import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationState
+import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
@@ -220,6 +221,12 @@ internal class AuditedRemote : SyncRemote {
     createdLog += id to properties.kind
     return GoogleApiResult.Success(describe(id, file), null)
   }
+
+  override suspend fun createEraseMarker(
+      grant: DriveAccessGrant,
+      id: String,
+      data: EraseMarkerData,
+  ): GoogleApiResult<SyncFile.EraseMarker> = unsupportedMarkerCreate()
 
   override suspend fun metadata(grant: DriveAccessGrant, id: String): GoogleApiResult<SyncFile?> {
     log += "metadata"

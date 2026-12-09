@@ -4,8 +4,10 @@ import com.kurobello.tallybook.core.data.sync.Listing
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.data.sync.SyncRemote
 import com.kurobello.tallybook.core.data.sync.cycleDigestsOf
+import com.kurobello.tallybook.core.data.sync.unsupportedMarkerCreate
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
@@ -324,6 +326,12 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
       bytes: ByteArray,
   ) = single.create(grant, id, properties, bytes)
 
+  override suspend fun createEraseMarker(
+      grant: DriveAccessGrant,
+      id: String,
+      data: EraseMarkerData,
+  ): GoogleApiResult<SyncFile.EraseMarker> = unsupportedMarkerCreate()
+
   override suspend fun metadata(grant: DriveAccessGrant, id: String) = single.metadata(grant, id)
 
   override suspend fun download(grant: DriveAccessGrant, id: String, maxBytes: Long) =
@@ -543,6 +551,12 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
           )
       return GoogleApiResult.Success(Unit, date())
     }
+
+    override suspend fun createEraseMarker(
+        grant: DriveAccessGrant,
+        id: String,
+        data: EraseMarkerData,
+    ): GoogleApiResult<SyncFile.EraseMarker> = unsupportedMarkerCreate()
 
     override suspend fun metadata(
         grant: DriveAccessGrant,

@@ -18,11 +18,15 @@ sealed interface JoinTarget {
 }
 
 /**
- * The short-lived access-check file is not a dataset file, so it never makes a listing non-empty.
+ * The short-lived access-check file and the erase markers are not dataset files, so they never make
+ * a listing non-empty. A listing of only markers is [JoinTarget.Empty], so a call site that forgot
+ * to hide the datasets a marker names still fails safe.
  */
 fun joinTarget(files: List<SyncFile>, maxFormatVersion: Int): JoinTarget {
   val relevant = files.filterNot {
-    it is SyncFile.Unrecognized && it.kindValue == ACCESS_CHECK_KIND
+    (it is SyncFile.Unrecognized && it.kindValue == ACCESS_CHECK_KIND) ||
+        it is SyncFile.EraseMarker ||
+        it is SyncFile.UnreadableMarker
   }
   val recognized = relevant.filterIsInstance<SyncFile.Recognized>()
   return when {

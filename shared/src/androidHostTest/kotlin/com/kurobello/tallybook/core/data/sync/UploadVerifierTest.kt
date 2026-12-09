@@ -5,6 +5,7 @@ import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.CompactionPhase
 import com.kurobello.tallybook.core.model.sync.Digests
+import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.StagedFile
 import com.kurobello.tallybook.core.model.sync.StagedPlan
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
@@ -597,6 +598,12 @@ private class FakeRemote : SyncRemote {
         sha256Checksum = digests.sha256,
     )
   }
+
+  override suspend fun createEraseMarker(
+      grant: DriveAccessGrant,
+      id: String,
+      data: EraseMarkerData,
+  ): GoogleApiResult<SyncFile.EraseMarker> = unsupportedMarkerCreate()
 
   override suspend fun metadata(grant: DriveAccessGrant, id: String): GoogleApiResult<SyncFile?> {
     metadataCalls++

@@ -3,6 +3,7 @@ package com.kurobello.tallybook.core.network.google
 import com.kurobello.tallybook.core.data.sync.SyncFileFormat
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.ERASE_MARKER_KIND
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import kotlinx.serialization.Serializable
@@ -10,14 +11,14 @@ import kotlinx.serialization.Serializable
 internal const val DRIVE_FILE_FIELDS = "id,appProperties,size,md5Checksum,sha256Checksum,trashed"
 internal val driveFileIdPattern = Regex("[A-Za-z0-9_-]{1,256}")
 
-private const val MAX_PROPERTIES = 30
-private const val MAX_PROPERTY_BYTES = 124
+internal const val MAX_PROPERTIES = 30
+internal const val MAX_PROPERTY_BYTES = 124
 private const val MAX_SUPERSEDES = 8
 
-private const val KIND_KEY = "tallybookKind"
-private const val FORMAT_KEY = "format"
-private const val FORMAT_VERSION_KEY = "formatVersion"
-private const val DATASET_ID_KEY = "datasetId"
+internal const val KIND_KEY = "tallybookKind"
+internal const val FORMAT_KEY = "format"
+internal const val FORMAT_VERSION_KEY = "formatVersion"
+internal const val DATASET_ID_KEY = "datasetId"
 private const val NODE_KEY = "node"
 private const val SHA256_KEY = "sha256"
 private const val CONTENT_HASH_KEY = "contentHash"
@@ -51,17 +52,21 @@ internal fun SyncFileProperties.toDriveProperties(): Map<String, String> {
   require(kind != SyncFileKind.Base || (contentHash != null && manifestSha256 != null)) {
     "A base carries its contentHash and manifestSha256"
   }
-  val properties = buildMap {
-    put(KIND_KEY, kind.wireName)
-    put(FORMAT_KEY, SyncFileFormat.NAME)
-    put(FORMAT_VERSION_KEY, formatVersion.toString())
-    put(DATASET_ID_KEY, datasetId.value)
-    put(NODE_KEY, node)
-    put(SHA256_KEY, sha256)
-    contentHash?.let { put(CONTENT_HASH_KEY, it) }
-    manifestSha256?.let { put(MANIFEST_SHA256_KEY, it) }
-    supersedes.forEachIndexed { index, id -> put("$SUPERSEDES_KEY_PREFIX$index", id) }
-  }
+  return buildMap {
+        put(KIND_KEY, kind.wireName)
+        put(FORMAT_KEY, SyncFileFormat.NAME)
+        put(FORMAT_VERSION_KEY, formatVersion.toString())
+        put(DATASET_ID_KEY, datasetId.value)
+        put(NODE_KEY, node)
+        put(SHA256_KEY, sha256)
+        contentHash?.let { put(CONTENT_HASH_KEY, it) }
+        manifestSha256?.let { put(MANIFEST_SHA256_KEY, it) }
+        supersedes.forEachIndexed { index, id -> put("$SUPERSEDES_KEY_PREFIX$index", id) }
+      }
+      .also(::requireWithinDriveLimits)
+}
+
+internal fun requireWithinDriveLimits(properties: Map<String, String>) {
   require(properties.size <= MAX_PROPERTIES) { "At most $MAX_PROPERTIES properties fit" }
   properties.forEach { (key, value) ->
     require(value.isNotBlank()) { "Property $key is blank" }
@@ -69,7 +74,6 @@ internal fun SyncFileProperties.toDriveProperties(): Map<String, String> {
       "Property $key exceeds $MAX_PROPERTY_BYTES bytes"
     }
   }
-  return properties
 }
 
 /** `null` for a file that is not Tallybook's: it has no `tallybookKind`. */
@@ -78,13 +82,16 @@ internal fun DriveFileDto.toSyncFile(supportedFormatVersion: Int): SyncFile? {
   val kindValue = properties[KIND_KEY] ?: return null
   val formatVersion = properties[FORMAT_VERSION_KEY]?.toIntOrNull()
   val kind = SyncFileKind.fromWireName(kindValue)
+  val datasetId = namedDatasetId()
   val file =
       when {
-        kind == null -> SyncFile.Unrecognized(id, kindValue, formatVersion)
+        kindValue == ERASE_MARKER_KIND ->
+            readMarker(formatVersion, supportedFormatVersion, properties)
+        kind == null -> SyncFile.Unrecognized(id, kindValue, formatVersion, datasetId = datasetId)
         formatVersion == null || formatVersion < 1 ->
             unreadable("invalid:$FORMAT_VERSION_KEY", kind)
         formatVersion > supportedFormatVersion ->
-            SyncFile.Unrecognized(id, kindValue, formatVersion)
+            SyncFile.Unrecognized(id, kindValue, formatVersion, datasetId = datasetId)
         else -> readRecognized(kind, formatVersion, properties)
       }
   return if (properties[DEBUG_POISON_KEY] == DEBUG_POISON_VALUE) file.markedDebugPoison() else file
@@ -95,10 +102,18 @@ private fun SyncFile.markedDebugPoison(): SyncFile =
       is SyncFile.Recognized -> copy(debugPoison = true)
       is SyncFile.Unrecognized -> copy(debugPoison = true)
       is SyncFile.Unreadable -> copy(debugPoison = true)
+      is SyncFile.EraseMarker -> copy(debugPoison = true)
+      is SyncFile.UnreadableMarker -> copy(debugPoison = true)
     }
 
 internal fun DriveFileDto.unreadable(reason: String, kind: SyncFileKind? = null) =
-    SyncFile.Unreadable(id, reason, kind)
+    SyncFile.Unreadable(id, reason, kind, datasetId = namedDatasetId())
+
+/**
+ * The dataset the file names, parsed leniently: it survives whatever else is wrong with the file.
+ */
+internal fun DriveFileDto.namedDatasetId(): DatasetId? =
+    appProperties?.get(DATASET_ID_KEY)?.let(DatasetId::parse)
 
 private fun DriveFileDto.readRecognized(
     kind: SyncFileKind,

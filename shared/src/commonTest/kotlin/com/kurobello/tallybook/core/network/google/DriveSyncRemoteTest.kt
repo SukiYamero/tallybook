@@ -149,7 +149,10 @@ internal class DriveSyncRemoteTest {
   @Test
   fun aKnownKindInANewerFormatIsUnrecognized() = runTest {
     val listing = listed(listOf(driveFile("new", changeProperties() + ("formatVersion" to "2"))))
-    assertEquals(SyncFile.Unrecognized("new", "change", 2), listing.files.single())
+    assertEquals(
+        SyncFile.Unrecognized("new", "change", 2, datasetId = DatasetId.parse("ds-1")),
+        listing.files.single(),
+    )
   }
 
   @Test
@@ -216,7 +219,12 @@ internal class DriveSyncRemoteTest {
   fun anUnreadableChangeKeepsItsKind() = runTest {
     val listing = listed(listOf(driveFile("c", changeProperties() - "sha256")))
     assertEquals(
-        SyncFile.Unreadable("c", "missing:sha256", SyncFileKind.Change),
+        SyncFile.Unreadable(
+            "c",
+            "missing:sha256",
+            SyncFileKind.Change,
+            datasetId = DatasetId.parse("ds-1"),
+        ),
         listing.files.single(),
     )
   }

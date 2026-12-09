@@ -8,6 +8,7 @@ import com.kurobello.tallybook.core.data.sync.Listing
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.data.sync.SyncRemote
+import com.kurobello.tallybook.core.data.sync.unsupportedMarkerCreate
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
@@ -16,6 +17,7 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.network.google.GoogleApiError
@@ -172,6 +174,12 @@ internal class DriveWipeTest {
         properties: SyncFileProperties,
         bytes: ByteArray,
     ) = error("not used")
+
+    override suspend fun createEraseMarker(
+        grant: DriveAccessGrant,
+        id: String,
+        data: EraseMarkerData,
+    ): GoogleApiResult<SyncFile.EraseMarker> = unsupportedMarkerCreate()
 
     override suspend fun metadata(grant: DriveAccessGrant, id: String) = error("not used")
 

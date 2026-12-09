@@ -4,7 +4,9 @@ internal fun SyncFile.requiresNewerApp(maxFormatVersion: Int): Boolean =
     when (this) {
       is SyncFile.Unrecognized -> kindValue != ACCESS_CHECK_KIND
       is SyncFile.Recognized -> formatVersion > maxFormatVersion
-      is SyncFile.Unreadable -> false
+      is SyncFile.Unreadable,
+      is SyncFile.EraseMarker,
+      is SyncFile.UnreadableMarker -> false
     }
 
 internal fun ListingInput.updateRequired(): ListingDecision? {

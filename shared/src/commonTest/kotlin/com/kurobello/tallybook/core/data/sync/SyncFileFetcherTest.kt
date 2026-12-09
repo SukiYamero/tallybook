@@ -13,6 +13,7 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.QuarantineReason
 import com.kurobello.tallybook.core.model.sync.StampBound
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
@@ -436,6 +437,12 @@ internal class SyncFileFetcherTest {
         properties: SyncFileProperties,
         bytes: ByteArray,
     ) = error("not used")
+
+    override suspend fun createEraseMarker(
+        grant: DriveAccessGrant,
+        id: String,
+        data: EraseMarkerData,
+    ): GoogleApiResult<SyncFile.EraseMarker> = unsupportedMarkerCreate()
 
     override suspend fun metadata(grant: DriveAccessGrant, id: String) = error("not used")
 

@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.sync
 
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
@@ -36,6 +37,18 @@ internal interface SyncRemote {
       properties: SyncFileProperties,
       bytes: ByteArray,
   ): GoogleApiResult<SyncFile.Recognized>
+
+  /**
+   * Creates an erase marker: the same upload as [create] with the two-byte body `{}`. A retried
+   * create of an existing ID is `Conflict`. A reply whose properties do not parse as a marker is
+   * `InvalidResponse`. Throws [IllegalArgumentException] when [data] does not fit Drive's limits,
+   * before any request is made.
+   */
+  suspend fun createEraseMarker(
+      grant: DriveAccessGrant,
+      id: String,
+      data: EraseMarkerData,
+  ): GoogleApiResult<SyncFile.EraseMarker>
 
   /** `null` when the file does not exist. */
   suspend fun metadata(grant: DriveAccessGrant, id: String): GoogleApiResult<SyncFile?>

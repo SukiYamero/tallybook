@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.model.sync
 
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import kotlin.time.Instant
 
 /**
  * The newest `formatVersion` of a stored sync file this app reads; a newer file is unrecognized.
@@ -38,24 +39,56 @@ sealed interface SyncFile {
       override val debugPoison: Boolean = false,
   ) : SyncFile
 
-  /** An unknown `tallybookKind`, or a known kind written in a newer format than this app reads. */
+  /**
+   * An unknown `tallybookKind`, or a known kind written in a newer format than this app reads.
+   * [datasetId] is the dataset the file names, when it names one that parses.
+   */
   data class Unrecognized(
       override val fileId: String,
       val kindValue: String,
       val formatVersion: Int?,
       override val debugPoison: Boolean = false,
+      val datasetId: DatasetId? = null,
   ) : SyncFile
 
   /**
    * A known kind with missing or invalid properties. [reason] is a stable code (`missing:<key>` or
    * `invalid:<key>`), safe to report because it never carries a value. [kind] is `null` when even
    * the kind is unknown; an unreadable base must pause the device while an unreadable change is
-   * skipped, so the distinction has to survive the listing.
+   * skipped, so the distinction has to survive the listing. [datasetId] is the dataset the file
+   * names whenever that property parses, whatever else is wrong, so the file is still attributed.
    */
   data class Unreadable(
       override val fileId: String,
       val reason: String,
       val kind: SyncFileKind? = null,
+      override val debugPoison: Boolean = false,
+      val datasetId: DatasetId? = null,
+  ) : SyncFile
+
+  /**
+   * A readable erase marker: its owner erased [datasetIds] at [erasedAt]. It is never a base, a
+   * change or a sign of a newer app.
+   */
+  data class EraseMarker(
+      override val fileId: String,
+      val datasetIds: Set<DatasetId>,
+      val erasedAt: Instant,
+      val device: String?,
+      override val debugPoison: Boolean = false,
+  ) : SyncFile {
+    // The ids and the device name identify a person's data and must not reach logs.
+    override fun toString(): String = "EraseMarker(ids=${datasetIds.size})"
+  }
+
+  /**
+   * An erase marker that cannot be read. It names no dataset, so it never erases anything, and it
+   * is not an [Unreadable] because that would read as an unreadable base. [reason] is a stable code
+   * (`invalid:<key>`) that never carries a value.
+   */
+  data class UnreadableMarker(
+      override val fileId: String,
+      val reason: String,
       override val debugPoison: Boolean = false,
   ) : SyncFile
 }

@@ -19,6 +19,8 @@ internal enum class InspectedKind(val label: String) {
   UnreadableChange("unreadable change"),
   Unreadable("unreadable"),
   Unrecognized("unrecognized"),
+  EraseMarker("erase marker"),
+  UnreadableMarker("unreadable marker"),
 }
 
 /** Whose dataset a file belongs to. */
@@ -180,6 +182,8 @@ private fun SyncFile.inspectedKind(): InspectedKind =
       is SyncFile.Recognized ->
           if (kind == SyncFileKind.Base) InspectedKind.Base else InspectedKind.Change
       is SyncFile.Unrecognized -> InspectedKind.Unrecognized
+      is SyncFile.EraseMarker -> InspectedKind.EraseMarker
+      is SyncFile.UnreadableMarker -> InspectedKind.UnreadableMarker
       is SyncFile.Unreadable ->
           when (kind) {
             SyncFileKind.Base -> InspectedKind.UnreadableBase
