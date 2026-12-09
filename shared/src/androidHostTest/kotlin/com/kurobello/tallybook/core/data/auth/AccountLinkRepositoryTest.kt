@@ -7,11 +7,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
-import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
-import com.kurobello.tallybook.core.data.dataset.RetainedRecord
-import com.kurobello.tallybook.core.data.dataset.RetainedState
-import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
@@ -25,11 +21,8 @@ import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -74,55 +67,35 @@ class AccountLinkRepositoryTest {
   }
 
   @Test
-  fun `the account that owns the retained dataset links`() = runTest {
+  fun `any account links whatever datasets the phone retains`() = runTest {
     withDeviceStore { store ->
       retained(store).retain(retainedDataset("subject-A"), guestPendingErase = false)
+      retained(store).retain(retainedDataset("subject-B", "dataset-other"), false)
+      val before = store.data.first().asMap()[stringPreferencesKey("retained_datasets")]
+      val another = GoogleAccount("subject-C", "c@example.com", null)
 
+      assertEquals(GoogleAccessResult.Success(another), repository(store).connectDrive(another))
       assertEquals(GoogleAccessResult.Success(account), repository(store).connectDrive(account))
+
       assertEquals(
           DataOutcome.Success(AccountLink.Google(account)),
           repository(store).link.first(),
       )
+      assertEquals(before, store.data.first().asMap()[stringPreferencesKey("retained_datasets")])
     }
   }
 
   @Test
-  fun `another account is rejected before Google is asked and nothing is stored`() = runTest {
+  fun `linking never reads the retained store`() = runTest {
     withDeviceStore { store ->
-      retained(store).retain(retainedDataset("subject-B"), guestPendingErase = false)
-      val client = RecordingClient()
-      val repository = repository(store, client = client)
+      store.edit { it[stringPreferencesKey("retained_datasets")] = "not a document" }
+
+      assertEquals(GoogleAccessResult.Success(account), repository(store).connectDrive(account))
 
       assertEquals(
-          GoogleAccessResult.Failure(GoogleAccessError.AnotherAccountRetained),
-          repository.connectDrive(account),
+          DataOutcome.Success(AccountLink.Google(account)),
+          repository(store).link.first(),
       )
-
-      assertEquals(0, client.authorizations)
-      assertEquals(DataOutcome.Success(AccountLink.Undecided), repository.link.first())
-      assertEquals(
-          setOf("retained_datasets"),
-          store.data.first().asMap().keys.map { it.name }.toSet(),
-      )
-    }
-  }
-
-  @Test
-  fun `a record read failure rejects the link and stores nothing`() = runTest {
-    withDeviceStore { store ->
-      val client = RecordingClient()
-      val unreadable =
-          FailingRetainedDatasets(DataOutcome.Failure(DataError.Local(IllegalStateException())))
-      val repository = repository(store, client = client, retained = unreadable)
-
-      assertEquals(
-          GoogleAccessResult.Failure(GoogleAccessError.LocalStorage),
-          repository.connectDrive(account),
-      )
-
-      assertEquals(0, client.authorizations)
-      assertEquals(DataOutcome.Success(AccountLink.Undecided), repository.link.first())
-      assertNull(store.data.first().asMap().keys.firstOrNull { it.name.startsWith("account_link") })
     }
   }
 
@@ -187,16 +160,15 @@ class AccountLinkRepositoryTest {
   private fun repository(
       store: DataStore<Preferences>,
       client: GoogleAccessClient = RecordingClient(),
-      retained: RetainedDatasetRepository = retained(store),
       verifier: DriveAccessVerifier = DriveAccessVerifier { _, _ ->
         GoogleAccessResult.Success(Unit)
       },
-  ) = AccountLinkRepositoryImpl(store, client, verifier, retained)
+  ) = AccountLinkRepositoryImpl(store, client, verifier)
 
   private fun retained(store: DataStore<Preferences>) = RetainedDatasetRepositoryImpl(store)
 
-  private fun retainedDataset(subject: String) =
-      Dataset.Google(DatasetId.parse("dataset-retained")!!, subject)
+  private fun retainedDataset(subject: String, id: String = "dataset-retained") =
+      Dataset.Google(DatasetId.parse(id)!!, subject)
 
   private suspend fun TestScope.withDeviceStore(block: suspend (DataStore<Preferences>) -> Unit) {
     val directory = createTempDirectory("tallybook-account-link-")
@@ -238,37 +210,6 @@ class AccountLinkRepositoryTest {
       signOuts++
       return GoogleAccessResult.Success(Unit)
     }
-  }
-
-  private class FailingRetainedDatasets(outcome: DataOutcome<RetainedState>) :
-      RetainedDatasetRepository {
-    override val state: Flow<DataOutcome<RetainedState>> = flowOf(outcome)
-
-    override fun record(subject: String): Flow<DataOutcome<RetainedRecord?>> = error("not used")
-
-    override suspend fun retain(
-        dataset: Dataset.Google,
-        guestPendingErase: Boolean,
-    ): DataOutcome<Unit> = error("not used")
-
-    override suspend fun markGuestPendingErase(subject: String): DataOutcome<Unit> =
-        error("not used")
-
-    override suspend fun markGuestDiverged(subject: String): DataOutcome<Unit> = error("not used")
-
-    override suspend fun clearGuestPendingErase(subject: String): DataOutcome<Unit> =
-        error("not used")
-
-    override suspend fun convergeTo(
-        from: Dataset.Google,
-        to: Dataset.Google,
-    ): DataOutcome<Unit> = error("not used")
-
-    override suspend fun clearConvergedFrom(subject: String): DataOutcome<Unit> = error("not used")
-
-    override suspend fun setLastActive(subject: String?): DataOutcome<Unit> = error("not used")
-
-    override suspend fun clear(subject: String): DataOutcome<Unit> = error("not used")
   }
 
   private class DirectoryPathProvider(private val directory: Path) : PreferencesPathProvider {

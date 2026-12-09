@@ -80,7 +80,6 @@ fun App(
         val transitionState by transitions.state.collectAsState()
         DatasetTransitionHost(
             state = transitionState,
-            onSignOut = transitions::signOut,
             onRetrySelection = transitions::retrySelection,
         ) {
           CompositionLocalProvider(

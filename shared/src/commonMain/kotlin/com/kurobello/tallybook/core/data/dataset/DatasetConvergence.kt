@@ -165,7 +165,7 @@ internal class DatasetConvergence(
     val record = retained.state.first().orThrow().recordFor(open?.subject) ?: return
     val formerId = record.convergedFrom ?: return
     // Opening a file that is gone would create a new, empty dataset under the retained ID.
-    if (!storage.exists(record.dataset)) throw DataError.RetainedDatasetFileMissing()
+    if (!storage.exists(record.dataset)) throw DataError.RetainedDatasetFileMissing(record.dataset)
     datasets.ensureOpenOrThrow(record.dataset, DatasetAccess.Linked)
     finishSwitch(formerId, record.dataset)
   }

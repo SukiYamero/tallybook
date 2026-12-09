@@ -9,6 +9,7 @@ import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import kotlin.test.Test
@@ -34,7 +35,13 @@ private val OFFER = AssociationInspection.Offer(COUNTS, EMAIL, tooLarge = false)
 private val JOIN = AssociationInspection.Join(JOIN_ID, EMAIL, COUNTS, tooLarge = false)
 private val OFFER_ASSOCIATION = TransitionState.Idle(StartupSelection.OpenGuest(true))
 private val OFFER_MERGE =
-    TransitionState.Idle(StartupSelection.OpenGoogle(TEST_GOOGLE_DATASET, offerMergeGuest = true))
+    TransitionState.Idle(
+        StartupSelection.OpenGoogle(
+            TEST_GOOGLE_DATASET,
+            DatasetAccess.Linked,
+            offerMergeGuest = true,
+        )
+    )
 
 private class FakeStoreLink(private val details: String?, private val web: String? = null) :
     StoreLink {
@@ -514,7 +521,11 @@ class AssociationViewModelTest {
 
     select(
         TransitionState.Idle(
-            StartupSelection.OpenGoogle(TEST_GOOGLE_DATASET, offerMergeGuest = false)
+            StartupSelection.OpenGoogle(
+                TEST_GOOGLE_DATASET,
+                DatasetAccess.Linked,
+                offerMergeGuest = false,
+            )
         )
     )
 

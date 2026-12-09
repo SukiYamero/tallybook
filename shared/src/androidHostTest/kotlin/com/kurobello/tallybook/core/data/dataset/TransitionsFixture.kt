@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
+import com.kurobello.tallybook.core.data.auth.FakeLocalAccessRepository
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
 import com.kurobello.tallybook.core.data.sync.simulation.isolatedCopy
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
@@ -40,6 +41,7 @@ internal class TransitionsFixture(
   val bootstrapped = mutableListOf<Dataset>()
   val links = FakeAccountLinkRepository(googleAvailable = googleAvailable)
   val retained = FakeRetainedDatasetRepository()
+  val localAccess = FakeLocalAccessRepository()
   val foreground = AppForeground().apply { set(true) }
   var guestHasUserData: suspend () -> DataOutcome<Boolean> = { DataOutcome.Success(false) }
 
@@ -68,6 +70,7 @@ internal class TransitionsFixture(
           sources =
               StartupSources(
                   retained,
+                  localAccess,
                   googleFileExists = { !requireGoogleFile || factory.exists(it) },
               ) {
                 guestHasUserData()

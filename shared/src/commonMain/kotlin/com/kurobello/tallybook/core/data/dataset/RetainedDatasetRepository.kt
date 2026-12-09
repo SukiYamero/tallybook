@@ -119,6 +119,9 @@ interface RetainedDatasetRepository {
   suspend fun clear(subject: String): DataOutcome<Unit>
 }
 
-/** The record of the linked [subject], or the only record when none is linked to one. */
+/**
+ * The record of [subject]; the only record when there is no subject to ask for. A subject without a
+ * record never falls back to another account's.
+ */
 internal fun RetainedState.recordFor(subject: String?): RetainedRecord? =
-    subject?.let(::recordOf) ?: records.singleOrNull()
+    if (subject != null) recordOf(subject) else records.singleOrNull()

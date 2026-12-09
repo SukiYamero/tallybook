@@ -57,7 +57,9 @@ internal class DatasetTransitionsShellHostTest {
           assertEquals(TEST_GOOGLE_DATASET, fixture.openDataset())
           assertEquals(TEST_GOOGLE_DATASET, host.shownDataset)
           assertEquals(
-              TransitionState.Idle(StartupSelection.OpenGoogle(TEST_GOOGLE_DATASET, false)),
+              TransitionState.Idle(
+                  StartupSelection.OpenGoogle(TEST_GOOGLE_DATASET, DatasetAccess.Linked, false)
+              ),
               transitions.state.value,
           )
           assertFalse(states.any { it is TransitionState.Failed })

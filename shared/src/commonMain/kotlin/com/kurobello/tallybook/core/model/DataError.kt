@@ -1,5 +1,7 @@
 package com.kurobello.tallybook.core.model
 
+import com.kurobello.tallybook.core.model.dataset.Dataset
+
 /**
  * Domain errors. The repository is the only layer that catches platform exceptions and translates
  * them here; ViewModel and UI consume `DataOutcome`, never a raw exception.
@@ -14,8 +16,29 @@ sealed class DataError(message: String, cause: Throwable? = null) : Exception(me
   class RetainedDatasetConflict :
       DataError("The retained Google datasets conflict with this change")
 
-  /** A retained Google dataset names a database file that is not on this device. */
-  class RetainedDatasetFileMissing : DataError("The retained Google dataset file is missing")
+  /**
+   * The retained Google [dataset] names a database file that is not on this device. The message
+   * stays fixed: a report of it must not carry a dataset ID.
+   */
+  class RetainedDatasetFileMissing(val dataset: Dataset.Google) :
+      DataError("The retained Google dataset file is missing") {
+    override fun equals(other: Any?): Boolean =
+        other is RetainedDatasetFileMissing && other.dataset == dataset
+
+    override fun hashCode(): Int = dataset.hashCode()
+  }
+
+  /**
+   * The store of retained datasets cannot be read, which locks every account's dataset on this
+   * phone, not only one of them.
+   */
+  class RetainedStoreUnreadable(val error: DataError) :
+      DataError("The retained Google datasets cannot be read", error) {
+    override fun equals(other: Any?): Boolean =
+        other is RetainedStoreUnreadable && other.error == error
+
+    override fun hashCode(): Int = error.hashCode()
+  }
 
   /** A Google dataset still in its association `building` phase cannot be opened as a session. */
   class DatasetBuilding : DataError("The Google dataset is still being built")

@@ -94,6 +94,7 @@ val datasetModule = module {
         sources =
             StartupSources(
                 retained = get(),
+                localAccess = get(),
                 googleFileExists = get<DatabaseDriverFactory>()::exists,
                 guestUserData = get(),
             ),
@@ -122,6 +123,7 @@ val datasetModule = module {
         inspector =
             AssociationInspector(
                 accountLinks = get(),
+                retained = get(),
                 guestUserData = get(),
                 driveFor = driveFor,
                 storage = storage,

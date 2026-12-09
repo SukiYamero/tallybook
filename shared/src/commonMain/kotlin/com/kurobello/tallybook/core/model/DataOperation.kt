@@ -104,6 +104,8 @@ enum class DataOperation(
   ACCOUNT_LINK_OBSERVE("accountLink.observe", OperationKind.READ),
   ACCOUNT_LINK_SET_GUEST("accountLink.setGuest", OperationKind.WRITE),
   ACCOUNT_LINK_SET_GOOGLE("accountLink.setGoogle", OperationKind.WRITE),
+  LOCAL_ACCESS_OBSERVE("localAccess.observe", OperationKind.READ),
+  LOCAL_ACCESS_SET("localAccess.set", OperationKind.WRITE),
   RETAINED_DATASET_OBSERVE("retainedDataset.observe", OperationKind.READ),
   RETAINED_DATASET_RETAIN("retainedDataset.retain", OperationKind.WRITE),
   RETAINED_DATASET_MARK_GUEST_PENDING_ERASE(

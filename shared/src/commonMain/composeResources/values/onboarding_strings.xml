@@ -23,7 +23,6 @@
     <string name="google_access_error_unavailable">No se pudo abrir Google. Comprueba que Google Play Services esté disponible e inténtalo de nuevo.</string>
     <string name="google_access_error_permission_denied">Para guardar tus copias en Drive hace falta ese permiso. Tus datos siguen en este dispositivo; puedes intentarlo de nuevo.</string>
     <string name="google_access_error_identity_mismatch">La cuenta que autorizó Drive no coincide con la que elegiste. Vuelve a elegir tu cuenta.</string>
-    <string name="google_access_error_another_account_retained">Este teléfono conserva los datos de otra cuenta de Google. Inicia sesión con esa cuenta.</string>
     <string name="google_access_error_invalid_response">Google devolvió una respuesta que no pudimos verificar. Inténtalo de nuevo.</string>
     <string name="google_access_error_network">No pudimos conectar con Google. Tus datos siguen guardados en este dispositivo; comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="google_access_error_unauthorized">El acceso a Google venció o se revocó. Vuelve a conectar tu cuenta.</string>

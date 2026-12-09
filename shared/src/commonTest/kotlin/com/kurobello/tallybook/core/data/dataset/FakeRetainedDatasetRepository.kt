@@ -15,6 +15,11 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
   private val store = MutableStateFlow<DataOutcome<RetainedState>>(initial.asState())
 
   var failClear = false
+  var failSetLastActive = false
+
+  /** How many times [setLastActive] was asked to write. */
+  var setLastActiveCalls = 0
+    private set
 
   override val state: Flow<DataOutcome<RetainedState>> = store
 
@@ -70,8 +75,11 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
     return edit { it.clearingConvergedFrom(subject) }
   }
 
-  override suspend fun setLastActive(subject: String?): DataOutcome<Unit> = edit {
-    it.activating(subject)
+  override suspend fun setLastActive(subject: String?): DataOutcome<Unit> {
+    setLastActiveCalls++
+    if (failSetLastActive)
+        return DataOutcome.Failure(DataError.Local(IllegalStateException("write")))
+    return edit { it.activating(subject) }
   }
 
   override suspend fun clear(subject: String): DataOutcome<Unit> = edit { it.removing(subject) }

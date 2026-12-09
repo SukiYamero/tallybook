@@ -212,7 +212,6 @@ private fun StartupSelection?.offerTarget(): OfferTarget? =
     when (this) {
       is StartupSelection.OpenGuest -> OfferTarget.Associate.takeIf { offerAssociation }
       is StartupSelection.OpenGoogle -> OfferTarget.Merge(dataset).takeIf { offerMergeGuest }
-      is StartupSelection.Blocked,
       is StartupSelection.GuestWithError,
       null -> null
     }

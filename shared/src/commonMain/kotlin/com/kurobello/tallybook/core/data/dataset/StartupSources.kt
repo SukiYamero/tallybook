@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.data.auth.LocalAccessRepository
 import com.kurobello.tallybook.core.data.runLocalDataOperation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
@@ -16,10 +17,12 @@ fun interface GuestUserDataSource {
 
 /**
  * What startup selection reads besides the account link. [googleFileExists] keeps a retained
- * dataset whose file is gone from opening as a new, empty one.
+ * dataset whose file is gone from opening as a new, empty one. [localAccess] is read only while
+ * signed out.
  */
 class StartupSources(
     val retained: RetainedDatasetRepository,
+    val localAccess: LocalAccessRepository,
     val googleFileExists: (Dataset.Google) -> Boolean = { true },
     val guestUserData: GuestUserDataSource,
 )

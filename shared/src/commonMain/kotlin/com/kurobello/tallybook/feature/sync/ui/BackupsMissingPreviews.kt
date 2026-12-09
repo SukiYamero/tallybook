@@ -51,7 +51,6 @@ internal fun BackupsMissingEraseFailedPreview() =
 private fun TransitionPreview(state: TransitionState) = LightAndDark {
   DatasetTransitionHost(
       state = state,
-      onSignOut = {},
       onRetrySelection = {},
       content = { Box(Modifier.fillMaxWidth().height(PREVIEW_HOST_HEIGHT)) },
   )

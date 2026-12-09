@@ -5,7 +5,6 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
-import tallybook.shared.generated.resources.google_access_error_another_account_retained
 import tallybook.shared.generated.resources.google_access_error_busy
 import tallybook.shared.generated.resources.google_access_error_cancelled
 import tallybook.shared.generated.resources.google_access_error_cleanup_pending
@@ -33,8 +32,6 @@ internal val googleAccessErrorStrings: Map<GoogleAccessError, StringResource> =
         GoogleAccessError.Unavailable to Res.string.google_access_error_unavailable,
         GoogleAccessError.PermissionDenied to Res.string.google_access_error_permission_denied,
         GoogleAccessError.IdentityMismatch to Res.string.google_access_error_identity_mismatch,
-        GoogleAccessError.AnotherAccountRetained to
-            Res.string.google_access_error_another_account_retained,
         GoogleAccessError.InvalidResponse to Res.string.google_access_error_invalid_response,
         GoogleAccessError.Network to Res.string.google_access_error_network,
         GoogleAccessError.Unauthorized to Res.string.google_access_error_unauthorized,

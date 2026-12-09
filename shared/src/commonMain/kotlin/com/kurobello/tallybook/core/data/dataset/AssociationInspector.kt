@@ -16,8 +16,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
 /** Reads Drive and the guest data to decide what linking offers; changes nothing. */
+@Suppress("LongParameterList")
 internal class AssociationInspector(
     private val accountLinks: AccountLinkRepository,
+    private val retained: RetainedDatasetRepository,
     private val guestUserData: GuestUserDataSource,
     private val driveFor: (Dataset.Google) -> OwnerDrive,
     private val storage: AssociationStorage,
@@ -38,25 +40,35 @@ internal class AssociationInspector(
   private suspend fun decide(): AssociationInspection {
     val account =
         ((accountLinks.link.first() as? DataOutcome.Success)?.data as? AccountLink.Google)?.account
-    return if (account == null) {
+    val store = retained.state.first()
+    return if (account == null || store !is DataOutcome.Success) {
       AssociationInspection.Retry
     } else {
+      // Guest data claimed by another account is theirs to pass on, so it is not offered here.
+      val guestClaimed = store.data.claimed?.let { it.dataset.subject != account.subject } == true
       // Only the subject matters to Drive; the dataset ID of an owner that does not exist yet is
       // a placeholder.
       val owner = Dataset.Google(ids.next(), account.subject)
       when (val target = joinTargetOf(owner)) {
         null -> AssociationInspection.Retry
-        JoinTarget.Empty -> inspectGuest(owner, account.email)
+        JoinTarget.Empty -> inspectGuest(owner, account.email, guestClaimed)
         JoinTarget.UpdateRequired -> AssociationInspection.UpdateRequired
         JoinTarget.Unreadable -> AssociationInspection.Unreadable
         is JoinTarget.Dataset ->
-            inspectJoin(Dataset.Google(target.id, owner.subject), account.email)
+            inspectJoin(Dataset.Google(target.id, owner.subject), account.email, guestClaimed)
       }
     }
   }
 
-  private suspend fun inspectGuest(owner: Dataset.Google, email: String): AssociationInspection =
-      when (val hasData = guestUserData.hasUserData()) {
+  private suspend fun offerableGuestData(guestClaimed: Boolean): DataOutcome<Boolean> =
+      if (guestClaimed) DataOutcome.Success(false) else guestUserData.hasUserData()
+
+  private suspend fun inspectGuest(
+      owner: Dataset.Google,
+      email: String,
+      guestClaimed: Boolean,
+  ): AssociationInspection =
+      when (val hasData = offerableGuestData(guestClaimed)) {
         is DataOutcome.Failure -> AssociationInspection.Retry
         is DataOutcome.Success ->
             if (hasData.data) offer(owner, email) else AssociationInspection.SeedsOnly
@@ -65,8 +77,12 @@ internal class AssociationInspector(
   private suspend fun offer(owner: Dataset.Google, email: String): AssociationInspection =
       sizedGuest(owner) { counts, tooLarge -> AssociationInspection.Offer(counts, email, tooLarge) }
 
-  private suspend fun inspectJoin(target: Dataset.Google, email: String): AssociationInspection =
-      when (val hasData = guestUserData.hasUserData()) {
+  private suspend fun inspectJoin(
+      target: Dataset.Google,
+      email: String,
+      guestClaimed: Boolean,
+  ): AssociationInspection =
+      when (val hasData = offerableGuestData(guestClaimed)) {
         is DataOutcome.Failure -> AssociationInspection.Retry
         is DataOutcome.Success ->
             if (hasData.data) {

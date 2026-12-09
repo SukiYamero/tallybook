@@ -114,6 +114,7 @@ internal class AssociationHarness(
           inspector =
               AssociationInspector(
                   accountLinks = fixture.links,
+                  retained = fixture.retained,
                   guestUserData =
                       DatabaseGuestUserDataSource(
                           fixture.controller,
