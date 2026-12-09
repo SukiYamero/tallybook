@@ -244,3 +244,59 @@ sizes). Items marked **DECIDED** or **ACCEPTED** are settled; **USER (copy)** is
   - `adb shell run-as com.kurobello.tallybook ls no_backup` lists the Google database on both.
 - Sonnet boundary review of the stage diff, findings resolved (each with a failing test first); then the
   parent session's review.
+
+## Exit evidence
+
+- Host checks at c298ab5a and the commits just before it: `detekt ktfmtCheck`, `:shared:testAndroidHostTest`
+  (3260 tests, 0 failures, 1 opt-in skip), `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`,
+  `:shared:compileAndroidDeviceTest`, `:shared:verifySqlDelightMigration` (schema 15→16 with upgrade tests
+  for a Google and a guest v15 file); single-device simulation and multi-device worlds at 200 seeds each,
+  41 directed scenarios (incl. a foreign change uploaded between a compactor's listing and its cleanup at
+  every window), real-kill snapshots (journal modes DELETE/TRUNCATE/PERSIST).
+- Restart-test audit (Koin 4.2 shares single/scoped instances across apps loaded from the same module
+  val): `AssociationRecoveryTest`, `DatasetConvergenceTest`, `SyncFormerDatasetCleanupTest` and
+  `GoogleDataErasureTest` now boot isolated module copies and pass (no production bug hidden); join,
+  simulation and cycle-harness restarts were already real; `KoinIsolationTest` pins the behaviour.
+- Association checkpoint hooks were not wired in a booted graph before 47050ab8 (debug holds only; no
+  evidence relied on them); `AssociationCheckpointWiringTest` pins the wiring, incl. the join step-11 hold.
+- Boundary review: 0 blockers, 1 major, 6 minors, all fixed (see the merge commits ad3cd3e8, the
+  findings 3/5 merge, 6110e51e); the loser-publishes-to-its-own-dataset exception is recorded in the
+  README convergence paragraph.
+- Devices, 2026-12-09, debug build: Xiaomi POCO F3 `aaa9cea2` (Android 13) and nubia REDMAGIC Astra tablet
+  `PDNP05J000101067` (Android 16; its `log.tag=I` hides debug logs, so the tablet was checked through its
+  databases and the Sync tools readout):
+  - Xiaomi upgraded in place over the stage-2 build without clearing data: schema 15→16, user rows,
+    applied files and base manifests byte-identical, hold columns empty, first cycle `up_to_date` with no
+    upload, Profile "Respaldado";
+  - `JournalModeDeviceTest`: `journal_mode` = PERSIST for guest and Google databases (header 0x01 0x01);
+    `WholeCopyChoiceSheetTest` 3/3 (initial focus asserted in keyboard mode; touch mode never focuses);
+  - join: the tablet (guest with one movimiento) joined the Xiaomi's dataset; no extra Efectivo (same
+    currency, deterministic cuenta ID); guest erased after the acknowledged change file; every user table
+    identical except the per-device names of `SEED` system categorías; canonical hash `0cdc437528f7` on both;
+  - a concurrent edit (Xiaomi) and delete (tablet) converged identically;
+  - compaction on the Xiaomi held 90 s at `after_create` while the tablet uploaded a change F: cleanup
+    deleted exactly the 3 folded changes, F survived and was applied; hash `b375f43532ec` on both;
+  - kills (force-stop at a delayed checkpoint) during upload (`after_create`), compaction
+    (`after_acknowledge`) and apply (`after_apply_fetch`) on each device: every reopen converged with no
+    duplicate upload, no lost row and only verified deletes;
+  - offline (user-toggled airplane mode on the tablet): offline edit + add on the tablet, a later edit of
+    the same row on the Xiaomi; after reconnecting the later write won the whole row on both and the
+    offline add reached the Xiaomi;
+  - poison files: a future-stamped file (30 min ahead) was quarantined on both (Profile "No pudimos leer 1
+    archivo de otro teléfono…") and released by the listing step after the bound passed; a newer-format
+    file paused both with "Actualizar la app" (opens the Play Store) and both resumed after the delete; an
+    unreadable base showed "No pudimos leer una copia en Drive" on both — "Conservar este teléfono" on the
+    Xiaomi resumed, "Use the Drive copy" on the tablet saved an owner-tagged protected copy and replaced
+    the rows; a debug delete of an already-applied poison file is unproven by design and left its tag only
+    on the Xiaomi, removed afterwards through the Tags screen;
+  - two-copies race (P2): Drive wiped with the debug action, "Borrar de este teléfono" confirmed on both
+    in the same second, each created its own dataset (`2b388ef3…` and `2cd89099…`); with the debug hold at
+    association step 25 for 90 s (its first device use; it fired), the tablet converged into the lower
+    `2b388ef3…`: both devices hold both data sets, the tablet's former database is gone, and Drive lists
+    only the winner's files (its former files were absorbed and deleted through the verified manifest);
+  - `ls no_backup` lists the Google database on both.
+- Found on the device and fixed: a cycle that ran a cleanup then planned a compaction from the pre-cleanup
+  listing (the `download_missing` guard aborted it; no delete) — the compaction now waits for the next
+  cycle (c298ab5a, failing test first).
+- Not exercised on the devices: protected copies survive a D3 local erase (stage 4 deletes them per
+  owner).
