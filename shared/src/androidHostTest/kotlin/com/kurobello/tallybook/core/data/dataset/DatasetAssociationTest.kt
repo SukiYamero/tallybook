@@ -70,7 +70,7 @@ class DatasetAssociationTest {
   fun `an empty Drive and only predefined guest data needs no move`() = runTest {
     val harness = harness().apply { seedGuest(GUEST_SEED_ROWS) }
 
-    assertEquals(AssociationInspection.SeedsOnly, harness.association.inspect())
+    assertEquals(AssociationInspection.SeedsOnly(), harness.association.inspect())
     assertIs<TransitionState.Idle>(harness.transitions.state.value)
   }
 

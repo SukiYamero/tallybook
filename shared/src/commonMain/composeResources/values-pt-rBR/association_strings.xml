@@ -27,6 +27,8 @@
     <string name="association_too_large_title">Seus dados são grandes demais para o backup por enquanto</string>
     <string name="association_too_large_body">Para que nada se perca, não passamos nada para sua conta. O que você registrou continua salvo neste telefone.</string>
     <string name="association_understood">Entendi</string>
+    <string name="association_claimed_title">Os dados do modo convidado estão com outra conta</string>
+    <string name="association_claimed_body">Os dados do modo convidado deste telefone já passaram para outra conta do Google que ainda não terminou de fazer o backup deles, por isso não são oferecidos aqui. Entre com essa conta para concluir.</string>
     <string name="association_inspect_failed_title">Não foi possível verificar sua conta do Google</string>
     <string name="association_inspect_failed_body">O que você registrou continua salvo neste telefone. Verifique sua conexão e tente novamente.</string>
     <string name="association_working_create">Preparando sua conta do Google. O que você registrou continua salvo neste telefone.</string>

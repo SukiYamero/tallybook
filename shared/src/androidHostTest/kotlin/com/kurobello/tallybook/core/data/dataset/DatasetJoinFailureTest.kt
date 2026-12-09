@@ -196,7 +196,7 @@ class DatasetJoinFailureTest {
 
         assertTrue(restarted.fixture.factory.fileOf(Dataset.Guest).exists())
         assertEquals(
-            RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.None),
+            RetainedRecord(DRIVE_DATASET, guestClaim = GuestClaim.Diverged),
             restarted.record,
         )
         assertFalse(restarted.rowsOf(DRIVE_DATASET, killed.files).any { it.key.id == "mov-after" })

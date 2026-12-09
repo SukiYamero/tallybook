@@ -511,7 +511,7 @@ class AssociationRecoveryTest {
 
     assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
     assertTrue(device.deletedFiles.isEmpty())
-    assertEquals(RetainedRecord(google, GuestClaim.None), device.record)
+    assertEquals(RetainedRecord(google, GuestClaim.Diverged), device.record)
     assertEquals(
         TransitionState.Idle(
             StartupSelection.OpenGoogle(google, DatasetAccess.Linked, offerMergeGuest = true)
@@ -519,6 +519,84 @@ class AssociationRecoveryTest {
         device.transitions.state.value,
     )
   }
+
+  @Test
+  fun `a diverged claimant merges the guest and the next verified base erases it once`() = runTest {
+    val killed = killAfter(step = 6)
+    val google = checkNotNull(killed.record).dataset
+    withFile(killed.files, Dataset.Guest) {
+      it.upsertAggregateRaw(movimientoAggregate("mov-new", ownStamp(9)))
+    }
+    val device = restart(killed)
+    startAndSettle(device)
+    markUploaded(device)
+    device.trigger.cycleCompleted()
+    runCurrent()
+    assertEquals(GuestClaim.Diverged, checkNotNull(device.record).guestClaim)
+
+    val harness = AssociationHarness(device.fixture, device.transitions, this)
+    assertNotNull(harness.association.mergeGuestInto(google).await())
+    runCurrent()
+
+    assertEquals(RetainedRecord(google, GuestClaim.Moved), device.record)
+    assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
+    assertTrue(AggregateKey("movimiento", "mov-new") in rowsOf(killed.files, google).map { it.key })
+
+    markUploaded(device)
+    device.trigger.cycleCompleted()
+    runCurrent()
+
+    assertFalse(device.fixture.factory.fileOf(Dataset.Guest).exists())
+    assertEquals(RetainedRecord(google, GuestClaim.None), device.record)
+    assertEquals(listOf(Dataset.Guest), device.deletedFiles)
+  }
+
+  @Test
+  fun `a diverged claim stays with its account so another account is neither offered nor given it`() =
+      runTest {
+        val claimed = Dataset.Google(DatasetId.parse("dataset-claimed")!!, "subject-claimed")
+        writeGuest(directory)
+        withFile(directory, Dataset.Guest) {
+          it.upsertAggregateRaw(movimientoAggregate("mov-new", ownStamp(9)))
+        }
+        writeGoogle(directory, TEST_GOOGLE_DATASET, AssociationState.Ready, verified = true)
+        writeGoogle(directory, claimed, AssociationState.Ready, verified = true)
+        val device = device(directory, null)
+        val linked = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None)
+        device.fixture.retained.set(
+            RetainedState(
+                listOf(linked, RetainedRecord(claimed, GuestClaim.Moved)),
+                TEST_GOOGLE_DATASET.subject,
+            )
+        )
+
+        device.eraser.eraseIfBackedUp()
+
+        val diverged = RetainedRecord(claimed, GuestClaim.Diverged)
+        assertEquals(listOf(linked, diverged), device.fixture.retained.current.records)
+        assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
+        assertFalse(device.eraser.hasPendingErase())
+        listOf(
+                device.fixture.retained.markGuestPendingErase(linked.dataset.subject),
+                device.fixture.retained.markGuestDiverged(linked.dataset.subject),
+            )
+            .forEach { assertIs<DataOutcome.Failure>(it) }
+        assertEquals(listOf(linked, diverged), device.fixture.retained.current.records)
+
+        startAndSettle(device)
+
+        assertEquals(
+            TransitionState.Idle(
+                StartupSelection.OpenGoogle(
+                    TEST_GOOGLE_DATASET,
+                    DatasetAccess.Linked,
+                    offerMergeGuest = false,
+                    guestClaimedByAnother = true,
+                )
+            ),
+            device.transitions.state.value,
+        )
+      }
 
   @Test
   fun `a guest row edited after the move keeps the guest`() = runTest {
@@ -534,7 +612,7 @@ class AssociationRecoveryTest {
     runCurrent()
 
     assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
-    assertEquals(GuestClaim.None, checkNotNull(device.record).guestClaim)
+    assertEquals(GuestClaim.Diverged, checkNotNull(device.record).guestClaim)
   }
 
   @Test

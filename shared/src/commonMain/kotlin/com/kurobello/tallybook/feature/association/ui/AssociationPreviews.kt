@@ -70,6 +70,10 @@ internal fun AssociationTooLargePreview() = SheetPreview(AssociationSheet.TooLar
 
 @Preview
 @Composable
+internal fun AssociationGuestClaimedPreview() = SheetPreview(AssociationSheet.GuestClaimedElsewhere)
+
+@Preview
+@Composable
 internal fun AssociationInspectFailedPreview() = SheetPreview(AssociationSheet.InspectFailed)
 
 @Preview

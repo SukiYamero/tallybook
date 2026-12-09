@@ -128,6 +128,13 @@ internal class AssociationViewModel(
     sheet.value = null
     when {
       next == null -> handled = null
+      // The explanation interrupts only the association this view model just ran; a later start
+      // leaves it to the Profile entry, so a claim that never clears does not nag at every launch.
+      next == OfferTarget.ExplainClaim -> {
+        val justAssociated = handled == OfferTarget.Associate
+        handled = next
+        if (justAssociated) present(next)
+      }
       next != handled -> present(next)
     }
   }
@@ -146,6 +153,7 @@ internal class AssociationViewModel(
           when (offer) {
             OfferTarget.Associate -> associateSheet()
             is OfferTarget.Merge -> mergeSheet()
+            OfferTarget.ExplainClaim -> AssociationSheet.GuestClaimedElsewhere
           }
       if (shown != null) sheet.value = shown
     }
@@ -158,7 +166,7 @@ internal class AssociationViewModel(
         AssociationInspection.UpdateRequired ->
             AssociationSheet.UpdateRequired(canOpenStore = storeUri() != null)
         AssociationInspection.Unreadable -> AssociationSheet.Unreadable
-        AssociationInspection.SeedsOnly -> {
+        is AssociationInspection.SeedsOnly -> {
           createFromSeeds()
           null
         }
@@ -206,12 +214,20 @@ private sealed interface OfferTarget {
   data object Associate : OfferTarget
 
   data class Merge(val dataset: Dataset.Google) : OfferTarget
+
+  /** Only explains; nothing about it can be confirmed. */
+  data object ExplainClaim : OfferTarget
 }
 
 private fun StartupSelection?.offerTarget(): OfferTarget? =
     when (this) {
       is StartupSelection.OpenGuest -> OfferTarget.Associate.takeIf { offerAssociation }
-      is StartupSelection.OpenGoogle -> OfferTarget.Merge(dataset).takeIf { offerMergeGuest }
+      is StartupSelection.OpenGoogle ->
+          when {
+            offerMergeGuest -> OfferTarget.Merge(dataset)
+            guestClaimedByAnother -> OfferTarget.ExplainClaim
+            else -> null
+          }
       is StartupSelection.GuestWithError,
       null -> null
     }
