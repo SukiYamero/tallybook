@@ -125,3 +125,45 @@ task26 · H = task22 · I = task23, task24, task28 · J = task25 · K = task27.
 
 Test-quality notes resolved: the nine-minutes clock test now publishes the stamp it checks; the
 recovery tests use the real guest-data source (the stub had hidden finding 3).
+
+## Exit evidence
+
+- Checks at fbb8ee19 (40e1e73c plus the debug Drive-wipe action below): `detekt ktfmtCheck`,
+  `:shared:testAndroidHostTest` (2584 tests, 0 failures, 1 skip), `:androidApp:assembleDebug`,
+  `:shared:compileKotlinIosArm64` — all green. At d522c5ef: 2573 host tests, 0
+  failures, 1 skip (the opt-in size test); `assembleRelease`, the iOS test compile and
+  `:shared:compileAndroidDeviceTest` also green.
+- Simulation, 200 seeds (`-Ptallybook.simSeeds=200`): pass in 28 s; 1500 seeds passed after the
+  seed-501 clock fix.
+- Size run (task6): 10k movimientos 924,158 B, 20k 1,828,431 B, 50k 4,540,356 B (about 91 B per
+  movimiento; 50k is 92% of the 5,000,000 − 64 KiB cap).
+- Xiaomi (alioth, single device), 2026-12-08, before the boundary-review fixes:
+  - offer with the D2 wording; "Ahora no", then re-entry from Profile; a double tap on move created
+    one `no_backup/` database; the guest copy was erased only after the inspector showed a verified
+    base, and Profile showed "Respaldado";
+  - edits produced change files; at threshold 3 a compaction folded 4 and deleted 3, only files its
+    manifest named;
+  - kill held at `after_create`: reopening reconciled with no second upload; kill held at
+    `after_acknowledge` inside a compaction: a later Full cleanup deleted exactly 2 and kept the
+    protection base;
+  - `ON_STOP` published at once; a second `ON_STOP` within 60 s of an upload was held until the 60 s
+    mark;
+  - the guest erase recreated an empty `tallybook.db` (boundary-review finding 3).
+- Xiaomi, 2026-12-09, debug build of 40e1e73c / fbb8ee19:
+  - the empty `tallybook.db` left by the pre-fix build (schema 15, no rows, no erase pending) was
+    removed by hand; after cold launch, background → foreground and Back-out, `databases/` stayed
+    empty and only `no_backup/tallybook-<id>.db` exists;
+  - cold launch and background → foreground each ran exactly one cycle (`up_to_date`);
+  - edit, then Back out of the app: published and acknowledged at once;
+  - airplane mode on, edit, Profile "Respaldar ahora": the cycle ended `list:offline` in 29 ms with
+    no Drive call; Wi-Fi back at 02:03:10, the connectivity trigger published and verified the edit
+    at 02:03:15 with no duplicate upload;
+  - D3: Drive's Manage apps (web and phone) did not list Tallybook, so "Delete hidden app data" could
+    not be done by hand — help text and user guidance must not rely on that path. Instead the debug
+    Sync tools action "Delete this dataset's Drive files" (fbb8ee19, bound only by
+    `syncDebugModule`) deleted the dataset's 6 files; the inspector read `confirm_bases_missing`;
+    the first foreground cycle ended `analyze:pending`, the second paused `backups_missing` and the
+    sheet "Tus respaldos ya no están en Drive" appeared; "Volver a respaldar" uploaded and verified a
+    new base (Drive: 1 own current base, decision `ready`; Profile "Respaldado · hace un momento");
+  - not run on the device: rotation (auto-rotate is off and turning it on changes a system setting;
+    covered on the host by the `ProcessLifecycleOwner` relay tests, as accepted for stage 1).
