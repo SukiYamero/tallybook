@@ -10,9 +10,17 @@ internal class FakeLocalAccessRepository(initial: Boolean = false) : LocalAccess
 
   override val enabled: Flow<DataOutcome<Boolean>> = state
 
+  val writes = mutableListOf<Boolean>()
+
+  /** Replaces the write, e.g. to hold or fail it; the stored value only changes on success. */
+  var setResult: suspend (Boolean) -> DataOutcome<Unit> = {
+    state.value = DataOutcome.Success(it)
+    DataOutcome.Success(Unit)
+  }
+
   override suspend fun set(enabled: Boolean): DataOutcome<Unit> {
-    state.value = DataOutcome.Success(enabled)
-    return DataOutcome.Success(Unit)
+    writes += enabled
+    return setResult(enabled)
   }
 
   fun failReads() {

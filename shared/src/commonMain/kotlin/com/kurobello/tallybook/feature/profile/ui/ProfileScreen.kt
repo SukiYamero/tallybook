@@ -136,11 +136,14 @@ internal fun ProfileScreen(
         AccountCard(
             account = uiState.account,
             backup = uiState.backup,
+            localAccess = uiState.localAccess,
             now = now,
             entries = entries,
             backupActions = actions,
             onLink = { onOpenSecondary(GoogleLink) },
             onSignOut = actions::onSignOut,
+            onLocalAccessChanged = actions::onLocalAccessChanged,
+            onRetryLocalAccess = actions::onRetry,
         )
         dataDestinations.forEach { card ->
           NavigationCard(

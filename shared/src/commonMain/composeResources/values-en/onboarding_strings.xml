@@ -39,6 +39,12 @@
     <string name="profile_account_sign_out_error">Could not sign out. Try again.</string>
     <string name="profile_account_google_local_body">%1$s · Your movements are stored on this device.</string>
     <string name="profile_account_entry_association">Move my data to the account</string>
+    <string name="profile_account_sign_in">Sign in</string>
+    <string name="profile_account_signed_out_body">Your account’s data is still on this phone. It will be backed up when you sign in with the same account.</string>
+    <string name="profile_local_access_label">Keep using my data after signing out</string>
+    <string name="profile_local_access_on">Your account’s data stays on this phone, and you can edit it without signing in. It isn’t backed up until you sign in again with the same account.</string>
+    <string name="profile_local_access_off">When you sign out, your account’s data is hidden on this phone until you sign in again with the same account.</string>
+    <string name="profile_local_access_unavailable">We couldn’t read this setting. Your data is safe. Try loading it again.</string>
     <string name="profile_backup_up_to_date_now">Backed up · just now</string>
     <string name="profile_backup_up_to_date_minutes">Backed up · %1$d min ago</string>
     <string name="profile_backup_up_to_date_hours">Backed up · %1$d h ago</string>
