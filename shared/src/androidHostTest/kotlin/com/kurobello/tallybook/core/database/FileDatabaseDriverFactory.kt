@@ -84,7 +84,7 @@ internal class FileDatabaseDriverFactory(private val directory: File) : Database
   val deleted = mutableListOf<Dataset>()
   var failDeletes = false
 
-  override fun exists(dataset: Dataset.Google): Boolean = fileOf(dataset).exists()
+  override fun exists(dataset: Dataset): Boolean = fileOf(dataset).exists()
 
   override fun googleDatasetIds(): List<DatasetId> =
       directory.listFiles().orEmpty().mapNotNull { googleDatasetIdOf(it.name) }

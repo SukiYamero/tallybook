@@ -72,7 +72,7 @@ internal class AssociationStorage(
   suspend fun capture(db: AssociationDb): DataOutcome<List<SyncAggregate>> =
       db.database.captureForAssociation(dispatcher, failures)
 
-  fun exists(dataset: Dataset.Google): Boolean = driverFactory.exists(dataset)
+  fun exists(dataset: Dataset): Boolean = driverFactory.exists(dataset)
 
   fun googleDatasetIds(): List<DatasetId> = driverFactory.googleDatasetIds()
 

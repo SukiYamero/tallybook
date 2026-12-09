@@ -25,7 +25,7 @@ internal class AndroidDatabaseDriverFactory(private val context: Context) : Data
             )
       }
 
-  override fun exists(dataset: Dataset.Google): Boolean = databaseFile(dataset).exists()
+  override fun exists(dataset: Dataset): Boolean = databaseFile(dataset).exists()
 
   override fun googleDatasetIds(): List<DatasetId> =
       context.noBackupFilesDir.listFiles().orEmpty().mapNotNull { googleDatasetIdOf(it.name) }

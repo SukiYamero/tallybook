@@ -8,7 +8,7 @@ internal class InMemoryDatabaseDriverFactory(private val driver: SqlDriver) :
     DatabaseDriverFactory {
   override fun createDriver(dataset: Dataset): SqlDriver = driver
 
-  override fun exists(dataset: Dataset.Google): Boolean = true
+  override fun exists(dataset: Dataset): Boolean = true
 
   override fun googleDatasetIds(): List<DatasetId> = emptyList()
 

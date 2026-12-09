@@ -138,7 +138,7 @@ class AssociationRecoveryTest {
   }
 
   @Test
-  fun `a kill after step 4 keeps the ready file and the guest and a new move leaves one record`() =
+  fun `a kill after step 4 keeps and reports the ready file and a new move leaves one record`() =
       runTest {
         val killed = killAfter(step = 4)
         val orphan = googleFiles(killed.files).single()
@@ -192,7 +192,27 @@ class AssociationRecoveryTest {
 
   @Test
   fun `a ready file no record names is kept and reported`() = runTest {
-    writeGoogle(directory, ORPHAN, AssociationState.Ready)
+    assertKept(AssociationState.Ready)
+  }
+
+  @Test
+  fun `a building file with a verified base is kept and reported`() = runTest {
+    assertKept(AssociationState.Building, Published.VerifiedBase)
+  }
+
+  @Test
+  fun `a building file with a staged file is kept and reported`() = runTest {
+    assertKept(AssociationState.Building, Published.StagedFile)
+  }
+
+  @Test
+  fun `a building file with an applied file is kept and reported`() = runTest {
+    assertKept(AssociationState.Building, Published.AppliedFile)
+  }
+
+  @Test
+  fun `a building file is kept and reported while the guest database is missing`() = runTest {
+    writeGoogle(directory, ORPHAN, AssociationState.Building)
     val device = device(directory, record = null)
 
     device.recovery.recover(NoScope)
@@ -204,6 +224,7 @@ class AssociationRecoveryTest {
 
   @Test
   fun `a file that cannot be read is kept and reported`() = runTest {
+    writeGuest(directory)
     File(directory, "tallybook-${ORPHAN.id}.db").writeText("this is not a database")
     val device = device(directory, record = null)
 
@@ -216,6 +237,7 @@ class AssociationRecoveryTest {
 
   @Test
   fun `a file without sync state is kept and reported`() = runTest {
+    writeGuest(directory)
     withFile(directory, ORPHAN) {}
     val device = device(directory, record = null)
 
@@ -228,9 +250,10 @@ class AssociationRecoveryTest {
   @Test
   fun `a building file the record names is never deleted and another one is`() = runTest {
     val recorded = TEST_GOOGLE_DATASET
+    writeGuest(directory)
     writeGoogle(directory, recorded, AssociationState.Building)
     writeGoogle(directory, ORPHAN, AssociationState.Building)
-    writeGoogle(directory, OTHER, AssociationState.Ready)
+    writeGoogle(directory, OTHER, AssociationState.Ready, verified = true)
     val device = device(directory, RetainedDatasetRecord(recorded, false))
 
     device.recovery.recover(NoScope)
@@ -239,6 +262,20 @@ class AssociationRecoveryTest {
     assertFalse(device.fixture.factory.fileOf(ORPHAN).exists())
     assertTrue(device.fixture.factory.fileOf(OTHER).exists())
     assertEquals(RetainedDatasetRecord(recorded, false), device.record)
+  }
+
+  @Test
+  fun `a building file the record names with a pending erase is never deleted`() = runTest {
+    writeGuest(directory)
+    writeGoogle(directory, TEST_GOOGLE_DATASET, AssociationState.Building)
+    val device = device(directory, pendingRecord())
+
+    device.recovery.recover(NoScope)
+
+    assertTrue(device.fixture.factory.fileOf(TEST_GOOGLE_DATASET).exists())
+    assertTrue(device.fixture.factory.fileOf(Dataset.Guest).exists())
+    assertTrue(device.deletedFiles.isEmpty())
+    assertTrue(checkNotNull(device.record).guestPendingErase)
   }
 
   @Test
@@ -422,6 +459,21 @@ class AssociationRecoveryTest {
 
   // Helpers.
 
+  private suspend fun TestScope.assertKept(
+      association: AssociationState,
+      published: Published? = null,
+  ) {
+    writeGuest(directory)
+    writeGoogle(directory, ORPHAN, association, published = published)
+    val device = device(directory, record = null)
+
+    device.recovery.recover(NoScope)
+
+    assertTrue(device.fixture.factory.fileOf(ORPHAN).exists())
+    assertEquals(1, device.keptOrphanReports)
+    assertTrue(device.deletedFiles.isEmpty())
+  }
+
   private suspend fun TestScope.assertBuildingLeftoverIsDeleted(killed: Killed) {
     assertEquals(1, googleFiles(killed.files).size)
     val device = restart(killed)
@@ -536,12 +588,20 @@ class AssociationRecoveryTest {
       verified: Boolean = false,
       pending: Boolean = false,
       subject: String = dataset.subject,
+      published: Published? = null,
   ) {
     withFile(files, dataset) { database ->
       val store = SyncStateStore(database, Dispatchers.Unconfined)
       database.transaction { with(store) { this@transaction.create(subject, association) } }
       database.syncQueries.deleteAllOutbox()
-      if (verified) database.syncQueries.updateVerifiedBase("base-1")
+      if (verified || published == Published.VerifiedBase) {
+        database.syncQueries.updateVerifiedBase("base-1")
+      }
+      if (published == Published.AppliedFile)
+          database.syncQueries.insertAppliedFile("file-1", "base")
+      if (published == Published.StagedFile) {
+        database.syncQueries.updateStagedFile("file-2", "base", "sha", "md5", 1)
+      }
       if (pending) database.upsertAggregateRaw(movimientoAggregate("mov-pending", ownStamp(1)))
     }
   }
@@ -553,6 +613,12 @@ class AssociationRecoveryTest {
     } finally {
       driver.close()
     }
+  }
+
+  private enum class Published {
+    VerifiedBase,
+    AppliedFile,
+    StagedFile,
   }
 
   private class Case(

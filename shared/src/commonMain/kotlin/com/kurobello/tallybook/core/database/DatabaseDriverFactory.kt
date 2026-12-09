@@ -11,7 +11,7 @@ internal interface DatabaseDriverFactory {
   fun createDriver(dataset: Dataset): SqlDriver
 
   /** Whether [dataset]'s main database file is on this device; it never creates it. */
-  fun exists(dataset: Dataset.Google): Boolean
+  fun exists(dataset: Dataset): Boolean
 
   /** The IDs of the Google database files on this device, whether or not a record names them. */
   fun googleDatasetIds(): List<DatasetId>

@@ -34,11 +34,18 @@ data.
 
 ## As built
 
-- `DatasetRecovery` (the bound `StartupRecovery`) runs inside the startup transition: for every
-  `tallybook-<id>.db` that the record does not name it opens the file privately and deletes it only
-  when `sync_state.association` is `building`; `ready`, no `sync_state` row and unreadable files are
-  kept and reported (`DATASET_RECOVER_ORPHAN`). An unreadable record skips everything. It then runs
-  `GuestEraser`. Recovery never throws, so a leftover it cannot delete never blocks startup.
+- `DatasetRecovery` (the bound `StartupRecovery`) runs inside the startup transition. It deletes an
+  unrecorded Google file, sidecars first, only when ALL of these hold (`discardIfAbandonedBuild`):
+  1. the retained-record read succeeded and no record names the file (a record naming it, with or
+     without `guestPendingErase`, is never touched);
+  2. the guest database still exists;
+  3. the file is readable and its `sync_state.association` is `building`;
+  4. it has no verified base, nothing staged and no applied file.
+  Everything else is kept and reported (`DATASET_RECOVER_ORPHAN`): a `ready` marker even with no
+  base (a kill between steps 4 and 5), no `sync_state` row, an unreadable file, a building file with
+  a base, a staged file or an applied file, and any file while the guest database is missing. A
+  failed record read deletes nothing. Recovery then runs `GuestEraser`, and never throws, so a
+  leftover it cannot delete never blocks startup.
 - `GuestEraser.eraseIfBackedUp()` deletes the guest file and then clears `guestPendingErase` only when
   the record's Google database is readable, `ready`, owned by the record's account, has a verified
   base, no staged file and an empty outbox (stricter than "verified base": a merge into a dataset
@@ -52,7 +59,7 @@ data.
   `DatasetTransitions.exclusively` (the transition lock, no published state), so the coordinator
   never closes or switches a dataset and never waits for the lock. Once the flag is cleared later
   calls are no-ops, so a verified upload erases the guest exactly once.
-- Platform seam: `DatabaseDriverFactory.exists(Dataset.Google)` and `googleDatasetIds()` (Android
+- Platform seam: `DatabaseDriverFactory.exists(Dataset)` and `googleDatasetIds()` (Android
   lists `noBackupFilesDir`; iOS reports none, so recovery does nothing there).
 - Kept on purpose: a `ready` Google file that no record names (a kill after step 4) stays on disk and
   is reported on every start; the guest keeps all data and a new move builds a fresh dataset.

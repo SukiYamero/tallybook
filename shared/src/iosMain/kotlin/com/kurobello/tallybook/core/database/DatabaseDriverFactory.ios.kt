@@ -12,8 +12,10 @@ internal class IosDatabaseDriverFactory : DatabaseDriverFactory {
         is Dataset.Google -> unsupported(dataset)
       }
 
-  // iOS holds no Google dataset, so recovery has nothing to look for there.
-  override fun exists(dataset: Dataset.Google): Boolean = false
+  // The native driver hides the guest path, and iOS holds no Google dataset, so recovery has
+  // nothing
+  // to look for there.
+  override fun exists(dataset: Dataset): Boolean = dataset == Dataset.Guest
 
   override fun googleDatasetIds(): List<DatasetId> = emptyList()
 
