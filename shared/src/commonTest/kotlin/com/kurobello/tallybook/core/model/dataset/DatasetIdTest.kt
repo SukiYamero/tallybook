@@ -55,4 +55,11 @@ class DatasetIdTest {
     assertFailsWith<IllegalArgumentException> { Dataset.Google(DatasetId.random(), " ") }
     assertFailsWith<IllegalArgumentException> { Dataset.Google(DatasetId.random(), "") }
   }
+
+  @Test
+  fun googleDatasetStringKeepsTheIdAndOmitsTheSubject() {
+    val dataset = Dataset.Google(DatasetId.parse("0a1b2c3d-4e5f")!!, "secret-subject")
+
+    assertEquals("Google(id=0a1b2c3d-4e5f)", dataset.toString())
+  }
 }

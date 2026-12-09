@@ -34,5 +34,8 @@ sealed interface Dataset {
       require(id != DatasetId.GUEST) { "A Google dataset cannot use the guest ID" }
       require(subject.isNotBlank()) { "A Google dataset needs a subject" }
     }
+
+    // The subject identifies a person and must not reach logs through the data-class default.
+    override fun toString(): String = "Google(id=$id)"
   }
 }
