@@ -124,7 +124,8 @@ class DatasetTransitions(
       runner.run(TransitionKind.Startup, startup, startup)
       return
     }
-    if (retryRequested.compareAndSet(expect = true, update = false)) forgetRetainedWithoutFile()
+    if (retryRequested.compareAndSet(expect = true, update = false))
+        sources.forgetRetainedWithoutFile(state.value)
     val chosen = select()
     val target = chosen.dataset()
     val open = (datasets.active.value as? ActiveDataset.Open)?.session?.dataset
@@ -136,15 +137,6 @@ class DatasetTransitions(
           else TransitionKind.Switch
       runner.run(kind, { applySelection(known = null) }, { applySelection(known = chosen) })
     }
-  }
-
-  private suspend fun forgetRetainedWithoutFile() {
-    val current =
-        (state.value as? TransitionState.Idle)?.selection as? StartupSelection.GuestWithError
-    if (current?.reason !is DataError.RetainedDatasetFileMissing) return
-    val record = (sources.retained.record.first() as? DataOutcome.Success)?.data ?: return
-    // A failed clear leaves the record, and the selection that follows reports the same error.
-    if (!sources.googleFileExists(record.dataset)) sources.retained.clear()
   }
 
   private suspend fun applySelection(known: StartupSelection?) {
@@ -168,6 +160,14 @@ class DatasetTransitions(
           selectStartup(link, record, sources.guestUserData.hasUserData().fold({ it }, { false }))
     }
   }
+}
+
+private suspend fun StartupSources.forgetRetainedWithoutFile(state: TransitionState) {
+  val current = (state as? TransitionState.Idle)?.selection as? StartupSelection.GuestWithError
+  if (current?.reason !is DataError.RetainedDatasetFileMissing) return
+  val record = (retained.record.first() as? DataOutcome.Success)?.data ?: return
+  // A failed clear leaves the record, and the selection that follows reports the same error.
+  if (!googleFileExists(record.dataset)) retained.clear()
 }
 
 private fun StartupSelection.dataset(): Dataset =

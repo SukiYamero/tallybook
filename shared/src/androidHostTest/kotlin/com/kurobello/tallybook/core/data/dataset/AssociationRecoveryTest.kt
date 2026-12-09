@@ -31,9 +31,12 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -56,6 +59,13 @@ private class RecordingFailures : DataFailureReporter {
   }
 }
 
+private class CountingRetained(private val delegate: RetainedDatasetRepository) :
+    RetainedDatasetRepository by delegate {
+  var reads = 0
+
+  override val record = delegate.record.onEach { reads++ }
+}
+
 private object NoScope : TransitionScope {
   override fun reportProgress(fraction: Float?) = Unit
 
@@ -70,7 +80,8 @@ private class Device(test: TestScope, files: File, record: RetainedDatasetRecord
   private val dispatcher: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler)
   private val storage =
       AssociationStorage(fixture.controller, fixture.factory, Node, dispatcher, failures)
-  val eraser = GuestEraser(fixture.retained, fixture.controller, storage, failures)
+  val recordReads = CountingRetained(fixture.retained)
+  val eraser = GuestEraser(recordReads, fixture.controller, storage, failures)
   val recovery = DatasetRecovery(fixture.retained, storage, eraser, failures)
   val transitions = fixture.transitions(test.backgroundScope, recovery)
   val trigger = GuestEraseTrigger(transitions, eraser, test.backgroundScope)
@@ -533,6 +544,46 @@ class AssociationRecoveryTest {
     val google = checkNotNull(killed.record).dataset
     assertEquals(RetainedDatasetRecord(google, false), device.record)
     assertEquals(google, device.fixture.openDataset())
+  }
+
+  @Test
+  fun `cycles that complete while a transition blocks the check run it once more at most`() =
+      runTest {
+        writeGuest(directory)
+        directory.resolve("tallybook-${TEST_GOOGLE_DATASET.id}.db").writeText("not a database")
+        val device = device(directory, pendingRecord())
+        val gate = CompletableDeferred<Unit>()
+        launch { device.transitions.exclusively { gate.await() } }
+        runCurrent()
+
+        device.trigger.cycleCompleted()
+        runCurrent()
+        repeat(4) { device.trigger.cycleCompleted() }
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+
+        assertEquals(
+            2,
+            device.failures.failures.count { it.first == DataOperation.DATASET_ERASE_GUEST },
+        )
+      }
+
+  @Test
+  fun `a cycle with no pending erase never waits for the transition lock`() = runTest {
+    writeGuest(directory)
+    val device = device(directory, RetainedDatasetRecord(TEST_GOOGLE_DATASET, false))
+    val gate = CompletableDeferred<Unit>()
+    launch { device.transitions.exclusively { gate.await() } }
+    runCurrent()
+
+    device.trigger.cycleCompleted()
+    runCurrent()
+
+    assertEquals(1, device.recordReads.reads)
+    gate.complete(Unit)
+    runCurrent()
+    assertEquals(1, device.recordReads.reads)
   }
 
   // Helpers.

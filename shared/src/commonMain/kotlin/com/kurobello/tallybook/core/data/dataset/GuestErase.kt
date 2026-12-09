@@ -8,6 +8,8 @@ import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.SyncMerge
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -30,8 +32,8 @@ private class KeptDivergedGuestException :
  * the dataset would still change by merging it. Anything else, including a failed read, keeps it.
  *
  * A guest that diverged (data added after a sign-out while the first base was still pending) is
- * kept and its flag cleared, so the next selection offers the merge instead of waiting for an
- * erase that would lose that data.
+ * kept and its flag cleared, so the next selection offers the merge instead of waiting for an erase
+ * that would lose that data.
  *
  * Callers hold the transition lock, so no session opens or closes meanwhile.
  */
@@ -62,6 +64,10 @@ internal class GuestEraser(
     }
   }
 
+  /** An unreadable record counts as none, as it does for the erase itself. */
+  suspend fun hasPendingErase(): Boolean =
+      (retained.record.first() as? DataOutcome.Success)?.data?.guestPendingErase == true
+
   private suspend fun isBackedUp(google: Dataset.Google): Boolean =
       readGoogle(google) { it.backsUp(google) } == true
 
@@ -79,7 +85,9 @@ internal class GuestEraser(
     return SyncMerge.merge(held.associateBy { it.key }, guest.asSequence()).changed.isNotEmpty()
   }
 
-  /** `null` when [google] cannot be read now: not the open dataset, closing, or its file is gone. */
+  /**
+   * `null` when [google] cannot be read now: not the open dataset, closing, or its file is gone.
+   */
   private suspend fun <T> readGoogle(
       google: Dataset.Google,
       block: suspend (AssociationDb) -> T,
@@ -93,7 +101,8 @@ internal class GuestEraser(
             } else {
               null
             }
-        ActiveDataset.None -> if (storage.exists(google)) storage.withDatabase(google, block) else null
+        ActiveDataset.None ->
+            if (storage.exists(google)) storage.withDatabase(google, block) else null
       }
 
   private suspend fun AssociationDb.backsUp(google: Dataset.Google): Boolean {
@@ -107,15 +116,29 @@ internal class GuestEraser(
   }
 }
 
-/** Runs the guest erase check after a coordinator cycle, outside any session and transition. */
+/**
+ * Runs the guest erase check after a coordinator cycle, outside any session and transition. Cycles
+ * that complete while a transition holds the lock coalesce into one more check, and a cycle that
+ * finds no erase pending never takes the lock.
+ */
 internal class GuestEraseTrigger(
     private val transitions: DatasetTransitions,
     private val eraser: GuestEraser,
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
 ) : GuestEraseCheck {
-  // Launched on the app scope: the coordinator's session may close while the check waits for the
+  private val completedCycles = Channel<Unit>(Channel.CONFLATED)
+
+  // Collected on the app scope: the coordinator's session may close while the check waits for the
   // transition lock, and the check must neither block that close nor be cancelled by it.
+  init {
+    scope.launch {
+      completedCycles.consumeEach {
+        if (eraser.hasPendingErase()) transitions.exclusively { eraser.eraseIfBackedUp() }
+      }
+    }
+  }
+
   override fun cycleCompleted() {
-    scope.launch { transitions.exclusively { eraser.eraseIfBackedUp() } }
+    completedCycles.trySend(Unit)
   }
 }
