@@ -3,6 +3,8 @@ package com.kurobello.tallybook.di
 import app.cash.sqldelight.db.SqlDriver
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.dataset.DatasetConvergenceTrigger
+import com.kurobello.tallybook.core.data.dataset.GuestErasure
+import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
@@ -27,8 +29,10 @@ import com.kurobello.tallybook.feature.movimientos.viewmodel.ManageMovimientoVie
 import com.kurobello.tallybook.feature.profile.viewmodel.CoordinatorBackupSource
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileBackupSource
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileExportDependencies
+import com.kurobello.tallybook.feature.profile.viewmodel.ProfileGuestEraseDependencies
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileProblemReportDependencies
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileViewModel
+import com.kurobello.tallybook.feature.profile.viewmodel.holdsAccounts
 import com.kurobello.tallybook.feature.recurrentes.viewmodel.RecurrentesRepositories
 import com.kurobello.tallybook.feature.recurrentes.viewmodel.RecurrentesViewModel
 import com.kurobello.tallybook.feature.search.viewmodel.SearchDateProvider
@@ -160,6 +164,7 @@ val datasetScopeModule = module {
           computationDispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)),
           backupSource = backupSourceOrNull(),
           storeLink = get(),
+          guestErase = guestEraseOrNull(),
       )
     }
     viewModel {
@@ -220,6 +225,16 @@ val datasetScopeModule = module {
     }
   }
 }
+
+internal fun Scope.guestEraseOrNull(): ProfileGuestEraseDependencies? =
+    if (get<Dataset>() is Dataset.Guest) {
+      ProfileGuestEraseDependencies(
+          erase = get<GuestErasure>()::erase,
+          phoneHoldsAccounts = get<RetainedDatasetRepository>().state.holdsAccounts(),
+      )
+    } else {
+      null
+    }
 
 // The coordinator is declared in every dataset scope, so a guest scope would build an
 // idle one.

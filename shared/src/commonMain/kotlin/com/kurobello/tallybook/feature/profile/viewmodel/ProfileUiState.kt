@@ -15,6 +15,7 @@ internal data class ProfileUiState(
     val canReportProblem: Boolean = false,
     val account: ProfileAccount = ProfileAccount.Loading,
     val backup: ProfileBackup = ProfileBackup(),
+    val guestErase: ProfileGuestErase = ProfileGuestErase(),
 ) {
   val canEdit: Boolean
     get() = preferences is ProfilePreferences.Ready && pendingWrite == null
