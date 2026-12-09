@@ -57,8 +57,13 @@ internal class FakeAccountLinkRepository(
   var clearCredentialsCalls = 0
     private set
 
-  override suspend fun clearCredentials() {
+  var clearCredentialsResult: suspend () -> GoogleAccessResult<Unit> = {
+    GoogleAccessResult.Success(Unit)
+  }
+
+  override suspend fun clearCredentials(): GoogleAccessResult<Unit> {
     clearCredentialsCalls++
+    return clearCredentialsResult()
   }
 
   override suspend fun signOut(): DataOutcome<Unit> {

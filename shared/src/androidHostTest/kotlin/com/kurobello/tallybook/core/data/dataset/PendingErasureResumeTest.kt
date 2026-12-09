@@ -281,6 +281,7 @@ class PendingErasureResumeTest {
         assertNull(bed.fixture.retained.signOutOwed)
         assertEquals(0, bed.fixture.links.signOutCalls)
         assertEquals(1, bed.fixture.links.clearCredentialsCalls)
+        assertFalse(bed.fixture.retained.credentialClearIsOwed)
         assertTrue(bed.ownerProofs.isEmpty())
         assertEquals(StartupSelection.OpenGuest(offerAssociation = false), bed.selection)
         assertIs<TransitionState.Idle>(bed.transitions.state.value)

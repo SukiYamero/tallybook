@@ -44,8 +44,9 @@ private fun OrphanKeepReason.exception(): KeptOrphanException =
  * touched only through [GuestEraser]; a Google file is deleted only under the condition of
  * [discardIfAbandonedBuild]. A retained dataset whose file is missing is not repaired here:
  * selection turns it into an error and never opens a new dataset. It first finishes the sign-out
- * that a Google erasure owed ([OwedSignOut]), then the reaction of the linked account to an erase
- * another device made ([ErasedElsewhereFinisher]).
+ * that a Google erasure owed ([OwedSignOut]), the platform credential clear a silent erase owed
+ * ([OwedCredentialClear]), then the reaction of the linked account to an erase another device made
+ * ([ErasedElsewhereFinisher]).
  */
 @Suppress("LongParameterList")
 internal class DatasetRecovery(
@@ -61,10 +62,13 @@ internal class DatasetRecovery(
     // A provider: the eraser reaches the platform's export storage, which startup must not need
     // until an erase has something to delete.
     private val guestCopyEraser: (() -> RetainedDatasetEraser)? = null,
+    private val owedCredentialClear: OwedCredentialClear =
+        OwedCredentialClear(retained, accountLinks, failures),
 ) : StartupRecovery {
   @Suppress("TooGenericExceptionCaught")
   override suspend fun recover(scope: TransitionScope) {
     owedSignOut.finish()
+    owedCredentialClear.finish()
     releaseForeignClaim()
     eraseGuestCopiesOfPendingErasures()
     finishErasedElsewhere()

@@ -82,6 +82,27 @@ class RetainedDatasetRepositoryImpl(
             }
           }
 
+  override val credentialClearOwed: Flow<DataOutcome<Boolean>> =
+      deviceDataStore.data
+          .map { RetainedDocument.readCredentialClearOwed(it) }
+          .distinctUntilChanged()
+          .asLocalDataOutcome(
+              failures,
+              DataOperation.RETAINED_DATASET_CREDENTIAL_CLEAR_OWED_OBSERVE,
+          )
+          .map { outcome ->
+            outcome.andThen { parsed ->
+              parsed.also {
+                if (it is DataOutcome.Failure) {
+                  failures.onFailure(
+                      DataOperation.RETAINED_DATASET_CREDENTIAL_CLEAR_OWED_OBSERVE,
+                      it.error,
+                  )
+                }
+              }
+            }
+          }
+
   override val erasedElsewhereNotice: Flow<DataOutcome<ErasedElsewhereNotice?>> =
       deviceDataStore.data
           .map { RetainedDocument.readErasedElsewhereNotice(it) }
@@ -183,6 +204,7 @@ class RetainedDatasetRepositoryImpl(
         preferences.landAsGuestIfLinkedTo(subject)
         val notices = preferences[RetainedDocument.ERASE_COMPLETED_NOTICES_KEY].orEmpty()
         preferences[RetainedDocument.ERASE_COMPLETED_NOTICES_KEY] = notices + subject
+        preferences[RetainedDocument.CREDENTIAL_CLEAR_OWED_KEY] = true
       }
       ClearAuthority.ErasedElsewhere -> {
         preferences[RetainedDocument.SIGN_OUT_PENDING_KEY] = subject
@@ -200,6 +222,12 @@ class RetainedDatasetRepositoryImpl(
   override suspend fun clearSignOutPending(): DataOutcome<Unit> =
       writePreferences(DataOperation.RETAINED_DATASET_CLEAR_SIGN_OUT_PENDING) { preferences ->
         preferences.remove(RetainedDocument.SIGN_OUT_PENDING_KEY)
+        DataOutcome.Success(Unit)
+      }
+
+  override suspend fun clearCredentialClearOwed(): DataOutcome<Unit> =
+      writePreferences(DataOperation.RETAINED_DATASET_CLEAR_CREDENTIAL_CLEAR_OWED) { preferences ->
+        preferences.remove(RetainedDocument.CREDENTIAL_CLEAR_OWED_KEY)
         DataOutcome.Success(Unit)
       }
 

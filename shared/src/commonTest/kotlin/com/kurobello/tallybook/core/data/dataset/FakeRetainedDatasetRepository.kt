@@ -65,6 +65,23 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
     return DataOutcome.Success(Unit)
   }
 
+  private val owedCredentialClear =
+      MutableStateFlow<DataOutcome<Boolean>>(DataOutcome.Success(false))
+
+  override val credentialClearOwed: Flow<DataOutcome<Boolean>> = owedCredentialClear
+
+  /** Whether a platform credential clear is owed. */
+  var credentialClearIsOwed: Boolean
+    get() = (owedCredentialClear.value as DataOutcome.Success).data
+    set(value) {
+      owedCredentialClear.value = DataOutcome.Success(value)
+    }
+
+  override suspend fun clearCredentialClearOwed(): DataOutcome<Unit> {
+    credentialClearIsOwed = false
+    return DataOutcome.Success(Unit)
+  }
+
   /** The subject whose sign-out is owed. */
   var signOutOwed: String?
     get() = (owedSignOut.value as DataOutcome.Success).data
@@ -164,6 +181,7 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
               ClearAuthority.ErasureCompleted -> signOutOwed = subject
               ClearAuthority.ErasureCompletedSilently -> {
                 onSilentClear(subject)
+                credentialClearIsOwed = true
                 eraseCompletedNotices += subject
               }
               ClearAuthority.ErasedElsewhere -> {

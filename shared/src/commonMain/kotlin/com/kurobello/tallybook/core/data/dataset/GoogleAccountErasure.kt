@@ -145,6 +145,8 @@ internal constructor(
     private val driveFor: (Dataset.Google) -> OwnerDrive,
     private val erasureFor: (OwnerDrive) -> DriveErasure,
     private val clock: Clock = Clock.System,
+    private val owedCredentialClear: OwedCredentialClear =
+        OwedCredentialClear(retained, accountLinks),
 ) {
   /** Reads what the confirmation needs; it calls neither Drive, Google nor the network. */
   suspend fun preflight(): ErasePreflight =
@@ -249,8 +251,9 @@ internal constructor(
     )
     checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.RecordCleared))
     if (silent) {
-      // The clear already landed the link as a guest link; only the platform's credentials remain.
-      accountLinks.clearCredentials()
+      // The clear already landed the link as a guest link and owes the platform credential clear,
+      // which startup retries if this one fails or the process dies first.
+      owedCredentialClear.finish()
       checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.SignedOut))
     } else {
       // A sign-out that fails leaves the flag, which startup recovery retries; the data is gone.

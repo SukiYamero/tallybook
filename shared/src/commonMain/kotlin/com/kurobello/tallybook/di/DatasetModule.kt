@@ -32,6 +32,7 @@ import com.kurobello.tallybook.core.data.dataset.GuestEraser
 import com.kurobello.tallybook.core.data.dataset.GuestErasure
 import com.kurobello.tallybook.core.data.dataset.GuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.OrphanReportLedger
+import com.kurobello.tallybook.core.data.dataset.OwedCredentialClear
 import com.kurobello.tallybook.core.data.dataset.OwedGuestErase
 import com.kurobello.tallybook.core.data.dataset.OwedSignOut
 import com.kurobello.tallybook.core.data.dataset.PendingErasureResumer
@@ -91,6 +92,7 @@ val datasetModule = module {
   }
   single { GuestEraser(retained = get(), datasets = get(), storage = get(), failures = get()) }
   single { OwedSignOut(retained = get(), accountLinks = get(), failures = get()) }
+  single { OwedCredentialClear(retained = get(), accountLinks = get(), failures = get()) }
   single {
     ErasedElsewhereFinisher(
         retained = get(),
@@ -130,6 +132,7 @@ val datasetModule = module {
                 accountLinks = get(),
                 failures = get(),
                 owedSignOut = get(),
+                owedCredentialClear = get(),
                 erasedElsewhere = get(),
                 guestCopyEraser = { get() },
             ),
@@ -267,6 +270,7 @@ val datasetModule = module {
         ownerProof = { owner -> get<OwnerReauthentication>().confirm(owner) },
         driveFor = ownerDrives(),
         erasureFor = { drive -> DriveErasure(drive, telemetry = get(), checkpoints = get()) },
+        owedCredentialClear = get(),
     )
   }
   single {
