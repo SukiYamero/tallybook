@@ -30,6 +30,7 @@ import tallybook.shared.generated.resources.profile_backup_up_to_date_days
 import tallybook.shared.generated.resources.profile_backup_up_to_date_hours
 import tallybook.shared.generated.resources.profile_backup_up_to_date_minutes
 import tallybook.shared.generated.resources.profile_backup_up_to_date_now
+import tallybook.shared.generated.resources.profile_backup_update_action
 import tallybook.shared.generated.resources.profile_backup_update_required
 import tallybook.shared.generated.resources.retry
 
@@ -57,6 +58,7 @@ internal val backupActionLabels: Map<BackupAction, StringResource> =
         BackupAction.RECONNECT to Res.string.profile_backup_action_reconnect,
         BackupAction.FREE_UP_SPACE to Res.string.profile_backup_action_free_up_space,
         BackupAction.SHOW_BACKUPS_MISSING to Res.string.profile_backup_action_show_options,
+        BackupAction.OPEN_STORE to Res.string.profile_backup_update_action,
     )
 
 internal sealed interface BackupAge {

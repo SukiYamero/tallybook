@@ -83,11 +83,19 @@ internal suspend fun Flow<ProfileEffect>.collectProfileEffects(
 ) = collect { effect ->
   when (effect) {
     is ProfileEffect.Feedback -> onFeedback(effect.outcome)
-    // A phone with no app that opens web pages throws; the status line already says what to do.
-    is ProfileEffect.OpenUri ->
-        try {
-          uriHandler.openUri(effect.uri)
-        } catch (_: IllegalArgumentException) {}
+    is ProfileEffect.OpenUri -> uriHandler.openFirstAvailable(effect.uri, effect.fallbackUri)
+  }
+}
+
+// A phone with no app that opens the link throws; the status line already says what to do.
+private fun UriHandler.openFirstAvailable(uri: String, fallbackUri: String?) {
+  try {
+    openUri(uri)
+  } catch (_: IllegalArgumentException) {
+    if (fallbackUri == null) return
+    try {
+      openUri(fallbackUri)
+    } catch (_: IllegalArgumentException) {}
   }
 }
 

@@ -40,6 +40,7 @@ import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.RecurrenciaRepository
 import com.kurobello.tallybook.core.data.SaldoRepository
 import com.kurobello.tallybook.core.data.StatisticsRepository
+import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
@@ -167,6 +168,11 @@ internal class PrimaryDeviceShell(monedaPrincipal: Moneda = Moneda.USD) {
           }
           single<TimeZoneProvider> { TimeZoneProvider { TimeZone.UTC } }
           single<AppInfo> { AppInfo { "1.0" } }
+          single<StoreLink> {
+            object : StoreLink {
+              override fun detailsUri(): String? = null
+            }
+          }
           single<MovimientoExportSource> {
             RepositoryExportSource(get(), get(), get(), get(), get())
           }

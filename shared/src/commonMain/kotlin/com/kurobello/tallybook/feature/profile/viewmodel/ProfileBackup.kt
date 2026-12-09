@@ -32,6 +32,8 @@ internal interface BackupActions {
   fun onReconnect()
 
   fun onFreeUpSpace()
+
+  fun onOpenStore()
 }
 
 internal enum class BackupMessage(val needsAttention: Boolean) {
@@ -56,6 +58,7 @@ internal enum class BackupAction {
   RECONNECT,
   FREE_UP_SPACE,
   SHOW_BACKUPS_MISSING,
+  OPEN_STORE,
 }
 
 internal data class BackupLine(val message: BackupMessage, val actions: List<BackupAction>)
@@ -68,7 +71,6 @@ private val singletonLines: Map<SyncStatus, BackupLine> =
         SyncStatus.Offline to BackupLine(BackupMessage.OFFLINE, listOf(BackupAction.BACK_UP_NOW)),
         SyncStatus.ConsentRequired to
             BackupLine(BackupMessage.CONSENT_REQUIRED, listOf(BackupAction.RECONNECT)),
-        SyncStatus.UpdateRequired to BackupLine(BackupMessage.UPDATE_REQUIRED, emptyList()),
         SyncStatus.ChoiceRequired to BackupLine(BackupMessage.CHOICE_REQUIRED, emptyList()),
         SyncStatus.BackupsMissing to
             BackupLine(BackupMessage.BACKUPS_MISSING, listOf(BackupAction.SHOW_BACKUPS_MISSING)),
@@ -85,10 +87,17 @@ private val singletonLines: Map<SyncStatus, BackupLine> =
             ),
     )
 
-// The statuses that carry data are built here; every other one is a singleton in the table, which
-// the ViewModel test walks so a new status cannot go unmapped.
-internal fun SyncStatus.toBackupLine(): BackupLine =
+// The statuses that carry data, or whose actions depend on the platform, are built here; every
+// other
+// one is a singleton in the table, which the ViewModel test walks so a new status cannot go
+// unmapped.
+internal fun SyncStatus.toBackupLine(canOpenStore: Boolean = false): BackupLine =
     when (this) {
+      SyncStatus.UpdateRequired ->
+          BackupLine(
+              BackupMessage.UPDATE_REQUIRED,
+              if (canOpenStore) listOf(BackupAction.OPEN_STORE) else emptyList(),
+          )
       is SyncStatus.UpToDate ->
           BackupLine(BackupMessage.UP_TO_DATE, listOf(BackupAction.BACK_UP_NOW))
       is SyncStatus.Failed ->
@@ -109,9 +118,10 @@ internal data class ProfileBackup(
     val isRequesting: Boolean = false,
     val isReconnecting: Boolean = false,
     val reconnectError: GoogleAccessError? = null,
+    val canOpenStore: Boolean = false,
 ) {
   val line: BackupLine?
-    get() = status?.toBackupLine()
+    get() = status?.toBackupLine(canOpenStore)
 
   val lastBackupAt: Instant?
     get() = (status as? SyncStatus.UpToDate)?.lastBackupAt
@@ -125,6 +135,7 @@ internal data class ProfileBackup(
         BackupAction.RETRY,
         BackupAction.RECONNECT -> !isBusy
         BackupAction.FREE_UP_SPACE,
-        BackupAction.SHOW_BACKUPS_MISSING -> true
+        BackupAction.SHOW_BACKUPS_MISSING,
+        BackupAction.OPEN_STORE -> true
       }
 }
