@@ -29,6 +29,12 @@ enum class TransitionKind {
 
   /** Replaces the local rows with Drive's copy after the person chose it. */
   WholeCopyReplace,
+
+  /** Erases the guest data of this phone, offline. */
+  EraseGuest,
+
+  /** Erases one Google account's data from this phone and from its Drive. */
+  EraseGoogleAccount,
 }
 
 sealed interface TransitionState {

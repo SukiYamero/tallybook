@@ -15,7 +15,7 @@ import com.kurobello.tallybook.core.model.fold
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 
-private const val EXPORTS_DIRECTORY = "exports"
+internal const val EXPORTS_DIRECTORY = "exports"
 private const val CSV_MIME_TYPE = "text/csv"
 
 class AndroidMovimientoExportSharer(

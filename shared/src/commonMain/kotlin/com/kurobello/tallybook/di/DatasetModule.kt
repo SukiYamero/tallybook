@@ -23,6 +23,7 @@ import com.kurobello.tallybook.core.data.dataset.GuestEraseTrigger
 import com.kurobello.tallybook.core.data.dataset.GuestEraser
 import com.kurobello.tallybook.core.data.dataset.GuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.OrphanReportLedger
+import com.kurobello.tallybook.core.data.dataset.RetainedDatasetEraser
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
 import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
@@ -176,13 +177,15 @@ val datasetModule = module {
     )
   }
   single {
-    GoogleDataErasure(
-        transitions = get(),
+    RetainedDatasetEraser(
         datasets = get(),
         retained = get(),
         storage = get(),
+        artifacts = get(),
+        protectedCopies = get(),
     )
   }
+  single { GoogleDataErasure(transitions = get(), datasets = get(), eraser = get()) }
 }
 
 // Resolved per call: iOS has no Drive remote and never reaches a Google owner.

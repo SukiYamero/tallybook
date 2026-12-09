@@ -3,6 +3,7 @@ package com.kurobello.tallybook.core.data.sync.choice
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -49,8 +50,29 @@ class AndroidProtectedCopyStore(
       emptyList()
     } else {
       val files = directory.listFiles() ?: throw IOException("Cannot read the protected copies")
-      files.map { ProtectedCopyName.parse(it.name) ?: ProtectedCopy.Unrecognized }
+      files.map { ProtectedCopyName.classify(it.name) }
     }
+  }
+
+  override suspend fun deleteFor(
+      subject: String,
+      legacyDatasetIds: Set<DatasetId>,
+  ): DataOutcome<Unit> = io {
+    // Every file is tried, so one stubborn copy never keeps the others of the account on disk.
+    val kept = ownedBy(subject, legacyDatasetIds).count { !it.delete() && it.exists() }
+    if (kept > 0) throw IOException("Could not delete $kept protected copies")
+  }
+
+  override suspend fun hasAny(
+      subject: String,
+      legacyDatasetIds: Set<DatasetId>,
+  ): DataOutcome<Boolean> = io { ownedBy(subject, legacyDatasetIds).isNotEmpty() }
+
+  private fun ownedBy(subject: String, legacyDatasetIds: Set<DatasetId>): List<File> {
+    if (!directory.exists()) return emptyList()
+    val tag = ProtectedCopyName.ownerTag(subject)
+    val files = directory.listFiles() ?: throw IOException("Cannot read the protected copies")
+    return files.filter { ProtectedCopyName.isOwnedBy(it.name, tag, legacyDatasetIds) }
   }
 
   private suspend fun <T> io(block: () -> T): DataOutcome<T> =
