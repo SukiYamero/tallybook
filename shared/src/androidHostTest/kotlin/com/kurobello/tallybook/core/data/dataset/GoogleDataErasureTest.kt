@@ -204,6 +204,25 @@ class GoogleDataErasureTest {
       }
 
   @Test
+  fun `retrying the missing file error clears the record and offers the association`() = runTest {
+    seed(Dataset.Guest, GUEST_ROW)
+    val guestBefore = rowsOf(Dataset.Guest)
+    val record = RetainedDatasetRecord(TEST_GOOGLE_DATASET, guestPendingErase = false)
+    val phone = start(record)
+    assertIs<DataError.RetainedDatasetFileMissing>(
+        assertIs<StartupSelection.GuestWithError>(phone.selection).reason
+    )
+
+    phone.transitions.retrySelection()
+    runCurrent()
+
+    assertNull(phone.record)
+    assertEquals(StartupSelection.OpenGuest(offerAssociation = true), phone.selection)
+    assertEquals(Dataset.Guest, phone.fixture.openDataset())
+    assertEquals(guestBefore, rowsOf(Dataset.Guest))
+  }
+
+  @Test
   fun `erasing with no record deletes nothing and leaves the guest open`() = runTest {
     seed(Dataset.Guest, GUEST_ROW)
     val guestBefore = rowsOf(Dataset.Guest)

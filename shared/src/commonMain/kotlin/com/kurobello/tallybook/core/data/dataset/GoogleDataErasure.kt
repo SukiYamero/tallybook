@@ -25,7 +25,8 @@ internal constructor(
    * Closes the Google session when it is the open one, deletes its file (sidecars first), clears
    * the retained record in one DataStore edit and opens the guest. The file goes before the record:
    * a kill in between leaves a record whose file is missing, which startup selection reports as
-   * `GuestWithError(RetainedDatasetFileMissing)` and never replaces with an empty dataset. The
+   * `GuestWithError(RetainedDatasetFileMissing)` and never replaces with an empty dataset; its retry
+   * clears that record ([DatasetTransitions.retrySelection]). The
    * reverse order would leave an unrecorded file that recovery keeps and reports on every start.
    *
    * Running it again after a failure is safe: every step tolerates having already happened.

@@ -192,6 +192,29 @@ class DatasetTransitionsTest {
   }
 
   @Test
+  fun `retrying an error other than a missing file keeps the record`() = runTest {
+    val fixture = TransitionsFixture(this, directory, requireGoogleFile = true).also(fixtures::add)
+    fixture.linkGoogleWithRecord()
+    val error = DataError.Local(IllegalStateException())
+    fixture.links.state.value = DataOutcome.Failure(error)
+    val transitions = fixture.transitions(backgroundScope)
+    transitions.start()
+    runCurrent()
+
+    transitions.retrySelection()
+    runCurrent()
+
+    assertEquals(
+        TransitionState.Idle(StartupSelection.GuestWithError(error)),
+        transitions.state.value,
+    )
+    assertEquals(
+        RetainedDatasetRecord(TEST_GOOGLE_DATASET, guestPendingErase = false),
+        (fixture.retained.state.value as DataOutcome.Success).data,
+    )
+  }
+
+  @Test
   fun `a failed startup shows Failed and a retry opens the dataset`() = runTest {
     val fixture = fixture(bootstrap = { _, call -> failFirst(call) })
     val transitions = fixture.transitions(backgroundScope)
