@@ -197,7 +197,7 @@ A kill at any step resumes: before the clear the intent is persisted and recover
 transition leaves the intent; the next start or re-selection retries it.
 
 **No progress text (decision 8).** The kind draws no blocking screen (`ownsItsProgress`-style); a failure shows a snackbar "No pudimos terminar de borrar tus datos. Inténtalo de nuevo."
-(PROPOSED) with the existing retry action; the reaction exposes `failures` and `retry()` to an app-level snackbar host. The intent makes recovery retry it anyway.
+(approved) with the existing retry action; the reaction exposes `failures` and `retry()` to an app-level snackbar host. The intent makes recovery retry it anyway.
 
 **The notice.** Its own key next to `retained_sign_out_pending` (absent = none, empty = unnamed device, else the sanitized name); a second reaction overwrites it; the account is not named.
 `ErasedElsewhereNoticeHost` shows it as a dialog while `AppStartupUiState.Onboarding`; "Entendido" is the only dismissal and calls `acknowledgeErasedElsewhere()`.
@@ -463,7 +463,7 @@ The iPhone stays deferred to "iOS physical end-to-end"; every task still compile
 1. **The lock's message when online but the first backup cannot verify** (Drive full, file too large, update required): the user's text says "Conéctate a internet"; a reason-specific text, or another way out than erasing, may be wanted.
 2. **The waiting strip's wording and look**: the approved lines are the message and "Requiere conexión a internet"; confirm they appear as a strip over a usable guest (decision of 5.3) rather than a blocking screen.
 3. **Early guest-copy deletion (step 4)**: confirm that an erase deletes a `Moved` guest copy at its start (before Drive) instead of with the local files.
-4. **PROPOSED copy**: the failure screen text and the reaction's snackbar text, in four locales.
+4. **Copy**: approved (see "Copy status: all approved").
 
 ## Docs (task30)
 
