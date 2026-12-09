@@ -13,6 +13,7 @@ import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.AssociationStep
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.first
 
@@ -74,6 +75,17 @@ internal constructor(
   suspend fun inspect(): AssociationInspection =
       transitions.runTransition(TransitionKind.AssociationInspect) { inspector.inspect() }.await()
           ?: AssociationInspection.Retry
+
+  /** What the guest dataset holds, for the merge offer; `null` when it could not be read. */
+  @Suppress("TooGenericExceptionCaught")
+  suspend fun guestCounts(): AssociationCounts? =
+      try {
+        storage.withGuest { storage.capture(it) }.fold(onSuccess = ::countsOf, onFailure = { null })
+      } catch (error: CancellationException) {
+        throw error
+      } catch (_: Exception) {
+        null
+      }
 
   /** Opens a new Google dataset that holds only predefined data; the guest stays as it is. */
   fun createFromSeeds(): Deferred<Unit?> =
@@ -157,6 +169,8 @@ internal constructor(
     val record = retained.record.first().orThrow()
     if (record != null) {
       if (record.dataset.subject != account.subject) throw DataError.RetainedDatasetConflict()
+      // Opening a file that is gone would create a new, empty dataset under the retained ID.
+      if (!storage.exists(record.dataset)) throw DataError.RetainedDatasetFileMissing()
       openOrThrow(record.dataset)
     }
     return record != null

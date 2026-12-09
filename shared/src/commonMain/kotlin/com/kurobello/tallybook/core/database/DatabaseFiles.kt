@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.database
 
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import okio.FileSystem
 import okio.IOException
 import okio.Path
@@ -15,6 +16,16 @@ internal fun databaseFileName(dataset: Dataset): String =
     when (dataset) {
       Dataset.Guest -> GUEST_DATABASE_NAME
       is Dataset.Google -> "tallybook-${dataset.id}.db"
+    }
+
+private val GOOGLE_FILE_NAME = Regex("tallybook-(.+)\\.db")
+
+/**
+ * The dataset a main database file name belongs to; sidecars, the guest file and others are `null`.
+ */
+internal fun googleDatasetIdOf(fileName: String): DatasetId? =
+    GOOGLE_FILE_NAME.matchEntire(fileName)?.groupValues?.get(1)?.let(DatasetId::parse)?.takeIf {
+      it != DatasetId.GUEST
     }
 
 /**

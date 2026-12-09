@@ -130,6 +130,7 @@ val syncScopeModule = module {
           session = get(),
           clock = get(),
           reporting = SyncReporting(telemetry = get(), failures = get()),
+          guestErase = get(),
       )
     }
     scoped<SessionLifecycleListener>(syncLifecycleQualifier) {

@@ -32,3 +32,24 @@ twice.
 
 detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`;
 Xiaomi: the user links an empty Drive and moves the data (consent by hand).
+
+## As built
+
+- `feature/association/{viewmodel,ui}`. `AssociationViewModel` (Koin `viewModel`, resolved in `App`
+  next to `AppStartupViewModel`) watches the `Idle` selections of `DatasetTransitions.state` only:
+  `OpenGuest(offerAssociation)` runs `inspect()`, `OpenGoogle(offerMergeGuest)` reads the new
+  `DatasetAssociation.guestCounts()`. `SeedsOnly` calls `createFromSeeds()` with no question once the
+  app is in the foreground. Sheets: `Offer(email)`, `MergeGuest(counts)`, `BackupsFound`, `TooLarge`,
+  `InspectFailed` (Retry / Ahora no). It reaches the dataset layer through the narrow
+  `AssociationGateway` so the tests fake it.
+- The sheet is rendered by `AssociationSheetHost` inside `DatasetTransitionHost`'s content, outside
+  `key(sessionKey)`, and hides while a transition is `Working` (its blocking screen covers the shell;
+  progress and `Failed` + Retry use the association copy in `DatasetTransitionHost`). Confirm calls
+  `move()` / `mergeGuestInto()` once, clears the sheet at once and is ignored while `Working`.
+- "Ahora no" is remembered in memory only, for the current selection (nothing is persisted, so the
+  offer returns at the next start); the same selection repeating after a finished move does not ask
+  again. Onboarding needs no code of its own: `connectDrive` changes the link and the selection
+  becomes `OpenGuest(offerAssociation = true)`.
+- Profile (task27): read `LocalAssociationOfferEntry.current` (provided by `App`, no-op default):
+  show the row while `offerAvailable.collectAsStateWithLifecycle()` is true and call `onOpenOffer()`
+  on tap.

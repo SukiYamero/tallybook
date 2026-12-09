@@ -1,0 +1,33 @@
+<resources>
+    <string name="association_offer_title">Passar seus dados para sua conta do Google?</string>
+    <string name="association_offer_body">Seus movimentos, contas e categorias deste telefone passam para %1$s e ficam salvos no seu Drive. O modo convidado fica vazio.</string>
+    <string name="association_offer_confirm">Passar para minha conta</string>
+    <string name="association_not_now">Agora não</string>
+    <string name="association_merge_title">Passar os dados do modo convidado para sua conta</string>
+    <string name="association_merge_body">O que você registrou como convidado desde que saiu da conta é somado aos dados da sua conta e salvo no seu Drive. O modo convidado fica vazio.</string>
+    <plurals name="association_count_movimientos">
+        <item quantity="one">%1$d movimento</item>
+        <item quantity="other">%1$d movimentos</item>
+    </plurals>
+    <plurals name="association_count_cuentas">
+        <item quantity="one">%1$d conta</item>
+        <item quantity="other">%1$d contas</item>
+    </plurals>
+    <plurals name="association_count_categorias">
+        <item quantity="one">%1$d categoria</item>
+        <item quantity="other">%1$d categorias</item>
+    </plurals>
+    <string name="association_backups_found_title">Sua conta do Google já tem dados do Tallybook</string>
+    <string name="association_backups_found_body">Unir este telefone a esses dados chegará em uma próxima versão. Enquanto isso, o que você registrou aqui continua salvo neste telefone.</string>
+    <string name="association_too_large_title">Seus dados são grandes demais para o backup por enquanto</string>
+    <string name="association_too_large_body">Para que nada se perca, não passamos nada para sua conta. O que você registrou continua salvo neste telefone.</string>
+    <string name="association_understood">Entendi</string>
+    <string name="association_inspect_failed_title">Não foi possível verificar sua conta do Google</string>
+    <string name="association_inspect_failed_body">O que você registrou continua salvo neste telefone. Verifique sua conexão e tente novamente.</string>
+    <string name="association_working_create">Preparando sua conta do Google. O que você registrou continua salvo neste telefone.</string>
+    <string name="association_working_move">Passando seus dados para sua conta do Google. O que você registrou continua salvo neste telefone.</string>
+    <string name="association_working_merge">Somando os dados do modo convidado à sua conta. O que você registrou continua salvo neste telefone.</string>
+    <string name="association_failed_create_title">Não foi possível preparar sua conta do Google</string>
+    <string name="association_failed_move_title">Não foi possível passar seus dados para sua conta</string>
+    <string name="association_failed_body">O que você registrou continua salvo neste telefone. Tente novamente.</string>
+</resources>

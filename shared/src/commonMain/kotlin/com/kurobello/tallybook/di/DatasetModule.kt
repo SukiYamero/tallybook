@@ -10,13 +10,20 @@ import com.kurobello.tallybook.core.data.dataset.AssociationStorage
 import com.kurobello.tallybook.core.data.dataset.BaseSizeCheck
 import com.kurobello.tallybook.core.data.dataset.DatabaseGuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
+import com.kurobello.tallybook.core.data.dataset.DatasetRecovery
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.GoogleDataErasure
+import com.kurobello.tallybook.core.data.dataset.GuestEraseCheck
+import com.kurobello.tallybook.core.data.dataset.GuestEraseTrigger
+import com.kurobello.tallybook.core.data.dataset.GuestEraser
 import com.kurobello.tallybook.core.data.dataset.GuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
+import com.kurobello.tallybook.core.data.dataset.StartupRecovery
 import com.kurobello.tallybook.core.data.dataset.StartupSources
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
 import com.kurobello.tallybook.core.data.sync.SyncCodec
+import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import kotlinx.coroutines.CoroutineDispatcher
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
@@ -45,25 +52,44 @@ val datasetModule = module {
   single { AppForeground() }
   single { VerifiedDriveTokens(client = get(), links = get(), userInfo = get()) }
   single {
+    AssociationStorage(
+        datasets = get(),
+        driverFactory = get(),
+        installation = get(),
+        dispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.IO)),
+        failures = get(),
+    )
+  }
+  single { GuestEraser(retained = get(), datasets = get(), storage = get(), failures = get()) }
+  single<StartupRecovery> {
+    DatasetRecovery(retained = get(), storage = get(), eraser = get(), failures = get())
+  }
+  single {
     DatasetTransitions(
         datasets = get(),
         accountLinks = get(),
-        sources = StartupSources(retained = get(), guestUserData = get()),
+        sources =
+            StartupSources(
+                retained = get(),
+                googleFileExists = get<DatabaseDriverFactory>()::exists,
+                guestUserData = get(),
+            ),
         foreground = get(),
+        scope = get(named(ScopeQualifier.APPLICATION)),
+        recovery = get(),
+    )
+  }
+  single<GuestEraseCheck> {
+    GuestEraseTrigger(
+        transitions = get(),
+        eraser = get(),
         scope = get(named(ScopeQualifier.APPLICATION)),
     )
   }
   single {
     val io = get<CoroutineDispatcher>(named(DispatcherQualifier.IO))
     val installation = get<InstallationIdRepository>()
-    val storage =
-        AssociationStorage(
-            datasets = get(),
-            driverFactory = get(),
-            installation = installation,
-            dispatcher = io,
-            failures = get(),
-        )
+    val storage = get<AssociationStorage>()
     DatasetAssociation(
         transitions = get(),
         datasets = get(),
@@ -86,6 +112,14 @@ val datasetModule = module {
             ),
         storage = storage,
         changeClock = get(),
+    )
+  }
+  single {
+    GoogleDataErasure(
+        transitions = get(),
+        datasets = get(),
+        retained = get(),
+        storage = get(),
     )
   }
 }

@@ -44,3 +44,32 @@ to back up again, wait, or erase the data from this phone.
 Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`.
 Xiaomi: delete Tallybook's hidden data from Drive settings → after two cycles the sheet appears;
 "Volver a respaldar" restores a verified backup.
+
+## As built
+
+- `feature/sync/{viewmodel,ui}`. `BackupsMissingViewModel` (Koin `viewModel`, resolved in `App` next to
+  `AssociationViewModel`) watches `BackupsMissingGateway.status`, the open Google session's
+  `SyncCoordinator.status`. `BackupsMissing` means the pause holds; `BackingUp`, `Offline`,
+  `ConsentRequired` and `Failed` change nothing (a foreground cycle clears the pause and lists again,
+  so the status passes through them); every other status, or no Google session, clears it. The sheet
+  opens once per foreground (`AppForeground`) while the pause holds; "No por ahora" holds until the
+  next foreground. `BackupsMissingSheetHost` is rendered inside `DatasetTransitionHost`'s content,
+  outside `key(sessionKey)`, and hides while a transition is `Working`.
+- Steps: `Choice` (sheet) and `ConfirmErase` (a `TallybookConfirmationDialog` over the sheet with the
+  destructive confirm button; Cancel returns to `Choice` and changes nothing).
+  "Volver a respaldar" closes the sheet and calls `SyncCoordinator.backUpAgain()` of the open session;
+  "Borrar" confirmed calls `GoogleDataErasure.erase()`.
+- `GoogleDataErasure.erase()` runs `TransitionKind.EraseGoogleData` through `runTransition`: closes
+  the session when the retained dataset is the open one, deletes the file (`deleteDatabase`, sidecars
+  first), clears the record (`RetainedDatasetRepository.clear()`, one DataStore edit) and opens the
+  guest; the selection that follows is `OpenGuest(offerAssociation = true)`. The link stays. It is a
+  user action with no timeout, so it tolerates a close that completes only at the next foreground, and
+  nothing starts it from a background path. Re-running it after a failure is safe.
+- Crash window: the file goes before the record, so a kill in between leaves a record whose file is
+  missing, which selection reports as `GuestWithError(RetainedDatasetFileMissing)` and never replaces
+  with an empty dataset (the reverse order would leave an unrecorded `ready` file that task24's
+  recovery keeps and reports on every start). Retry cannot clear that state; the guest data is intact.
+- Profile (task27): read `LocalBackupsMissingEntry.current` (provided by `App`, no-op default); show
+  the row while `isAvailable.collectAsStateWithLifecycle()` is true and call `onOpen()` on tap.
+- Copy: `sync_strings.xml` (es base, en, es-rAR, pt-BR) holds the sheet, the second question and the
+  erase transition's working and failure messages.

@@ -17,6 +17,9 @@ enum class TransitionKind {
 
   /** Merges the guest data into the open Google dataset. */
   AssociationMerge,
+
+  /** Deletes the retained Google dataset from this phone after its backups disappeared (D3). */
+  EraseGoogleData,
 }
 
 sealed interface TransitionState {

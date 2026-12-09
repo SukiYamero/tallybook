@@ -32,6 +32,14 @@ import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
+import tallybook.shared.generated.resources.association_failed_body
+import tallybook.shared.generated.resources.association_failed_create_title
+import tallybook.shared.generated.resources.association_failed_move_title
+import tallybook.shared.generated.resources.association_inspect_failed_body
+import tallybook.shared.generated.resources.association_inspect_failed_title
+import tallybook.shared.generated.resources.association_working_create
+import tallybook.shared.generated.resources.association_working_merge
+import tallybook.shared.generated.resources.association_working_move
 import tallybook.shared.generated.resources.close
 import tallybook.shared.generated.resources.dataset_blocked_body
 import tallybook.shared.generated.resources.dataset_blocked_title
@@ -47,12 +55,15 @@ import tallybook.shared.generated.resources.profile_account_sign_out
 import tallybook.shared.generated.resources.retry
 import tallybook.shared.generated.resources.startup_error_body
 import tallybook.shared.generated.resources.startup_error_title
+import tallybook.shared.generated.resources.sync_erase_failed_body
+import tallybook.shared.generated.resources.sync_erase_failed_title
+import tallybook.shared.generated.resources.sync_erase_working
 
 /**
  * Renders what a dataset switch and the startup selection need above [content], which holds the
  * session shell: this host sits outside `key(sessionKey)`, so its progress and errors survive the
  * shell being replaced. A selection that only offers something (association or merge) draws nothing
- * here; those offers have their own UI.
+ * here; the association sheet asks for it.
  */
 @Composable
 internal fun DatasetTransitionHost(
@@ -91,38 +102,41 @@ internal fun DatasetTransitionHost(
   }
 }
 
-// Startup shows only the loading frame, as it did before the transitions existed.
+// Startup and the account check show only the loading frame.
 private fun workingMessage(kind: TransitionKind): StringResource? =
     when (kind) {
       TransitionKind.Startup,
       TransitionKind.AssociationInspect -> null
-      TransitionKind.Switch,
-      TransitionKind.AssociationCreate,
-      TransitionKind.AssociationMove,
-      TransitionKind.AssociationMerge -> Res.string.dataset_working_switch
+      TransitionKind.Switch -> Res.string.dataset_working_switch
       TransitionKind.SignOut -> Res.string.dataset_working_sign_out
+      TransitionKind.AssociationCreate -> Res.string.association_working_create
+      TransitionKind.AssociationMove -> Res.string.association_working_move
+      TransitionKind.AssociationMerge -> Res.string.association_working_merge
+      TransitionKind.EraseGoogleData -> Res.string.sync_erase_working
     }
 
 private fun failedTitle(kind: TransitionKind): StringResource =
     when (kind) {
       TransitionKind.Startup -> Res.string.startup_error_title
-      TransitionKind.Switch,
-      TransitionKind.AssociationInspect,
-      TransitionKind.AssociationCreate,
-      TransitionKind.AssociationMove,
-      TransitionKind.AssociationMerge -> Res.string.dataset_failed_title
+      TransitionKind.Switch -> Res.string.dataset_failed_title
       TransitionKind.SignOut -> Res.string.dataset_failed_sign_out_title
+      TransitionKind.AssociationInspect -> Res.string.association_inspect_failed_title
+      TransitionKind.AssociationCreate -> Res.string.association_failed_create_title
+      TransitionKind.AssociationMove,
+      TransitionKind.AssociationMerge -> Res.string.association_failed_move_title
+      TransitionKind.EraseGoogleData -> Res.string.sync_erase_failed_title
     }
 
 private fun failedBody(kind: TransitionKind): StringResource =
     when (kind) {
       TransitionKind.Startup -> Res.string.startup_error_body
       TransitionKind.Switch,
-      TransitionKind.SignOut,
-      TransitionKind.AssociationInspect,
+      TransitionKind.SignOut -> Res.string.dataset_failed_body
+      TransitionKind.AssociationInspect -> Res.string.association_inspect_failed_body
       TransitionKind.AssociationCreate,
       TransitionKind.AssociationMove,
-      TransitionKind.AssociationMerge -> Res.string.dataset_failed_body
+      TransitionKind.AssociationMerge -> Res.string.association_failed_body
+      TransitionKind.EraseGoogleData -> Res.string.sync_erase_failed_body
     }
 
 @Composable
