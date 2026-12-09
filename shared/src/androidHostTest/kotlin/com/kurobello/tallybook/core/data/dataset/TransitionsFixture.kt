@@ -66,6 +66,7 @@ internal class TransitionsFixture(
   fun transitions(
       scope: CoroutineScope,
       recovery: StartupRecovery = StartupRecovery.None,
+      erasedElsewhere: ErasedElsewhereFinisher? = null,
   ): DatasetTransitions =
       DatasetTransitions(
           datasets = controller,
@@ -80,6 +81,7 @@ internal class TransitionsFixture(
           foreground = foreground,
           scope = scope,
           recovery = recovery,
+          erasedElsewhere = erasedElsewhere,
       )
 
   fun linkGoogleWithRecord() {

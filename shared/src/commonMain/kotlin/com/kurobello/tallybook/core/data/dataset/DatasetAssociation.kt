@@ -265,7 +265,7 @@ internal constructor(
 
 /** Typed refusal for an account whose erasure is unfinished; the open policy would refuse too. */
 internal suspend fun RetainedDatasetRepository.requireNotErasing(subject: String) {
-  if (state.first().orThrow().recordOf(subject)?.googleErasePending == true) {
+  if (state.first().orThrow().recordOf(subject)?.eraseLocked == true) {
     throw DataError.ErasePendingException()
   }
 }

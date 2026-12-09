@@ -35,15 +35,18 @@ enum class TransitionKind {
 
   /** Erases one Google account's data from this phone and from its Drive. */
   EraseGoogleAccount,
+
+  /** Erases this phone's data of an account that another device erased; it draws no progress. */
+  ErasedElsewhere,
 }
 
 /**
  * Whether the caller draws all of the kind's progress and failure, so the host shows no blocking
  * screen for it and a failure leaves the state idle: the guest erase runs from a dialog that stays
- * open.
+ * open, and the reaction to an erase made elsewhere reports a failure through a snackbar.
  */
 internal val TransitionKind.ownsItsProgress: Boolean
-  get() = this == TransitionKind.EraseGuest
+  get() = this == TransitionKind.EraseGuest || this == TransitionKind.ErasedElsewhere
 
 sealed interface TransitionState {
   /** Nothing is switching; [selection] is the last startup selection, `null` before the first. */

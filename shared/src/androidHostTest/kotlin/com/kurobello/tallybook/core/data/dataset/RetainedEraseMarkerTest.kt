@@ -127,7 +127,8 @@ class RetainedEraseMarkerTest {
 
   @Test
   fun `without the marker every authority clears`() = runTest {
-    ClearAuthority.entries.forEach { authority ->
+    // The reaction's authority clears only a record that carries its own intent.
+    (ClearAuthority.entries - ClearAuthority.ErasedElsewhere).forEach { authority ->
       withDeviceStore { store ->
         repository(store).retain(a, false)
 

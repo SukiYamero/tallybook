@@ -5,6 +5,7 @@ package com.kurobello.tallybook.core.data.dataset
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 
 /**
  * The pure state transitions behind [RetainedDatasetRepository]. Each returns the state to store,
@@ -25,7 +26,7 @@ internal fun RetainedState.retaining(
 ): DataOutcome<RetainedState> {
   val existing = recordOf(dataset.subject)
   return when {
-    existing?.googleErasePending == true -> erasePending()
+    existing?.eraseLocked == true -> erasePending()
     // The flags of a stored record are never re-armed or cleared by a repeated association.
     existing != null ->
         if (existing.dataset.id == dataset.id) {
@@ -65,7 +66,7 @@ internal fun RetainedState.convergingTo(
     from.subject != to.subject || from.id == to.id ->
         invalid("Convergence needs two datasets of one subject")
     record == null -> invalid("No retained dataset to converge")
-    record.googleErasePending -> erasePending()
+    record.eraseLocked -> erasePending()
     // The retry of a convergence that already took effect.
     record.dataset.id == to.id && record.convergedFrom == from.id -> DataOutcome.Success(this)
     // A former file still waiting for its delete must not be forgotten by a second move.
@@ -82,22 +83,49 @@ internal fun RetainedState.convergingTo(
 internal fun RetainedState.clearingConvergedFrom(subject: String): DataOutcome<RetainedState> =
     DataOutcome.Success(replacing(subject) { it.copy(convergedFrom = null) })
 
-internal fun RetainedState.markingGoogleErasePending(subject: String): DataOutcome<RetainedState> =
-    if (recordOf(subject) == null) {
-      invalid("No retained dataset to mark")
-    } else {
-      DataOutcome.Success(replacing(subject) { it.copy(googleErasePending = true) })
-    }
+internal fun RetainedState.markingGoogleErasePending(subject: String): DataOutcome<RetainedState> {
+  val record = recordOf(subject) ?: return invalid("No retained dataset to mark")
+  // The reaction owns the finish of an intent; the two locks are exclusive.
+  return if (record.erasedElsewhere != null) {
+    erasePending()
+  } else {
+    DataOutcome.Success(replacing(subject) { it.copy(googleErasePending = true) })
+  }
+}
+
+/**
+ * The state with the intent set, `null` when the request does not apply: no record, a record that
+ * carries the erase marker, or one that neither is nor was any of [namedIds]. An intent that is
+ * already there stays as it is.
+ */
+internal fun RetainedState.markingErasedElsewhere(
+    subject: String,
+    namedIds: Set<DatasetId>,
+    device: String?,
+): RetainedState? {
+  val record = recordOf(subject)
+  return when {
+    record == null || record.googleErasePending -> null
+    record.dataset.id !in namedIds && record.convergedFrom !in namedIds -> null
+    record.erasedElsewhere != null -> this
+    else -> replacing(subject) { it.copy(erasedElsewhere = ErasedElsewhereIntent(device)) }
+  }
+}
 
 internal fun RetainedState.removing(
     subject: String,
     authority: ClearAuthority,
-): DataOutcome<RetainedState> =
-    if (
-        recordOf(subject)?.googleErasePending == true &&
-            authority != ClearAuthority.ErasureCompleted
-    ) {
-      erasePending()
-    } else {
-      DataOutcome.Success(copy(records = records.filterNot { it.dataset.subject == subject }))
-    }
+): DataOutcome<RetainedState> {
+  val record = recordOf(subject)
+  val allowed =
+      when (authority) {
+        ClearAuthority.ErasureCompleted -> record?.erasedElsewhere == null
+        ClearAuthority.ErasedElsewhere -> record?.erasedElsewhere != null
+        ClearAuthority.LocalErase -> record?.eraseLocked != true
+      }
+  return if (allowed) {
+    DataOutcome.Success(copy(records = records.filterNot { it.dataset.subject == subject }))
+  } else {
+    erasePending()
+  }
+}

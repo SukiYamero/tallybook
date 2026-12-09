@@ -25,6 +25,16 @@ sealed interface StartupSelection {
    */
   data class ErasePending(val dataset: Dataset.Google) : StartupSelection
 
+  /**
+   * The record that would open carries the intent to erase its data because another device erased
+   * the account: the guest opens and nothing is offered while [DatasetTransitions] finishes the
+   * reaction from the intent alone. It wins over a missing file.
+   */
+  data class FinishErasedElsewhere(val record: RetainedRecord) : StartupSelection {
+    // The record names the account's dataset, which no log may carry.
+    override fun toString(): String = "FinishErasedElsewhere"
+  }
+
   /** A read failed; the guest opens with backup off and nothing is erased or associated. */
   data class GuestWithError(val reason: DataError) : StartupSelection
 }
@@ -34,7 +44,8 @@ sealed interface StartupSelection {
  * never open and never block, so a signed-out account's dataset stays hidden until that account
  * signs in again. A dataset whose record carries the erase marker never opens
  * ([StartupSelection.ErasePending]), and the marker wins over a missing file: the erasure's own
- * resume is what removes the file.
+ * resume is what removes the file. The intent of an erase made elsewhere likewise selects its own
+ * finish before the file check, so "intent present, file gone" never reads as a missing dataset.
  *
  * [signOutPending] is the subject whose erasure still owes a sign-out: while the link is still that
  * account's, startup opens the guest without offering anything, since the account has no data left
@@ -90,6 +101,7 @@ private fun linked(
   return when {
     record == null -> StartupSelection.OpenGuest(offerAssociation = true)
     record.googleErasePending -> StartupSelection.ErasePending(record.dataset)
+    record.erasedElsewhere != null -> StartupSelection.FinishErasedElsewhere(record)
     !googleFileExists(record.dataset) -> missing(record)
     else ->
         StartupSelection.OpenGoogle(
