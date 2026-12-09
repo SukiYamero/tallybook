@@ -1,8 +1,6 @@
 package com.kurobello.tallybook.core.database
 
 import android.content.Context
-import androidx.sqlite.db.SupportSQLiteOpenHelper
-import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import com.kurobello.tallybook.core.model.dataset.Dataset
@@ -19,14 +17,10 @@ internal class AndroidDatabaseDriverFactory(private val context: Context) : Data
         // dataset whose Drive state they cannot know.
         is Dataset.Google ->
             AndroidSqliteDriver(
-                FrameworkSQLiteOpenHelperFactory()
-                    .create(
-                        SupportSQLiteOpenHelper.Configuration.builder(context)
-                            .name(databaseFileName(dataset))
-                            .callback(AndroidSqliteDriver.Callback(TallybookDatabase.Schema))
-                            .noBackupDirectory(true)
-                            .build()
-                    )
+                TallybookDatabase.Schema,
+                context,
+                databaseFileName(dataset),
+                useNoBackupDirectory = true,
             )
       }
 
