@@ -158,7 +158,18 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   50-event hold queue during a slow first start are dropped. See [Error reporting](features/error-reporting.md).
 
 - **Flaky `AccountsViewModelTest`** — Failed once in a full host run and passed on rerun; the failure
-  pointed at a Koin scope leaking from `LocalDataBootstrapper`.
+  pointed at a Koin scope leaking from `LocalDataBootstrapper`. Seen again once (`UncaughtExceptionsBeforeTest`)
+  during Drive increment B stage 1, never reproduced.
+
+- **Filtered host runs mixing Robolectric and JDBC tests** — A `--tests` filter that runs a plain-JVM
+  JDBC test after a Robolectric class can fail with "No suitable driver found for jdbc:sqlite:"
+  (`DriverManager` under Robolectric's class loader); the full suite is green. Register the driver
+  explicitly in the JDBC test helpers or isolate the Robolectric classes.
+
+- **iOS guest `deleteDatabase`** — `DatabaseDriverFactory.deleteDatabase` is unsupported on iOS even
+  for the guest (the native driver chooses its directory). Needed before guest erasure ships on iOS
+  (Drive increment B stage 4); resolve the native driver's database path and reuse the common
+  sidecar-first delete.
 
 - **Search query-change scroll** — `SearchRoute` resets the list with `scrollToItem(0)` when the
   query changes; like the first-entry focus bug, it can wait forever if the list was never measured

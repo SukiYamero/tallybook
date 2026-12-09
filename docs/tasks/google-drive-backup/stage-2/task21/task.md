@@ -34,7 +34,16 @@ cancels the operation that closed it.
   [wording](../../../../wording.md).
 - `AppStartupViewModel` keeps only what still belongs to it (onboarding decision display); its link
   observation moves here.
-- Tests (androidHostTest, real controller with test driver factory): sign-out while a Google session
+- A close completes only when the shell leaves composition, and on Android the window recomposer is
+  paused while the Activity is stopped (checked at stage-1 checkpoint (b)): a close requested in the
+  background finishes at the next start. `Working` therefore shows progress with no timeout and never
+  turns into an error while it waits; and no background path (ON_STOP flush, connectivity, a
+  coordinator cycle) ever starts a dataset close or switch — only startup, a link or record change
+  observed in the foreground, and the user's own actions do. A link change observed in the
+  background is applied on the next foreground.
+- Tests (androidHostTest, real controller with test driver factory): a switch requested while the
+  shell's frame clock is paused (Activity stopped) completes after resume, shows `Working` meanwhile
+  and never `Failed`; sign-out while a Google session
   is open closes it and opens the guest; linking without a record offers association; a transition
   survives the shell's disposal (no cancellation when the session closes); a failure after closing
   reopens the guest and reports `Failed`; concurrent link changes serialize; startup with each

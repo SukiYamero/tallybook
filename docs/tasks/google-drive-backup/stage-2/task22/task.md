@@ -38,7 +38,9 @@ after the account holds a verified backup. Joining an existing dataset is stage 
   5. `retain(dataset, guestPendingErase = true)` (one device DataStore edit);
   6. `controller.open(Google dataset)`. The guest file is deleted later, by task24's check, once the
      Google dataset has a verified base.
-  Each step calls `checkpoints.reached(AssociationStep(n))`. The cleanup handler for a failure
+  Each step calls `checkpoints.reached(AssociationStep(n))`. Step 1 may wait until the next foreground
+  (the shell's recomposer pauses while stopped, task21); `move()` is started only from the user's tap,
+  never from a background path, and imposes no timeout on that wait. The cleanup handler for a failure
   before step 5 deletes the `building` file (sidecars first) and leaves the guest untouched.
 - `mergeGuestInto(open Google dataset)` (for `offerMergeGuest`): the Google session stays open; the
   guest database is opened privately, `captureBase`, `mergeIn` into the open Google dataset (its

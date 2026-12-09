@@ -31,8 +31,9 @@ fun DatasetSessionShell(
     loading: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
-  // Not lifecycle-aware: a stopped Activity must still leave composition so a close need not wait
-  // for the next resume.
+  // Android's window recomposer pauses while the Activity is stopped, so a close requested in the
+  // background completes at the next start (or when the Activity is destroyed). Collecting without
+  // the lifecycle keeps the latest state ready for that first frame.
   val active by controller.active.collectAsState()
   val session = (active as? ActiveDataset.Open)?.session?.takeIf { it.key == sessionKey }
   if (session == null) {
