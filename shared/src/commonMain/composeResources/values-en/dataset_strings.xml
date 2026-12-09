@@ -1,0 +1,11 @@
+<resources>
+    <string name="dataset_working_switch">Opening your data. What you recorded is still saved on this phone.</string>
+    <string name="dataset_working_sign_out">Signing you out. What you recorded is still saved on this phone.</string>
+    <string name="dataset_failed_title">We couldn’t open your data</string>
+    <string name="dataset_failed_sign_out_title">We couldn’t sign you out</string>
+    <string name="dataset_failed_body">What you recorded is still saved on this phone. Try again.</string>
+    <string name="dataset_blocked_title">This phone keeps another account’s data</string>
+    <string name="dataset_blocked_body">To keep each account’s data separate, this phone can only use the Google account that first saved it here. Sign out to continue as a guest.</string>
+    <string name="dataset_guest_error_title">We couldn’t read your account</string>
+    <string name="dataset_guest_error_body">What you recorded is still saved on this phone. Until we can read your account, the app works without Drive backups. Try again.</string>
+</resources>

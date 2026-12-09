@@ -10,6 +10,4 @@ sealed interface AppStartupUiState {
 
   /** The shell for the open session [sessionKey]; a new key replaces the shell. */
   data class Ready(val sessionKey: SessionKey) : AppStartupUiState
-
-  data object Error : AppStartupUiState
 }
