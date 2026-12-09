@@ -219,6 +219,7 @@ class SyncReportTest {
             SyncStatus.Pending,
             SyncStatus.BackingUp,
             SyncStatus.Converging,
+            SyncStatus.ConvergenceBlocked,
             SyncStatus.ConsentRequired,
             SyncStatus.Offline,
             SyncStatus.Failed("ada@example.com 1AbC", retryable = true),

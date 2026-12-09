@@ -49,6 +49,13 @@ sealed interface SyncStatus {
    */
   data object Converging : SyncStatus
 
+  /**
+   * A lower dataset exists that this device cannot converge into (its files are unreadable, of
+   * another owner or too large for this app), so this dataset is backed up to its own files. Never
+   * persisted beyond the convergence marker: each cycle derives it again.
+   */
+  data object ConvergenceBlocked : SyncStatus
+
   data object ConsentRequired : SyncStatus
 
   data object Offline : SyncStatus

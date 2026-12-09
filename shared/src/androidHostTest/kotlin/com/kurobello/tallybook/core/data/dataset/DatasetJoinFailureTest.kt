@@ -25,8 +25,10 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -225,21 +227,21 @@ class DatasetJoinFailureTest {
   fun `a ready build is not adopted when Drive now names another dataset`() = runTest {
     val (restarted, killed) = killedAfterReady(GUEST_ROWS)
     restarted.remote.listedOnly += listedFile("lower", dataset = "0000aaaa-0000")
-    assertBuildKept(restarted, killed)
+    assertBuildKept(restarted, killed, targetChanged = true)
   }
 
   @Test
   fun `a ready build is not adopted when Drive now holds nothing`() = runTest {
     val (restarted, killed) = killedAfterReady(GUEST_ROWS)
     restarted.remote.stored.clear()
-    assertBuildKept(restarted, killed)
+    assertBuildKept(restarted, killed, targetChanged = true)
   }
 
   @Test
   fun `a ready build is not adopted when Drive cannot be listed`() = runTest {
     val (restarted, killed) = killedAfterReady(GUEST_ROWS)
     restarted.remote.failAlways("list", GoogleApiError.Network)
-    assertBuildKept(restarted, killed)
+    assertBuildKept(restarted, killed, targetChanged = false)
   }
 
   @Test
@@ -338,17 +340,39 @@ class DatasetJoinFailureTest {
   }
 
   @Test
-  fun `files that need a newer app leave everything as it was`() = runTest {
-    assertJoinFails {
-      it.remote.listedOnly +=
-          listedFile("newer", dataset = DRIVE_DATASET.id.value, formatVersion = 99)
-    }
-  }
+  fun `files that need a newer app leave everything as it was and ask to inspect again`() =
+      runTest {
+        assertJoinTargetChanged {
+          it.remote.listedOnly +=
+              listedFile("newer", dataset = DRIVE_DATASET.id.value, formatVersion = 99)
+        }
+      }
 
   @Test
-  fun `a lower dataset listed since the inspection leaves everything as it was`() = runTest {
-    assertJoinFails { it.remote.listedOnly += listedFile("lower", dataset = "0000aaaa-0000") }
-  }
+  fun `a lower dataset listed since the inspection leaves everything as it was and asks again`() =
+      runTest {
+        assertJoinTargetChanged {
+          it.remote.listedOnly += listedFile("lower", dataset = "0000aaaa-0000")
+        }
+      }
+
+  @Test
+  fun `a join asked for a dataset that is no longer the target never fails the same way twice`() =
+      runTest {
+        val bed = bed().apply { drive.standardDataset() }
+        val guest = bed.guest(GUEST_ROWS)
+        bed.remote.listedOnly += listedFile("lower", dataset = "0000aaaa-0000")
+        val changes = targetChanges(bed)
+
+        repeat(2) {
+          assertNotNull(bed.association.join(DRIVE_DATASET.id).await())
+          assertIs<TransitionState.Idle>(bed.transitions.state.value)
+        }
+
+        assertEquals(2, changes.size, "Every run takes its own listing")
+        assertNothingChanged(bed, guest)
+        assertEquals(emptyList(), bed.failures.failures)
+      }
 
   @Test
   fun `files that keep vanishing leave everything as it was`() = runTest {
@@ -438,15 +462,23 @@ class DatasetJoinFailureTest {
     return bed.restart(killed.files, killed.record).also(beds::add) to killed
   }
 
-  private suspend fun assertBuildKept(restarted: JoinTestBed, killed: JoinTestBed.Killed) {
+  private suspend fun TestScope.assertBuildKept(
+      restarted: JoinTestBed,
+      killed: JoinTestBed.Killed,
+      targetChanged: Boolean,
+  ) {
     val before = restarted.rowsOf(DRIVE_DATASET, killed.files)
     val stateBefore =
         restarted.withDatabase(DRIVE_DATASET, killed.files) {
           SyncStateStore(it, Dispatchers.Unconfined).current()
         }
 
-    assertNull(restarted.association.join(DRIVE_DATASET.id).await())
+    val changes = targetChanges(restarted)
 
+    val result = restarted.association.join(DRIVE_DATASET.id).await()
+
+    assertEquals(targetChanged, result != null)
+    assertEquals(if (targetChanged) 1 else 0, changes.size)
     assertEquals(before, restarted.rowsOf(DRIVE_DATASET, killed.files))
     assertEquals(
         stateBefore,
@@ -462,6 +494,30 @@ class DatasetJoinFailureTest {
     assertEquals(Dataset.Guest, bed.fixture.openDataset())
     assertEquals(guest, bed.harness.guestRows())
     assertNull(bed.record)
+  }
+
+  /** The Drive listing no longer names the requested dataset: nothing changes, nothing fails. */
+  private suspend fun TestScope.assertJoinTargetChanged(prepare: (JoinTestBed) -> Unit) {
+    val bed = bed().apply { drive.standardDataset() }
+    val guest = bed.guest(GUEST_ROWS)
+    prepare(bed)
+    val changes = targetChanges(bed)
+
+    assertNotNull(bed.association.join(DRIVE_DATASET.id).await())
+
+    assertEquals(1, changes.size)
+    assertNothingChanged(bed, guest)
+    assertEquals(emptyList(), bed.googleFiles())
+    assertIs<TransitionState.Idle>(bed.transitions.state.value)
+    assertEquals(0, bed.remote.count("download"))
+  }
+
+  private fun TestScope.targetChanges(bed: JoinTestBed): List<Unit> {
+    val changes = mutableListOf<Unit>()
+    backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+      bed.association.targetChanged.collect { changes += it }
+    }
+    return changes
   }
 
   private suspend fun TestScope.assertJoinFails(prepare: (JoinTestBed) -> Unit) {

@@ -6,10 +6,12 @@ import app.cash.sqldelight.coroutines.mapToOneOrNull
 import com.kurobello.tallybook.core.database.Sync_state
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.ChangeStamp
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.CompactionPhase
+import com.kurobello.tallybook.core.model.sync.ConvergenceBlock
 import com.kurobello.tallybook.core.model.sync.Digests
 import com.kurobello.tallybook.core.model.sync.QuarantineReason
 import com.kurobello.tallybook.core.model.sync.StagedFile
@@ -360,6 +362,13 @@ class SyncStateStore(
     queries.clearFailure()
   }
 
+  /** Counts a failed convergence into [winner]; the streak restarts when the winner changes. */
+  fun TransactionWithoutReturn.recordConvergenceBlock(winner: DatasetId): ConvergenceBlock {
+    requireState()
+    queries.recordConvergenceBlock(winner.value)
+    return checkNotNull(requireState().toConvergenceBlock())
+  }
+
   /**
    * Records [files] as applied, with their kinds: files whose rows were merged and the files a
    * received base's manifest covers.
@@ -464,6 +473,10 @@ class SyncStateStore(
 
   suspend fun clearFailure() = inTransaction { this.clearFailure() }
 
+  suspend fun recordConvergenceBlock(winner: DatasetId): ConvergenceBlock = inTransaction {
+    this.recordConvergenceBlock(winner)
+  }
+
   private suspend fun <T> inTransaction(block: TransactionWithoutReturn.() -> T): T =
       withContext(dispatcher) {
         val result = mutableListOf<T>()
@@ -529,7 +542,13 @@ class SyncStateStore(
                   ?: error("Unknown compaction phase"),
           baseSizeAlert = base_size_alert.toInt(),
           failure = failure_reason?.let { SyncFailure(it, failure_streak.toInt()) },
+          convergenceBlock = toConvergenceBlock(),
       )
+
+  private fun Sync_state.toConvergenceBlock(): ConvergenceBlock? =
+      convergence_blocked_by?.let(DatasetId::parse)?.let {
+        ConvergenceBlock(it, convergence_blocked_streak.toInt())
+      }
 
   private fun kindOf(wireName: String): SyncFileKind =
       SyncFileKind.fromWireName(wireName) ?: error("Unknown sync file kind")

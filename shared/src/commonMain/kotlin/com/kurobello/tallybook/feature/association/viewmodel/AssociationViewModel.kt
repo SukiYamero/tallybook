@@ -74,6 +74,7 @@ internal class AssociationViewModel(
 
   init {
     coroutineScope.launch { target.collect(::onTargetChanged) }
+    coroutineScope.launch { gateway.targetChanged.collect { onJoinTargetChanged() } }
   }
 
   override fun onConfirm() {
@@ -129,6 +130,13 @@ internal class AssociationViewModel(
       next == null -> handled = null
       next != handled -> present(next)
     }
+  }
+
+  // Drive names another dataset than the one that was offered: ask again with the new one.
+  private fun onJoinTargetChanged() {
+    val current = target.value ?: return
+    handled = null
+    present(current)
   }
 
   private fun present(offer: OfferTarget) {

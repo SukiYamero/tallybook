@@ -14,6 +14,7 @@ import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.fold
 import com.kurobello.tallybook.core.model.sync.AssociationState
+import com.kurobello.tallybook.core.model.sync.ConvergenceBlock
 import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
@@ -58,12 +59,17 @@ private class Convergence(val loser: Dataset.Google, val winner: Dataset.Google)
 private class FormerDataset(val rows: List<SyncAggregate>, val files: Map<String, SyncFileKind>)
 
 /**
- * Decision P2: two datasets created by an association race converge into the one with the lower ID.
- * The device on the higher one builds the winner's database privately from Drive, merges its own
- * rows into it, repairs the result, switches the retained record to it in one write and deletes its
- * former local file. Its former Drive files stay where they are: the winner's database records them
- * as applied, which makes them absorbed files that a verified winner base deletes (decision P2,
- * task21).
+ * Two datasets created by an association race converge into the one with the lower ID. The device
+ * on the higher one builds the winner's database privately from Drive, merges its own rows into it,
+ * repairs the result, switches the retained record to it in one write and deletes its former local
+ * file. Its former Drive files stay where they are: the winner's database records them as applied,
+ * which makes them absorbed files that a verified winner base deletes.
+ *
+ * A winner this device can never apply (an unreadable or foreign-owner base, one too large, a newer
+ * format) must not freeze it: the third such failure in a row is persisted in the loser's sync
+ * state ([ConvergenceBlock]), after which the loser goes on publishing to its own files and every
+ * later run is only a retry. A failure of the network, Drive or the local database says nothing
+ * about the winner and neither counts nor resets that streak.
  *
  * Like every transition it must only be started with the app in the foreground: closing the session
  * completes only once the shell leaves composition ([DatasetConvergenceTrigger]).
@@ -81,32 +87,33 @@ internal class DatasetConvergence(
     private val telemetry: SyncTelemetry = SyncTelemetry.None,
     private val failures: DataFailureReporter = DataFailureReporter.None,
 ) {
-  private val streak = FailureStreak(telemetry)
+  private val streak = FailureStreak(telemetry, failures)
 
   /**
    * Converges the open dataset into [winner], or into a lower one if Drive now shows it; does
-   * nothing when the request is stale. The result is `null` when the run failed.
+   * nothing when the request is stale. The result is `null` when the run failed with the failure
+   * shown to the person, and `false` when the convergence is held (see [ConvergenceBlock]): the
+   * loser is open again and nothing is shown.
    */
-  fun converge(winner: DatasetId): Deferred<Unit?> =
+  fun converge(winner: DatasetId): Deferred<Boolean?> =
       transitions.runTransition(TransitionKind.Converge) { run(this, winner) }
 
   @Suppress("TooGenericExceptionCaught")
-  private suspend fun run(scope: TransitionScope, requested: DatasetId) {
+  private suspend fun run(scope: TransitionScope, requested: DatasetId): Boolean {
     try {
-      perform(scope, requested)
-      streak.succeeded()
+      return perform(scope, requested).also { completed -> if (completed) streak.succeeded() }
     } catch (error: CancellationException) {
       throw error
     } catch (error: Exception) {
-      failures.onFailure(DataOperation.DATASET_CONVERGE, error)
-      streak.failed(requested)
+      streak.failed(requested, error)
       throw error
     }
   }
 
-  private suspend fun perform(scope: TransitionScope, requested: DatasetId) {
+  /** `false` when the convergence is held and the loser is open again. */
+  private suspend fun perform(scope: TransitionScope, requested: DatasetId): Boolean {
     resumeSwitch()
-    val plan = revalidate(requested) ?: return
+    val plan = revalidate(requested) ?: return true
     var created = false
     scope.onFailure { settleAfterFailure(plan, created) }
     telemetry.breadcrumb(SyncBreadcrumb.Converge)
@@ -114,12 +121,35 @@ internal class DatasetConvergence(
     storage.discardEarlierAttempt(plan.winner)
     reached(ConvergeStep.Closed)
     created = true
-    storage.withDatabase(plan.winner) { build(plan, it) }
-    reached(ConvergeStep.Ready)
-    retained.convergeTo(from = plan.loser, to = plan.winner).orThrow()
-    reached(ConvergeStep.Switched)
-    finishSwitch(plan.loser.id, plan.winner)
-    reached(ConvergeStep.Opened)
+    val built = buildOrHold(plan, requested)
+    if (built) {
+      reached(ConvergeStep.Ready)
+      retained.convergeTo(from = plan.loser, to = plan.winner).orThrow()
+      reached(ConvergeStep.Switched)
+      finishSwitch(plan.loser.id, plan.winner)
+      reached(ConvergeStep.Opened)
+    }
+    return built
+  }
+
+  /**
+   * Builds the winner's database. A failure that leaves the convergence held is not thrown: the
+   * partial winner file is deleted and the loser reopened, as a failed transition would, but
+   * without a blocking error, because the person can keep using the loser.
+   */
+  @Suppress("TooGenericExceptionCaught")
+  private suspend fun buildOrHold(plan: Convergence, requested: DatasetId): Boolean {
+    try {
+      storage.withDatabase(plan.winner) { build(plan, it) }
+      return true
+    } catch (error: CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      if (!storage.recordBlock(plan, error)) throw error
+      streak.failed(requested, error)
+      settleAfterFailure(plan, created = true)
+      return false
+    }
   }
 
   /**
@@ -149,16 +179,10 @@ internal class DatasetConvergence(
     return if (session == null || loser == null) {
       null
     } else {
-      lowerDataset(loser, storage.of(session.scope.get<TallybookDatabase>()))?.let {
+      driveFor(loser).lowerDataset(loser, storage.of(session.scope.get<TallybookDatabase>()))?.let {
         Convergence(loser, Dataset.Google(it, loser.subject))
       }
     }
-  }
-
-  private suspend fun lowerDataset(loser: Dataset.Google, db: AssociationDb): DatasetId? {
-    val files = driveFor(loser).listOrThrow().files
-    val decision = analyze(db.state.readTransaction { listingInput(files, loser.id) })
-    return (decision as? ListingDecision.ConvergeTo)?.winner
   }
 
   private suspend fun build(plan: Convergence, db: AssociationDb) {
@@ -211,7 +235,10 @@ internal class DatasetConvergence(
   private suspend fun reached(step: ConvergeStep) = checkpoints.reached(step.checkpoint)
 }
 
-private class FailureStreak(private val telemetry: SyncTelemetry) {
+private class FailureStreak(
+    private val telemetry: SyncTelemetry,
+    private val failures: DataFailureReporter,
+) {
   // Touched only under the transition lock, so one run at a time.
   private var winner: DatasetId? = null
   private var count = 0
@@ -221,8 +248,12 @@ private class FailureStreak(private val telemetry: SyncTelemetry) {
     count = 0
   }
 
-  /** Counts a failure of the same winner as the one before; the third raises the event once. */
-  fun failed(requested: DatasetId) {
+  /**
+   * Reports the failure and counts it against the same winner as the one before; the third raises
+   * the event once.
+   */
+  fun failed(requested: DatasetId, error: Exception) {
+    failures.onFailure(DataOperation.DATASET_CONVERGE, error)
     count = if (winner == requested) count + 1 else 1
     winner = requested
     if (count == REPEATED_FAILURE_STREAK) {
@@ -236,6 +267,27 @@ private class FailureStreak(private val telemetry: SyncTelemetry) {
     }
   }
 }
+
+/** The lower dataset a fresh listing shows, which ignores a hold: a retry must see it. */
+private suspend fun OwnerDrive.lowerDataset(loser: Dataset.Google, db: AssociationDb): DatasetId? {
+  val files = listOrThrow().files
+  val decision = analyze(db.state.readTransaction { listingInput(files, loser.id) })
+  return (decision as? ListingDecision.ConvergeTo)?.winner
+}
+
+/**
+ * Counts [error] against the winner in the closed loser's sync state when it is permanent, and says
+ * whether the convergence is held afterwards. Any other failure leaves the streak as it was.
+ */
+private suspend fun AssociationStorage.recordBlock(plan: Convergence, error: Exception): Boolean =
+    withDatabase(plan.loser) { loser ->
+      if ((error as? PrivateApplyFailure)?.isPermanent == true) {
+        loser.state.recordConvergenceBlock(plan.winner.id).isHeld
+      } else {
+        loser.state.read()?.convergenceBlock?.let { it.winner == plan.winner.id && it.isHeld } ==
+            true
+      }
+    }
 
 /**
  * The single exception to "a `ready` file is never deleted automatically" (see [DatasetRecovery]):

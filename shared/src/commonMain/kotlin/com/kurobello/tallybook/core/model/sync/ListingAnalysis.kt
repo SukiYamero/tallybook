@@ -20,6 +20,7 @@ data class ListingInput(
     val lastKnownBases: Set<String>,
     val stagedFileId: String?,
     val maxFormatVersion: Int,
+    val heldWinner: DatasetId? = null,
 )
 
 enum class ChoiceReason {

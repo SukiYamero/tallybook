@@ -64,7 +64,11 @@ internal fun SyncPause.toStatus(): SyncStatus =
 /** The status a session starts with, before any cycle of this process has run. */
 internal fun SyncSnapshot.initialStatus(now: Instant): SyncStatus =
     state.pause?.toStatus()
-        ?: if (dirty) SyncStatus.Pending else SyncStatus.UpToDate(state.lastPublishAt ?: now)
+        ?: when {
+          dirty -> SyncStatus.Pending
+          state.convergenceBlock?.isHeld == true -> SyncStatus.ConvergenceBlocked
+          else -> SyncStatus.UpToDate(state.lastPublishAt ?: now)
+        }
 
 /**
  * Whether a cycle that ended with this status got as far as a successful listing, which is what the
@@ -80,7 +84,8 @@ internal fun SyncStatus.listed(): Boolean =
       SyncStatus.TooLarge,
       SyncStatus.CouldNotVerify,
       SyncStatus.CheckDate,
-      SyncStatus.Converging -> true
+      SyncStatus.Converging,
+      SyncStatus.ConvergenceBlocked -> true
       SyncStatus.BackingUp,
       SyncStatus.ConsentRequired,
       SyncStatus.Offline,
@@ -118,7 +123,9 @@ internal class SyncMemory(private val clock: Clock) {
 
   /** An edit made an up-to-date dataset out of date; a pause or a running cycle stays shown. */
   fun markPending() {
-    if (status.value is SyncStatus.UpToDate) status.value = SyncStatus.Pending
+    if (status.value is SyncStatus.UpToDate || status.value == SyncStatus.ConvergenceBlocked) {
+      status.value = SyncStatus.Pending
+    }
   }
 
   fun markOffline() = record(SyncStatus.Offline)

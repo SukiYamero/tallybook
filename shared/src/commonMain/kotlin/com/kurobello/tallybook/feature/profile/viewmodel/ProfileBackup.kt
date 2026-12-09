@@ -16,12 +16,16 @@ internal interface ProfileBackupSource {
   suspend fun backUpNow()
 }
 
-internal class CoordinatorBackupSource(private val coordinator: SyncCoordinator) :
-    ProfileBackupSource {
+/** [beforeBackUpNow] runs first: it lets a held convergence retry on the cycle that follows. */
+internal class CoordinatorBackupSource(
+    private val coordinator: SyncCoordinator,
+    private val beforeBackUpNow: () -> Unit = {},
+) : ProfileBackupSource {
   override val status: Flow<SyncStatus>
     get() = coordinator.status
 
   override suspend fun backUpNow() {
+    beforeBackUpNow()
     coordinator.backUpNow()
   }
 }
@@ -41,6 +45,7 @@ internal enum class BackupMessage(val needsAttention: Boolean) {
   PENDING(false),
   BACKING_UP(false),
   CONVERGING(false),
+  CONVERGENCE_BLOCKED(true),
   OFFLINE(false),
   CONSENT_REQUIRED(true),
   FAILED(true),
@@ -71,6 +76,8 @@ private val singletonLines: Map<SyncStatus, BackupLine> =
         SyncStatus.BackingUp to
             BackupLine(BackupMessage.BACKING_UP, listOf(BackupAction.BACK_UP_NOW)),
         SyncStatus.Converging to BackupLine(BackupMessage.CONVERGING, emptyList()),
+        SyncStatus.ConvergenceBlocked to
+            BackupLine(BackupMessage.CONVERGENCE_BLOCKED, listOf(BackupAction.BACK_UP_NOW)),
         SyncStatus.Offline to BackupLine(BackupMessage.OFFLINE, listOf(BackupAction.BACK_UP_NOW)),
         SyncStatus.ConsentRequired to
             BackupLine(BackupMessage.CONSENT_REQUIRED, listOf(BackupAction.RECONNECT)),

@@ -63,7 +63,7 @@ internal class SyncCycle(
             .andThen { finish(mode, it) }
     return when (outcome) {
       is Step.Stop -> outcome.status
-      is Step.Ok -> finalStatus()
+      is Step.Ok -> inspector.heldStatus(finalStatus())
     }
   }
 

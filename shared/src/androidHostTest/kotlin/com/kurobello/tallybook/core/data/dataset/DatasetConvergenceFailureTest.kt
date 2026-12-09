@@ -199,7 +199,7 @@ class DatasetConvergenceFailureTest {
   // A convergence that cannot finish is visible and never a loop.
 
   @Test
-  fun `an unreadable winner base shows Failed, keeps the loser and raises the event on the third`() =
+  fun `an unreadable winner base shows Failed twice, then holds and raises the event on the third`() =
       runTest {
         val bed = bed().apply { loserOnDrive() }
         bed.corrupt(WINNER_BASE)
@@ -211,6 +211,7 @@ class DatasetConvergenceFailureTest {
         assertEquals(LOSER, bed.fixture.openDataset())
 
         retry(bed)
+        assertFailed(bed)
         assertEquals(emptyList(), bed.repeated())
         retry(bed)
 
@@ -218,7 +219,8 @@ class DatasetConvergenceFailureTest {
         assertEquals(1, events.size)
         assertEquals(SyncReasonCode.UNKNOWN, events.single().reason)
         assertEquals(mapOf(SyncCountKey.FAILURE_STREAK to 3), events.single().counts)
-        retry(bed)
+        assertIs<TransitionState.Idle>(bed.transitions.state.value, "The third failure is held")
+        assertEquals(false, bed.convergence.converge(LOWER_ID).await())
         assertEquals(1, bed.repeated().size, "Only the third failure raises it")
         assertEquals(
             List(4) { DataOperation.DATASET_CONVERGE },

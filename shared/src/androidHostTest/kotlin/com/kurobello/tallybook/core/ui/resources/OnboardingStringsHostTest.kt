@@ -15,10 +15,11 @@ class OnboardingStringsHostTest {
   }
 
   @Test
-  fun theConvergingStatusHasItsLineInEveryLocale() {
+  fun theConvergingStatusesHaveTheirLineInEveryLocale() {
     (listOf("values") + LOCALE_FOLDERS).forEach { folder ->
-      val text = File(RESOURCES_DIR, "$folder/onboarding_strings.xml").readText()
-      assertTrue("name=\"profile_backup_converging\"" in text, folder)
+      val keys = resourceKeys(folder)
+      assertTrue("profile_backup_converging" in keys, folder)
+      assertTrue("profile_backup_convergence_blocked" in keys, folder)
     }
   }
 

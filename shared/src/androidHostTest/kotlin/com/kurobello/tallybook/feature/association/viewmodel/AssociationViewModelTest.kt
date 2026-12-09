@@ -19,6 +19,8 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -44,6 +46,8 @@ private class FakeStoreLink(private val details: String?, private val web: Strin
 private class FakeAssociationGateway : AssociationGateway {
   override val transition: MutableStateFlow<TransitionState> =
       MutableStateFlow(TransitionState.Idle(null))
+  val staleTargets = MutableSharedFlow<Unit>()
+  override val targetChanged: Flow<Unit> = staleTargets
   val inspections = ArrayDeque<AssociationInspection>()
   var counts: AssociationCounts? = COUNTS
   var inspectCalls = 0
@@ -175,6 +179,27 @@ class AssociationViewModelTest {
     assertEquals(1, gateway.inspectCalls)
     assertEquals(1, gateway.joined.size)
   }
+
+  @Test
+  fun `a join that finds another dataset to join inspects again and offers the new one`() =
+      runTest {
+        val lower = checkNotNull(DatasetId.parse("0000-lower"))
+        gateway.inspections += JOIN
+        gateway.inspections += JOIN.copy(datasetId = lower)
+        val viewModel = viewModel()
+        select(OFFER_ASSOCIATION)
+        viewModel.onConfirm()
+        runCurrent()
+        assertEquals(listOf(JOIN_ID), gateway.joined)
+
+        gateway.staleTargets.emit(Unit)
+        runCurrent()
+
+        assertEquals(2, gateway.inspectCalls)
+        assertEquals(AssociationSheet.Join(EMAIL, COUNTS), viewModel.uiState.value.sheet)
+        viewModel.onConfirm()
+        assertEquals(listOf(JOIN_ID, lower), gateway.joined, "The new target, never the old one")
+      }
 
   @Test
   fun `a second tap while the join works does nothing`() = runTest {

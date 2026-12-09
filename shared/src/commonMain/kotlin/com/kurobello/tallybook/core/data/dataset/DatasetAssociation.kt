@@ -16,7 +16,10 @@ import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.AssociationStep
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 
 /** What linking an account offers, decided from the account's Drive and this device's data. */
 sealed interface AssociationInspection {
@@ -92,6 +95,15 @@ internal constructor(
     internal val checkpoints: SyncCheckpoints = SyncCheckpoints.None,
     private val ids: DatasetIdFactory = DatasetIdFactory.Random,
 ) {
+  private val staleTargets = Channel<Unit>(Channel.CONFLATED)
+
+  /**
+   * A [join] found that Drive no longer names the dataset it was asked for. The join did nothing:
+   * whoever offered that dataset must inspect again and offer the new one, because retrying the
+   * same ID can never succeed.
+   */
+  val targetChanged: Flow<Unit> = staleTargets.receiveAsFlow()
+
   /** Reads Drive and the guest data; changes nothing. */
   suspend fun inspect(): AssociationInspection =
       transitions.runTransition(TransitionKind.AssociationInspect) { inspector.inspect() }.await()
@@ -146,7 +158,11 @@ internal constructor(
       transitions.runTransition(TransitionKind.AssociationJoin) {
         val account = linkedAccount()
         if (!openRetained(account)) {
-          joiner.run(this, Dataset.Google(datasetId, account.subject))
+          try {
+            joiner.run(this, Dataset.Google(datasetId, account.subject))
+          } catch (_: JoinFailure.TargetChanged) {
+            staleTargets.trySend(Unit)
+          }
         }
       }
 

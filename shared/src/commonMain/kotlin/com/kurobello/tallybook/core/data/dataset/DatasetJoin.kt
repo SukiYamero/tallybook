@@ -36,14 +36,21 @@ internal sealed class JoinFailure(message: String) : IllegalStateException(messa
   class EarlierAttemptKept :
       JoinFailure("Kept an earlier dataset file that is not an abandoned build")
 
-  class TargetChanged : JoinFailure("Drive no longer names the dataset of the earlier build")
+  class TargetChanged : JoinFailure("Drive no longer names the dataset that was to be joined")
 }
 
-/** The target comes from this run's listing, never from the attempt that was killed. */
+/**
+ * The target comes from this run's listing, never from the request or an attempt that was killed: a
+ * lower dataset that appeared since the offer makes the requested one one that cannot be joined.
+ */
 private suspend fun OwnerDrive.requireTarget(owner: Dataset.Google) {
   val target = joinTarget(listOrThrow().files, SYNC_FILE_FORMAT_VERSION)
   if (target != JoinTarget.Dataset(owner.id)) throw JoinFailure.TargetChanged()
 }
+
+/** A cancellation, or a changed target, which the caller answers by inspecting again. */
+private fun Exception.isExpected(): Boolean =
+    this is CancellationException || this is JoinFailure.TargetChanged
 
 /** What an unrecorded file of the target's ID is. */
 private enum class EarlierAttempt {
@@ -79,10 +86,8 @@ internal class DatasetJoin(
     telemetry.breadcrumb(SyncBreadcrumb.Join)
     try {
       join(scope, owner)
-    } catch (error: CancellationException) {
-      throw error
     } catch (error: Exception) {
-      failures.onFailure(DataOperation.DATASET_JOIN, error)
+      if (!error.isExpected()) failures.onFailure(DataOperation.DATASET_JOIN, error)
       throw error
     }
   }
@@ -91,6 +96,8 @@ internal class DatasetJoin(
     check((datasets.active.value as? ActiveDataset.Open)?.session?.dataset in GUEST_OR_NONE) {
       "Only the guest dataset joins"
     }
+    // Before the guest closes, so a changed target leaves everything as it was.
+    driveFor(owner).requireTarget(owner)
     datasets.close()
     val earlier = settleEarlierAttempt(owner)
     reached(JoinStep.GuestClosed)
@@ -115,8 +122,8 @@ internal class DatasetJoin(
    * count: they only hold rows that are still on Drive):
    * - `building` is abandoned, and is deleted under the rule of `DatasetRecovery`;
    * - `ready` and owned by the joining account is a completed build that a kill left before the
-   *   record was written. It is never deleted: it is adopted, only against a fresh listing that
-   *   still names this dataset as the join target.
+   *   record was written. It is never deleted: it is adopted, and [join] already checked against a
+   *   fresh listing that this dataset is still the join target.
    *
    * Anything else is never touched and the join fails.
    */
@@ -130,10 +137,7 @@ internal class DatasetJoin(
         storage.delete(owner)
         EarlierAttempt.None
       }
-      state.ownerSubject == owner.subject -> {
-        driveFor(owner).requireTarget(owner)
-        EarlierAttempt.CompletedBuild
-      }
+      state.ownerSubject == owner.subject -> EarlierAttempt.CompletedBuild
       else -> throw JoinFailure.EarlierAttemptKept()
     }
   }
