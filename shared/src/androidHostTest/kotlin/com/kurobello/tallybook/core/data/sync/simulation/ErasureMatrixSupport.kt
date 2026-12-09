@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedRecord
 import com.kurobello.tallybook.core.data.dataset.StartupSelection
 import com.kurobello.tallybook.core.data.dataset.TransitionState
+import com.kurobello.tallybook.core.data.sync.dataFileIds
 import com.kurobello.tallybook.core.data.sync.selectAllAggregates
 import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
@@ -19,8 +20,8 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.MovimientoRow
-import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.di.ScopeQualifier
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -35,9 +36,9 @@ import org.koin.core.qualifier.named
 internal sealed interface ErasureKill {
   fun arm(device: SimDevice)
 
-  /** The process dies as the erasure reaches checkpoint `ErasureStep(step)`. */
+  /** The process dies as the erasure reaches the checkpoint of [ErasureSteps] numbered [step]. */
   data class AtStep(val step: Int) : ErasureKill {
-    override fun arm(device: SimDevice) = device.arm(KillPlan(SyncCheckpoint.ErasureStep(step), 1))
+    override fun arm(device: SimDevice) = device.arm(KillPlan(ErasureSteps.checkpoint(step), 1))
 
     override fun toString() = "ErasureStep($step)"
   }
@@ -124,7 +125,10 @@ internal suspend fun SimDevice.assertWelcome() {
  */
 internal suspend fun SimPhone.assertErased(account: GoogleAccount, record: RetainedRecord) {
   val folder = drive.account(account.subject)
-  assertTrue(folder.files.isEmpty(), "Tallybook files are left on Drive: ${folder.files.keys}")
+  assertTrue(
+      folder.dataFileIds.isEmpty(),
+      "Tallybook files are left on Drive: ${folder.dataFileIds}",
+  )
   assertFalse(files.exists(record.dataset), "the dataset file is left")
   record.convergedFrom?.let {
     assertFalse(files.exists(Dataset.Google(it, account.subject)), "the former dataset is left")

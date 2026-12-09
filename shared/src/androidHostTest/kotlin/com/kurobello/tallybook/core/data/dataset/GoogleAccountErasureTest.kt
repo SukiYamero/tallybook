@@ -14,6 +14,8 @@ import com.kurobello.tallybook.core.data.dataset.ErasureCast.GUEST_ROW
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.UNPROVABLE_ORPHAN
 import com.kurobello.tallybook.core.data.sync.DriveErasureReason
 import com.kurobello.tallybook.core.data.sync.ProductionDrive
+import com.kurobello.tallybook.core.data.sync.dataFileIds
+import com.kurobello.tallybook.core.data.sync.isMarker
 import com.kurobello.tallybook.core.data.sync.simulation.DriveEvent
 import com.kurobello.tallybook.core.data.sync.simulation.DriveFault
 import com.kurobello.tallybook.core.data.sync.simulation.DriveOp
@@ -24,8 +26,8 @@ import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
-import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.ErasureStep
 import com.kurobello.tallybook.core.model.sync.SyncEventKey
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.network.google.GoogleApiError
@@ -49,7 +51,19 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 private val SUBJECT = ACCOUNT_A.subject
-private val ALL_STEPS: List<SyncCheckpoint> = (1..7).map(::ErasureStep)
+/** The steps the flow reaches today: the guest-copy step arrives with the rework of the flow. */
+private val ALL_STEPS: List<SyncCheckpoint> =
+    listOf(
+            ErasureSteps.Persisted,
+            ErasureSteps.SessionClosed,
+            ErasureSteps.DriveMarker,
+            ErasureSteps.FirstDelete,
+            ErasureSteps.DriveClean,
+            ErasureSteps.LocalFiles,
+            ErasureSteps.RecordCleared,
+            ErasureSteps.SignedOut,
+        )
+        .map(ErasureSteps::checkpoint)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GoogleAccountErasureTest {
@@ -139,11 +153,11 @@ class GoogleAccountErasureTest {
         assertEquals(Dataset.Guest, openAtFirstDelete, "the owner's session was open at the delete")
         assertEquals(true, markedAtFirstDelete, "the marker was not persisted at the delete")
         assertEquals(ALL_STEPS, bed.reached)
-        assertTrue(drive.files.isEmpty(), "Tallybook files are left: ${drive.files.keys}")
+        assertTrue(drive.dataFileIds.isEmpty(), "Tallybook files are left: ${drive.dataFileIds}")
         assertEquals(
             4,
-            drive.audit.count { it is DriveEvent.Created },
-            "the erasure created a file",
+            drive.audit.count { it is DriveEvent.Created && !it.isMarker },
+            "the erasure created a file other than its marker",
         )
         assertFalse(bed.files.exists(A_DATASET))
         assertFalse(bed.files.exists(A_FORMER))
@@ -161,7 +175,7 @@ class GoogleAccountErasureTest {
       }
 
   @Test
-  fun `a Drive file without a Tallybook kind survives and nothing is created`() = runTest {
+  fun `a Drive file without a Tallybook kind survives and only the marker is created`() = runTest {
     val production = ProductionDrive()
     production.addBase("b1", "dataset-a", supersedes = listOf("p1"))
     production.addBase("p1", "dataset-a")
@@ -181,8 +195,8 @@ class GoogleAccountErasureTest {
 
     assertEquals(ErasureOutcome.Erased, bed.erase())
 
-    assertEquals(setOf("monetaFile1"), production.files.keys)
-    assertTrue(production.requests.none { it.startsWith("POST") })
+    assertEquals(setOf("monetaFile1", "generated-1"), production.files.keys)
+    assertEquals(1, production.requests.count { it.startsWith("POST") }, "only the erase marker")
   }
 
   @Test
@@ -367,7 +381,7 @@ class GoogleAccountErasureTest {
 
         assertEquals(ErasureOutcome.Erased, bed.erase())
 
-        assertTrue(drive.files.isEmpty())
+        assertTrue(drive.dataFileIds.isEmpty())
         assertNull(bed.recordOf(ACCOUNT_A))
         assertEquals(bFiles, bed.accountBSnapshot())
         assertEquals(bed.records, listOf(recordB()))
@@ -402,7 +416,7 @@ class GoogleAccountErasureTest {
         bed.retained.failMarks = false
 
         assertEquals(ErasureOutcome.Erased, bed.erase())
-        assertTrue(drive.files.isEmpty())
+        assertTrue(drive.dataFileIds.isEmpty())
         assertNull(bed.recordOf(ACCOUNT_A))
         assertFalse(bed.gate.isHeld(SUBJECT))
       }
@@ -414,7 +428,7 @@ class GoogleAccountErasureTest {
     bed.seed(A_DATASET, A_ROW)
     var thrown = false
     bed.atCheckpoint = {
-      if (it == ErasureStep(1) && !thrown) {
+      if (it == ErasureSteps.checkpoint(ErasureSteps.Persisted) && !thrown) {
         thrown = true
         throw IOException("after the marker")
       }
@@ -432,7 +446,7 @@ class GoogleAccountErasureTest {
     failed.retry()
     bed.settleUntil("the retry ended") { bed.transitions.state.value is TransitionState.Idle }
 
-    assertTrue(drive.files.isEmpty())
+    assertTrue(drive.dataFileIds.isEmpty())
     assertNull(bed.recordOf(ACCOUNT_A))
     assertFalse(bed.gate.isHeld(SUBJECT))
   }
@@ -468,7 +482,7 @@ class GoogleAccountErasureTest {
 
     assertEquals(ErasureOutcome.Erased, bed.erase())
 
-    assertTrue(drive.files.isEmpty())
+    assertTrue(drive.dataFileIds.isEmpty())
     assertNull(bed.recordOf(ACCOUNT_A))
     assertEquals(bFiles, bed.accountBSnapshot())
     assertEquals(DataOutcome.Success(AccountLink.Undecided), bed.fixture.links.state.value)
@@ -506,7 +520,7 @@ class GoogleAccountErasureTest {
     assertEquals(ErasureOutcome.Erased, bed.erase())
 
     assertEquals(SUBJECT, bed.fixture.retained.signOutOwed)
-    assertEquals(ALL_STEPS.take(6), bed.reached)
+    assertEquals(ALL_STEPS.dropLast(1), bed.reached)
     assertNull(bed.recordOf(ACCOUNT_A))
   }
 

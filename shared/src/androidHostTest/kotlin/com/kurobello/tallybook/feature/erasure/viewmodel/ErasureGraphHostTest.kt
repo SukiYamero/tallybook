@@ -18,6 +18,7 @@ import com.kurobello.tallybook.core.data.dataset.recordA
 import com.kurobello.tallybook.core.data.dataset.recordB
 import com.kurobello.tallybook.core.data.dataset.retainedOf
 import com.kurobello.tallybook.core.data.dataset.seedFile
+import com.kurobello.tallybook.core.data.sync.dataFileIds
 import com.kurobello.tallybook.core.data.sync.simulation.DriveEvent
 import com.kurobello.tallybook.core.data.sync.simulation.DriveFault
 import com.kurobello.tallybook.core.data.sync.simulation.DriveOp
@@ -158,7 +159,7 @@ class ErasureGraphHostTest {
 
         assertEquals(ErasureStep.Done(ErasureMessage.Erased), graph.viewModel.uiState.value.step)
         assertEquals(1, picker.signIns)
-        assertTrue(drive.files.isEmpty(), "Tallybook files are left: ${drive.files.keys}")
+        assertTrue(drive.dataFileIds.isEmpty(), "Tallybook files are left: ${drive.dataFileIds}")
         assertFalse(bed.files.exists(A_DATASET))
         assertNull(bed.recordOf(ACCOUNT_A))
         assertEquals(DataOutcome.Success(AccountLink.Undecided), bed.fixture.links.state.value)
@@ -199,7 +200,7 @@ class ErasureGraphHostTest {
 
         assertEquals(ErasureStep.Done(ErasureMessage.Erased), graph.viewModel.uiState.value.step)
         assertEquals(signIns + 1, picker.signIns, "the retry authenticates the owner again")
-        assertTrue(drive.files.isEmpty())
+        assertTrue(drive.dataFileIds.isEmpty())
         assertNull(bed.recordOf(ACCOUNT_A))
         assertEquals(listOf(B_ROW), bed.rowsOf(B_DATASET))
         assertNull(graph.viewModel.uiState.value.pendingSheet)

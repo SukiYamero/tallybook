@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.sync.debug
 
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.model.sync.CompactionThresholds
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import kotlin.concurrent.Volatile
@@ -30,11 +31,9 @@ private const val ASSOCIATION_STEPS = 30
 internal val AssociationDelayableCheckpoints: List<SyncCheckpoint> =
     (1..ASSOCIATION_STEPS).map(SyncCheckpoint::AssociationStep)
 
-private const val ERASURE_STEPS = 7
-
 /** The Google erasure's steps, in the order it reaches them. */
 internal val ErasureDelayableCheckpoints: List<SyncCheckpoint> =
-    (1..ERASURE_STEPS).map(SyncCheckpoint::ErasureStep)
+    ErasureSteps.All.map(ErasureSteps::checkpoint)
 
 /** Every checkpoint a delay can be armed at. */
 internal val DelayableCheckpoints: List<SyncCheckpoint> =
