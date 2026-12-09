@@ -1,6 +1,5 @@
 package com.kurobello.tallybook.core.data.auth
 
-import android.accounts.Account
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -17,13 +16,10 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.Lifecycle
 import com.google.android.gms.auth.api.identity.AuthorizationClient
-import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
-import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
-import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -32,17 +28,16 @@ import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
-import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private const val CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
-private const val GOOGLE_ACCOUNT_TYPE = "com.google"
 
 /**
  * Application-lifetime client: the native UI needs the live Activity, which [GoogleAccessHost]
@@ -57,10 +52,11 @@ internal class AndroidGoogleAccessClient(
 ) : GoogleAccessClient {
   private val credentials = CredentialManager.create(context)
   private val authorization: AuthorizationClient = Identity.getAuthorizationClient(context)
+  private val tokens = IssuedDriveTokens(authorization, mainDispatcher)
   private val operation = Mutex()
   private var host: Host? = null
   private var pendingAuthorization: CompletableDeferred<Intent?>? = null
-  private var issuedToken: String? = null
+  private var signingOut = false
 
   override val isAvailable: Boolean = true
 
@@ -101,34 +97,45 @@ internal class AndroidGoogleAccessClient(
   override suspend fun authorizeDrive(
       account: GoogleAccount
   ): GoogleAccessResult<DriveAccessGrant> = guarded {
-    val request =
-        AuthorizationRequest.builder()
-            .setAccount(Account(account.email, GOOGLE_ACCOUNT_TYPE))
-            .setRequestedScopes(GoogleScopes.driveAccess.map(::Scope))
-            .build()
-    val result = resolve(authorization.authorize(request).await())
+    val result = resolve(authorization.authorize(tokens.driveRequest(account)).await())
     val token = result.accessToken
     if (token.isNullOrBlank()) {
       GoogleAccessResult.Failure(GoogleAccessError.Unauthorized)
     } else {
-      issuedToken = token
+      tokens.record(token)
       GoogleAccessResult.Success(DriveAccessGrant(token, result.grantedScopes.toSet()))
     }
   }
 
+  override suspend fun driveToken(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant> =
+      withContext(mainDispatcher) {
+        if (signingOut) GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
+        else tokens.silent(account)
+      }
+
+  override suspend fun invalidate(grant: DriveAccessGrant) = tokens.evict(grant.accessToken)
+
+  // Ends every authorization still waiting on consent or on Play services, then waits for the
+  // interactive operation that owned them, so none can hand out a token after the state is cleared.
   override suspend fun signOut(): GoogleAccessResult<Unit> =
       withContext(mainDispatcher) {
+        signingOut = true
         try {
-          credentials.clearCredentialState(ClearCredentialStateRequest())
-          issuedToken?.let { token ->
-            authorization.clearToken(ClearTokenRequest.builder().setToken(token).build()).await()
+          pendingAuthorization?.completeExceptionally(NativeCancellation())
+          tokens.cancelSilent()
+          operation.withLock {
+            try {
+              credentials.clearCredentialState(ClearCredentialStateRequest())
+              tokens.evictIssued()
+              GoogleAccessResult.Success(Unit)
+            } catch (_: ClearCredentialException) {
+              GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
+            } catch (error: ApiException) {
+              GoogleAccessResult.Failure(googleApiError(error.statusCode))
+            }
           }
-          issuedToken = null
-          GoogleAccessResult.Success(Unit)
-        } catch (_: ClearCredentialException) {
-          GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
-        } catch (error: ApiException) {
-          GoogleAccessResult.Failure(googleApiError(error.statusCode))
+        } finally {
+          signingOut = false
         }
       }
 
@@ -138,7 +145,8 @@ internal class AndroidGoogleAccessClient(
     val pending = CompletableDeferred<Intent?>()
     pendingAuthorization = pending
     val request = IntentSenderRequest.Builder(intent.intentSender).build()
-    if (!launchConsent(presentableHost()?.launch, request)) throw NativeUnavailable()
+    val launch = host?.takeIf { it.isPresentable() && !signingOut }?.launch
+    if (!launchConsent(launch, request)) throw NativeUnavailable()
     val data =
         try {
           pending.await()
@@ -152,8 +160,9 @@ internal class AndroidGoogleAccessClient(
       block: suspend (ComponentActivity) -> GoogleAccessResult<T>
   ): GoogleAccessResult<T> =
       withContext(mainDispatcher) {
+        if (signingOut) return@withContext GoogleAccessResult.Failure(GoogleAccessError.Busy)
         val activity =
-            presentableHost()?.activity
+            host?.takeIf { it.isPresentable() }?.activity
                 ?: return@withContext GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
         if (!operation.tryLock()) {
           return@withContext GoogleAccessResult.Failure(GoogleAccessError.Busy)
@@ -178,25 +187,26 @@ internal class AndroidGoogleAccessClient(
           operation.unlock()
         }
       }
-
-  private fun presentableHost(): Host? = host?.takeIf { (activity) ->
-    !activity.isFinishing &&
-        !activity.isDestroyed &&
-        activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-  }
-
-  private data class Host(
-      val activity: ComponentActivity,
-      val launch: (IntentSenderRequest) -> Unit,
-  )
 }
 
-private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { continuation ->
+private data class Host(
+    val activity: ComponentActivity,
+    val launch: (IntentSenderRequest) -> Unit,
+) {
+  fun isPresentable(): Boolean =
+      !activity.isFinishing &&
+          !activity.isDestroyed &&
+          activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+}
+
+internal suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { continuation ->
   addOnSuccessListener { value -> if (continuation.isActive) continuation.resume(value) }
   addOnFailureListener { error ->
     if (continuation.isActive) continuation.resumeWithException(error)
   }
-  addOnCanceledListener { continuation.cancel() }
+  addOnCanceledListener {
+    if (continuation.isActive) continuation.resumeWithException(NativeCancellation())
+  }
 }
 
 private fun launchConsent(
@@ -214,7 +224,7 @@ private fun launchConsent(
   }
 }
 
-private fun googleApiError(status: Int): GoogleAccessError =
+internal fun googleApiError(status: Int): GoogleAccessError =
     when (status) {
       CommonStatusCodes.CANCELED -> GoogleAccessError.Cancelled
       CommonStatusCodes.NETWORK_ERROR,
@@ -224,7 +234,7 @@ private fun googleApiError(status: Int): GoogleAccessError =
       else -> GoogleAccessError.PermissionDenied
     }
 
-private class NativeCancellation : Exception()
+internal class NativeCancellation : Exception()
 
 private class NativeUnavailable : Exception()
 
