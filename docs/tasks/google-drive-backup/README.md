@@ -399,10 +399,17 @@ One cycle at a time for the open Google dataset; exact steps in
   deletion authority exists. The device's local former database is deleted at the end of the convergence,
   and the retained record carries `convergedFrom` so a crash between the record switch and that delete is
   finished by startup recovery. Startup recovery never deletes a `ready` dataset file (it keeps and reports
-  it once); the single exception is a convergence rebuilding a stale `ready` file of its own winner, killed
+  it once); the first of two exceptions is a convergence rebuilding a stale `ready` file of its own winner, killed
   before the record switched, inside a run that has just revalidated the loser, the record and a fresh
   listing, and only if that file has no verified base, nothing staged and the same owner. It was never
-  opened as a session, so it holds only rows still on Drive or in the retained, untouched loser. A
+  opened as a session, so it holds only rows still on Drive or in the retained, untouched loser. The
+  second and last is a join rebuilding its own stale `ready` build (killed before the record was
+  written) from Drive alone, because guest data goes to exactly one account: only inside a join run
+  whose fresh listing still names that dataset, when no record of any account names its ID, the file
+  has the joining owner, no verified base and nothing staged, and another account holds the guest
+  claim or the guest database is gone. Otherwise the join adopts it (guest still claimable by this
+  account) or refuses. Nothing exists only in that file: Drive holds its Drive rows and the guest file
+  or the other account holds the guest rows. A
   pending convergence shows its own status ("Uniendo tus datos"); one that keeps failing shows the transition's failure with Retry and a repeated-failure event, never a loop.
   A lower dataset this device can never apply (an unreadable or foreign-owner base, one too large, a
   newer format) must not freeze it either: the third such failure in a row is persisted in the

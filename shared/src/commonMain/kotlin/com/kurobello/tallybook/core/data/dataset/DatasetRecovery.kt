@@ -87,12 +87,16 @@ internal class DatasetRecovery(
    *    ([ActiveDatasetController] refuses it), so nothing the person did is ever written to it.
    *
    * A `ready` marker, a missing `sync_state` row and an unreadable file are always kept, so a
-   * `ready` file is never deleted here. The single exception anywhere is [DatasetConvergence],
-   * which rebuilds a stale `ready` file of its own winner inside a validated run: that file was
-   * never opened as a session (only the record switch that follows `ready` lets it open), so it
-   * holds only rows still on Drive or still in the retained, untouched loser. A stale file left by
-   * a killed convergence is therefore kept and reported here, once. A kept orphan is reported once
-   * per reason (see [keep]) and the report never names the file.
+   * `ready` file is never deleted here. There are exactly two exceptions anywhere. The first is
+   * [DatasetConvergence], which rebuilds a stale `ready` file of its own winner inside a validated
+   * run: that file was never opened as a session (only the record switch that follows `ready` lets
+   * it open), so it holds only rows still on Drive or still in the retained, untouched loser. The
+   * second and last is [DatasetJoin] rebuilding a stale `ready` build of the joining account's own
+   * dataset, killed before its record was written, once another account holds the guest claim or
+   * the guest database is gone: the build already merged guest rows that now belong to exactly one
+   * other place, and everything else in it is still on Drive. A stale file left by either is
+   * therefore kept and reported here, once. A kept orphan is reported once per reason (see [keep])
+   * and the report never names the file.
    */
   @Suppress("TooGenericExceptionCaught")
   private suspend fun discardIfAbandonedBuild(id: DatasetId) {
