@@ -1081,7 +1081,7 @@ class ListingAnalysisTest {
   }
 
   private fun readyWithBases(count: Int): ListingDecision.Ready {
-    val ids = List(count) { "b%02d".format(it) }
+    val ids = List(count) { "b" + it.toString().padStart(2, '0') }
     return ready(input(ids.reversed().map { base(it) }, applied = ids.toSet()))
   }
 
@@ -1093,7 +1093,7 @@ class ListingAnalysisTest {
 
   @Test
   fun tenCurrentBasesSupersedeEightFoldTenAndDeleteNoneOfThem() {
-    val ids = List(10) { "b%02d".format(it) }
+    val ids = List(10) { "b" + it.toString().padStart(2, '0') }
     val files = ids.reversed().map { base(it) } + change("c1")
 
     val plan = plans(ready(input(files, applied = (ids + "c1").toSet())))
@@ -1106,7 +1106,7 @@ class ListingAnalysisTest {
 
   @Test
   fun theNextRoundSupersedesTheRestAndDeletesTheEightProtectionBases() {
-    val ids = List(10) { "b%02d".format(it) }
+    val ids = List(10) { "b" + it.toString().padStart(2, '0') }
     val superseded = ids.take(8)
     val files = ids.map { base(it) } + base("n1", *superseded.toTypedArray())
 
