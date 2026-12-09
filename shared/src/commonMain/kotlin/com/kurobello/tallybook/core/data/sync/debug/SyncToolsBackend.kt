@@ -22,6 +22,12 @@ internal interface SyncToolsBackend {
 
   /** A full cycle through the coordinator, which serializes it with every automatic one. */
   suspend fun backUpNow(): SyncStatus
+
+  /**
+   * Removes this dataset's sync files from Drive and nothing else, local state included, to
+   * simulate the person deleting the app's hidden data.
+   */
+  suspend fun deleteDatasetDriveFiles(): DriveWipe
 }
 
 internal class GoogleSyncToolsBackend(
@@ -63,6 +69,8 @@ internal class GoogleSyncToolsBackend(
   }
 
   override suspend fun backUpNow(): SyncStatus = coordinator.backUpNow()
+
+  override suspend fun deleteDatasetDriveFiles(): DriveWipe = drive.deleteDatasetFiles()
 
   private suspend fun inspect(listing: Listing) =
       inspectListing(

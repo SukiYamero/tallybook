@@ -2,6 +2,7 @@ package com.kurobello.tallybook.feature.synctools
 
 import com.kurobello.tallybook.core.data.sync.debug.DriveInspection
 import com.kurobello.tallybook.core.data.sync.debug.DriveReading
+import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
 import com.kurobello.tallybook.core.data.sync.debug.LocalSyncSnapshot
 import com.kurobello.tallybook.core.data.sync.debug.RecordingDebugLog
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
@@ -35,7 +36,9 @@ private class FakeBackend : SyncToolsBackend {
   var gate: CompletableDeferred<Unit>? = null
   var observedCompactNow = emptyList<Boolean>()
   var controls: SyncDebugControls? = null
+  var wipeResult: DriveWipe = DriveWipe.Deleted(0)
   var runs = 0
+  var wipes = 0
   var reads = 0
 
   override suspend fun localState(): LocalSyncSnapshot? = local
@@ -50,6 +53,12 @@ private class FakeBackend : SyncToolsBackend {
     observedCompactNow += controls?.overrides?.value?.compactNow ?: false
     gate?.await()
     return UP_TO_DATE
+  }
+
+  override suspend fun deleteDatasetDriveFiles(): DriveWipe {
+    wipes++
+    gate?.await()
+    return wipeResult
   }
 }
 
@@ -195,6 +204,8 @@ internal class SyncToolsViewModelTest {
           override suspend fun inspectDrive(): DriveReading = DriveReading.NoSyncState
 
           override suspend fun backUpNow(): SyncStatus = UP_TO_DATE
+
+          override suspend fun deleteDatasetDriveFiles(): DriveWipe = DriveWipe.Deleted(0)
         }
     val viewModel = viewModel(backend)
 
@@ -202,6 +213,127 @@ internal class SyncToolsViewModelTest {
 
     assertEquals(DriveReading.Failed("local_storage"), viewModel.uiState.value.drive)
     assertTrue(viewModel.uiState.value.canRefresh)
+  }
+
+  @Test
+  fun deleteDriveFilesOnlyArmsOnTheFirstTap() = runTest {
+    val backend = FakeBackend()
+    val viewModel = viewModel(backend)
+    runCurrent()
+
+    viewModel.onDeleteDriveFiles()
+    runCurrent()
+
+    assertTrue(viewModel.uiState.value.wipeArmed)
+    assertEquals(0, backend.wipes)
+    assertTrue(log.lines.isEmpty())
+  }
+
+  @Test
+  fun deleteDriveFilesRunsOnceOnTheSecondTapAndRefreshesAfterwards() = runTest {
+    val backend =
+        FakeBackend().apply {
+          gate = CompletableDeferred()
+          wipeResult = DriveWipe.Deleted(3)
+        }
+    val viewModel = viewModel(backend)
+    runCurrent()
+    val readsBefore = backend.reads
+
+    viewModel.onDeleteDriveFiles()
+    viewModel.onDeleteDriveFiles()
+    viewModel.onDeleteDriveFiles()
+    runCurrent()
+
+    assertEquals(SyncToolsRun.Wipe, viewModel.uiState.value.running)
+    assertFalse(viewModel.uiState.value.wipeArmed)
+    assertEquals(1, backend.wipes)
+
+    backend.gate?.complete(Unit)
+    runCurrent()
+
+    assertNull(viewModel.uiState.value.running)
+    assertEquals(DriveWipe.Deleted(3), viewModel.uiState.value.lastWipe)
+    assertEquals(readsBefore + 1, backend.reads)
+    assertEquals(listOf("sync:debug:wipe.start", "sync:debug:wipe.end:3"), log.lines)
+  }
+
+  @Test
+  fun aFailedDeleteIsShownWithTheCodeAndTheCountSoFar() = runTest {
+    val backend = FakeBackend().apply { wipeResult = DriveWipe.Failed("failed", 2) }
+    val viewModel = viewModel(backend)
+    runCurrent()
+
+    viewModel.onDeleteDriveFiles()
+    viewModel.onDeleteDriveFiles()
+    runCurrent()
+
+    assertEquals(DriveWipe.Failed("failed", 2), viewModel.uiState.value.lastWipe)
+    assertEquals(
+        listOf("sync:debug:wipe.start", "sync:debug:wipe.end:failed:failed:2"),
+        log.lines,
+    )
+    assertTrue(viewModel.uiState.value.canRun)
+  }
+
+  @Test
+  fun anyOtherActionDisarmsTheDeletion() = runTest {
+    val actions: List<(SyncToolsViewModel) -> Unit> =
+        listOf(
+            { it.onRefresh() },
+            { it.onRunCycle() },
+            { it.onRunCompaction() },
+            { it.onChangeThreshold(3) },
+            { it.onDelayCheckpoint(SyncCheckpoint.AfterCreate) },
+            { it.onDelayDuration(45.seconds) },
+            { it.onDelayOnlyInCompaction(true) },
+            { it.onForceHashMismatch(true) },
+            { it.onResetOverrides() },
+        )
+    actions.forEach { other ->
+      val backend = FakeBackend()
+      val viewModel = viewModel(backend)
+      runCurrent()
+      viewModel.onDeleteDriveFiles()
+      assertTrue(viewModel.uiState.value.wipeArmed)
+
+      other(viewModel)
+      runCurrent()
+      assertFalse(viewModel.uiState.value.wipeArmed)
+
+      viewModel.onDeleteDriveFiles()
+      runCurrent()
+      assertEquals(0, backend.wipes)
+    }
+  }
+
+  @Test
+  fun deleteDriveFilesIsBlockedWhileACycleRuns() = runTest {
+    val backend = FakeBackend().apply { gate = CompletableDeferred() }
+    val viewModel = viewModel(backend)
+    runCurrent()
+    viewModel.onRunCycle()
+    runCurrent()
+
+    viewModel.onDeleteDriveFiles()
+    viewModel.onDeleteDriveFiles()
+    runCurrent()
+
+    assertFalse(viewModel.uiState.value.wipeArmed)
+    assertEquals(0, backend.wipes)
+  }
+
+  @Test
+  fun withoutAGoogleDatasetDeleteDriveFilesDoesNothing() = runTest {
+    val viewModel = viewModel(backend = null)
+    runCurrent()
+
+    viewModel.onDeleteDriveFiles()
+    viewModel.onDeleteDriveFiles()
+    runCurrent()
+
+    assertFalse(viewModel.uiState.value.wipeArmed)
+    assertTrue(log.lines.isEmpty())
   }
 
   private fun TestScope.viewModel(backend: SyncToolsBackend?) =

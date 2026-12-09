@@ -1,10 +1,13 @@
 package com.kurobello.tallybook.feature.synctools.ui
 
 import com.kurobello.tallybook.core.data.sync.debug.DriveInspection
+import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
 import com.kurobello.tallybook.core.data.sync.debug.InspectedFile
 import com.kurobello.tallybook.core.data.sync.debug.InspectedKind
 import com.kurobello.tallybook.core.data.sync.debug.InspectedOwner
 import com.kurobello.tallybook.core.data.sync.debug.LocalSyncSnapshot
+import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsRun
+import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsUiState
 
 private const val BYTES_PER_KIB = 1024L
 private const val DECIMAL = 10L
@@ -62,3 +65,17 @@ internal fun formatSize(bytes: Long): String =
 private fun List<InspectedFile>.count(kind: InspectedKind, owner: InspectedOwner): Int = count {
   it.kind == kind && it.owner == owner
 }
+
+internal fun wipeLabel(uiState: SyncToolsUiState): String =
+    when {
+      uiState.running == SyncToolsRun.Wipe -> "Deleting..."
+      uiState.wipeArmed -> "Tap again to delete this dataset's Drive files"
+      else -> "Delete this dataset's Drive files"
+    }
+
+internal fun wipeResult(wipe: DriveWipe): String =
+    when (wipe) {
+      is DriveWipe.Deleted -> "Last delete: ${wipe.count} files deleted"
+      is DriveWipe.Failed ->
+          "Last delete failed: ${wipe.outcome} (${wipe.deleted} files deleted first)"
+    }

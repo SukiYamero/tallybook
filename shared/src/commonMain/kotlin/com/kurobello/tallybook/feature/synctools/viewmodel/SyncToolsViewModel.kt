@@ -3,6 +3,7 @@ package com.kurobello.tallybook.feature.synctools.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.sync.debug.DriveReading
+import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
 import com.kurobello.tallybook.core.data.sync.debug.LocalSyncSnapshot
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
@@ -21,10 +22,11 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** What the person asked the coordinator to run and is still waiting for. */
+/** What the person asked the screen to run and is still waiting for. */
 internal enum class SyncToolsRun {
   Cycle,
   Compaction,
+  Wipe,
 }
 
 internal data class SyncToolsUiState(
@@ -36,6 +38,8 @@ internal data class SyncToolsUiState(
     val running: SyncToolsRun? = null,
     val refreshing: Boolean = false,
     val lastRunCode: String? = null,
+    val wipeArmed: Boolean = false,
+    val lastWipe: DriveWipe? = null,
 ) {
   val canRun: Boolean
     get() = hasGoogleDataset && running == null
@@ -50,6 +54,9 @@ internal interface SyncToolsActions {
   fun onRunCycle()
 
   fun onRunCompaction()
+
+  /** The first call arms the deletion and the next one runs it; any other action disarms. */
+  fun onDeleteDriveFiles()
 
   fun onChangeThreshold(count: Int?)
 
@@ -93,6 +100,7 @@ internal class SyncToolsViewModel(
   }
 
   override fun onRefresh() {
+    disarmWipe()
     val source = backend ?: return
     if (!uiState.value.canRefresh) return
     uiState.update { it.copy(refreshing = true) }
@@ -110,6 +118,7 @@ internal class SyncToolsViewModel(
   override fun onRunCompaction() = run(SyncToolsRun.Compaction)
 
   private fun run(kind: SyncToolsRun) {
+    disarmWipe()
     val source = backend ?: return
     if (!uiState.value.canRun) return
     uiState.update { it.copy(running = kind) }
@@ -129,6 +138,29 @@ internal class SyncToolsViewModel(
     }
   }
 
+  override fun onDeleteDriveFiles() {
+    val source = backend
+    if (source == null || !uiState.value.canRun) return
+    if (uiState.value.wipeArmed) wipe(source) else uiState.update { it.copy(wipeArmed = true) }
+  }
+
+  private fun wipe(source: SyncToolsBackend) {
+    uiState.update { it.copy(running = SyncToolsRun.Wipe, wipeArmed = false) }
+    log.line("sync:debug:wipe.start")
+    coroutineScope.launch {
+      var result: DriveWipe? = null
+      try {
+        result = source.deleteDatasetDriveFiles()
+      } finally {
+        log.line("sync:debug:wipe.end:${result.logCode()}")
+        uiState.update { it.copy(running = null, lastWipe = result) }
+      }
+      reload(source)
+    }
+  }
+
+  private fun disarmWipe() = uiState.update { it.copy(wipeArmed = false) }
+
   /** A failed read is shown as a failure code; a developer screen must never take the app down. */
   @Suppress("TooGenericExceptionCaught")
   private suspend fun reload(source: SyncToolsBackend) {
@@ -144,23 +176,38 @@ internal class SyncToolsViewModel(
     }
   }
 
-  override fun onChangeThreshold(count: Int?) = controls.update { it.copy(changeThreshold = count) }
+  override fun onChangeThreshold(count: Int?) = updateControls { it.copy(changeThreshold = count) }
 
-  override fun onDelayCheckpoint(point: SyncCheckpoint?) = controls.update {
+  override fun onDelayCheckpoint(point: SyncCheckpoint?) = updateControls {
     it.copy(delayAt = point)
   }
 
-  override fun onDelayDuration(duration: Duration) = controls.update { it.copy(delay = duration) }
+  override fun onDelayDuration(duration: Duration) = updateControls { it.copy(delay = duration) }
 
-  override fun onDelayOnlyInCompaction(enabled: Boolean) = controls.update {
+  override fun onDelayOnlyInCompaction(enabled: Boolean) = updateControls {
     it.copy(delayOnlyInCompaction = enabled)
   }
 
-  override fun onForceHashMismatch(enabled: Boolean) = controls.update {
+  override fun onForceHashMismatch(enabled: Boolean) = updateControls {
     it.copy(forceHashMismatch = enabled)
   }
 
-  override fun onResetOverrides() = controls.reset()
+  override fun onResetOverrides() {
+    disarmWipe()
+    controls.reset()
+  }
+
+  private fun updateControls(transform: (SyncOverrides) -> SyncOverrides) {
+    disarmWipe()
+    controls.update(transform)
+  }
 }
+
+private fun DriveWipe?.logCode(): String =
+    when (this) {
+      null -> "cancelled"
+      is DriveWipe.Deleted -> count.toString()
+      is DriveWipe.Failed -> "failed:$outcome:$deleted"
+    }
 
 private const val LOCAL_FAILURE = "local_storage"

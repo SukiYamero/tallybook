@@ -107,6 +107,16 @@ private fun LazyListScope.runControls(uiState: SyncToolsUiState, actions: SyncTo
       )
     }
   }
+  item(key = "wipe") {
+    TallybookButton(
+        onClick = actions::onDeleteDriveFiles,
+        enabled = uiState.canRun,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+      TallybookText(text = wipeLabel(uiState))
+    }
+    uiState.lastWipe?.let { TallybookText(text = wipeResult(it)) }
+  }
   item(key = "refresh") {
     TallybookButton(
         onClick = actions::onRefresh,
