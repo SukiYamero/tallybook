@@ -5,6 +5,7 @@ import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
 import com.kurobello.tallybook.core.data.sync.debug.InspectedFile
 import com.kurobello.tallybook.core.data.sync.debug.InspectedKind
 import com.kurobello.tallybook.core.data.sync.debug.InspectedOwner
+import com.kurobello.tallybook.core.data.sync.debug.InspectedState
 import com.kurobello.tallybook.core.data.sync.debug.LocalSyncSnapshot
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsRun
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsUiState
@@ -15,22 +16,45 @@ private const val DECIMAL = 10L
 /** The most file rows the screen lists; a Drive with more shows the count of the rest. */
 internal const val MAX_FILE_ROWS = 60
 
+/**
+ * What two devices compare: the canonical hash prefix, the live rows by table and the outbox. Two
+ * devices that have converged show the same hash and counts.
+ */
+internal fun readoutLines(local: LocalSyncSnapshot?): List<String> =
+    if (local == null) {
+      emptyList()
+    } else {
+      listOf(
+          "Canonical hash: ${local.hashPrefix ?: "unavailable"}",
+          local.rows?.let {
+            "Rows: movimiento ${it.movimiento}, cuenta ${it.cuenta}, " +
+                "categoria ${it.categoria}, etiqueta ${it.etiqueta}"
+          } ?: "Rows: unavailable",
+          "Outbox: ${local.outbox}",
+      )
+    }
+
 internal fun localLines(local: LocalSyncSnapshot?): List<String> =
     if (local == null) {
       listOf("No sync state: the dataset has no association yet")
     } else {
       listOf(
-          "Outbox: ${local.outbox}",
           "Verified base: ${local.verifiedBaseSuffix?.let { "...$it" } ?: "none"}",
           "Staged file: ${local.stagedKind?.wireName ?: "none"}",
           "Pause: ${local.pause?.code ?: "none"}",
           "Compaction phase: ${local.compactionPhase.code}",
           "Last publish: ${local.lastPublishAt ?: "never"}",
           "Applied files: ${local.appliedFiles}",
-          "Quarantined files: ${local.quarantinedFiles}",
+          quarantineLine(local.quarantinedByReason),
           "Cleanup pending: ${local.cleanupPending}",
       )
     }
+
+private fun quarantineLine(byReason: Map<String, Int>): String =
+    "Quarantined files: ${byReason.values.sum()}" +
+        byReason.entries
+            .sortedBy { it.key }
+            .joinToString(separator = "") { (reason, count) -> ", $reason $count" }
 
 internal fun driveSummary(inspection: DriveInspection): List<String> {
   val files = inspection.files
@@ -41,6 +65,9 @@ internal fun driveSummary(inspection: DriveInspection): List<String> {
       "Changes: own ${files.count(InspectedKind.Change, InspectedOwner.Own)}, " +
           "other ${files.count(InspectedKind.Change, InspectedOwner.Other)}",
       "To apply: ${inspection.toApply}, uncovered changes: ${inspection.uncoveredChanges}",
+      "Applied foreign files: ${inspection.appliedForeign}",
+      "Former-dataset files pending cleanup: ${inspection.absorbedFiles}",
+      "Poison files: ${inspection.poisonFiles}",
   )
 }
 
@@ -48,12 +75,20 @@ internal fun fileRow(file: InspectedFile): String =
     listOf(
             file.kind.label,
             file.owner.label,
+            file.node.label,
             file.role.label,
-            file.state.label,
+            stateLabel(file),
             file.bytes?.let(::formatSize) ?: "size unknown",
             "...${file.idSuffix}",
         )
         .joinToString(" | ")
+
+private fun stateLabel(file: InspectedFile): String =
+    if (file.state == InspectedState.Quarantined) {
+      "${file.state.label} (${file.quarantineCode})"
+    } else {
+      file.state.label
+    }
 
 internal fun formatSize(bytes: Long): String =
     if (bytes < BYTES_PER_KIB) {

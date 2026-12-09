@@ -14,7 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kurobello.tallybook.core.data.sync.debug.DelayableCheckpoints
+import com.kurobello.tallybook.core.data.sync.debug.AssociationDelayableCheckpoints
+import com.kurobello.tallybook.core.data.sync.debug.CycleDelayableCheckpoints
 import com.kurobello.tallybook.core.data.sync.debug.DriveReading
 import com.kurobello.tallybook.core.data.sync.debug.SyncOverrides
 import com.kurobello.tallybook.core.data.sync.debug.label
@@ -69,9 +70,11 @@ internal fun SyncToolsScreen(
       if (!uiState.hasGoogleDataset) {
         item(key = "none") { TallybookText(text = NO_GOOGLE_DATASET) }
       } else {
+        readoutSection(uiState)
         runControls(uiState, actions)
         localSection(uiState)
         driveSection(uiState)
+        poisonSection(uiState, actions)
         overridesSection(uiState.overrides, actions)
       }
     }
@@ -195,9 +198,20 @@ private fun LazyListScope.delaySection(overrides: SyncOverrides, actions: SyncTo
           selected = overrides.delayAt == null,
           onClick = { actions.onDelayCheckpoint(null) },
       )
-      DelayableCheckpoints.forEach { point ->
+      CycleDelayableCheckpoints.forEach { point ->
         TallybookChoicePill(
             label = point.label(),
+            selected = overrides.delayAt == point,
+            onClick = { actions.onDelayCheckpoint(point) },
+        )
+      }
+    }
+  }
+  item(key = "delay-association") {
+    ChoiceGroup(label = "Hold the association after") {
+      AssociationDelayableCheckpoints.forEach { point ->
+        TallybookChoicePill(
+            label = point.displayLabel(),
             selected = overrides.delayAt == point,
             onClick = { actions.onDelayCheckpoint(point) },
         )
@@ -225,7 +239,7 @@ private fun LazyListScope.delaySection(overrides: SyncOverrides, actions: SyncTo
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
   TallybookText(
       text = text,
       modifier = Modifier.semantics { heading() },

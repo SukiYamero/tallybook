@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.sync.debug.DriveReading
 import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
 import com.kurobello.tallybook.core.data.sync.debug.LocalSyncSnapshot
+import com.kurobello.tallybook.core.data.sync.debug.PoisonKind
+import com.kurobello.tallybook.core.data.sync.debug.PoisonUpload
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
 import com.kurobello.tallybook.core.data.sync.debug.SyncOverrides
@@ -27,7 +29,12 @@ internal enum class SyncToolsRun {
   Cycle,
   Compaction,
   Wipe,
+  PoisonUpload,
+  PoisonDelete,
 }
+
+/** How the last poison upload ended, with the kind it planted. */
+internal data class PoisonUploadResult(val kind: PoisonKind, val result: PoisonUpload)
 
 internal data class SyncToolsUiState(
     val hasGoogleDataset: Boolean = false,
@@ -40,7 +47,14 @@ internal data class SyncToolsUiState(
     val lastRunCode: String? = null,
     val wipeArmed: Boolean = false,
     val lastWipe: DriveWipe? = null,
+    val poisonDeleteArmed: Boolean = false,
+    val lastPoisonUpload: PoisonUploadResult? = null,
+    val lastPoisonDelete: DriveWipe? = null,
 ) {
+  /** The poison files the last Drive reading listed, which the delete action would remove. */
+  val poisonFileCount: Int
+    get() = (drive as? DriveReading.Inspected)?.inspection?.poisonFiles ?: 0
+
   val canRun: Boolean
     get() = hasGoogleDataset && running == null
 
@@ -48,6 +62,7 @@ internal data class SyncToolsUiState(
     get() = hasGoogleDataset && !refreshing
 }
 
+@Suppress("TooManyFunctions")
 internal interface SyncToolsActions {
   fun onRefresh()
 
@@ -57,6 +72,14 @@ internal interface SyncToolsActions {
 
   /** The first call arms the deletion and the next one runs it; any other action disarms. */
   fun onDeleteDriveFiles()
+
+  fun onUploadPoison(kind: PoisonKind)
+
+  /**
+   * The first call arms the deletion, showing how many poison files are listed, and the next one
+   * runs it; any other action disarms. It never deletes a good dataset file.
+   */
+  fun onDeletePoisonFiles()
 
   fun onChangeThreshold(count: Int?)
 
@@ -100,7 +123,7 @@ internal class SyncToolsViewModel(
   }
 
   override fun onRefresh() {
-    disarmWipe()
+    disarmDeletes()
     val source = backend ?: return
     if (!uiState.value.canRefresh) return
     uiState.update { it.copy(refreshing = true) }
@@ -118,7 +141,7 @@ internal class SyncToolsViewModel(
   override fun onRunCompaction() = run(SyncToolsRun.Compaction)
 
   private fun run(kind: SyncToolsRun) {
-    disarmWipe()
+    disarmDeletes()
     val source = backend ?: return
     if (!uiState.value.canRun) return
     uiState.update { it.copy(running = kind) }
@@ -141,7 +164,60 @@ internal class SyncToolsViewModel(
   override fun onDeleteDriveFiles() {
     val source = backend
     if (source == null || !uiState.value.canRun) return
-    if (uiState.value.wipeArmed) wipe(source) else uiState.update { it.copy(wipeArmed = true) }
+    if (uiState.value.wipeArmed) {
+      wipe(source)
+    } else {
+      uiState.update { it.copy(wipeArmed = true, poisonDeleteArmed = false) }
+    }
+  }
+
+  override fun onUploadPoison(kind: PoisonKind) {
+    disarmDeletes()
+    val source = backend
+    if (source == null || !uiState.value.canRun) return
+    uiState.update { it.copy(running = SyncToolsRun.PoisonUpload) }
+    log.line("sync:debug:poison.upload.start:${kind.code}")
+    coroutineScope.launch {
+      var result: PoisonUpload? = null
+      try {
+        result = source.uploadPoison(kind)
+      } finally {
+        log.line("sync:debug:poison.upload.end:${kind.code}:${result.logCode()}")
+        uiState.update {
+          it.copy(
+              running = null,
+              lastPoisonUpload = result?.let { done -> PoisonUploadResult(kind, done) },
+          )
+        }
+      }
+      reload(source)
+    }
+  }
+
+  override fun onDeletePoisonFiles() {
+    val source = backend
+    val state = uiState.value
+    if (source == null || !state.canRun) return
+    when {
+      state.poisonDeleteArmed -> deletePoison(source)
+      state.poisonFileCount > 0 ->
+          uiState.update { it.copy(poisonDeleteArmed = true, wipeArmed = false) }
+    }
+  }
+
+  private fun deletePoison(source: SyncToolsBackend) {
+    uiState.update { it.copy(running = SyncToolsRun.PoisonDelete, poisonDeleteArmed = false) }
+    log.line("sync:debug:poison.delete.start")
+    coroutineScope.launch {
+      var result: DriveWipe? = null
+      try {
+        result = source.deletePoisonFiles()
+      } finally {
+        log.line("sync:debug:poison.delete.end:${result.logCode()}")
+        uiState.update { it.copy(running = null, lastPoisonDelete = result) }
+      }
+      reload(source)
+    }
   }
 
   private fun wipe(source: SyncToolsBackend) {
@@ -159,7 +235,9 @@ internal class SyncToolsViewModel(
     }
   }
 
-  private fun disarmWipe() = uiState.update { it.copy(wipeArmed = false) }
+  private fun disarmDeletes() = uiState.update {
+    it.copy(wipeArmed = false, poisonDeleteArmed = false)
+  }
 
   /** A failed read is shown as a failure code; a developer screen must never take the app down. */
   @Suppress("TooGenericExceptionCaught")
@@ -193,15 +271,22 @@ internal class SyncToolsViewModel(
   }
 
   override fun onResetOverrides() {
-    disarmWipe()
+    disarmDeletes()
     controls.reset()
   }
 
   private fun updateControls(transform: (SyncOverrides) -> SyncOverrides) {
-    disarmWipe()
+    disarmDeletes()
     controls.update(transform)
   }
 }
+
+private fun PoisonUpload?.logCode(): String =
+    when (this) {
+      null -> "cancelled"
+      PoisonUpload.Uploaded -> "ok"
+      is PoisonUpload.Failed -> "failed:$outcome"
+    }
 
 private fun DriveWipe?.logCode(): String =
     when (this) {

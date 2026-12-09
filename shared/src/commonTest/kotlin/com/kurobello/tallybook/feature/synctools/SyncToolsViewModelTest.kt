@@ -4,12 +4,17 @@ import com.kurobello.tallybook.core.data.sync.debug.DriveInspection
 import com.kurobello.tallybook.core.data.sync.debug.DriveReading
 import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
 import com.kurobello.tallybook.core.data.sync.debug.LocalSyncSnapshot
+import com.kurobello.tallybook.core.data.sync.debug.PoisonKind
+import com.kurobello.tallybook.core.data.sync.debug.PoisonUpload
 import com.kurobello.tallybook.core.data.sync.debug.RecordingDebugLog
+import com.kurobello.tallybook.core.data.sync.debug.RowCounts
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncToolsBackend
 import com.kurobello.tallybook.core.model.sync.CompactionPhase
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncStatus
+import com.kurobello.tallybook.feature.synctools.ui.poisonDeleteLabel
+import com.kurobello.tallybook.feature.synctools.ui.readoutLines
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsRun
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsViewModel
 import kotlin.test.Test
@@ -37,8 +42,12 @@ private class FakeBackend : SyncToolsBackend {
   var observedCompactNow = emptyList<Boolean>()
   var controls: SyncDebugControls? = null
   var wipeResult: DriveWipe = DriveWipe.Deleted(0)
+  var uploadResult: PoisonUpload = PoisonUpload.Uploaded
+  var poisonDeleteResult: DriveWipe = DriveWipe.Deleted(0)
+  val uploaded = mutableListOf<PoisonKind>()
   var runs = 0
   var wipes = 0
+  var poisonDeletes = 0
   var reads = 0
 
   override suspend fun localState(): LocalSyncSnapshot? = local
@@ -60,10 +69,27 @@ private class FakeBackend : SyncToolsBackend {
     gate?.await()
     return wipeResult
   }
+
+  override suspend fun uploadPoison(kind: PoisonKind): PoisonUpload {
+    uploaded += kind
+    gate?.await()
+    return uploadResult
+  }
+
+  override suspend fun deletePoisonFiles(): DriveWipe {
+    poisonDeletes++
+    gate?.await()
+    return poisonDeleteResult
+  }
 }
+
+private fun inspectionWithPoison(count: Int) =
+    DriveReading.Inspected(DriveInspection(emptyList(), "ready", 0, 0, poisonFiles = count))
 
 private fun snapshot() =
     LocalSyncSnapshot(
+        hashPrefix = "0123456789ab",
+        rows = RowCounts(movimiento = 4, cuenta = 2, categoria = 11, etiqueta = 3),
         outbox = 0,
         verifiedBaseSuffix = "ab12",
         stagedKind = null,
@@ -71,7 +97,7 @@ private fun snapshot() =
         compactionPhase = CompactionPhase.None,
         lastPublishAt = null,
         appliedFiles = 1,
-        quarantinedFiles = 0,
+        quarantinedByReason = emptyMap(),
         cleanupPending = 0,
     )
 
@@ -206,6 +232,10 @@ internal class SyncToolsViewModelTest {
           override suspend fun backUpNow(): SyncStatus = UP_TO_DATE
 
           override suspend fun deleteDatasetDriveFiles(): DriveWipe = DriveWipe.Deleted(0)
+
+          override suspend fun uploadPoison(kind: PoisonKind): PoisonUpload = PoisonUpload.Uploaded
+
+          override suspend fun deletePoisonFiles(): DriveWipe = DriveWipe.Deleted(0)
         }
     val viewModel = viewModel(backend)
 
@@ -289,6 +319,7 @@ internal class SyncToolsViewModelTest {
             { it.onDelayOnlyInCompaction(true) },
             { it.onForceHashMismatch(true) },
             { it.onResetOverrides() },
+            { it.onUploadPoison(PoisonKind.FutureStamp) },
         )
     actions.forEach { other ->
       val backend = FakeBackend()
@@ -333,6 +364,200 @@ internal class SyncToolsViewModelTest {
     runCurrent()
 
     assertFalse(viewModel.uiState.value.wipeArmed)
+    assertTrue(log.lines.isEmpty())
+  }
+
+  @Test
+  fun theReadoutShowsTheHashPrefixTheRowCountsAndTheOutboxFromTheBackend() = runTest {
+    val viewModel = viewModel(FakeBackend())
+    runCurrent()
+
+    assertEquals(
+        listOf(
+            "Canonical hash: 0123456789ab",
+            "Rows: movimiento 4, cuenta 2, categoria 11, etiqueta 3",
+            "Outbox: 0",
+        ),
+        readoutLines(viewModel.uiState.value.local),
+    )
+  }
+
+  @Test
+  fun refreshRereadsTheReadoutAfterTheDatasetChanged() = runTest {
+    val backend = FakeBackend()
+    val viewModel = viewModel(backend)
+    runCurrent()
+    backend.local =
+        snapshot().copy(hashPrefix = "ffffffffffff", rows = RowCounts(5, 2, 11, 3), outbox = 1)
+
+    viewModel.onRefresh()
+    runCurrent()
+
+    assertEquals(
+        listOf(
+            "Canonical hash: ffffffffffff",
+            "Rows: movimiento 5, cuenta 2, categoria 11, etiqueta 3",
+            "Outbox: 1",
+        ),
+        readoutLines(viewModel.uiState.value.local),
+    )
+  }
+
+  @Test
+  fun aReadoutThatCouldNotBeReadSaysSo() {
+    val local = snapshot().copy(hashPrefix = null, rows = null)
+
+    assertEquals(
+        listOf("Canonical hash: unavailable", "Rows: unavailable", "Outbox: 0"),
+        readoutLines(local),
+    )
+  }
+
+  @Test
+  fun everyPoisonUploadRunsOnceThroughTheBackendAndRefreshes() = runTest {
+    PoisonKind.entries.forEach { kind ->
+      val backend = FakeBackend().apply { gate = CompletableDeferred() }
+      val viewModel = viewModel(backend)
+      runCurrent()
+      val readsBefore = backend.reads
+
+      viewModel.onUploadPoison(kind)
+      viewModel.onUploadPoison(kind)
+      runCurrent()
+      assertEquals(SyncToolsRun.PoisonUpload, viewModel.uiState.value.running)
+      assertEquals(listOf(kind), backend.uploaded)
+
+      backend.gate?.complete(Unit)
+      runCurrent()
+
+      assertNull(viewModel.uiState.value.running)
+      assertEquals(PoisonUpload.Uploaded, viewModel.uiState.value.lastPoisonUpload?.result)
+      assertEquals(kind, viewModel.uiState.value.lastPoisonUpload?.kind)
+      assertEquals(readsBefore + 1, backend.reads)
+    }
+  }
+
+  @Test
+  fun aFailedPoisonUploadIsShownWithItsCodeAndLoggedWithoutAnyId() = runTest {
+    val backend = FakeBackend().apply { uploadResult = PoisonUpload.Failed("offline") }
+    val viewModel = viewModel(backend)
+    runCurrent()
+
+    viewModel.onUploadPoison(PoisonKind.UnreadableBase)
+    runCurrent()
+
+    assertEquals(
+        PoisonUpload.Failed("offline"),
+        viewModel.uiState.value.lastPoisonUpload?.result,
+    )
+    assertEquals(
+        listOf(
+            "sync:debug:poison.upload.start:unreadable_base",
+            "sync:debug:poison.upload.end:unreadable_base:failed:offline",
+        ),
+        log.lines,
+    )
+  }
+
+  @Test
+  fun deletePoisonFilesShowsTheCountFirstAndRunsOnTheSecondTap() = runTest {
+    val backend =
+        FakeBackend().apply {
+          drive = inspectionWithPoison(3)
+          poisonDeleteResult = DriveWipe.Deleted(3)
+        }
+    val viewModel = viewModel(backend)
+    runCurrent()
+
+    viewModel.onDeletePoisonFiles()
+    runCurrent()
+
+    assertTrue(viewModel.uiState.value.poisonDeleteArmed)
+    assertEquals(
+        "Tap again to delete 3 poison files from Drive",
+        poisonDeleteLabel(viewModel.uiState.value),
+    )
+    assertEquals(0, backend.poisonDeletes)
+
+    viewModel.onDeletePoisonFiles()
+    runCurrent()
+
+    assertEquals(1, backend.poisonDeletes)
+    assertFalse(viewModel.uiState.value.poisonDeleteArmed)
+    assertEquals(DriveWipe.Deleted(3), viewModel.uiState.value.lastPoisonDelete)
+    assertEquals(
+        listOf("sync:debug:poison.delete.start", "sync:debug:poison.delete.end:3"),
+        log.lines,
+    )
+  }
+
+  @Test
+  fun deletePoisonFilesDoesNothingWhileNoPoisonFileIsListed() = runTest {
+    val backend = FakeBackend().apply { drive = inspectionWithPoison(0) }
+    val viewModel = viewModel(backend)
+    runCurrent()
+
+    viewModel.onDeletePoisonFiles()
+    viewModel.onDeletePoisonFiles()
+    runCurrent()
+
+    assertFalse(viewModel.uiState.value.poisonDeleteArmed)
+    assertEquals(0, backend.poisonDeletes)
+  }
+
+  @Test
+  fun anyOtherActionDisarmsThePoisonDeletion() = runTest {
+    val actions: List<(SyncToolsViewModel) -> Unit> =
+        listOf(
+            { it.onRefresh() },
+            { it.onRunCycle() },
+            { it.onChangeThreshold(3) },
+            { it.onDelayCheckpoint(SyncCheckpoint.AfterApply) },
+            { it.onResetOverrides() },
+            { it.onUploadPoison(PoisonKind.NewerFormat) },
+            { it.onDeleteDriveFiles() },
+        )
+    actions.forEach { other ->
+      val backend = FakeBackend().apply { drive = inspectionWithPoison(2) }
+      val viewModel = viewModel(backend)
+      runCurrent()
+      viewModel.onDeletePoisonFiles()
+      assertTrue(viewModel.uiState.value.poisonDeleteArmed)
+
+      other(viewModel)
+      runCurrent()
+      assertFalse(viewModel.uiState.value.poisonDeleteArmed)
+
+      viewModel.onDeletePoisonFiles()
+      runCurrent()
+      assertEquals(0, backend.poisonDeletes)
+    }
+  }
+
+  @Test
+  fun deletingPoisonFilesAndDeletingTheDatasetFilesAreNeverArmedTogether() = runTest {
+    val backend = FakeBackend().apply { drive = inspectionWithPoison(2) }
+    val viewModel = viewModel(backend)
+    runCurrent()
+
+    viewModel.onDeleteDriveFiles()
+    viewModel.onDeletePoisonFiles()
+
+    assertTrue(viewModel.uiState.value.poisonDeleteArmed)
+    assertFalse(viewModel.uiState.value.wipeArmed)
+  }
+
+  @Test
+  fun withoutAGoogleDatasetPoisonActionsDoNothing() = runTest {
+    val viewModel = viewModel(backend = null)
+    runCurrent()
+
+    viewModel.onUploadPoison(PoisonKind.FutureStamp)
+    viewModel.onDeletePoisonFiles()
+    runCurrent()
+
+    assertNull(viewModel.uiState.value.lastPoisonUpload)
+    assertFalse(viewModel.uiState.value.poisonDeleteArmed)
     assertTrue(log.lines.isEmpty())
   }
 

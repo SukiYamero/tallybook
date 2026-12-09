@@ -43,7 +43,7 @@ private suspend fun OwnerDrive.deleteOwnFiles(listing: Listing): DriveWipe {
   return failure?.let { DriveWipe.Failed(it, deleted) } ?: DriveWipe.Deleted(deleted)
 }
 
-private fun DriveCall<Unit>.failureCode(): String? =
+internal fun DriveCall<*>.failureCode(): String? =
     when (this) {
       is DriveCall.NoToken -> error.toStatus().toOutcome().code
       is DriveCall.Completed ->

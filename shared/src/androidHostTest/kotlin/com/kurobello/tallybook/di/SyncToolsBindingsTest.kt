@@ -7,7 +7,9 @@ import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.data.sync.CycleContext
 import com.kurobello.tallybook.core.data.sync.debug.DebugCompactionTuning
 import com.kurobello.tallybook.core.data.sync.debug.DebugSyncCheckpoints
+import com.kurobello.tallybook.core.data.sync.debug.LocalReadout
 import com.kurobello.tallybook.core.data.sync.debug.LoggingSyncTelemetry
+import com.kurobello.tallybook.core.data.sync.debug.PoisonFiles
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -57,6 +59,9 @@ class SyncToolsBindingsTest {
 
         assertSame(SyncCheckpoints.None, session.scope.get<CycleContext>().checkpoints)
         assertNull(session.scope.getOrNull<SyncToolsViewModel>())
+        assertNull(session.scope.getOrNull<PoisonFiles>())
+        assertNull(session.scope.getOrNull<LocalReadout>())
+        assertNull(koin.getOrNull<PoisonFiles>())
       }
 
   @Test
@@ -78,6 +83,8 @@ class SyncToolsBindingsTest {
         val session = application.open(Dataset.Google(DatasetId.random(), "subject-1"))
 
         assertSame(checkpoints, session.scope.get<CycleContext>().checkpoints)
+        assertNotNull(session.scope.getOrNull<PoisonFiles>())
+        assertNotNull(session.scope.getOrNull<LocalReadout>())
       }
 
   @OptIn(ExperimentalCoroutinesApi::class)

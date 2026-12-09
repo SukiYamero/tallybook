@@ -1,21 +1,27 @@
 package com.kurobello.tallybook.di
 
+import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.data.sync.debug.DebugCompactionTuning
 import com.kurobello.tallybook.core.data.sync.debug.DebugSyncCheckpoints
 import com.kurobello.tallybook.core.data.sync.debug.GoogleSyncToolsBackend
+import com.kurobello.tallybook.core.data.sync.debug.LocalReadout
 import com.kurobello.tallybook.core.data.sync.debug.LoggingSyncTelemetry
+import com.kurobello.tallybook.core.data.sync.debug.PoisonFiles
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
 import com.kurobello.tallybook.core.data.sync.debug.platformSyncDebugLog
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
+import com.kurobello.tallybook.core.network.google.GoogleApiTransport
+import com.kurobello.tallybook.core.network.google.createRaw
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsViewModel
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 /**
@@ -32,6 +38,24 @@ internal val syncDebugModule = module {
   single<SyncCheckpoints> { DebugSyncCheckpoints(controls = get(), log = get()) }
   single<CompactionTuning> { DebugCompactionTuning(controls = get()) }
   scope(datasetScopeQualifier) {
+    scoped {
+      LocalReadout(
+          localStore = get(),
+          database = get(),
+          dispatcher = get(named(DispatcherQualifier.IO)),
+          node = get<InstallationIdRepository>()::nodeId,
+      )
+    }
+    scoped {
+      val transport = get<GoogleApiTransport>()
+      PoisonFiles(
+          drive = get(),
+          codec = get(),
+          rawCreate = { grant, id, properties, bytes ->
+            transport.createRaw(grant, id, properties, bytes)
+          },
+      )
+    }
     viewModel {
       SyncToolsViewModel(
           backend =
@@ -41,6 +65,8 @@ internal val syncDebugModule = module {
                     stateStore = get(),
                     drive = get(),
                     inspector = get(),
+                    readout = get(),
+                    poison = get(),
                 )
               } else {
                 null
