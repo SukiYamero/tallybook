@@ -1,7 +1,14 @@
 package com.kurobello.tallybook.core.data.dataset
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.InstallationIdRepository
+import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
+import com.kurobello.tallybook.core.data.PreferencesFile
+import com.kurobello.tallybook.core.data.PreferencesPathProvider
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
@@ -20,11 +27,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import okio.Path.Companion.toPath
 
 private object RecoveryNode : InstallationIdRepository {
   override suspend fun nodeId(): DataOutcome<String> = DataOutcome.Success(OWN_NODE)
@@ -57,7 +69,7 @@ class DatasetRecoveryTest {
 
   @Test
   fun `a convergence record with the former file present deletes it with its sidecars`() = runTest {
-    val world = world(RetainedDatasetRecord(winner, false, loser.id))
+    val world = world(RetainedRecord(winner, GuestClaim.None, loser.id))
     writeGoogle(winner, AssociationState.Ready)
     writeGoogle(loser, AssociationState.Ready)
     val sidecars = listOf("-wal", "-shm", "-journal").map { File("${fileOf(loser)}$it") }
@@ -68,13 +80,13 @@ class DatasetRecoveryTest {
     assertFalse(fileOf(loser).exists())
     assertTrue(sidecars.none(File::exists))
     assertTrue(fileOf(winner).exists())
-    assertEquals(RetainedDatasetRecord(winner, false, null), world.record)
+    assertEquals(RetainedRecord(winner, GuestClaim.None, null), world.record)
     assertTrue(reporter.offers.isEmpty())
   }
 
   @Test
   fun `the former file is deleted whatever state it is in and is never reported`() = runTest {
-    val world = world(RetainedDatasetRecord(winner, false, loser.id))
+    val world = world(RetainedRecord(winner, GuestClaim.None, loser.id))
     writeGuest()
     writeGoogle(loser, AssociationState.Building, verified = true)
 
@@ -87,12 +99,12 @@ class DatasetRecoveryTest {
 
   @Test
   fun `a convergence record with the former file already gone only clears the flag`() = runTest {
-    val world = world(RetainedDatasetRecord(winner, true, loser.id))
+    val world = world(RetainedRecord(winner, GuestClaim.Moved, loser.id))
     writeGoogle(winner, AssociationState.Ready)
 
     world.recover()
 
-    assertEquals(RetainedDatasetRecord(winner, true, null), world.record)
+    assertEquals(RetainedRecord(winner, GuestClaim.Moved, null), world.record)
     assertTrue(fileOf(winner).exists())
     assertTrue(world.fixture.factory.deleted.isEmpty())
   }
@@ -100,7 +112,7 @@ class DatasetRecoveryTest {
   @Test
   fun `a failed delete keeps the file and the flag for the next start and reports nothing`() =
       runTest {
-        val world = world(RetainedDatasetRecord(winner, false, loser.id))
+        val world = world(RetainedRecord(winner, GuestClaim.None, loser.id))
         writeGuest()
         writeGoogle(loser, AssociationState.Ready)
         world.fixture.factory.failDeletes = true
@@ -120,7 +132,7 @@ class DatasetRecoveryTest {
 
   @Test
   fun `the file of the record's own dataset is never deleted`() = runTest {
-    val world = world(RetainedDatasetRecord(winner, false, winner.id))
+    val world = world(RetainedRecord(winner, GuestClaim.None, winner.id))
     writeGoogle(winner, AssociationState.Ready)
 
     world.recover()
@@ -135,7 +147,7 @@ class DatasetRecoveryTest {
     val world = world(null)
     writeGuest()
     writeGoogle(loser, AssociationState.Building)
-    world.fixture.retained.state.value = DataOutcome.Failure(DataError.Local(Exception("read")))
+    world.fixture.retained.failReads(DataError.Local(Exception("read")))
 
     val reporter = world.recover()
 
@@ -146,7 +158,7 @@ class DatasetRecoveryTest {
 
   @Test
   fun `a clear that fails leaves the flag and a second start finishes it`() = runTest {
-    val world = world(RetainedDatasetRecord(winner, false, loser.id))
+    val world = world(RetainedRecord(winner, GuestClaim.None, loser.id))
     writeGoogle(loser, AssociationState.Ready)
     world.fixture.retained.failClear = true
 
@@ -163,7 +175,7 @@ class DatasetRecoveryTest {
 
   @Test
   fun `without a convergence record a ready file is still kept and reported`() = runTest {
-    val world = world(RetainedDatasetRecord(winner, false, null))
+    val world = world(RetainedRecord(winner, GuestClaim.None, null))
     writeGuest()
     writeGoogle(loser, AssociationState.Ready)
 
@@ -176,7 +188,7 @@ class DatasetRecoveryTest {
   @Test
   fun `another orphan next to the former file is still handled by the orphan rules`() = runTest {
     val other = Dataset.Google(DatasetId.parse("0c0c0c0c-0c0c")!!, winner.subject)
-    val world = world(RetainedDatasetRecord(winner, false, loser.id))
+    val world = world(RetainedRecord(winner, GuestClaim.None, loser.id))
     writeGuest()
     writeGoogle(loser, AssociationState.Ready)
     writeGoogle(other, AssociationState.Ready)
@@ -188,23 +200,136 @@ class DatasetRecoveryTest {
     assertEquals(1, reporter.offers.size)
   }
 
-  private class World(val fixture: TransitionsFixture, private val storage: AssociationStorage) {
-    val record: RetainedDatasetRecord?
-      get() = (fixture.retained.state.value as DataOutcome.Success).data
+  @Test
+  fun `another account's database and its convergence leftover are never discarded or reported`() =
+      runTest {
+        val other = Dataset.Google(DatasetId.parse("0d0d0d0d-0d0d")!!, "subject-B")
+        val otherFormer = Dataset.Google(DatasetId.parse("0e0e0e0e-0e0e")!!, other.subject)
+        val world = world(null)
+        world.fixture.retained.set(
+            RetainedState(
+                listOf(
+                    RetainedRecord(winner, GuestClaim.None),
+                    RetainedRecord(other, GuestClaim.None, otherFormer.id),
+                ),
+                lastActive = winner.subject,
+            )
+        )
+        writeGuest()
+        writeGoogle(winner, AssociationState.Ready)
+        writeGoogle(other, AssociationState.Ready)
+        writeGoogle(otherFormer, AssociationState.Ready)
 
-    suspend fun recover(): RecordingOrphanReporter =
+        val reporter = world.recover()
+
+        assertTrue(fileOf(winner).exists())
+        assertTrue(fileOf(other).exists())
+        assertTrue(fileOf(otherFormer).exists())
+        assertTrue(world.fixture.factory.deleted.isEmpty())
+        assertTrue(reporter.offers.isEmpty())
+        assertEquals(
+            otherFormer.id,
+            world.fixture.retained.current.recordOf(other.subject)?.convergedFrom,
+        )
+      }
+
+  @Test
+  fun `the active account's convergence is finished and another account's is left alone`() =
+      runTest {
+        val other = Dataset.Google(DatasetId.parse("0d0d0d0d-0d0d")!!, "subject-B")
+        val otherFormer = Dataset.Google(DatasetId.parse("0e0e0e0e-0e0e")!!, other.subject)
+        val world = world(null)
+        world.fixture.retained.set(
+            RetainedState(
+                listOf(
+                    RetainedRecord(winner, GuestClaim.None, loser.id),
+                    RetainedRecord(other, GuestClaim.None, otherFormer.id),
+                ),
+                lastActive = winner.subject,
+            )
+        )
+        writeGuest()
+        writeGoogle(winner, AssociationState.Ready)
+        writeGoogle(loser, AssociationState.Ready)
+        writeGoogle(other, AssociationState.Ready)
+        writeGoogle(otherFormer, AssociationState.Ready)
+
+        world.recover()
+
+        assertFalse(fileOf(loser).exists())
+        assertTrue(fileOf(otherFormer).exists())
+        assertNull(world.fixture.retained.current.recordOf(winner.subject)?.convergedFrom)
+        assertEquals(
+            otherFormer.id,
+            world.fixture.retained.current.recordOf(other.subject)?.convergedFrom,
+        )
+      }
+
+  @Test
+  fun `a record migrated while mid-convergence has its former file deleted by recovery`() =
+      runTest {
+        val world = world(null)
+        writeGuest()
+        writeGoogle(winner, AssociationState.Ready)
+        writeGoogle(loser, AssociationState.Ready)
+        val preferences = Files.createTempDirectory("device-preferences")
+        val factory =
+            PreferencesDataStoreFactory(
+                object : PreferencesPathProvider {
+                  override fun path(file: PreferencesFile) =
+                      preferences.resolve(file.fileName).toString()
+                },
+                StandardTestDispatcher(testScheduler),
+            )
+        try {
+          // What a stage-3 build left in the device file: the old keys, killed after the switch.
+          val seeding = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+          PreferenceDataStoreFactory.createWithPath(
+                  scope = seeding,
+                  produceFile = {
+                    preferences.resolve(PreferencesFile.DEVICE.fileName).toString().toPath()
+                  },
+              )
+              .edit {
+                it[stringPreferencesKey("retained_dataset_id")] = winner.id.value
+                it[stringPreferencesKey("retained_dataset_subject")] = winner.subject
+                it[booleanPreferencesKey("retained_dataset_guest_pending_erase")] = false
+                it[stringPreferencesKey("retained_dataset_converged_from")] = loser.id.value
+              }
+          seeding.cancel()
+          val migrated = RetainedDatasetRepositoryImpl(factory.create(PreferencesFile.DEVICE))
+
+          world.recover(migrated)
+
+          assertFalse(fileOf(loser).exists())
+          assertTrue(fileOf(winner).exists())
+          assertEquals(
+              RetainedRecord(winner, GuestClaim.None),
+              (migrated.state.first() as DataOutcome.Success).data.recordOf(winner.subject),
+          )
+        } finally {
+          factory.close()
+          preferences.toFile().deleteRecursively()
+        }
+      }
+
+  private class World(val fixture: TransitionsFixture, private val storage: AssociationStorage) {
+    val record: RetainedRecord?
+      get() = fixture.retained.only
+
+    suspend fun recover(
+        retained: RetainedDatasetRepository = fixture.retained
+    ): RecordingOrphanReporter =
         RecordingOrphanReporter().also {
-          val eraser =
-              GuestEraser(fixture.retained, fixture.controller, storage, DataFailureReporter.None)
-          DatasetRecovery(fixture.retained, storage, eraser, NoOrphanLedger, it)
-              .recover(RecoveryScope)
+          val eraser = GuestEraser(retained, fixture.controller, storage, DataFailureReporter.None)
+          DatasetRecovery(retained, storage, eraser, NoOrphanLedger, it).recover(RecoveryScope)
         }
   }
 
-  private fun TestScope.world(record: RetainedDatasetRecord?): World {
+  private fun TestScope.world(record: RetainedRecord?): World {
     val fixture = TransitionsFixture(this, directory, requireGoogleFile = true)
     fixtures += fixture
-    fixture.retained.state.value = DataOutcome.Success(record)
+    fixture.retained.set(record)
     val storage =
         AssociationStorage(
             fixture.controller,

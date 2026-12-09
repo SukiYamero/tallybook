@@ -45,14 +45,14 @@ private class FailingClear(private val delegate: FakeRetainedDatasetRepository) 
     RetainedDatasetRepository by delegate {
   var failing = true
 
-  override suspend fun clear(): DataOutcome<Unit> =
+  override suspend fun clear(subject: String): DataOutcome<Unit> =
       if (failing) DataOutcome.Failure(DataError.Local(IOException("DataStore")))
-      else delegate.clear()
+      else delegate.clear(subject)
 }
 
 /** One app process over [files]: a real controller and transitions with the erasure on top. */
 @OptIn(ExperimentalCoroutinesApi::class)
-private class Phone(test: TestScope, files: File, record: RetainedDatasetRecord?) {
+private class Phone(test: TestScope, files: File, record: RetainedRecord?) {
   val fixture = TransitionsFixture(test, files, requireGoogleFile = true)
   val retained = FailingClear(fixture.retained).apply { failing = false }
   val transitions = fixture.transitions(test.backgroundScope)
@@ -62,12 +62,12 @@ private class Phone(test: TestScope, files: File, record: RetainedDatasetRecord?
   val erasure = GoogleDataErasure(transitions, fixture.controller, retained, storage)
 
   init {
-    fixture.retained.state.value = DataOutcome.Success(record)
+    fixture.retained.set(record)
     fixture.links.state.value = DataOutcome.Success(TEST_GOOGLE_LINK)
   }
 
-  val record: RetainedDatasetRecord?
-    get() = (fixture.retained.state.value as DataOutcome.Success).data
+  val record: RetainedRecord?
+    get() = fixture.retained.only
 
   val selection: StartupSelection?
     get() = (transitions.state.value as? TransitionState.Idle)?.selection
@@ -96,7 +96,7 @@ class GoogleDataErasureTest {
         val guestBefore = rowsOf(Dataset.Guest)
         seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
         val sidecars = sidecarsOf(TEST_GOOGLE_DATASET)
-        val phone = start(RetainedDatasetRecord(TEST_GOOGLE_DATASET, guestPendingErase = false))
+        val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, guestClaim = GuestClaim.None))
         assertEquals(TEST_GOOGLE_DATASET, phone.fixture.openDataset())
 
         val result = phone.erasure.erase()
@@ -119,7 +119,7 @@ class GoogleDataErasureTest {
   fun `the link stays so selection opens the guest with the association offer`() = runTest {
     seed(Dataset.Guest, GUEST_ROW)
     seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
-    val phone = start(RetainedDatasetRecord(TEST_GOOGLE_DATASET, guestPendingErase = false))
+    val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, guestClaim = GuestClaim.None))
 
     phone.erasure.erase()
     runCurrent()
@@ -132,7 +132,7 @@ class GoogleDataErasureTest {
   fun `the shell leaving later completes the close the erase waits for`() = runTest {
     seed(Dataset.Guest, GUEST_ROW)
     seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
-    val phone = start(RetainedDatasetRecord(TEST_GOOGLE_DATASET, guestPendingErase = false))
+    val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, guestClaim = GuestClaim.None))
     val session =
         checkNotNull((phone.fixture.controller.active.value as ActiveDataset.Open).session)
     assertTrue(phone.fixture.controller.attachShell(session.key))
@@ -158,14 +158,14 @@ class GoogleDataErasureTest {
         seed(Dataset.Guest, GUEST_ROW)
         val guestBefore = rowsOf(Dataset.Guest)
         seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
-        val phone = start(RetainedDatasetRecord(TEST_GOOGLE_DATASET, guestPendingErase = false))
+        val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, guestClaim = GuestClaim.None))
         phone.fixture.factory.failDeletes = true
 
         assertNull(phone.erasure.erase().also { runCurrent() }.await())
 
         val failed = assertIs<TransitionState.Failed>(phone.transitions.state.value)
         assertEquals(TransitionKind.EraseGoogleData, failed.kind)
-        assertEquals(RetainedDatasetRecord(TEST_GOOGLE_DATASET, false), phone.record)
+        assertEquals(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None), phone.record)
         assertEquals(guestBefore, rowsOf(Dataset.Guest))
 
         phone.fixture.factory.failDeletes = false
@@ -184,7 +184,7 @@ class GoogleDataErasureTest {
         seed(Dataset.Guest, GUEST_ROW)
         val guestBefore = rowsOf(Dataset.Guest)
         seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
-        val record = RetainedDatasetRecord(TEST_GOOGLE_DATASET, guestPendingErase = false)
+        val record = RetainedRecord(TEST_GOOGLE_DATASET, guestClaim = GuestClaim.None)
         val phone = start(record)
         phone.retained.failing = true
 
@@ -207,7 +207,7 @@ class GoogleDataErasureTest {
   fun `retrying the missing file error clears the record and offers the association`() = runTest {
     seed(Dataset.Guest, GUEST_ROW)
     val guestBefore = rowsOf(Dataset.Guest)
-    val record = RetainedDatasetRecord(TEST_GOOGLE_DATASET, guestPendingErase = false)
+    val record = RetainedRecord(TEST_GOOGLE_DATASET, guestClaim = GuestClaim.None)
     val phone = start(record)
     assertIs<DataError.RetainedDatasetFileMissing>(
         assertIs<StartupSelection.GuestWithError>(phone.selection).reason
@@ -235,7 +235,7 @@ class GoogleDataErasureTest {
     assertEquals(guestBefore, rowsOf(Dataset.Guest))
   }
 
-  private fun TestScope.start(record: RetainedDatasetRecord?): Phone {
+  private fun TestScope.start(record: RetainedRecord?): Phone {
     val phone = Phone(this, directory, record)
     fixtures += phone.fixture
     phone.transitions.start()

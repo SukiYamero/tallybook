@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.data.sync.listingInput
 import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 
+private const val OTHER_SUBJECT = "subject-B"
 private val WINNER = googleOf(LOWER_ID)
 private val LOSER = googleOf(HIGHER_ID)
 
@@ -80,7 +82,7 @@ class DatasetConvergenceFailureTest {
 
         assertEquals(WINNER, bed.fixture.openDataset())
         assertEquals(
-            RetainedDatasetRecord(WINNER, guestPendingErase = true, convergedFrom = HIGHER_ID),
+            RetainedRecord(WINNER, guestClaim = GuestClaim.Moved, convergedFrom = HIGHER_ID),
             bed.record,
         )
         assertEquals(listOf(LOWER_ID.value, HIGHER_ID.value), bed.googleFiles())
@@ -89,7 +91,7 @@ class DatasetConvergenceFailureTest {
         retry(bed)
 
         assertEquals(WINNER, bed.fixture.openDataset())
-        assertEquals(RetainedDatasetRecord(WINNER, guestPendingErase = true), bed.record)
+        assertEquals(RetainedRecord(WINNER, guestClaim = GuestClaim.Moved), bed.record)
         assertEquals(listOf(LOWER_ID.value), bed.googleFiles())
         assertHolds(bed.rowsOf(WINNER), before)
       }
@@ -106,7 +108,7 @@ class DatasetConvergenceFailureTest {
     restarted.start()
 
     assertEquals(WINNER, restarted.fixture.openDataset())
-    assertEquals(RetainedDatasetRecord(WINNER, guestPendingErase = true), restarted.record)
+    assertEquals(RetainedRecord(WINNER, guestClaim = GuestClaim.Moved), restarted.record)
     assertEquals(listOf(LOWER_ID.value), restarted.googleFiles())
     assertHolds(restarted.rowsOf(WINNER), before)
   }
@@ -121,7 +123,7 @@ class DatasetConvergenceFailureTest {
         assertNull(bed.convergence.converge(LOWER_ID).await())
 
         assertEquals(WINNER, bed.fixture.openDataset())
-        assertEquals(RetainedDatasetRecord(WINNER, guestPendingErase = true), bed.record)
+        assertEquals(RetainedRecord(WINNER, guestClaim = GuestClaim.Moved), bed.record)
         assertEquals(listOf(LOWER_ID.value), bed.googleFiles())
         assertHolds(bed.rowsOf(WINNER), before)
       }
@@ -187,7 +189,7 @@ class DatasetConvergenceFailureTest {
       assertEquals(WINNER, restarted.fixture.openDataset(), "Step $step")
       assertEquals(listOf(LOWER_ID.value), restarted.googleFiles(), "Step $step")
       assertEquals(
-          RetainedDatasetRecord(WINNER, guestPendingErase = true),
+          RetainedRecord(WINNER, guestClaim = GuestClaim.Moved),
           restarted.record,
           "Step $step",
       )
@@ -302,6 +304,22 @@ class DatasetConvergenceFailureTest {
       }
 
   @Test
+  fun `an earlier winner file that another account's record names is kept and that dataset is intact`() =
+      runTest {
+        assertStaleWinnerKept(
+            named = RetainedRecord(Dataset.Google(WINNER.id, OTHER_SUBJECT), GuestClaim.None)
+        ) {}
+      }
+
+  @Test
+  fun `an earlier winner file that another account's convergedFrom names is kept`() = runTest {
+    val otherDataset = Dataset.Google(DatasetId.parse("0d0d0d0d-0d0d")!!, OTHER_SUBJECT)
+    assertStaleWinnerKept(
+        named = RetainedRecord(otherDataset, GuestClaim.None, convergedFrom = WINNER.id)
+    ) {}
+  }
+
+  @Test
   fun `startup recovery keeps a stale ready winner file and reports it once`() = runTest {
     val ledger = InMemoryOrphanLedger()
     val bed = bed().apply { loserOnDrive() }
@@ -341,13 +359,21 @@ class DatasetConvergenceFailureTest {
   // Helpers.
 
   /** A convergence killed once the winner was ready, then [spoil]ed, that must leave it alone. */
-  private suspend fun TestScope.assertStaleWinnerKept(spoil: (JoinTestBed) -> Unit) {
+  private suspend fun TestScope.assertStaleWinnerKept(
+      named: RetainedRecord? = null,
+      spoil: (JoinTestBed) -> Unit,
+  ) {
     val bed = bed().apply { loserOnDrive() }
     bed.killAt(25)
     assertNull(bed.convergence.converge(LOWER_ID).await())
     val killed = checkNotNull(bed.killed)
     bed.fixture.controller.close()
     val restarted = bed.restart(killed.files, killed.record).also(beds::add)
+    if (named != null) {
+      // The ready winner is unrecorded for the loser's account, which the other record cannot be.
+      val own = checkNotNull(restarted.record)
+      restarted.fixture.retained.set(RetainedState(listOf(own, named), own.dataset.subject))
+    }
     restarted.start()
     spoil(restarted)
     val loserRows = restarted.rowsOf(LOSER)
@@ -364,6 +390,7 @@ class DatasetConvergenceFailureTest {
         listOf<Class<*>>(ConvergenceFailure.EarlierAttemptKept::class.java),
         restarted.failures.failures.map { it.second::class.java },
     )
+    if (named != null) assertTrue(named in restarted.fixture.retained.current.records)
   }
 
   private suspend fun TestScope.assertFailsBeforeSwitch(step: Int) {
@@ -374,7 +401,7 @@ class DatasetConvergenceFailureTest {
     assertNull(bed.convergence.converge(LOWER_ID).await())
 
     assertEquals(LOSER, bed.fixture.openDataset())
-    assertEquals(RetainedDatasetRecord(LOSER, guestPendingErase = true), bed.record)
+    assertEquals(RetainedRecord(LOSER, guestClaim = GuestClaim.Moved), bed.record)
     assertEquals(listOf(HIGHER_ID.value), bed.googleFiles(), "No file of the winner is left")
     assertEquals(before, bed.rowsOf(LOSER))
     assertFailed(bed)

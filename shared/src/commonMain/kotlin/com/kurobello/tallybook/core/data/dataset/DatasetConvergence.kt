@@ -119,7 +119,10 @@ internal class DatasetConvergence(
     scope.onFailure { settleAfterFailure(plan, created) }
     telemetry.breadcrumb(SyncBreadcrumb.Converge)
     datasets.close()
-    storage.discardEarlierAttempt(plan.winner)
+    storage.discardEarlierAttempt(
+        plan.winner,
+        namedByRecord = retained.state.first().orThrow().names(plan.winner.id),
+    )
     reached(ConvergeStep.Closed)
     created = true
     val built = buildOrHold(plan, requested)
@@ -158,7 +161,8 @@ internal class DatasetConvergence(
    * local file was deleted: finish that first, then judge the request against what is open.
    */
   private suspend fun resumeSwitch() {
-    val record = (retained.record.first().orThrow()) ?: return
+    val open = (datasets.active.value as? ActiveDataset.Open)?.session?.dataset as? Dataset.Google
+    val record = retained.state.first().orThrow().recordFor(open?.subject) ?: return
     val formerId = record.convergedFrom ?: return
     // Opening a file that is gone would create a new, empty dataset under the retained ID.
     if (!storage.exists(record.dataset)) throw DataError.RetainedDatasetFileMissing()
@@ -178,7 +182,7 @@ internal class DatasetConvergence(
         (session?.dataset as? Dataset.Google)?.takeIf {
           session.access == DatasetAccess.Linked &&
               requested < it.id &&
-              retained.record.first().orThrow()?.dataset == it
+              retained.record(it.subject).first().orThrow()?.dataset == it
         }
     return if (session == null || loser == null) {
       null
@@ -227,7 +231,8 @@ internal class DatasetConvergence(
    * leaves every file alone: startup recovery decides from the record.
    */
   private suspend fun settleAfterFailure(plan: Convergence, created: Boolean) {
-    val record = (retained.record.first() as? DataOutcome.Success)?.data ?: return
+    val record =
+        (retained.record(plan.loser.subject).first() as? DataOutcome.Success)?.data ?: return
     if (record.dataset == plan.winner) {
       datasets.ensureOpen(plan.winner, DatasetAccess.Linked)
     } else {
@@ -303,14 +308,18 @@ private suspend fun AssociationStorage.recordBlock(plan: Convergence, error: Exc
  * deleted at the end, so adopting the old file would lose those edits.
  *
  * Reachable only through a [Convergence], which [revalidate] builds in the same run after checking
- * that the open session is the loser, that the retained record names it and that a fresh listing
+ * that the open session is the loser, that the loser's record names it and that a fresh listing
  * gives `ConvergeTo(winner)` with a winner lower than the loser. Even then the file is deleted only
- * if it is readable, owned by the same subject, has no verified base and nothing staged; otherwise
+ * if no record of any account names it ([namedByRecord]: it would be that account's data), it is
+ * readable, owned by the same subject, and has no verified base and nothing staged; otherwise
  * nothing is touched and the run fails.
  */
-private suspend fun AssociationStorage.discardEarlierAttempt(winner: Dataset.Google) {
+private suspend fun AssociationStorage.discardEarlierAttempt(
+    winner: Dataset.Google,
+    namedByRecord: Boolean,
+) {
   if (!exists(winner)) return
-  val state = readSyncState(winner)
+  val state = if (namedByRecord) null else readSyncState(winner)
   val untouched =
       state == null ||
           state.ownerSubject != winner.subject ||

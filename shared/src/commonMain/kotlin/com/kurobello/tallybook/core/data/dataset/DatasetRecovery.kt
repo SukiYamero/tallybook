@@ -50,11 +50,15 @@ internal class DatasetRecovery(
 ) : StartupRecovery {
   @Suppress("TooGenericExceptionCaught")
   override suspend fun recover(scope: TransitionScope) {
-    val outcome = retained.record.first()
-    // A failed read of the record means no file can be called unrecorded, so nothing is deleted.
+    val outcome = retained.state.first()
+    // A failed read of the store means no file can be called unrecorded, so nothing is deleted.
     if (outcome !is DataOutcome.Success) return
-    val record = outcome.data
-    finishConvergence(record)
+    val store = outcome.data
+    // Only the active account's former file: another account's files are not touched until that
+    // account is the one in use.
+    finishConvergence(store.recordFor(store.lastActive))
+    val recorded =
+        store.records.flatMapTo(mutableSetOf()) { listOfNotNull(it.dataset.id, it.convergedFrom) }
     val ids =
         try {
           storage.googleDatasetIds()
@@ -63,9 +67,9 @@ internal class DatasetRecovery(
         } catch (_: Exception) {
           return
         }
-    // The former file of a convergence is never an orphan: it is deleted above or retried next
-    // start.
-    ids.filter { it != record?.convergedFrom }.forEach { discardIfAbandonedBuild(it, record) }
+    // The datasets and former files of every account are never orphans: a former file is deleted
+    // above or retried next start.
+    ids.filter { it !in recorded }.forEach { discardIfAbandonedBuild(it) }
     forgetDeletedOrphans()
     eraser.eraseIfBackedUp()
   }
@@ -73,8 +77,8 @@ internal class DatasetRecovery(
   /**
    * Deletes the Google file of [id], sidecars first, only when ALL of these hold; otherwise it is
    * kept, and reported unless a record names it:
-   * 1. The record read succeeded ([record] is its value) and [record] does not name [id]; a record
-   *    that names it, with or without `guestPendingErase`, is never touched.
+   * 1. The store read succeeded and no record of any account names [id] (as its dataset or its
+   *    `convergedFrom`); a record that names it, with or without a guest claim, is never touched.
    * 2. The guest database still exists.
    * 3. The file is readable and has a `sync_state` row whose association is `building`.
    * 4. It has no verified base and nothing staged. Applied files do not count: a join applies
@@ -91,8 +95,7 @@ internal class DatasetRecovery(
    * per reason (see [keep]) and the report never names the file.
    */
   @Suppress("TooGenericExceptionCaught")
-  private suspend fun discardIfAbandonedBuild(id: DatasetId, record: RetainedDatasetRecord?) {
-    if (record?.dataset?.id == id) return
+  private suspend fun discardIfAbandonedBuild(id: DatasetId) {
     val orphan = Dataset.Google(id, ORPHAN_SUBJECT)
     try {
       if (!storage.exists(Dataset.Guest)) {
@@ -121,7 +124,7 @@ internal class DatasetRecovery(
    * succeeded, and the file named is never the record's own dataset.
    */
   @Suppress("TooGenericExceptionCaught")
-  private suspend fun finishConvergence(record: RetainedDatasetRecord?) {
+  private suspend fun finishConvergence(record: RetainedRecord?) {
     val formerId = record?.convergedFrom ?: return
     // The DataStore parse already rejects this; the delete below cannot be undone.
     if (formerId == record.dataset.id) return

@@ -3,9 +3,11 @@ package com.kurobello.tallybook.core.data.dataset
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetAccess
 import com.kurobello.tallybook.core.model.fold
+import com.kurobello.tallybook.core.model.map
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -88,7 +90,7 @@ class DatasetTransitions(
     val changes =
         combine(
             accountLinks.link.distinctUntilChanged(),
-            sources.retained.record.distinctUntilChanged(),
+            sources.retained.state.distinctUntilChanged(),
         ) { _, _ ->
         }
     merge(changes, reselections.receiveAsFlow()).conflate().collect { applyInForeground() }
@@ -126,7 +128,7 @@ class DatasetTransitions(
       return
     }
     if (retryRequested.compareAndSet(expect = true, update = false))
-        sources.forgetRetainedWithoutFile(state.value)
+        sources.forgetRetainedWithoutFile(state.value, accountLinks.link.first().linkedSubject())
     val chosen = select()
     val target = chosen.dataset()
     val session = (datasets.active.value as? ActiveDataset.Open)?.session
@@ -152,7 +154,7 @@ class DatasetTransitions(
 
   private suspend fun select(): StartupSelection {
     val link = accountLinks.link.first()
-    val record = sources.retained.record.first()
+    val record = sources.retained.state.first().map { it.recordFor(link.linkedSubject()) }
     val withoutGuestData = selectStartup(link, record, guestHasUserData = false)
     return when {
       withoutGuestData !is StartupSelection.OpenGoogle -> withoutGuestData
@@ -166,13 +168,19 @@ class DatasetTransitions(
   }
 }
 
-private suspend fun StartupSources.forgetRetainedWithoutFile(state: TransitionState) {
+private suspend fun StartupSources.forgetRetainedWithoutFile(
+    state: TransitionState,
+    subject: String?,
+) {
   val current = (state as? TransitionState.Idle)?.selection as? StartupSelection.GuestWithError
   if (current?.reason !is DataError.RetainedDatasetFileMissing) return
-  val record = (retained.record.first() as? DataOutcome.Success)?.data ?: return
+  val record = (retained.state.first() as? DataOutcome.Success)?.data?.recordFor(subject) ?: return
   // A failed clear leaves the record, and the selection that follows reports the same error.
-  if (!googleFileExists(record.dataset)) retained.clear()
+  if (!googleFileExists(record.dataset)) retained.clear(record.dataset.subject)
 }
+
+private fun DataOutcome<AccountLink>.linkedSubject(): String? =
+    ((this as? DataOutcome.Success)?.data as? AccountLink.Google)?.account?.subject
 
 private fun StartupSelection.dataset(): Dataset =
     when (this) {

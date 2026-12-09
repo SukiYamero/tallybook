@@ -63,11 +63,11 @@ class AccountLinkRepositoryImpl(
   // Read before asking Google for anything: an unreadable record must not look like an empty slot,
   // and linking another account would open its dataset over the one this device retains.
   private suspend fun retainedConflict(account: GoogleAccount): GoogleAccessError? =
-      when (val retained = retainedDatasets.record.first()) {
+      when (val retained = retainedDatasets.state.first()) {
         is DataOutcome.Failure -> GoogleAccessError.LocalStorage
         is DataOutcome.Success ->
             GoogleAccessError.AnotherAccountRetained.takeIf {
-              retained.data != null && retained.data.dataset.subject != account.subject
+              retained.data.records.isNotEmpty() && retained.data.recordOf(account.subject) == null
             }
       }
 

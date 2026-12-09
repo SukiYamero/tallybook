@@ -3,73 +3,97 @@ package com.kurobello.tallybook.core.data.dataset
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.map
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
-internal class FakeRetainedDatasetRepository(initial: RetainedDatasetRecord? = null) :
+/** In-memory store that applies the same state transitions as the DataStore-backed repository. */
+internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
     RetainedDatasetRepository {
-  val state = MutableStateFlow<DataOutcome<RetainedDatasetRecord?>>(DataOutcome.Success(initial))
+  private val store = MutableStateFlow<DataOutcome<RetainedState>>(initial.asState())
 
   var failClear = false
 
-  override val record: Flow<DataOutcome<RetainedDatasetRecord?>> = state
+  override val state: Flow<DataOutcome<RetainedState>> = store
+
+  /** The only record, for tests of one account. */
+  val only: RetainedRecord?
+    get() = (store.value as DataOutcome.Success).data.records.singleOrNull()
+
+  val current: RetainedState
+    get() = (store.value as DataOutcome.Success).data
+
+  /** Replaces the whole store with [record] as the only (and last active) record. */
+  fun set(record: RetainedRecord?) {
+    store.value = record.asState()
+  }
+
+  fun set(state: RetainedState) {
+    store.value = DataOutcome.Success(state)
+  }
+
+  fun failReads(error: DataError) {
+    store.value = DataOutcome.Failure(error)
+  }
+
+  override fun record(subject: String): Flow<DataOutcome<RetainedRecord?>> =
+      state.map { outcome -> outcome.map { it.recordOf(subject) } }.distinctUntilChanged()
 
   override suspend fun retain(
       dataset: Dataset.Google,
       guestPendingErase: Boolean,
-  ): DataOutcome<Unit> {
-    state.value = DataOutcome.Success(RetainedDatasetRecord(dataset, guestPendingErase))
-    return DataOutcome.Success(Unit)
+  ): DataOutcome<Unit> = edit {
+    it.retaining(dataset, if (guestPendingErase) GuestClaim.Moved else GuestClaim.None)
   }
 
-  override suspend fun markGuestPendingErase(): DataOutcome<Unit> {
-    val current =
-        (state.value as? DataOutcome.Success)?.data
-            ?: return DataOutcome.Failure(DataError.InvalidInput("No retained dataset to mark"))
-    state.value = DataOutcome.Success(current.copy(guestPendingErase = true))
-    return DataOutcome.Success(Unit)
+  override suspend fun markGuestPendingErase(subject: String): DataOutcome<Unit> = edit {
+    it.claiming(subject, GuestClaim.Moved)
   }
 
-  override suspend fun clearGuestPendingErase(): DataOutcome<Unit> {
-    val current = (state.value as? DataOutcome.Success)?.data
-    if (current != null) state.value = DataOutcome.Success(current.copy(guestPendingErase = false))
-    return DataOutcome.Success(Unit)
+  override suspend fun markGuestDiverged(subject: String): DataOutcome<Unit> = edit {
+    it.claiming(subject, GuestClaim.Diverged)
+  }
+
+  override suspend fun clearGuestPendingErase(subject: String): DataOutcome<Unit> = edit {
+    it.releasingClaim(subject)
   }
 
   override suspend fun convergeTo(
       from: Dataset.Google,
       to: Dataset.Google,
-  ): DataOutcome<Unit> {
-    val current =
-        (state.value as? DataOutcome.Success)?.data
-            ?: return DataOutcome.Failure(DataError.InvalidInput("No retained dataset to converge"))
-    return when {
-      from.subject != to.subject || from.id == to.id ->
-          DataOutcome.Failure(DataError.InvalidInput("Convergence needs one subject"))
-      current.dataset.subject != from.subject ->
-          DataOutcome.Failure(DataError.RetainedDatasetConflict())
-      current.dataset.id == to.id && current.convergedFrom == from.id -> DataOutcome.Success(Unit)
-      current.convergedFrom != null || current.dataset.id != from.id ->
-          DataOutcome.Failure(DataError.RetainedDatasetConflict())
-      else -> {
-        state.value = DataOutcome.Success(current.copy(dataset = to, convergedFrom = from.id))
-        DataOutcome.Success(Unit)
-      }
-    }
-  }
+  ): DataOutcome<Unit> = edit { it.convergingTo(from, to) }
 
   override suspend fun clearConvergedFrom(subject: String): DataOutcome<Unit> {
     if (failClear) return DataOutcome.Failure(DataError.Local(IllegalStateException("write")))
-    val current = (state.value as? DataOutcome.Success)?.data ?: return DataOutcome.Success(Unit)
-    if (current.dataset.subject != subject) {
-      return DataOutcome.Failure(DataError.RetainedDatasetConflict())
-    }
-    state.value = DataOutcome.Success(current.copy(convergedFrom = null))
-    return DataOutcome.Success(Unit)
+    return edit { it.clearingConvergedFrom(subject) }
   }
 
-  override suspend fun clear(): DataOutcome<Unit> {
-    state.value = DataOutcome.Success(null)
-    return DataOutcome.Success(Unit)
+  override suspend fun setLastActive(subject: String?): DataOutcome<Unit> = edit {
+    it.activating(subject)
+  }
+
+  override suspend fun clear(subject: String): DataOutcome<Unit> = edit { it.removing(subject) }
+
+  private fun edit(change: (RetainedState) -> DataOutcome<RetainedState>): DataOutcome<Unit> =
+      when (val before = store.value) {
+        is DataOutcome.Failure -> before
+        is DataOutcome.Success ->
+            when (val after = change(before.data)) {
+              is DataOutcome.Failure -> after
+              is DataOutcome.Success -> {
+                store.value = after
+                DataOutcome.Success(Unit)
+              }
+            }
+      }
+
+  private companion object {
+    fun RetainedRecord?.asState(): DataOutcome<RetainedState> =
+        DataOutcome.Success(
+            if (this == null) RetainedState.Empty
+            else RetainedState(listOf(this), lastActive = dataset.subject)
+        )
   }
 }

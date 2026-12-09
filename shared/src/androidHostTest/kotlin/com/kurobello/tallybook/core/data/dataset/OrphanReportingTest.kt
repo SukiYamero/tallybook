@@ -345,7 +345,7 @@ class OrphanReportingTest {
   ): World {
     val fixture = TransitionsFixture(this, directory, requireGoogleFile = true)
     fixtures += fixture
-    fixture.retained.state.value = DataOutcome.Success(null)
+    fixture.retained.set(null)
     val factory =
         PreferencesDataStoreFactory(
             DirectoryPathProvider(directory),

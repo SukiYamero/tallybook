@@ -26,11 +26,11 @@ private class KeptDivergedGuestException :
     IllegalStateException("Kept a guest that holds data the Google dataset lacks")
 
 /**
- * Deletes the guest database once the retained Google dataset provably backs up its data. The guest
- * file is deleted only on positive evidence: a readable `sync_state` that is `ready`, owned by the
- * record's account, with a base (its own, or one a joined device listed) and nothing left to
- * upload, and a guest that holds nothing the dataset would still change by merging it. Anything
- * else, including a failed read, keeps it.
+ * Deletes the guest database once the Google dataset of the account that holds the guest claim
+ * provably backs up its data. The guest file is deleted only on positive evidence: a readable
+ * `sync_state` that is `ready`, owned by the record's account, with a base (its own, or one a
+ * joined device listed) and nothing left to upload, and a guest that holds nothing the dataset
+ * would still change by merging it. Anything else, including a failed read, keeps it.
  *
  * A guest that diverged (data added after a sign-out while the first base was still pending) is
  * kept and its flag cleared, so the next selection offers the merge instead of waiting for an erase
@@ -47,15 +47,15 @@ internal class GuestEraser(
   @Suppress("TooGenericExceptionCaught")
   suspend fun eraseIfBackedUp() {
     try {
-      val record = (retained.record.first() as? DataOutcome.Success)?.data
-      if (record != null && record.guestPendingErase && isBackedUp(record.dataset)) {
+      val record = movedRecord()
+      if (record != null && isBackedUp(record.dataset)) {
         if (guestHoldsMoreThan(record.dataset)) {
-          retained.clearGuestPendingErase().orThrow()
+          retained.clearGuestPendingErase(record.dataset.subject).orThrow()
           failures.onFailure(DataOperation.DATASET_ERASE_GUEST, KeptDivergedGuestException())
         } else {
           // Delete first: a crash in between leaves a set flag that the next check clears.
           storage.delete(Dataset.Guest)
-          retained.clearGuestPendingErase().orThrow()
+          retained.clearGuestPendingErase(record.dataset.subject).orThrow()
         }
       }
     } catch (error: CancellationException) {
@@ -65,9 +65,18 @@ internal class GuestEraser(
     }
   }
 
-  /** An unreadable record counts as none, as it does for the erase itself. */
-  suspend fun hasPendingErase(): Boolean =
-      (retained.record.first() as? DataOutcome.Success)?.data?.guestPendingErase == true
+  /** An unreadable store counts as no claim, as it does for the erase itself. */
+  suspend fun hasPendingErase(): Boolean = movedRecord() != null
+
+  /**
+   * The only record that may erase the guest: the one holding the claim, and only while it is
+   * [GuestClaim.Moved]. Any other account's backup says nothing about the guest's data, and a
+   * diverged guest holds data that no backup covers.
+   */
+  private suspend fun movedRecord(): RetainedRecord? =
+      (retained.state.first() as? DataOutcome.Success)?.data?.claimed?.takeIf {
+        it.guestClaim == GuestClaim.Moved
+      }
 
   private suspend fun isBackedUp(google: Dataset.Google): Boolean =
       readGoogle(google) { it.backsUp(google) } == true

@@ -416,7 +416,11 @@ internal class SimDevice(
 
   /** The dataset the device's retained record names, `null` while it has none. */
   suspend fun retainedDataset(): Dataset.Google? =
-      (koin.get<RetainedDatasetRepository>().record.first() as? DataOutcome.Success)?.data?.dataset
+      (koin.get<RetainedDatasetRepository>().state.first() as? DataOutcome.Success)
+          ?.data
+          ?.records
+          ?.singleOrNull()
+          ?.dataset
 
   /** What linking offers, asked as the app does; the placeholder owner uses up no dataset ID. */
   suspend fun inspect(): AssociationInspection = datasetIds.forInspection {
