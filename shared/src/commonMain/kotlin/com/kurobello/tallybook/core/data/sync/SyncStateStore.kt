@@ -123,10 +123,16 @@ class SyncStateStore(
 
   fun quarantined(): Map<String, QuarantineReason> =
       queries.selectQuarantine().executeAsList().associate {
-        it.file_id to
-            (QuarantineReason.entries.firstOrNull { reason -> reason.code == it.reason }
-                ?: error("Unknown quarantine reason"))
+        it.file_id to parseQuarantine(it.reason).first
       }
+
+  /** The recorded maximum stamp millis of every [QuarantineReason.FutureStamp] entry. */
+  fun quarantinedStamps(): Map<String, Long> =
+      queries
+          .selectQuarantine()
+          .executeAsList()
+          .mapNotNull { row -> parseQuarantine(row.reason).second?.let { row.file_id to it } }
+          .toMap()
 
   /**
    * Starts the dataset's sync bookkeeping; a second call fails, so a live association is never
@@ -270,8 +276,31 @@ class SyncStateStore(
     queries.updateCompactionPhase(phase.code)
   }
 
-  fun TransactionWithoutReturn.quarantine(fileId: String, reason: QuarantineReason) {
-    queries.upsertQuarantine(fileId, reason.code)
+  /**
+   * Quarantines [fileId]. A [QuarantineReason.FutureStamp] requires [maxStampMillis], the highest
+   * stamp the file carries, stored as `future_stamp@<millis>` so [releaseFutureStamps] can free it;
+   * no other reason takes one.
+   */
+  fun TransactionWithoutReturn.quarantine(
+      fileId: String,
+      reason: QuarantineReason,
+      maxStampMillis: Long? = null,
+  ) {
+    require((reason == QuarantineReason.FutureStamp) == (maxStampMillis != null)) {
+      "Only a future-stamp quarantine records a maximum stamp, and it must"
+    }
+    val stored = maxStampMillis?.let { "${reason.code}$STAMP_SEPARATOR$it" } ?: reason.code
+    queries.upsertQuarantine(fileId, stored)
+  }
+
+  /**
+   * Deletes the [QuarantineReason.FutureStamp] entries whose recorded maximum is at or below
+   * [limitMillis] and returns how many; every other reason stays.
+   */
+  fun TransactionWithoutReturn.releaseFutureStamps(limitMillis: Long): Int {
+    val due = quarantinedStamps().filterValues { it <= limitMillis }.keys
+    due.forEach { queries.deleteQuarantine(it) }
+    return due.size
   }
 
   /**
@@ -353,8 +382,14 @@ class SyncStateStore(
     this.setCompactionPhase(phase)
   }
 
-  suspend fun quarantine(fileId: String, reason: QuarantineReason) = inTransaction {
-    this.quarantine(fileId, reason)
+  suspend fun quarantine(
+      fileId: String,
+      reason: QuarantineReason,
+      maxStampMillis: Long? = null,
+  ) = inTransaction { this.quarantine(fileId, reason, maxStampMillis) }
+
+  suspend fun releaseFutureStamps(limitMillis: Long): Int = inTransaction {
+    this.releaseFutureStamps(limitMillis)
   }
 
   suspend fun raiseBaseSizeAlert(level: Int): Boolean = inTransaction {
@@ -435,7 +470,23 @@ class SyncStateStore(
   private fun kindOf(wireName: String): SyncFileKind =
       SyncFileKind.fromWireName(wireName) ?: error("Unknown sync file kind")
 
+  /** The stored text is the reason's code, plus `@<millis>` for a future stamp. */
+  private fun parseQuarantine(stored: String): Pair<QuarantineReason, Long?> {
+    val code = stored.substringBefore(STAMP_SEPARATOR)
+    val reason =
+        QuarantineReason.entries.firstOrNull { it.code == code }
+            ?: error("Unknown quarantine reason")
+    val maxStamp =
+        if (reason == QuarantineReason.FutureStamp) {
+          stored.substringAfter(STAMP_SEPARATOR, "").toLongOrNull()
+        } else {
+          null
+        }
+    return reason to maxStamp
+  }
+
   private companion object {
     const val NO_PAUSE = "none"
+    const val STAMP_SEPARATOR = '@'
   }
 }

@@ -287,17 +287,46 @@ class ClockGuardTest {
       }
 
   @Test
-  fun `a foreign row ahead of the tolerance is neither restamped nor a violation`() =
+  fun `a received row above the limit leaves own unpublished rows for the publisher to hold back`() =
       withLocalStore { fixture ->
         val foreign = at(SERVER_TIME + 20.minutes, node = FOREIGN_NODE)
         fixture.write(movimientoAggregate("mov-foreign", foreign))
         fixture.clearOutbox()
         fixture.write(movimientoAggregate("mov-own", at(SERVER_TIME + 365.days)))
+        val before = fixture.stamps()
+        val outboxBefore = fixture.outbox()
+        val clock = TestChangeClock(node = OWN_NODE)
+
+        assertEquals(0, success(guard(fixture, clock).repairFutureStamps(SERVER_TIME)))
+
+        assertEquals(before, fixture.stamps())
+        assertEquals(outboxBefore, fixture.outbox())
+        assertEquals(emptyList(), clock.resets)
+      }
+
+  @Test
+  fun `a foreign row inside the receive bound makes the repair wait until the time passes it`() =
+      withLocalStore { fixture ->
+        val foreign = at(SERVER_TIME + 12.minutes, node = FOREIGN_NODE)
+        fixture.write(movimientoAggregate("mov-foreign", foreign))
+        fixture.clearOutbox()
+        fixture.write(movimientoAggregate("mov-own", at(SERVER_TIME + 365.days)))
+        val before = fixture.stamps()
+        val outboxBefore = fixture.outbox()
         val wall = ControllableClock(SERVER_TIME)
         val clock = preparedClock(wall, fixture)
 
-        assertEquals(1, success(guard(fixture, clock, wall).repairFutureStamps(SERVER_TIME)))
+        repeat(2) {
+          assertEquals(0, success(guard(fixture, clock, wall).repairFutureStamps(SERVER_TIME)))
+          assertEquals(before, fixture.stamps(), "no updated_at changes")
+          assertEquals(outboxBefore, fixture.outbox(), "no outbox growth")
+        }
 
+        val later = SERVER_TIME + 3.minutes
+        assertEquals(
+            1,
+            success(guard(fixture, clock, ControllableClock(later)).repairFutureStamps(later)),
+        )
         assertEquals(foreign, fixture.stamps().getValue("movimiento:mov-foreign"))
         assertTrue(
             ChangeStamp.parse(fixture.stamps().getValue("movimiento:mov-own")) >

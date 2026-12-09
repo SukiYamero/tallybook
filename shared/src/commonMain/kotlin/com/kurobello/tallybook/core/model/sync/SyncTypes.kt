@@ -80,6 +80,12 @@ sealed interface SyncCheckpoint {
 
   data object AfterCleanupDelete : SyncCheckpoint
 
+  /** Every file of an apply step is downloaded and decoded; nothing is written yet. */
+  data object AfterApplyFetch : SyncCheckpoint
+
+  /** An apply transaction has committed. */
+  data object AfterApply : SyncCheckpoint
+
   data class AssociationStep(val step: Int) : SyncCheckpoint
 }
 

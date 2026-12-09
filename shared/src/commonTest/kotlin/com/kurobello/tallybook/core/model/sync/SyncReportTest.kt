@@ -149,20 +149,63 @@ class SyncReportTest {
   @Test
   fun breadcrumbMessagesFollowAFixedGrammarEvenAtExtremeCounts() {
     val crumbs =
-        listOf(SyncBreadcrumb.CycleStart, SyncBreadcrumb.CompactionVerified) +
+        listOf(
+            SyncBreadcrumb.CycleStart,
+            SyncBreadcrumb.CompactionVerified,
+            SyncBreadcrumb.Join,
+            SyncBreadcrumb.Converge,
+        ) +
             SyncStep.entries.flatMap { step ->
               SyncOutcome.entries.map { SyncBreadcrumb.CycleEnd(step, it) }
             } +
             SyncPause.entries.map(SyncBreadcrumb::Pause) +
             listOf(Int.MAX_VALUE, Int.MIN_VALUE, 0, 7).flatMap {
-              listOf(SyncBreadcrumb.CompactionStart(it), SyncBreadcrumb.Cleanup(it, it))
+              listOf(
+                  SyncBreadcrumb.CompactionStart(it),
+                  SyncBreadcrumb.Cleanup(it, it),
+                  SyncBreadcrumb.Apply(it),
+                  SyncBreadcrumb.ApplyDone(it, it),
+              )
             }
 
     crumbs.forEach { assertTrue(breadcrumbGrammar.matches(it.message()), it.message()) }
+    assertEquals("sync:apply:files=3", SyncBreadcrumb.Apply(3).message())
+    assertEquals("sync:apply:files=0", SyncBreadcrumb.Apply(-1).message())
+    assertEquals("sync:apply.done:applied=4:repaired=0", SyncBreadcrumb.ApplyDone(4, -2).message())
+    assertEquals("sync:join", SyncBreadcrumb.Join.message())
+    assertEquals("sync:converge", SyncBreadcrumb.Converge.message())
     assertEquals("sync:cleanup:deleted=7:pending=0", SyncBreadcrumb.Cleanup(7, -3).message())
     assertEquals(
         "sync:pause:backups_missing",
         SyncBreadcrumb.Pause(SyncPause.BackupsMissing).message(),
+    )
+  }
+
+  @Test
+  fun theStage3VocabularyKeepsItsWireCodes() {
+    assertEquals("future_stamp", SyncReasonCode.FUTURE_STAMP.code)
+    assertEquals("wrong_owner", SyncReasonCode.WRONG_OWNER.code)
+    assertEquals("apply", SyncStep.APPLY.code)
+    assertEquals("applied", SyncCountKey.APPLIED.code)
+    assertEquals("quarantined", SyncCountKey.QUARANTINED.code)
+    assertEquals("repaired", SyncCountKey.REPAIRED.code)
+
+    val tags =
+        SyncReport(
+                SyncEventKey.FILE_UNREADABLE,
+                reason = SyncReasonCode.FUTURE_STAMP,
+                step = SyncStep.APPLY,
+                counts = mapOf(SyncCountKey.QUARANTINED to 2, SyncCountKey.APPLIED to 5),
+            )
+            .tags()
+    assertEquals(
+        mapOf(
+            "reason" to "future_stamp",
+            "step" to "apply",
+            "count.quarantined" to "2",
+            "count.applied" to "5",
+        ),
+        tags,
     )
   }
 
