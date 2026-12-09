@@ -50,7 +50,7 @@ re-authentication or a tap; offline it waits and resumes when the network return
 **Errors.** The Google erase has no failure screen.
 - During the first run (dialog 2 busy), an error is a snackbar above the dialog, and "Borrar" is enabled again.
 - During an online auto-resume, a failure is a snackbar with a "Reintentar" action. That tap may run the one interactive re-authentication fallback of redesign 5.3.
-- The text is shared with the reaction's snackbar (one string, PROPOSED copy): "No pudimos terminar de borrar tus datos. Inténtalo de nuevo."
+- The text is shared with the reaction's snackbar (one string, approved): "No pudimos terminar de borrar tus datos. Inténtalo de nuevo."
 
 **Online resume on reopen** (A linked, network up). The working text "Estamos borrando tus datos de este teléfono y de tu Drive." shows, then the welcome screen.
 

@@ -7,7 +7,21 @@ the unexecuted task18. Written against the merged tree at `3d58ba29`. Product ru
 
 Revision 3. It folds in the adversarial review of revision 1 (`e9d3ebce`) and the user's answers: the erase is **online-only** (no offline
 erase, no owed Drive job), an interrupted erase resumes by itself (no pending sheet), the reaction shows no progress text, and the guest
-follows a **migration lock** instead of "never touched". Copy marked **PROPOSED** is not approved yet.
+follows a **migration lock** instead of "never touched". All copy is approved; see "Copy status: all approved".
+
+## Copy status: all approved
+
+The user approved every remaining string. Nothing in tasks 19–33 is PROPOSED any more, and the strings below supersede any
+other text in these specs. es is the base; es-AR uses voseo; en and pt-BR carry the same meaning.
+
+- **Sign-out lock (task33).** Choose the message from the network monitor at the moment of the tap:
+  - offline: "Conéctate a internet para terminar de pasar tus datos a tu cuenta. Después podrás cerrar sesión."
+  - any other cause: "Todavía no terminamos de pasar tus datos a tu cuenta. Revisa el respaldo en Perfil; después podrás cerrar sesión."
+    Profile already shows the specific cause and its action.
+- **Silent-completion notice on A's next sign-in (task27):** "Tus datos fueron borrados" / "Terminamos de borrar tus datos de este teléfono y de tu Drive." / "Entendido".
+- **Erase failure snackbar:** "No pudimos terminar de borrar tus datos. Inténtalo de nuevo." One string, shared by the erasing device (task25/26) and the reaction (task23).
+  - The Google erase has no failure screen, so the `erasure_google_failed_title`/`_body` keys are removed, not reworded.
+- **Profile status during the reaction (task22):** "Actualizando tus datos."
 
 ## Decisions (user, binding)
 
@@ -51,7 +65,7 @@ follows a **migration lock** instead of "never touched". Copy marked **PROPOSED*
 | Sign-out lock message (the user's own wording) | Conéctate a internet para terminar de pasar tus datos a tu cuenta. Después podrás cerrar sesión. |
 | Resume message, with its info line | Estamos borrando tus datos de este teléfono y de tu Drive. / Requiere conexión a internet |
 
-### PROPOSED copy (pending the user's confirmation)
+### Copy (approved)
 
 | Key (es) | Text |
 | --- | --- |

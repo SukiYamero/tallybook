@@ -42,7 +42,7 @@ comes from string resources in four locales.
   | `erasure_final_confirm` | Borrar | Erase | Apagar |
   | `erasure_google_working` | Estamos borrando tus datos de este teléfono y de tu Drive. | We’re erasing your data from this phone and your Drive. | Estamos apagando seus dados deste telefone e do seu Drive. |
 
-  `cancel` is the existing common string. The failure-screen text (`erasure_google_failed_title`/`_body`) is **PROPOSED** and is task25's.
+  `cancel` is the existing common string. There is no failure screen: the `erasure_google_failed_title`/`_body` keys are removed (see the redesign's copy status).
 
 ## Tests
 
@@ -60,9 +60,9 @@ comes from string resources in four locales.
 - **Errors.** The Google erase has no failure screen.
   - First run: a snackbar above dialog 2 (the `TallybookConfirmationDialog` `overlay`), with "Borrar" enabled again.
   - Online auto-resume: a snackbar with "Reintentar".
-  - One shared string (PROPOSED): "No pudimos terminar de borrar tus datos. Inténtalo de nuevo."
+  - One shared string (approved): "No pudimos terminar de borrar tus datos. Inténtalo de nuevo."
 - **No waiting strip.** The offline-wait completion is silent (see task25). This task draws nothing for it.
-- **Kept, pending the user's OK:** Profile's "Actualizando tus datos." status (task22).
+- Profile's "Actualizando tus datos." status (task22) is approved.
 
 ## Checks
 

@@ -39,7 +39,7 @@ After another device erased the account's data and this device reacted (task23),
 
 **The account-keyed "erase completed" notice** (from the silent completion in task25):
 - It is shown only when the person next signs in with that same account, from the welcome screen or Profile.
-- It is the modal "Tus datos fueron borrados" / "Terminamos de borrar tus datos de este teléfono y de tu Drive." / "Entendido" (PROPOSED copy), built with `TallybookNoticeDialog`.
+- It is the modal "Tus datos fueron borrados" / "Terminamos de borrar tus datos de este teléfono y de tu Drive." / "Entendido" (approved copy), built with `TallybookNoticeDialog`.
 - Then the sign-in continues normally: a fresh dataset, and the guest offer as usual.
 - It is persisted until "Entendido". Signing in with another account never shows it and never consumes it.
 

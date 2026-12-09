@@ -38,6 +38,16 @@ The user's own message explains the block.
 
 Test: while the lock holds, the Profile "Borrar datos" row still works online. The lock never blocks an erase.
 
+## Approved addition (two lock messages)
+
+There are two lock messages, both approved. The view model chooses between them from the network monitor at tap time:
+- `sign_out_blocked_migration` (offline): the text above.
+- `sign_out_blocked_migration_pending` (any other cause): "Todavía no terminamos de pasar tus datos a tu cuenta. Revisa el respaldo en Perfil; después podrás cerrar sesión."
+  - es-AR: "Todavía no terminamos de pasar tus datos a tu cuenta. Revisá el respaldo en Perfil; después vas a poder cerrar sesión."
+  - en and pt-BR: the same meaning.
+
+Test: each message is chosen from the network state at tap time.
+
 ## Checks
 
 detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. Device: exit step 5 (hold the first base with the debug delay, try to sign out online and offline).
