@@ -36,7 +36,8 @@ class StartupSelectionTest {
   private fun openA(
       offerMergeGuest: Boolean = false,
       access: DatasetAccess = DatasetAccess.Linked,
-  ) = StartupSelection.OpenGoogle(datasetA, access, offerMergeGuest)
+      guestClaimedByAnother: Boolean = false,
+  ) = StartupSelection.OpenGoogle(datasetA, access, offerMergeGuest, guestClaimedByAnother)
 
   // ---- linked ------------------------------------------------------------------------------
 
@@ -83,7 +84,33 @@ class StartupSelectionTest {
         .forEach { claim ->
           val state = store(recordOf(datasetA), recordOf(datasetB, claim))
 
-          assertEquals(openA(offerMergeGuest = false), select(googleA, state, true), "$claim")
+          assertEquals(
+              openA(offerMergeGuest = false, guestClaimedByAnother = true),
+              select(googleA, state, true),
+              "$claim",
+          )
+        }
+  }
+
+  @Test
+  fun `another account's claim is explained only while the guest has user data`() {
+    val state = store(recordOf(datasetA), recordOf(datasetB, GuestClaim.Diverged))
+
+    assertEquals(openA(), select(googleA, state, guestHasUserData = false))
+  }
+
+  @Test
+  fun `the explanation never applies to the claimant or without a claim`() {
+    listOf(
+            store(recordOf(datasetA, GuestClaim.Moved)),
+            store(recordOf(datasetA, GuestClaim.Diverged)),
+            store(recordOf(datasetA), recordOf(datasetB)),
+        )
+        .forEach { state ->
+          assertEquals(
+              false,
+              (select(googleA, state, true) as StartupSelection.OpenGoogle).guestClaimedByAnother,
+          )
         }
   }
 

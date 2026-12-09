@@ -33,8 +33,9 @@ private class KeptDivergedGuestException :
  * would still change by merging it. Anything else, including a failed read, keeps it.
  *
  * A guest that diverged (data added after a sign-out while the first base was still pending) is
- * kept and its flag cleared, so the next selection offers the merge instead of waiting for an erase
- * that would lose that data.
+ * kept and its claim turns [GuestClaim.Diverged]: it still holds the moved rows, so no other
+ * account may be offered it, while the next selection offers the claimant the merge instead of
+ * waiting for an erase that would lose that data.
  *
  * Callers hold the transition lock, so no session opens or closes meanwhile.
  */
@@ -50,7 +51,7 @@ internal class GuestEraser(
       val record = movedRecord()
       if (record != null && isBackedUp(record.dataset)) {
         if (guestHoldsMoreThan(record.dataset)) {
-          retained.clearGuestPendingErase(record.dataset.subject).orThrow()
+          retained.markGuestDiverged(record.dataset.subject).orThrow()
           failures.onFailure(DataOperation.DATASET_ERASE_GUEST, KeptDivergedGuestException())
         } else {
           // Delete first: a crash in between leaves a set flag that the next check clears.

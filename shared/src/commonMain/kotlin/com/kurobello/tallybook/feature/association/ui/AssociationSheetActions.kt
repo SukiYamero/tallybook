@@ -76,7 +76,8 @@ internal fun SheetActions(
         )
         NotNowAction(actions)
       }
-      AssociationSheet.TooLarge ->
+      AssociationSheet.TooLarge,
+      AssociationSheet.GuestClaimedElsewhere ->
           SheetPrimaryAction(
               label = stringResource(Res.string.association_understood),
               enabled = true,

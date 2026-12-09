@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.fold
+import com.kurobello.tallybook.core.model.map
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.JoinTarget
 import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
@@ -14,6 +15,9 @@ import com.kurobello.tallybook.core.model.sync.joinTarget
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+
+/** [offerable]: the guest has user data and nobody else claimed it. */
+private class GuestData(val offerable: Boolean, val claimedByAnother: Boolean)
 
 /** Reads Drive and the guest data to decide what linking offers; changes nothing. */
 @Suppress("LongParameterList")
@@ -60,18 +64,24 @@ internal class AssociationInspector(
     }
   }
 
-  private suspend fun offerableGuestData(guestClaimed: Boolean): DataOutcome<Boolean> =
-      if (guestClaimed) DataOutcome.Success(false) else guestUserData.hasUserData()
+  private suspend fun guestData(guestClaimed: Boolean): DataOutcome<GuestData> =
+      guestUserData.hasUserData().map { hasData ->
+        GuestData(offerable = hasData && !guestClaimed, claimedByAnother = hasData && guestClaimed)
+      }
 
   private suspend fun inspectGuest(
       owner: Dataset.Google,
       email: String,
       guestClaimed: Boolean,
   ): AssociationInspection =
-      when (val hasData = offerableGuestData(guestClaimed)) {
+      when (val guest = guestData(guestClaimed)) {
         is DataOutcome.Failure -> AssociationInspection.Retry
         is DataOutcome.Success ->
-            if (hasData.data) offer(owner, email) else AssociationInspection.SeedsOnly
+            if (guest.data.offerable) {
+              offer(owner, email)
+            } else {
+              AssociationInspection.SeedsOnly(guest.data.claimedByAnother)
+            }
       }
 
   private suspend fun offer(owner: Dataset.Google, email: String): AssociationInspection =
@@ -82,15 +92,21 @@ internal class AssociationInspector(
       email: String,
       guestClaimed: Boolean,
   ): AssociationInspection =
-      when (val hasData = offerableGuestData(guestClaimed)) {
+      when (val guest = guestData(guestClaimed)) {
         is DataOutcome.Failure -> AssociationInspection.Retry
         is DataOutcome.Success ->
-            if (hasData.data) {
+            if (guest.data.offerable) {
               sizedGuest(target) { counts, tooLarge ->
                 AssociationInspection.Join(target.id, email, counts, tooLarge)
               }
             } else {
-              AssociationInspection.Join(target.id, email, guestCounts = null, tooLarge = false)
+              AssociationInspection.Join(
+                  target.id,
+                  email,
+                  guestCounts = null,
+                  tooLarge = false,
+                  guestClaimedByAnother = guest.data.claimedByAnother,
+              )
             }
       }
 

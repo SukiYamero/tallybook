@@ -27,6 +27,8 @@
     <string name="association_too_large_title">Your data is too large to back up for now</string>
     <string name="association_too_large_body">To make sure nothing gets lost, we haven’t moved anything to your account. What you recorded is still saved on this phone.</string>
     <string name="association_understood">Got it</string>
+    <string name="association_claimed_title">Guest mode data is with another account</string>
+    <string name="association_claimed_body">The guest mode data on this phone has already moved to another Google account that hasn’t finished backing it up yet, so it isn’t offered here. Sign in with that account to finish.</string>
     <string name="association_inspect_failed_title">We couldn’t check your Google account</string>
     <string name="association_inspect_failed_body">What you recorded is still saved on this phone. Check your connection and try again.</string>
     <string name="association_working_create">Setting up your Google account. What you recorded is still saved on this phone.</string>

@@ -27,6 +27,8 @@
     <string name="association_too_large_title">Tus datos son demasiado grandes para respaldarlos por ahora</string>
     <string name="association_too_large_body">Para que no se pierda nada, no pasamos nada a tu cuenta. Lo que registraste sigue guardado en este teléfono.</string>
     <string name="association_understood">Entendido</string>
+    <string name="association_claimed_title">Los datos del modo invitado están con otra cuenta</string>
+    <string name="association_claimed_body">Los datos del modo invitado de este teléfono ya pasaron a otra cuenta de Google que todavía no terminó de respaldarlos, así que no se ofrecen aquí. Inicia sesión con esa cuenta para terminar.</string>
     <string name="association_inspect_failed_title">No pudimos revisar tu cuenta de Google</string>
     <string name="association_inspect_failed_body">Lo que registraste sigue guardado en este teléfono. Revisa tu conexión e inténtalo de nuevo.</string>
     <string name="association_working_create">Preparando tu cuenta de Google. Lo que registraste sigue guardado en este teléfono.</string>

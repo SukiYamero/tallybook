@@ -505,7 +505,14 @@ class DatasetAccessTransitionsTest {
     bed.start()
 
     assertEquals(
-        TransitionState.Idle(StartupSelection.OpenGoogle(DATASET_A, DatasetAccess.Linked, false)),
+        TransitionState.Idle(
+            StartupSelection.OpenGoogle(
+                DATASET_A,
+                DatasetAccess.Linked,
+                offerMergeGuest = false,
+                guestClaimedByAnother = true,
+            )
+        ),
         bed.transitions.state.value,
     )
   }
@@ -517,7 +524,10 @@ class DatasetAccessTransitionsTest {
     val guestRows = bed.guest(GUEST_USER_ROWS)
     bed.start()
 
-    assertEquals(AssociationInspection.SeedsOnly, bed.association.inspect())
+    assertEquals(
+        AssociationInspection.SeedsOnly(guestClaimedByAnother = true),
+        bed.association.inspect(),
+    )
     assertNotNull(bed.association.createFromSeeds().await())
     runCurrent()
     val created = bed.fixture.retained.current.recordOf(DATASET_A.subject)!!.dataset
@@ -542,6 +552,7 @@ class DatasetAccessTransitionsTest {
 
     val inspection = assertIs<AssociationInspection.Join>(bed.association.inspect())
     assertNull(inspection.guestCounts)
+    assertTrue(inspection.guestClaimedByAnother)
     assertNotNull(bed.association.join(DRIVE_DATASET.id).await())
     runCurrent()
 
@@ -550,6 +561,33 @@ class DatasetAccessTransitionsTest {
     assertTrue(joined.intersect(guestRows.map { it.key }.toSet()).isEmpty())
     assertEquals(GuestClaim.None, claimOf(bed, DATASET_A))
     assertEquals(GuestClaim.Moved, claimOf(bed, DATASET_B))
+  }
+
+  @Test
+  fun `another account's claim is reported only when the guest has user data`() = runTest {
+    val bed = JoinTestBed(this, directory).also { beds += it }
+    bed.drive.standardDataset()
+    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Diverged), last = DATASET_B))
+    bed.guest(GUEST_SEED_ROWS)
+    bed.start()
+
+    val inspection = assertIs<AssociationInspection.Join>(bed.association.inspect())
+
+    assertNull(inspection.guestCounts)
+    assertFalse(inspection.guestClaimedByAnother)
+  }
+
+  @Test
+  fun `without a claim the guest data is offered and nothing is reported`() = runTest {
+    val bed = JoinTestBed(this, directory).also { beds += it }
+    bed.drive.standardDataset()
+    bed.guest(GUEST_USER_ROWS)
+    bed.start()
+
+    val inspection = assertIs<AssociationInspection.Join>(bed.association.inspect())
+
+    assertNotNull(inspection.guestCounts)
+    assertFalse(inspection.guestClaimedByAnother)
   }
 
   // ---- helpers -----------------------------------------------------------------------------
