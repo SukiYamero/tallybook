@@ -18,6 +18,7 @@ import com.kurobello.tallybook.core.model.sync.PresupuestoRow
 import com.kurobello.tallybook.core.model.sync.QuarantineReason
 import com.kurobello.tallybook.core.model.sync.RecurrenciaEtiquetaRow
 import com.kurobello.tallybook.core.model.sync.RecurrenciaRow
+import com.kurobello.tallybook.core.model.sync.StampBound
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import com.kurobello.tallybook.core.model.sync.SyncEnvelope
 import com.kurobello.tallybook.core.model.sync.SyncEventKey
@@ -28,7 +29,7 @@ import kotlin.test.fail
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-/** The tolerance of a published stamp over Google's time, from the README's clock rules. */
+/** How far ahead of Google's time a device may publish a stamp of its own node. */
 private val PUBLISH_TOLERANCE = 10.minutes
 
 /** Big enough that only the change-count rule can make a compaction due. */
@@ -441,26 +442,94 @@ internal class WorldInvariants(private val world: SimWorld, private val writes: 
       }
     }
     addAll(stampsNotAhead(files))
+    addAll(heldStampsWithinReceiveBound())
+    addAll(futurePoisonStaysOut(files))
     addAll(listingBound(files, exclusion))
   }
 
-  /** No file but a deliberate poison one carries a stamp far ahead of Google's time at creation. */
+  /**
+   * The stamp rules of the README, per file Drive ever created. A stamp of the publishing device's
+   * own node is at most [PUBLISH_TOLERANCE] ahead of Google's time at the upload: a device never
+   * publishes its own future. A stamp of another node was received and applied first, so a base or
+   * a change republishing it may be [StampBound.RECEIVE_TOLERANCE] ahead. Deliberate poison files
+   * are exempt: they are made to break the rules.
+   */
   private fun stampsNotAhead(files: DriveFiles): List<Violation> = buildList {
     for (file in files.created) {
       if (file.corrupted || file.id in poison) continue
-      val limit = file.serverTime + PUBLISH_TOLERANCE
+      val ownNode = SimIdentity.of(file.device).node
       files.envelope(file.id)?.aggregates?.forEach { aggregate ->
+        val own = aggregate.stamp.value.endsWith(ownNode)
+        val tolerance = if (own) PUBLISH_TOLERANCE else StampBound.RECEIVE_TOLERANCE
         val stamp = Instant.fromEpochMilliseconds(aggregate.stamp.epochMillis)
-        if (stamp > limit) {
+        if (stamp > file.serverTime + tolerance) {
+          val owner = if (own) "device ${file.device}'s own" else "a received"
           add(
               Violation(
                   Invariant.Bounds,
-                  "${file.id} holds ${aggregate.key.table}:${aggregate.key.id} stamped $stamp, " +
-                      "more than $PUBLISH_TOLERANCE ahead of Google's ${file.serverTime}",
+                  "${file.id} holds $owner stamp on ${aggregate.key.table}:${aggregate.key.id} " +
+                      "($stamp), more than $tolerance ahead of Google's ${file.serverTime}",
               )
           )
         }
       }
+    }
+  }
+
+  /** A device never holds a row stamped beyond the receive bound of Google's time now. */
+  private fun heldStampsWithinReceiveBound(): List<Violation> = buildList {
+    val limit = StampBound.limit(drive.serverTime()).toEpochMilliseconds()
+    openDevices().forEach { device ->
+      world
+          .aggregates(device.index)
+          .filter { it.stamp != ChangeStamp.SEED && it.stamp.epochMillis > limit }
+          .take(LISTED_LIMIT)
+          .forEach {
+            add(
+                Violation(
+                    Invariant.Bounds,
+                    "device ${device.index} holds ${it.key.table}:${it.key.id} stamped " +
+                        "${it.stamp}, beyond the receive bound of Google's time",
+                )
+            )
+          }
+    }
+  }
+
+  /**
+   * A poison file whose stamps are still beyond the receive bound was never applied and never
+   * folded: no device holds one of those exact rows and no honest file carries one. Time only moves
+   * forward, so a stamp beyond the bound now was beyond it at every earlier moment.
+   */
+  private fun futurePoisonStaysOut(files: DriveFiles): List<Violation> = buildList {
+    val limit = StampBound.limit(drive.serverTime()).toEpochMilliseconds()
+    for (id in poison) {
+      val future =
+          files
+              .envelope(id)
+              ?.aggregates
+              .orEmpty()
+              .filter { it.stamp != ChangeStamp.SEED && it.stamp.epochMillis > limit }
+              .associate { it.key to it.stamp }
+      if (future.isEmpty()) continue
+      openDevices().forEach { device ->
+        world
+            .aggregates(device.index)
+            .filter { future[it.key] == it.stamp }
+            .forEach {
+              add(Violation(Invariant.Bounds, "device ${device.index} applied $id's ${it.key}"))
+            }
+      }
+      files.created
+          .filter { it.id !in poison && !it.corrupted }
+          .forEach { file ->
+            files
+                .envelope(file.id)
+                ?.aggregates
+                .orEmpty()
+                .filter { future[it.key] == it.stamp }
+                .forEach { add(Violation(Invariant.Bounds, "${file.id} folded $id's ${it.key}")) }
+          }
     }
   }
 
@@ -592,15 +661,6 @@ internal class WorldInvariants(private val world: SimWorld, private val writes: 
                 template.fechaAncla == occurrence.fechaAncla.toString()
         ) {
           templates.getOrPut(template.id) { mutableSetOf() } += template.proximaFecha
-          if (template.proximaFecha <= occurrence.occurrence.toString()) {
-            add(
-                Violation(
-                    Invariant.Occurrences,
-                    "device ${device.index} did not advance ${template.id} past " +
-                        "${occurrence.occurrence}",
-                )
-            )
-          }
         }
       }
     }

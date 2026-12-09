@@ -32,10 +32,13 @@ internal class WorldFacts {
   var devicesThatCompacted = 0
   var foreignBaseApplied = false
 
+  /** Confirms of an occurrence behind one another device had already confirmed. */
+  var staleConfirms = 0
+
   fun summary(): String =
       "kinds=${kinds.size} repairs=$repairs kills=$kills watched=$watchedChanges " +
           "skewBeyond10=$skewBeyondTolerance compacted=$devicesThatCompacted " +
-          "foreignBase=$foreignBaseApplied"
+          "foreignBase=$foreignBaseApplied staleConfirms=$staleConfirms"
 }
 
 /** The compaction a held device is in the middle of: its base and where Drive's audit stood. */
@@ -123,7 +126,7 @@ internal class WorldRunner(private val scenario: WorldScenario, private val worl
       is WorldStep.DeletePresupuesto -> actions.deletePresupuesto(device, step)
       is WorldStep.SetMonedaPrincipal -> actions.setMoneda(device, step)
       is WorldStep.AddRecurrencia -> actions.addRecurrencia(device, step)
-      is WorldStep.ConfirmOccurrence -> actions.confirm(device, step)
+      is WorldStep.ConfirmOccurrence -> if (actions.confirm(device, step)) facts.staleConfirms++
       is WorldStep.Wait -> world.advance(step.duration)
       is WorldStep.Offline -> offline(device, step.duration)
       is WorldStep.ClockOffset -> {

@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
 import com.kurobello.tallybook.core.data.sync.debug.PoisonKind
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.sync.QuarantineReason
+import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.model.sync.SyncPause
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import kotlin.test.Test
@@ -194,6 +195,100 @@ class DirectedChoiceTest {
         }
         assertTrue(drive.deletedFrom(0).isNotEmpty(), "a compaction ran, so it is not blocked")
         scene.check()
+        checkNoFailures()
+      }
+
+  /**
+   * The listing rules put an unreadable base before the missing-bases check, so the devices ask for
+   * the choice and never probe the lost first base. Keeping this phone declines the unreadable
+   * file; only then is no base listed while one was applied, and two cycles of 404s on it pause the
+   * device with Backups missing, whose "back up again" publishes a new first base.
+   */
+  @Test
+  fun `a lost first base behind an unreadable one asks the choice, then backs up again`() =
+      runWorld(2) {
+        joinedPair()
+        val scene = Scene(this)
+        val (a, b) = devices
+        val firstBase = drive.currentBases().single()
+        scene.editAndSync(a, 1_000, 1)
+        scene.editAndSync(b, 2_000, 2)
+        devices.forEach { run(it) { backUpNow() } }
+        scene.writes.recordAll(this)
+        drive.lose(firstBase)
+        val poison = scene.plantUnreadableBase(a)
+        val fromSeq = drive.audit.size
+
+        devices.forEach { run(it) { backUpNow() } }
+        devices.forEach {
+          assertEquals(SyncPause.ChoiceRequired, it.pauseCode(), "device ${it.index}")
+          assertTrue("metadata:$firstBase" !in it.view.calls, "the lost base is not probed yet")
+        }
+        val held = scene.add(a, 3_000, 3)
+        run(a) { backUpNow() }
+        assertEquals(emptyList(), drive.createdFrom(fromSeq), "nothing publishes meanwhile")
+
+        assertEquals(ChoiceResult.Done, a.inSession<WholeCopyChoice>().keepThisPhone())
+        repeat(2) { run(a) { backUpNow() } }
+        assertEquals(SyncPause.BackupsMissing, a.pauseCode(), "two cycles of 404s on the lost base")
+        assertTrue("metadata:$firstBase" in a.view.calls)
+        assertEquals(emptyList(), drive.createdFrom(fromSeq), "still nothing published")
+
+        a.inSession<SyncCoordinator>().backUpAgain()
+        advance(1.minutes)
+        assertNull(a.pauseCode())
+        val newBase = drive.createdFrom(fromSeq).single { it.properties.kind == SyncFileKind.Base }
+        assertEquals(a.index, newBase.device)
+
+        assertEquals(ChoiceResult.Done, b.inSession<WholeCopyChoice>().keepThisPhone())
+        advance(1.minutes)
+        run(b) { backUpNow() }
+        assertNull(b.pauseCode())
+        assertEquals(3_000L, b.liveMovimientos()[held], "the new base reaches the other device")
+        assertTrue(drive.hasFile(poison), "no choice deletes the unreadable file")
+        scene.check()
+        scene.assertConverged()
+        checkNoFailures()
+      }
+
+  /** With no readable file left, Drive's copy cannot replace anything: only keeping works. */
+  @Test
+  fun `a Drive holding nothing readable refuses the Drive copy and accepts this phone's`() =
+      runWorld(2) {
+        joinedPair()
+        val scene = Scene(this)
+        val (a, b) = devices
+        scene.editAndSync(a, 1_000, 1)
+        devices.forEach { run(it) { backUpNow() } }
+        scene.writes.recordAll(this)
+        drive.loseCurrentFiles()
+        val poison = scene.plantUnreadableBase(a)
+        val fromSeq = drive.audit.size
+
+        devices.forEach { run(it) { backUpNow() } }
+        devices.forEach { assertEquals(SyncPause.ChoiceRequired, it.pauseCode()) }
+        val before = b.liveMovimientos()
+        assertEquals(ChoiceResult.DriveUnreadable, b.inSession<WholeCopyChoice>().useDriveCopy())
+        assertEquals(before, b.liveMovimientos(), "nothing was replaced")
+        assertEquals(SyncPause.ChoiceRequired, b.pauseCode())
+
+        devices.forEach {
+          assertEquals(ChoiceResult.Done, it.inSession<WholeCopyChoice>().keepThisPhone())
+          repeat(2) { _ -> run(it) { backUpNow() } }
+          assertEquals(SyncPause.BackupsMissing, it.pauseCode(), "device ${it.index}")
+        }
+        a.inSession<SyncCoordinator>().backUpAgain()
+        advance(1.minutes)
+        run(b) { backUpNow() }
+        advance(1.minutes)
+        assertNull(a.pauseCode())
+        assertEquals(
+            1,
+            drive.createdFrom(fromSeq).count { it.properties.kind == SyncFileKind.Base },
+        )
+        assertTrue(drive.hasFile(poison))
+        scene.check()
+        scene.assertConverged()
         checkNoFailures()
       }
 

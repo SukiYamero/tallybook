@@ -520,24 +520,96 @@ class WorldInvariantsTest {
       }
 
   @Test
-  fun `a stamp more than ten minutes ahead of Google's time is a bound violation unless poison`() =
+  fun `an own stamp more than ten minutes ahead of Google's time is a bound violation unless poison`() =
       runWorld(2) {
         val healthy = healthy()
         val ahead = movimiento("m-ahead", this[1].stamp(ahead = 12.minutes))
         upload("ahead-change", envelope(1, listOf(ahead)))
 
+        assertTrue(healthy.stampViolations().isNotEmpty())
+        healthy.invariants.markPoison("ahead-change")
+        assertEquals(emptyList(), healthy.stampViolations())
+      }
+
+  @Test
+  fun `a device publishing its own write eleven minutes ahead is a bound violation`() =
+      runWorld(2) {
+        val healthy = healthy()
+        upload("own-11", envelope(1, listOf(movimiento("m-own-11", this[1].stamp(11.minutes)))))
+        upload("own-9", envelope(1, listOf(movimiento("m-own-9", this[1].stamp(9.minutes)))))
+
+        val found = healthy.stampViolations()
+        assertEquals(1, found.size, "$found")
+        assertTrue("own-11" in found.single() && "device 1's own" in found.single())
+      }
+
+  @Test
+  fun `a received stamp up to fifteen minutes ahead may be republished, beyond that may not`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val foreign = POISON_NODE
+        fun received(id: String, ahead: Duration) =
+            movimiento(
+                id,
+                ChangeStamp.of((this[0].clock.trueNow() + ahead).toEpochMilliseconds(), 0, foreign),
+            )
+        upload("received-14", envelope(1, listOf(received("m-r14", 14.minutes))))
+        assertEquals(emptyList(), healthy.stampViolations())
+
+        upload("received-16", envelope(1, listOf(received("m-r16", 16.minutes))))
+        val found = healthy.stampViolations()
+        assertEquals(1, found.size, "$found")
+        assertTrue("received-16" in found.single() && "a received" in found.single())
+      }
+
+  @Test
+  fun `a device that holds a row beyond the receive bound is a bound violation`() =
+      runWorld(2) {
+        val healthy = healthy()
+        this[1].write(movimiento("m-held", this[1].stamp(ahead = 20.minutes)))
+        this[1].keepSecret()
+
         assertTrue(
             healthy.invariants.violations().any {
-              it.invariant == Invariant.Bounds && "ahead of Google" in it.detail
-            }
-        )
-        healthy.invariants.markPoison("ahead-change")
-        assertTrue(
-            healthy.invariants.violations().none {
-              it.invariant == Invariant.Bounds && "ahead of Google" in it.detail
+              it.invariant == Invariant.Bounds && "receive bound" in it.detail
             }
         )
       }
+
+  @Test
+  fun `a poison file beyond the receive bound that a device applied or a base folded is reported`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val future =
+            ChangeStamp.of(
+                (this[0].clock.trueNow() + 40.minutes).toEpochMilliseconds(),
+                0,
+                POISON_NODE,
+            )
+        val row = movimiento("m-future", future)
+        upload("future-poison", envelope(1, listOf(row)))
+        healthy.invariants.markPoison("future-poison")
+        assertEquals(emptyList(), healthy.stampViolations())
+
+        this[0].write(row)
+        this[0].keepSecret()
+        assertTrue(healthy.stampViolations().any { "applied future-poison" in it })
+
+        upload("folding-base", envelope(0, listOf(row), baseInfo(listOf(row), emptyList())))
+        assertTrue(healthy.stampViolations().any { "folding-base folded future-poison" in it })
+      }
+
+  private fun Healthy.stampViolations() =
+      invariants
+          .violations()
+          .filter {
+            it.invariant == Invariant.Bounds &&
+                ("ahead of Google" in it.detail ||
+                    "receive bound" in it.detail ||
+                    "applied" in it.detail ||
+                    "folded" in it.detail)
+          }
+          .map { it.toString() }
 
   @Test
   fun `a quarantined poison file is in Drive but in no merge and no bound`() =
@@ -670,7 +742,7 @@ class WorldInvariantsTest {
       }
 
   @Test
-  fun `a template that was not advanced and a confirmation that vanished are detected`() =
+  fun `a template behind a confirmed occurrence is accepted and a confirmation that vanished is detected`() =
       runWorld(2) {
         val healthy = healthy()
         val first = this[0]
@@ -681,8 +753,8 @@ class WorldInvariantsTest {
 
         val messages =
             healthy.invariants.violations().filter { it.invariant == Invariant.Occurrences }
-        assertTrue(messages.any { "did not advance" in it.detail }, "$messages")
-        assertTrue(messages.any { "lost the movimiento" in it.detail }, "$messages")
+        assertTrue(messages.isNotEmpty(), "the vanished confirmation is reported")
+        assertTrue(messages.all { "lost the movimiento" in it.detail }, "$messages")
       }
 
   @Test
