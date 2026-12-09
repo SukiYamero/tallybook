@@ -40,7 +40,7 @@ val preferencesDataModule = module {
     InstallationIdRepositoryImpl(
         deviceDataStore = get(named(PreferencesFile.DEVICE)),
         backupExclusion = get(),
-        failures = DeferredDataFailureReporter(inject<DataFailureReporter>()),
+        failures = get(),
     )
   }
   single<ProblemReportRepository> {
@@ -52,9 +52,9 @@ val preferencesDataModule = module {
 }
 
 /**
- * The reporter reads the preferences repository for its consent switch, and the repositories it
- * depends on report through the reporter. They resolve it on first use instead of at construction
- * to avoid a Koin cycle.
+ * [AppPreferencesRepositoryImpl] reports through the reporter, and the reporter reads that same
+ * repository for its consent switch. Resolving the reporter on first use breaks that construction
+ * cycle.
  */
 internal class DeferredDataFailureReporter(private val delegate: Lazy<DataFailureReporter>) :
     DataFailureReporter {
