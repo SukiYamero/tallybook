@@ -126,6 +126,15 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         "tallybook.syncSizeFull",
         providers.gradleProperty("tallybook.syncSizeFull").isPresent.toString(),
     )
+    // The single-device sync simulation: 20 seeds by default, 200 at the stage exit
+    // (-Ptallybook.simSeeds=200); -Ptallybook.simSeed=N replays one seed.
+    systemProperty(
+        "tallybook.simSeeds",
+        providers.gradleProperty("tallybook.simSeeds").getOrElse("20"),
+    )
+    providers.gradleProperty("tallybook.simSeed").orNull?.let {
+      systemProperty("tallybook.simSeed", it)
+    }
     jvmArgs(
         "--add-opens=java.base/java.lang=ALL-UNNAMED",
         "--add-opens=java.base/java.util=ALL-UNNAMED",

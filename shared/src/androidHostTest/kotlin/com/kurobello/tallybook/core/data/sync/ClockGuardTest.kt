@@ -25,6 +25,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class ClockGuardTest {
@@ -97,10 +98,10 @@ class ClockGuardTest {
             "nothing else changes: published, foreign, SEED and in-tolerance rows",
         )
         val fresh = repaired.map { ChangeStamp.parse(after.getValue(it)) }
-        val ceiling = ChangeStamp.of(SERVER_TIME.toEpochMilliseconds() + TOLERANCE_MS, 0, OWN_NODE)
+        val limit = SERVER_TIME.toEpochMilliseconds() + TOLERANCE_MS
         assertEquals(fresh.sorted(), fresh, "the relative order of the rows is kept")
         assertEquals(3, fresh.toSet().size)
-        assertTrue(fresh.all { it > ChangeStamp.parse(near) && it < ceiling }, "$fresh")
+        assertTrue(fresh.all { it > ChangeStamp.parse(near) && it.epochMillis <= limit }, "$fresh")
         assertEquals(outboxBefore, fixture.outbox(), "restamped rows stay unpublished")
         val tombstone =
             fixture.database.selectRawByIds(SyncTables.Movimiento, listOf("mov-gone")).single()
@@ -110,12 +111,12 @@ class ClockGuardTest {
 
         val next = clock.next()
         assertTrue(next > checkNotNull(fixture.maxStamp()), "above every row in the database")
-        assertTrue(next < ceiling, "$next is below server time plus the tolerance")
+        assertTrue(next.epochMillis <= limit, "$next is at most server time plus the tolerance")
         assertEquals(0, success(guard(fixture, clock, wall).repairFutureStamps(SERVER_TIME)))
       }
 
   @Test
-  fun `without a remaining row the repaired stamps start at the server time`() =
+  fun `without a remaining row the repaired stamps start at the server time plus the tolerance`() =
       withLocalStore { fixture ->
         val yearAhead = SERVER_TIME + 365.days
         fixture.write(
@@ -131,8 +132,8 @@ class ClockGuardTest {
         val first = ChangeStamp.parse(stamps.getValue("movimiento:mov-a"))
         val second = ChangeStamp.parse(stamps.getValue("movimiento:mov-b"))
         assertTrue(first < second)
-        assertEquals(SERVER_TIME.toEpochMilliseconds(), first.epochMillis)
-        assertTrue(second.epochMillis < SERVER_TIME.toEpochMilliseconds() + TOLERANCE_MS)
+        assertEquals(SERVER_TIME.toEpochMilliseconds() + TOLERANCE_MS, first.epochMillis)
+        assertEquals(first.epochMillis, second.epochMillis)
       }
 
   @Test
@@ -195,19 +196,64 @@ class ClockGuardTest {
 
         assertEquals(2, restamped)
         val stamps = fixture.stamps()
-        val ceiling = ChangeStamp.of(SERVER_TIME.toEpochMilliseconds() + TOLERANCE_MS, 0, OWN_NODE)
+        val limit = SERVER_TIME.toEpochMilliseconds() + TOLERANCE_MS
         val fresh =
             listOf("movimiento:mov-a", "movimiento:mov-b").map {
               ChangeStamp.parse(stamps.getValue(it))
             }
-        assertTrue(fresh[0] < fresh[1] && fresh.all { it < ceiling }, "$fresh")
+        assertTrue(fresh[0] < fresh[1] && fresh.all { it.epochMillis <= limit }, "$fresh")
         assertEquals(SEED_STAMP, stamps.getValue("categoria:cat-sys"))
         assertEquals(
             setOf(AggregateKey("movimiento", "mov-a"), AggregateKey("movimiento", "mov-b")),
             fixture.outbox(),
             "the restamped rows join the outbox for the first base",
         )
-        assertTrue(clock.next() < ceiling)
+        assertTrue(clock.next().epochMillis <= limit)
+      }
+
+  @Test
+  fun `the repaired stamps land at the limit and are not flagged again`() =
+      withLocalStore { fixture ->
+        fixture.write(movimientoAggregate("mov-a", at(SERVER_TIME + 365.days)))
+        val wall = ControllableClock(SERVER_TIME)
+        val clock = preparedClock(wall, fixture)
+        val limit = SERVER_TIME.toEpochMilliseconds() + TOLERANCE_MS
+
+        assertEquals(1, success(guard(fixture, clock, wall).repairFutureStamps(SERVER_TIME)))
+        fixture.write(
+            movimientoAggregate(
+                "mov-b",
+                ChangeStamp.of(clock.next().epochMillis, 0, OWN_NODE).value,
+            )
+        )
+
+        assertEquals(
+            limit,
+            ChangeStamp.parse(fixture.stamps().getValue("movimiento:mov-a")).epochMillis,
+        )
+        assertEquals(0, success(guard(fixture, clock, wall).repairFutureStamps(SERVER_TIME)))
+        assertEquals(
+            0,
+            success(guard(fixture, clock, wall).repairFutureStamps(SERVER_TIME + 1.seconds)),
+            "a later server time only raises the limit",
+        )
+      }
+
+  @Test
+  fun `a stamp published nine minutes ahead is below every stamp after a repair`() =
+      withLocalStore { fixture ->
+        val published = at(SERVER_TIME + 9.minutes)
+        fixture.write(
+            movimientoAggregate("mov-edited", at(SERVER_TIME + 25.minutes)),
+        )
+        val wall = ControllableClock(SERVER_TIME)
+        val clock = preparedClock(wall, fixture)
+
+        assertEquals(1, success(guard(fixture, clock, wall).repairFutureStamps(SERVER_TIME)))
+
+        val restamped = ChangeStamp.parse(fixture.stamps().getValue("movimiento:mov-edited"))
+        assertTrue(restamped > ChangeStamp.parse(published), "$restamped is above $published")
+        assertTrue(clock.next() > ChangeStamp.parse(published))
       }
 
   @Test

@@ -1,0 +1,313 @@
+package com.kurobello.tallybook.core.data.sync.simulation
+
+import com.kurobello.tallybook.core.data.sync.Listing
+import com.kurobello.tallybook.core.data.sync.SyncFileProperties
+import com.kurobello.tallybook.core.data.sync.SyncRemote
+import com.kurobello.tallybook.core.data.sync.cycleDigestsOf
+import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
+import com.kurobello.tallybook.core.model.sync.SyncFile
+import com.kurobello.tallybook.core.model.sync.SyncFileKind
+import com.kurobello.tallybook.core.network.google.GoogleApiError
+import com.kurobello.tallybook.core.network.google.GoogleApiResult
+import kotlin.random.Random
+import kotlin.time.Instant
+
+/** The calls a [FakeDrive] answers, the unit a fault is aimed at. */
+internal enum class DriveOp {
+  List,
+  GenerateIds,
+  Create,
+  Metadata,
+  Download,
+  Delete,
+}
+
+/**
+ * What a call can suffer. Everything but [TimeoutAfterEffect] and [CorruptUpload] leaves Drive as
+ * it was; those two apply the call and then lie about it or store other bytes than were sent.
+ */
+internal sealed interface DriveFault {
+  data class Fail(val error: GoogleApiError) : DriveFault
+
+  /** The create or delete happened and the response never arrived. */
+  data object TimeoutAfterEffect : DriveFault
+
+  /** The create stored bytes other than the ones sent; its checksums describe the stored ones. */
+  data object CorruptUpload : DriveFault
+}
+
+/**
+ * The branches of the upload verification chain (stage-1/task13): `md5Checksum` + `size` on the
+ * response, else `sha256Checksum` + `size`, else a size-only response that forces a download.
+ */
+internal enum class ChecksumMode {
+  Md5AndSize,
+  Sha256AndSize,
+  SizeOnly,
+}
+
+/** What the device's database said at the moment a delete took effect. */
+internal class DeleteEvidence(
+    val stagedId: String?,
+    val verifiedBase: String?,
+    val manifest: Set<String>,
+)
+
+internal sealed interface DriveEvent {
+  val seq: Int
+
+  class Created(
+      override val seq: Int,
+      val id: String,
+      val properties: SyncFileProperties,
+      val storedBytes: ByteArray,
+      val corrupted: Boolean,
+      val serverTime: Instant,
+  ) : DriveEvent
+
+  class Deleted(override val seq: Int, val id: String, val evidence: DeleteEvidence?) : DriveEvent
+}
+
+private class Stored(
+    val properties: SyncFileProperties,
+    val bytes: ByteArray,
+    var hiddenListings: Int,
+)
+
+/** A file Drive deleted that listings keep showing for a few more calls. */
+private class Ghost(val file: SyncFile.Recognized, var remaining: Int)
+
+/**
+ * An in-memory Drive `appDataFolder` for the simulation. Files are immutable and keep real bytes;
+ * [audit] records every create and delete in order. Listings lag behind creates and deletes by a
+ * number of listings, a deleted file answers 404 by ID at once, and calls fail as [faults] plans.
+ *
+ * Everything random draws from [random], so a seed replays the same Drive.
+ */
+internal class FakeDrive(private val random: Random, private val serverNow: () -> Instant) :
+    SyncRemote {
+  var checksums = ChecksumMode.Md5AndSize
+
+  /** A file created now appears in the listing after this many listings without it. */
+  var createLag = 0
+
+  /** A file deleted now keeps appearing in this many more listings. */
+  var deleteLag = 0
+
+  /** No call reaches Drive: the network is down. */
+  var down = false
+
+  /** Every create fails with `StorageFull` until cleared. */
+  var full = false
+
+  /** Whether responses carry a `Date` header. */
+  var sendsDate = true
+
+  /** The chance that any call fails by itself, while a run is in its chaotic phase. */
+  var chaosRate = 0.0
+
+  /** Reads the device's database when a delete takes effect. */
+  var deleteProbe: () -> DeleteEvidence? = { null }
+
+  val audit = mutableListOf<DriveEvent>()
+
+  /** How many times each fault was applied, as `op:fault`. */
+  val injected = sortedMapOf<String, Int>()
+  val calls = mutableListOf<String>()
+
+  private val stored = linkedMapOf<String, Stored>()
+  private val ghosts = mutableListOf<Ghost>()
+  private val queued = mutableMapOf<DriveOp, ArrayDeque<DriveFault>>()
+  private var generated = 0
+
+  val files: Map<String, ByteArray>
+    get() = stored.mapValues { it.value.bytes }
+
+  val propertiesById: Map<String, SyncFileProperties>
+    get() = stored.mapValues { it.value.properties }
+
+  fun hasFile(id: String): Boolean = id in stored
+
+  /** Whether some listing still hides a created file or shows a deleted one. */
+  fun listingLags(): Boolean = stored.values.any { it.hiddenListings > 0 } || ghosts.isNotEmpty()
+
+  /** Makes every file vanish without an audit entry, the damage a test checks is noticed. */
+  fun loseCurrentFiles() {
+    stored.clear()
+  }
+
+  /** The next call of [op] fails with [fault], once. */
+  fun failNext(op: DriveOp, fault: DriveFault) {
+    queued.getOrPut(op) { ArrayDeque() }.addLast(fault)
+  }
+
+  fun clearFaults() {
+    queued.clear()
+    chaosRate = 0.0
+    down = false
+    full = false
+  }
+
+  /** The time Drive reports; truncated to seconds like an HTTP `Date` header. */
+  fun serverTime(): Instant = Instant.fromEpochSeconds(serverNow().epochSeconds)
+
+  private fun date(): Instant? = if (sendsDate) serverTime() else null
+
+  private fun faultFor(op: DriveOp): DriveFault? {
+    val fault = nextFault(op)
+    if (fault != null) injected.merge("$op:$fault", 1, Int::plus)
+    return fault
+  }
+
+  private fun nextFault(op: DriveOp): DriveFault? {
+    if (down) return DriveFault.Fail(GoogleApiError.Network)
+    queued[op]?.removeFirstOrNull()?.let {
+      return it
+    }
+    if (op == DriveOp.Create && full) return DriveFault.Fail(GoogleApiError.StorageFull)
+    return if (chaosRate > 0.0 && random.nextDouble() < chaosRate) {
+      chaosFaults.getValue(op).let { it[random.nextInt(it.size)] }
+    } else {
+      null
+    }
+  }
+
+  private fun describe(id: String, file: Stored): SyncFile.Recognized {
+    val digests = cycleDigestsOf(file.bytes)
+    val p = file.properties
+    return SyncFile.Recognized(
+        fileId = id,
+        kind = p.kind,
+        datasetId = p.datasetId,
+        node = p.node,
+        formatVersion = p.formatVersion,
+        sha256 = p.sha256,
+        contentHash = p.contentHash,
+        manifestSha256 = p.manifestSha256,
+        supersedes = p.supersedes,
+        size = digests.size,
+        md5Checksum = digests.md5.takeIf { checksums == ChecksumMode.Md5AndSize },
+        sha256Checksum = digests.sha256.takeIf { checksums == ChecksumMode.Sha256AndSize },
+    )
+  }
+
+  override suspend fun list(grant: DriveAccessGrant): GoogleApiResult<Listing> {
+    calls += "list"
+    (faultFor(DriveOp.List) as? DriveFault.Fail)?.let {
+      return GoogleApiResult.Failure(it.error)
+    }
+    val visible =
+        stored.filterValues { it.hiddenListings == 0 }.map { (id, file) -> describe(id, file) } +
+            ghosts.filter { it.remaining > 0 }.map { it.file }
+    stored.values.forEach { if (it.hiddenListings > 0) it.hiddenListings-- }
+    ghosts.forEach { it.remaining-- }
+    ghosts.removeAll { it.remaining <= 0 }
+    return GoogleApiResult.Success(Listing(visible, date()), date())
+  }
+
+  override suspend fun generateIds(
+      grant: DriveAccessGrant,
+      count: Int,
+  ): GoogleApiResult<List<String>> {
+    calls += "generateIds"
+    (faultFor(DriveOp.GenerateIds) as? DriveFault.Fail)?.let {
+      return GoogleApiResult.Failure(it.error)
+    }
+    return GoogleApiResult.Success(
+        List(count) { "f-${(++generated).toString().padStart(4, '0')}" },
+        date(),
+    )
+  }
+
+  override suspend fun create(
+      grant: DriveAccessGrant,
+      id: String,
+      properties: SyncFileProperties,
+      bytes: ByteArray,
+  ): GoogleApiResult<SyncFile.Recognized> {
+    calls += "create:$id:${properties.kind.name.lowercase()}"
+    val fault = faultFor(DriveOp.Create)
+    if (fault is DriveFault.Fail) return GoogleApiResult.Failure(fault.error)
+    if (id in stored) return GoogleApiResult.Failure(GoogleApiError.Conflict)
+    val corrupt = fault == DriveFault.CorruptUpload
+    val file = Stored(properties, if (corrupt) bytes + 1 else bytes, createLag)
+    stored[id] = file
+    audit += DriveEvent.Created(audit.size, id, properties, file.bytes, corrupt, serverNow())
+    return if (fault == DriveFault.TimeoutAfterEffect) {
+      GoogleApiResult.Failure(GoogleApiError.Network)
+    } else {
+      GoogleApiResult.Success(describe(id, file), date())
+    }
+  }
+
+  override suspend fun metadata(grant: DriveAccessGrant, id: String): GoogleApiResult<SyncFile?> {
+    calls += "metadata:$id"
+    (faultFor(DriveOp.Metadata) as? DriveFault.Fail)?.let {
+      return GoogleApiResult.Failure(it.error)
+    }
+    return GoogleApiResult.Success(stored[id]?.let { describe(id, it) }, date())
+  }
+
+  override suspend fun download(
+      grant: DriveAccessGrant,
+      id: String,
+      maxBytes: Long,
+  ): GoogleApiResult<ByteArray> {
+    calls += "download:$id"
+    (faultFor(DriveOp.Download) as? DriveFault.Fail)?.let {
+      return GoogleApiResult.Failure(it.error)
+    }
+    val file = stored[id] ?: return GoogleApiResult.Failure(GoogleApiError.NotFound)
+    return if (file.bytes.size > maxBytes) {
+      GoogleApiResult.Failure(GoogleApiError.InvalidResponse)
+    } else {
+      GoogleApiResult.Success(file.bytes, date())
+    }
+  }
+
+  override suspend fun delete(grant: DriveAccessGrant, id: String): GoogleApiResult<Unit> {
+    calls += "delete:$id"
+    val fault = faultFor(DriveOp.Delete)
+    if (fault is DriveFault.Fail) return GoogleApiResult.Failure(fault.error)
+    val file = stored[id]
+    if (file != null) {
+      audit += DriveEvent.Deleted(audit.size, id, deleteProbe())
+      if (deleteLag > 0) ghosts += Ghost(describe(id, file), deleteLag)
+      stored.remove(id)
+    }
+    return if (fault == DriveFault.TimeoutAfterEffect) {
+      GoogleApiResult.Failure(GoogleApiError.Network)
+    } else {
+      GoogleApiResult.Success(Unit, date())
+    }
+  }
+
+  /** The kinds of the files Drive holds right now, in creation order. */
+  fun kinds(): List<SyncFileKind> = stored.values.map { it.properties.kind }
+
+  private companion object {
+    val transient = DriveFault.Fail(GoogleApiError.Transient)
+    val unauthorized = DriveFault.Fail(GoogleApiError.Unauthorized)
+    val network = DriveFault.Fail(GoogleApiError.Network)
+    val rateLimited = DriveFault.Fail(GoogleApiError.RateLimited)
+
+    val chaosFaults: Map<DriveOp, List<DriveFault>> =
+        mapOf(
+            DriveOp.List to listOf(transient, unauthorized, network, rateLimited),
+            DriveOp.GenerateIds to listOf(transient, network),
+            DriveOp.Create to
+                listOf(
+                    transient,
+                    unauthorized,
+                    network,
+                    DriveFault.Fail(GoogleApiError.StorageFull),
+                    DriveFault.TimeoutAfterEffect,
+                    DriveFault.CorruptUpload,
+                ),
+            DriveOp.Metadata to listOf(transient, network, unauthorized),
+            DriveOp.Download to listOf(transient, network, unauthorized),
+            DriveOp.Delete to
+                listOf(transient, network, unauthorized, DriveFault.TimeoutAfterEffect),
+        )
+  }
+}

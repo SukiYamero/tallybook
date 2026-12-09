@@ -1,0 +1,377 @@
+package com.kurobello.tallybook.core.data.sync.simulation
+
+import com.kurobello.tallybook.core.data.CategorySeedProvider
+import com.kurobello.tallybook.core.data.CuentaSeedProvider
+import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.data.DeviceLocaleProvider
+import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.InstallationIdRepository
+import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
+import com.kurobello.tallybook.core.data.PreferencesFile
+import com.kurobello.tallybook.core.data.PreferencesPathProvider
+import com.kurobello.tallybook.core.data.TimeZoneProvider
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.data.auth.DriveAccessVerifier
+import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
+import com.kurobello.tallybook.core.data.dataset.ActiveDataset
+import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
+import com.kurobello.tallybook.core.data.dataset.AppForeground
+import com.kurobello.tallybook.core.data.dataset.DatasetAssociation
+import com.kurobello.tallybook.core.data.dataset.DatasetSession
+import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
+import com.kurobello.tallybook.core.data.platform.NetworkMonitor
+import com.kurobello.tallybook.core.data.sync.CompactionTuning
+import com.kurobello.tallybook.core.data.sync.OwnerDrive
+import com.kurobello.tallybook.core.data.sync.RecordingSyncTelemetry
+import com.kurobello.tallybook.core.data.sync.SyncCoordinator
+import com.kurobello.tallybook.core.data.sync.SyncRemote
+import com.kurobello.tallybook.core.data.sync.SyncStateStore
+import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
+import com.kurobello.tallybook.core.data.voice.VoiceDictation
+import com.kurobello.tallybook.core.database.DatabaseDriverFactory
+import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
+import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
+import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
+import com.kurobello.tallybook.core.model.sync.SyncStatus
+import com.kurobello.tallybook.core.model.sync.SyncTelemetry
+import com.kurobello.tallybook.core.network.google.GoogleApiTransport
+import com.kurobello.tallybook.core.network.google.createGoogleHttpClient
+import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.ScopeQualifier
+import com.kurobello.tallybook.di.appModulesFor
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import java.io.File
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.datetime.TimeZone
+import org.koin.core.KoinApplication
+import org.koin.core.qualifier.named
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+
+/** Where in the sync protocol a scenario kills the device: the [nth] time [point] is reached. */
+internal data class KillPlan(val point: SyncCheckpoint, val nth: Int) {
+  override fun toString(): String = "$point#$nth"
+}
+
+/** One booted app process: its Koin graph, its drivers and its file-backed stores. */
+private class Process(val app: KoinApplication, val drivers: FileDatabaseDriverFactory) {
+  val koin
+    get() = app.koin
+
+  fun close() {
+    koin.get<CoroutineScope>(named(ScopeQualifier.APPLICATION)).cancel()
+    koin.get<ActiveDatasetController>().active.value.let { active ->
+      (active as? ActiveDataset.Open)?.session?.jobs?.cancel()
+      (active as? ActiveDataset.Closing)?.session?.jobs?.cancel()
+    }
+    drivers.drivers.forEach { it.close() }
+    koin.get<PreferencesDataStoreFactory>().close()
+    app.close()
+  }
+}
+
+/**
+ * A device: files on disk, a virtual clock and the production app graph booted over them with Koin,
+ * as `KoinInit` does, with only the platform edges replaced (Drive, Google, connectivity,
+ * dispatchers, clock, ids, checkpoints, compaction thresholds).
+ *
+ * The files and [drive] outlive the process: [kill] discards the Koin graph, every store and every
+ * driver without a goodbye, and [boot] reopens all of it from the files.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class SimDevice(
+    private val scheduler: TestCoroutineScheduler,
+    private val directory: File,
+    val drive: FakeDrive,
+    val log: SimLog,
+    val clock: SimClock,
+) {
+  val tuning = SimTuning()
+  val network = SimNetwork()
+  val failures = SimFailures()
+  val telemetry = RecordingSyncTelemetry()
+
+  private val dispatcher: CoroutineDispatcher = StandardTestDispatcher(scheduler)
+  private val ids = SimIds()
+  private val checkpointCounts = mutableMapOf<SyncCheckpoint, Int>()
+  private var process: Process? = null
+
+  var killPlan: KillPlan? = null
+    private set
+
+  /** Set by the checkpoint hook when the plan fired; [advance] restarts the device on seeing it. */
+  var killed = false
+    private set
+
+  var boots = 0
+    private set
+
+  /** The checkpoints where a planned kill fired. */
+  val kills = mutableListOf<SyncCheckpoint>()
+
+  val koin
+    get() = checkNotNull(process) { "The device is not booted" }.koin
+
+  val session: DatasetSession
+    get() =
+        checkNotNull(
+            (koin.get<ActiveDatasetController>().active.value as? ActiveDataset.Open)?.session
+        )
+
+  val isGoogleOpen: Boolean
+    get() {
+      val open = koin.get<ActiveDatasetController>().active.value as? ActiveDataset.Open
+      return open?.session?.dataset is Dataset.Google
+    }
+
+  inline fun <reified T : Any> inSession(): T = session.scope.get()
+
+  fun arm(plan: KillPlan) {
+    killPlan = plan
+    checkpointCounts.clear()
+    log.add("arm kill $plan")
+  }
+
+  fun disarm() {
+    killPlan = null
+  }
+
+  private val checkpoints = SyncCheckpoints { point ->
+    val plan = killPlan
+    if (plan != null && plan.point == point) {
+      val seen = (checkpointCounts[point] ?: 0) + 1
+      checkpointCounts[point] = seen
+      if (seen == plan.nth) {
+        killPlan = null
+        killed = true
+        kills += point
+        log.add("KILL at $plan")
+        (koin.get<ActiveDatasetController>().active.value as? ActiveDataset.Open)
+            ?.session
+            ?.jobs
+            ?.cancel()
+        throw CancellationException("simulated process death at $plan")
+      }
+    }
+  }
+
+  /** Boots a process over the files and waits until startup selection has opened a dataset. */
+  suspend fun boot() {
+    check(process == null) { "Already booted" }
+    boots++
+    killed = false
+    val drivers = FileDatabaseDriverFactory(directory)
+    val app = koinApplication {
+      allowOverride(true)
+      modules(appModulesFor(false) + simModule(drivers))
+    }
+    process = Process(app, drivers)
+    drive.deleteProbe = ::deleteEvidence
+    koin.get<AppForeground>().set(true)
+    koin.get<DatasetTransitions>().start()
+    settleUntil("a dataset opens") {
+      koin.get<ActiveDatasetController>().active.value is ActiveDataset.Open
+    }
+    log.add("boot #$boots opened ${session.dataset.javaClass.simpleName}")
+  }
+
+  /** The process dies where it stands; the files and Drive are what is left. */
+  fun kill() {
+    process?.close()
+    process = null
+  }
+
+  /** The app starts again over the same files and comes to the foreground. */
+  suspend fun restart() {
+    kill()
+    boot()
+    session.onForeground()
+  }
+
+  suspend fun restartIfKilled() {
+    if (killed) restart()
+  }
+
+  /**
+   * Lets [duration] of virtual time pass, running everything due. A kill that fires meanwhile
+   * restarts the device at once and the rest of the time passes on the new process.
+   */
+  suspend fun advance(duration: Duration) {
+    var remaining = duration
+    while (remaining > Duration.ZERO) {
+      val slice = if (killPlan != null) minOf(remaining, 1.seconds) else remaining
+      scheduler.advanceTimeBy(slice.inWholeMilliseconds)
+      scheduler.runCurrent()
+      remaining -= slice
+      restartIfKilled()
+    }
+  }
+
+  /** Runs what is due at the current instant, restarting after a kill. */
+  suspend fun settle() = advance(1.milliseconds)
+
+  suspend fun settleUntil(what: String, condition: () -> Boolean) {
+    repeat(MAX_SETTLE_ROUNDS) {
+      if (condition()) return
+      scheduler.runCurrent()
+      if (condition()) return
+      scheduler.advanceTimeBy(1)
+    }
+    error("Timed out waiting for: $what")
+  }
+
+  suspend fun backUpNow() {
+    val status =
+        try {
+          inSession<SyncCoordinator>().backUpNow()
+        } catch (error: CancellationException) {
+          if (!killed) throw error
+          null
+        }
+    log.add("backUpNow -> $status")
+    settle()
+  }
+
+  fun foreground() = session.onForeground()
+
+  fun background() = session.onBackground()
+
+  fun setNetwork(available: Boolean) {
+    network.available.value = available
+    drive.down = !available
+  }
+
+  suspend fun linkAccount() {
+    val result = koin.get<AccountLinkRepository>().connectDrive(SIM_ACCOUNT)
+    check(result is GoogleAccessResult.Success) { "connectDrive failed: $result" }
+    settle()
+  }
+
+  fun association(): DatasetAssociation = koin.get()
+
+  /**
+   * Nothing is paused, staged, owed to a cleanup or waiting in the outbox, and a base is verified.
+   */
+  fun isIdle(): Boolean {
+    val store = inSession<SyncStateStore>()
+    val state = store.current() ?: return false
+    return state.pause == null &&
+        state.staged == null &&
+        state.verifiedBaseFileId != null &&
+        store.cleanupIds().isEmpty() &&
+        store.outboxSize() == 0 &&
+        inSession<SyncCoordinator>().status.value is SyncStatus.UpToDate
+  }
+
+  fun pauseNow(): String? =
+      if (isGoogleOpen)
+          inSession<SyncStateStore>().current()?.let { st ->
+            st.pause?.let { "$it ${st.pauseDetail.orEmpty()}".trim() }
+          }
+      else null
+
+  fun describeState(): String {
+    val store = inSession<SyncStateStore>()
+    return "state=${store.current()} outbox=${store.outboxSize()} cleanup=${store.cleanupIds()} " +
+        "status=${inSession<SyncCoordinator>().status.value} files=${drive.files.keys}"
+  }
+
+  private fun deleteEvidence(): DeleteEvidence {
+    val store = inSession<SyncStateStore>()
+    val state = store.current()
+    val verified = state?.verifiedBaseFileId
+    return DeleteEvidence(
+        stagedId = state?.staged?.fileId,
+        verifiedBase = verified,
+        manifest = verified?.let(store::baseManifest).orEmpty(),
+    )
+  }
+
+  fun stateStore(): SyncStateStore = inSession()
+
+  private fun simModule(drivers: FileDatabaseDriverFactory) = module {
+    single<DatabaseDriverFactory> { drivers }
+    single<PreferencesPathProvider> {
+      object : PreferencesPathProvider {
+        override fun path(file: PreferencesFile) = "$directory/${file.fileName}"
+      }
+    }
+    single<DeviceLocaleProvider> {
+      object : DeviceLocaleProvider {
+        override fun currentLanguageTag() = "es-CO"
+      }
+    }
+    single<VoiceDictation> { UnavailableVoiceDictation }
+    single { CategorySeedProvider { "Category" } }
+    single { CuentaSeedProvider(get()) { "Cash" } }
+    single<GoogleAccessClient> { SimGoogleClient() }
+    single<DriveAccessVerifier> { DriveAccessVerifier { _, _ -> GoogleAccessResult.Success(Unit) } }
+    single { GoogleApiTransport(createGoogleHttpClient(subjectEngine())) }
+    single<SyncRemote> { drive }
+    single<NetworkMonitor> { network }
+    single<kotlin.time.Clock> { clock }
+    single<TimeZoneProvider> { TimeZoneProvider { TimeZone.UTC } }
+    single<IdGenerator> { ids }
+    single<InstallationIdRepository> { SimInstallation }
+    single<CoroutineDispatcher>(named(DispatcherQualifier.IO)) { dispatcher }
+    single<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)) { dispatcher }
+    single<CoroutineDispatcher>(named(DispatcherQualifier.MAIN)) { dispatcher }
+    single<SyncCheckpoints> { checkpoints }
+    single<CompactionTuning> { tuning }
+    single<SyncTelemetry> { telemetry }
+    single<DataFailureReporter> { failures }
+    scope(datasetScopeQualifier) {
+      scoped {
+        OwnerDrive(
+            owner = get<Dataset>() as Dataset.Google,
+            tokens = get(),
+            remote = get(),
+            pause = { wait -> delay(backoffBase(wait)) },
+        )
+      }
+    }
+  }
+
+  private fun subjectEngine(): MockEngine =
+      MockEngine(
+          MockEngineConfig().apply {
+            dispatcher = this@SimDevice.dispatcher
+            addHandler {
+              respond(
+                  """{"sub":"${SIM_ACCOUNT.subject}"}""",
+                  HttpStatusCode.OK,
+                  headersOf(HttpHeaders.ContentType, "application/json"),
+              )
+            }
+          }
+      )
+
+  private companion object {
+    const val MAX_SETTLE_ROUNDS = 5_000
+
+    /**
+     * The backoff waits are 1, 2 and 4 seconds plus random jitter the production code does not let
+     * a test seed, so the jitter is cut: a replay then waits exactly as the first run did.
+     */
+    fun backoffBase(wait: Duration): Duration =
+        listOf(1.seconds, 2.seconds, 4.seconds).last { it <= wait.coerceAtLeast(1.seconds) }
+  }
+}

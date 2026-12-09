@@ -45,12 +45,17 @@ class ClockGuard(
    * [serverTime] and returns how many; `0` without touching the clock when there are none. Call it
    * only after [check] answered [ClockCheck.Ok], with the clock prepared.
    *
-   * The clock is reset to [serverTime], but never below the highest stamp of a row that stays, so a
-   * later stamp is above every remaining row and below `serverTime + tolerance` unless a received
-   * row is itself ahead (the restamped rows then stay above the limit and the next run restamps
-   * them again). The rows then get fresh stamps in one transaction. The reset is a suspend call, so
-   * it runs just before that transaction rather than inside it; a failure in between leaves the
-   * rows unrepaired for the next run, never half-restamped.
+   * The clock is reset to [serverTime] plus the tolerance, and never below the highest stamp of a
+   * row that stays. A device publishes only while its clock is within the tolerance of Google's, so
+   * every stamp it ever published is at most that far ahead of Google's time then, hence of
+   * [serverTime] now: the reset puts every later stamp above all of them without remembering them,
+   * which a reset to [serverTime] alone would not (a newer edit would lose to a published version
+   * stamped a few minutes ahead). The restamped rows and the stamps after them therefore sit at the
+   * limit, which the repair does not flag again (it looks for millis strictly above it), unless a
+   * received row is itself ahead (the restamped rows then stay above the limit and the next run
+   * restamps them again). The rows then get fresh stamps in one transaction. The reset is a suspend
+   * call, so it runs just before that transaction rather than inside it; a failure in between
+   * leaves the rows unrepaired for the next run, never half-restamped.
    *
    * A future stamp on a row whose stamp is staged for upload, or, once the dataset has a verified
    * base, on a row that is not in the outbox, means the publishing gate failed once: the call fails
@@ -61,7 +66,7 @@ class ClockGuard(
   suspend fun repairFutureStamps(serverTime: Instant): DataOutcome<Int> {
     val limitMillis = serverTime.limitMillis()
     return localStore.restampFutureStamps(changeClock, limitMillis) { floor ->
-      changeClock.resetTo(serverTime, floor)
+      changeClock.resetTo(Instant.fromEpochMilliseconds(limitMillis), floor)
     }
   }
 

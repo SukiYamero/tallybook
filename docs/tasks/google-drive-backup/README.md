@@ -213,9 +213,11 @@ files are applied.
   - a device whose clock differs from Google's `Date` header by more than 10 minutes does not publish
     and shows "Check this phone's date and time";
   - once the clock is right, own unpublished rows stamped more than 10 minutes ahead of Google's time
-    (written while it was wrong) are restamped before capture: the clock is reset to the current time
-    and those rows get fresh stamps in one transaction. This is safe because such stamps never left
-    the device (the first rule blocked them);
+    (written while it was wrong) are restamped before capture: the clock is reset to Google's time
+    plus the tolerance and those rows get fresh stamps in one transaction. This is safe because such
+    stamps never left the device (the first rule blocked them), and the reset is above every stamp
+    this device ever published (each was at most the tolerance ahead of Google's time when it left),
+    so a restamped edit still beats the version it replaced;
   - stage 3: a received file with a stamp more than 24 hours ahead of Google's time is quarantined
     (not applied, reported, never deleted), and `observe` never advances past that bound, so one bad
     device can neither drag every clock into the future nor push a stamp toward the format's maximum.
