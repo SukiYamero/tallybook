@@ -52,6 +52,8 @@ sheet is task20.
   5. `recordListing(current bases)` (so `hasBase` holds and `ConfirmBasesMissing` can work),
      `markAssociationReady(counts)`; close the private driver; (15);
   6. (16) `retain(owner, guestPendingErase = guestHeldData)` (one DataStore edit);
+     every retained-record call here names its subject (`owner.subject`), per task15's per-subject API
+     shape, so stage 4's per-subject store is a storage swap;
   7. (17) `datasets.open(owner)`.
   The opened session's coordinator sees the guest's keys in the outbox (the merge enqueued them; apply had
   cleared the keys of the rows it wrote), so its first cycle publishes one change file — **every key, even

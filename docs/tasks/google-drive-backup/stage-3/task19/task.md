@@ -48,7 +48,7 @@ after its rows are verified in the winner's next base (the deletion itself is ta
      files whose rows `W`'s database now holds: this is what makes them absorbed, task6/task21);
   4. (25) `recordListing(W's current bases)`, `markAssociationReady(counts)`, close both private drivers;
   5. (26) `retained.convergeTo(from = X, to = W)` (task15);
-  6. (27) delete `X`'s database file (sidecars first), then `clearConvergedFrom()`, then open `W`.
+  6. (27) delete `X`'s database file (sidecars first), then `clearConvergedFrom(W.subject)`, then open `W`.
   The coordinator of `W` publishes the moved rows as a change file — **every outbox key, including rows
   stamped by an old installation or by another device of `X`** (task9's capture rule); compaction is then
   due because absorbed files are listed (task6), and task21 deletes `X`'s files once a verified `W` base

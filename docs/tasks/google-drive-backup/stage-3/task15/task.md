@@ -26,7 +26,15 @@ startup recovery finishes the cleanup of its local file. The transition itself i
   `guestPendingErase` as it was and sets `convergedFrom = from.id`; when the record already names `to`
   with `convergedFrom == from.id` it is a no-op success (a retry after a crash is safe); any other record,
   a different subject, or no record fails with `RetainedDatasetConflict` / `InvalidInput` and writes
-  nothing. `clearConvergedFrom()` clears only that key.
+  nothing. `clearConvergedFrom(subject)` clears only that key.
+
+- **Per-subject API shape (stage 4 forward-compatibility).** Stage 4 replaces the single retained record
+  with one record per Google subject (see stage-4 task2). So that stage 4 only swaps the storage, every
+  record method this task adds or touches names the subject it acts on: `convergeTo(from, to)` (the
+  subject is `from.subject`, which must equal `to.subject`), `clearConvergedFrom(subject: String)`; and
+  any `markGuestPendingErase` / `clearGuestPendingErase` call this task makes passes the subject too.
+  Over today's single record, a subject that does not match the stored record fails with
+  `RetainedDatasetConflict` and writes nothing. Do not add a multi-record store here.
 - `DatasetRecovery`: a record with `convergedFrom` set and a file `tallybook-<that>.db` present → delete
   the file (sidecars first), then clear the flag; if the file is already gone just clear it; never when
   the ID equals the record's own dataset; a failed read of the record deletes nothing; never throws (the
