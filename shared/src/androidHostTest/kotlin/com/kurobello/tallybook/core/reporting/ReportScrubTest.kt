@@ -150,6 +150,25 @@ class ReportScrubTest {
   }
 
   @Test
+  fun `the erase incomplete event keeps its reason, step and counts`() {
+    val event = syncEvent(SyncEventKey.ERASE_INCOMPLETE.key)
+    val allowed =
+        mapOf(
+            "reason" to SyncReasonCode.STILL_LISTED.code,
+            "step" to SyncStep.ERASE_VERIFY.code,
+            "count.files" to "12",
+            "count.deleted" to "11",
+            "count.pending" to "1",
+        )
+    allowed.forEach(event::setTag)
+
+    val scrubbed = ReportScrub.scrub(event)
+
+    assertEquals(allowed, scrubbed.tags)
+    assertEquals("sync.erase.incomplete", scrubbed.message?.formatted)
+  }
+
+  @Test
   fun `a non allow-listed tag key is dropped from a sync event`() {
     val event = syncEvent(SyncEventKey.DRIVE_FULL.key)
     event.setTag("reason", "unknown")

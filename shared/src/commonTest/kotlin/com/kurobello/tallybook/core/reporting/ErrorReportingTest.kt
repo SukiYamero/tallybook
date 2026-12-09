@@ -322,6 +322,20 @@ class ErrorReportingTest {
   }
 
   @Test
+  fun eraseIncompleteIsSentOncePerReasonInAProcess() = runTest {
+    val reporting = reporting()
+    val stillListed =
+        SyncReport(SyncEventKey.ERASE_INCOMPLETE, reason = SyncReasonCode.STILL_LISTED)
+
+    reporting.event(stillListed)
+    reporting.event(stillListed.copy(counts = mapOf(SyncCountKey.PENDING to 2)))
+    assertEquals(1, sink.events.size)
+    reporting.event(stillListed.copy(reason = SyncReasonCode.PERMISSION_DENIED))
+
+    assertEquals(2, sink.events.size)
+  }
+
+  @Test
   fun nothingAroundASyncFailureLeavesTheDeviceInAnyPayload() = runTest {
     val driveFileId = "1AbC_driveFileId_9xYz"
     val email = "ada.lovelace@example.com"
