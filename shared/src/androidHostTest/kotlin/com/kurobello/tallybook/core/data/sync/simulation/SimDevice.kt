@@ -23,6 +23,8 @@ import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
+import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
+import com.kurobello.tallybook.core.data.export.LocalArtifacts
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
@@ -518,6 +520,7 @@ internal class SimDevice(
     single<ProtectedCopyStore> {
       AndroidProtectedCopyStore(files.resolve(ProtectedCopyName.DIRECTORY), dispatcher)
     }
+    single<LocalArtifacts> { FakeLocalArtifacts() }
     single<CompactionTuning> { tuning }
     single<SyncTelemetry> { telemetry }
     single<DataFailureReporter> { failures }

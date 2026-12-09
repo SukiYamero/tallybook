@@ -12,6 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -75,10 +76,8 @@ class ProtectedCopyStoreTest {
         store.save(OWNER, byteArrayOf(1), AT)
         val directory = parent.resolve("protected-copies")
         directory.resolve("notes.txt").writeText("x")
-        directory
-            .resolve("zzzzzzzzzzzzzzzz-0a1b2c3d-4e5f-20260304T050607.tallybook.gz")
-            .writeText("x")
         directory.resolve("${sha16("s")}-0a1b2c3d-4e5f-20261304T050607.tallybook.gz").writeText("x")
+        directory.resolve("${sha16("s")}-UPPER-20260304T050607.tallybook.gz").writeText("x")
 
         val listed = assertIs<DataOutcome.Success<List<ProtectedCopy>>>(store.list()).data
 
@@ -113,4 +112,127 @@ class ProtectedCopyStoreTest {
         assertIs<DataOutcome.Success<List<ProtectedCopy>>>(store.list()).data,
     )
   }
+
+  @Test
+  fun `deleting for a subject removes exactly the files tagged with its hash, whatever the dataset`() =
+      withStore { parent, store ->
+        val former = Dataset.Google(checkNotNull(DatasetId.parse("9f8e7d6c-5b4a")), "subject-A")
+        val other = Dataset.Google(checkNotNull(DatasetId.parse("0a1b2c3d-4e5f")), "subject-B")
+        store.save(OWNER, byteArrayOf(1), AT)
+        store.save(former, byteArrayOf(1), AT)
+        store.save(OWNER, byteArrayOf(1), AT.plus(1.seconds))
+        store.save(other, byteArrayOf(2), AT)
+        val kept = parent.resolve("protected-copies").resolve("notes.txt").apply { writeText("x") }
+        val otherFile =
+            parent.resolve("protected-copies").listFiles().orEmpty().single {
+              it.name.startsWith(sha16("subject-B"))
+            }
+
+        assertIs<DataOutcome.Success<Unit>>(store.deleteFor("subject-A"))
+
+        val left = parent.resolve("protected-copies").listFiles().orEmpty().map { it.name }.toSet()
+        assertEquals(setOf(kept.name, otherFile.name), left)
+        assertEquals(listOf<Byte>(2), otherFile.readBytes().toList())
+      }
+
+  @Test
+  fun `the name regex agrees with the naming for dataset ids with hyphens`() =
+      withStore { parent, store ->
+        val hyphenated =
+            Dataset.Google(
+                checkNotNull(DatasetId.parse("3f2a1b0c-aaaa-bbbb-cccc-1234567890ab")),
+                "s-1",
+            )
+        store.save(hyphenated, byteArrayOf(1), AT)
+
+        val parsed =
+            ProtectedCopyName.parse(
+                parent.resolve("protected-copies").listFiles().orEmpty().single().name
+            )
+
+        assertEquals(ProtectedCopy.Owned(sha16("s-1"), hyphenated.id, AT), parsed)
+        assertIs<DataOutcome.Success<Unit>>(store.deleteFor("s-1"))
+        assertTrue(parent.resolve("protected-copies").listFiles().orEmpty().isEmpty())
+      }
+
+  @Test
+  fun `hasAny tells whether the subject has a copy and is false without the folder`() =
+      withStore { _, store ->
+        assertEquals(false, assertIs<DataOutcome.Success<Boolean>>(store.hasAny("subject-A")).data)
+        assertIs<DataOutcome.Success<Unit>>(store.deleteFor("subject-A"))
+
+        store.save(OWNER, byteArrayOf(1), AT)
+
+        assertEquals(true, assertIs<DataOutcome.Success<Boolean>>(store.hasAny("subject-A")).data)
+        assertEquals(false, assertIs<DataOutcome.Success<Boolean>>(store.hasAny("subject-B")).data)
+      }
+
+  @Test
+  fun `a pre-tag copy is attributed by dataset id only and is kept otherwise`() =
+      withStore { parent, store ->
+        val directory = parent.resolve("protected-copies").apply { mkdirs() }
+        val named =
+            directory.resolve("0a1b2c3d-4e5f-20260304T050607.tallybook.gz").apply { writeText("x") }
+        val foreign =
+            directory.resolve("9f8e7d6c-5b4a-20260304T050607.tallybook.gz").apply { writeText("x") }
+
+        assertEquals(
+            listOf<ProtectedCopy>(
+                ProtectedCopy.PreTag(OWNER.id, AT),
+                ProtectedCopy.PreTag(checkNotNull(DatasetId.parse("9f8e7d6c-5b4a")), AT),
+            ),
+            assertIs<DataOutcome.Success<List<ProtectedCopy>>>(store.list()).data.sortedBy {
+              (it as ProtectedCopy.PreTag).datasetId
+            },
+        )
+        assertEquals(false, assertIs<DataOutcome.Success<Boolean>>(store.hasAny("subject-A")).data)
+        store.deleteFor("subject-A")
+        assertTrue(named.exists() && foreign.exists())
+
+        assertEquals(
+            true,
+            assertIs<DataOutcome.Success<Boolean>>(store.hasAny("subject-A", setOf(OWNER.id))).data,
+        )
+        store.deleteFor("subject-A", setOf(OWNER.id))
+
+        assertFalse(named.exists())
+        assertTrue(foreign.exists())
+      }
+
+  @Test
+  fun `an unfinished write of the subject's copy goes with it and another account's stays`() =
+      withStore { parent, store ->
+        val directory = parent.resolve("protected-copies").apply { mkdirs() }
+        val mine =
+            directory.resolve("${ProtectedCopyName.format(OWNER, AT)}.tmp").apply { writeText("x") }
+        val theirs =
+            directory
+                .resolve("${sha16("subject-B")}-0a1b2c3d-4e5f-20260304T050607.tallybook.gz.tmp")
+                .apply { writeText("x") }
+
+        store.deleteFor("subject-A")
+
+        assertFalse(mine.exists())
+        assertTrue(theirs.exists())
+      }
+
+  @Test
+  fun `a copy that cannot be deleted is a failure after the others were deleted`() =
+      withStore { parent, store ->
+        store.save(OWNER, byteArrayOf(1), AT)
+        // A folder with a child cannot be deleted by `File.delete`, on any machine.
+        val stuck =
+            parent
+                .resolve("protected-copies")
+                .resolve(ProtectedCopyName.format(OWNER, AT.plus(1.seconds)))
+        stuck.mkdirs()
+        stuck.resolve("child").writeText("x")
+
+        assertIs<DataOutcome.Failure>(store.deleteFor("subject-A"))
+
+        assertEquals(
+            listOf(stuck.name),
+            parent.resolve("protected-copies").listFiles().orEmpty().map { it.name },
+        )
+      }
 }

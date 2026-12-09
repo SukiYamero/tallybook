@@ -12,6 +12,8 @@ import com.kurobello.tallybook.core.data.dataset.GoogleDataErasure
 import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
 import com.kurobello.tallybook.core.data.dataset.SessionLifecycleListener
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
+import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
+import com.kurobello.tallybook.core.data.export.LocalArtifacts
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.sync.CycleContext
 import com.kurobello.tallybook.core.data.sync.CycleControl
@@ -23,8 +25,11 @@ import com.kurobello.tallybook.core.data.sync.SyncCycle
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.data.sync.SyncRemote
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
+import com.kurobello.tallybook.core.data.sync.choice.AndroidProtectedCopyStore
 import com.kurobello.tallybook.core.data.sync.choice.ChoicePreviewResult
 import com.kurobello.tallybook.core.data.sync.choice.ChoiceResult
+import com.kurobello.tallybook.core.data.sync.choice.ProtectedCopyName
+import com.kurobello.tallybook.core.data.sync.choice.ProtectedCopyStore
 import com.kurobello.tallybook.core.data.sync.choice.WholeCopyChoice
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
@@ -46,6 +51,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -266,6 +272,13 @@ private fun withApplication(
                   module {
                     single<GoogleAccessClient> { RecordingGoogleAccessClient(calls) }
                     single<SyncRemote> { RecordingSyncRemote(calls) }
+                    single<ProtectedCopyStore> {
+                      AndroidProtectedCopyStore(
+                          directory.resolve(ProtectedCopyName.DIRECTORY).toFile(),
+                          Dispatchers.Unconfined,
+                      )
+                    }
+                    single<LocalArtifacts> { FakeLocalArtifacts() }
                     single<NetworkMonitor> {
                       object : NetworkMonitor {
                         override val available = TestNetwork.available

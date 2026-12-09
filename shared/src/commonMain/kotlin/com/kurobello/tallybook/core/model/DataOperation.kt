@@ -87,6 +87,7 @@ enum class DataOperation(
   CHANGE_STAMP_READ_MAX("changeStamp.readMax", OperationKind.READ),
   EXPORT_READ("export.read", OperationKind.READ),
   EXPORT_SHARE("export.share", OperationKind.WRITE),
+  EXPORT_CLEAR("export.clear", OperationKind.WRITE),
   PREFERENCES_OBSERVE("preferences.observe", OperationKind.READ),
   PREFERENCES_SET_THEME_MODE("preferences.setThemeMode", OperationKind.WRITE),
   PREFERENCES_SET_APP_LOCALE("preferences.setAppLocale", OperationKind.WRITE),

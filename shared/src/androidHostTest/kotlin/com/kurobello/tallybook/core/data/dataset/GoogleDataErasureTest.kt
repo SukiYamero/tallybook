@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.InstallationIdRepository
+import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
 import com.kurobello.tallybook.core.data.sync.movimientoAggregate
 import com.kurobello.tallybook.core.data.sync.ownStamp
@@ -11,6 +12,7 @@ import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import java.io.File
 import java.nio.file.Files
@@ -59,7 +61,11 @@ private class Phone(test: TestScope, files: File, record: RetainedRecord?) {
   private val dispatcher: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler)
   private val storage =
       AssociationStorage(fixture.controller, fixture.factory, ErasureNode, dispatcher)
-  val erasure = GoogleDataErasure(transitions, fixture.controller, retained, storage)
+  val bed = LocalDataBed(files)
+  val artifacts = FakeLocalArtifacts()
+  private val eraser =
+      RetainedDatasetEraser(fixture.controller, retained, storage, artifacts, bed.protectedCopies)
+  val erasure = GoogleDataErasure(transitions, fixture.controller, eraser)
 
   init {
     fixture.retained.set(record)
@@ -234,6 +240,53 @@ class GoogleDataErasureTest {
     assertEquals(Dataset.Guest, phone.fixture.openDataset())
     assertEquals(guestBefore, rowsOf(Dataset.Guest))
   }
+
+  @Test
+  fun `erasing clears the exports and the account's copies and leaves another account untouched`() =
+      runTest {
+        seed(Dataset.Guest, GUEST_ROW)
+        seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
+        val other = Dataset.Google(DatasetId.parse("bbbb0001-bbbb")!!, "subject-b")
+        val otherRecord = RetainedRecord(other, GuestClaim.None)
+        seed(other, GOOGLE_ROW)
+        val record = RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None)
+        val phone = start(record)
+        phone.fixture.retained.set(
+            RetainedState(listOf(record, otherRecord), record.dataset.subject)
+        )
+        phone.bed.saveCopy(TEST_GOOGLE_DATASET)
+        phone.bed.saveCopy(other)
+        val before = phone.bed.snapshot(other.subject, listOf(other))
+
+        assertNotNull(phone.erasure.erase().also { runCurrent() }.await())
+
+        assertTrue(phone.bed.copiesOf(TEST_GOOGLE_DATASET.subject).isEmpty())
+        assertEquals(1, phone.artifacts.clears)
+        assertEquals(before, phone.bed.snapshot(other.subject, listOf(other)))
+        assertEquals(listOf(otherRecord), phone.fixture.retained.current.records)
+        assertEquals(Dataset.Guest, phone.fixture.openDataset())
+      }
+
+  @Test
+  fun `a retry after a failed delete erases the account that was open, not the guest that reopened`() =
+      runTest {
+        seed(Dataset.Guest, GUEST_ROW)
+        seed(TEST_GOOGLE_DATASET, GOOGLE_ROW)
+        val phone = start(RetainedRecord(TEST_GOOGLE_DATASET, GuestClaim.None))
+        phone.bed.saveCopy(TEST_GOOGLE_DATASET)
+        phone.fixture.factory.failDeletes = true
+
+        assertNull(phone.erasure.erase().also { runCurrent() }.await())
+        val failed = assertIs<TransitionState.Failed>(phone.transitions.state.value)
+        assertEquals(Dataset.Guest, phone.fixture.openDataset())
+
+        phone.fixture.factory.failDeletes = false
+        failed.retry()
+        runCurrent()
+
+        assertNull(phone.record)
+        assertTrue(phone.bed.copiesOf(TEST_GOOGLE_DATASET.subject).isEmpty())
+      }
 
   private fun TestScope.start(record: RetainedRecord?): Phone {
     val phone = Phone(this, directory, record)
