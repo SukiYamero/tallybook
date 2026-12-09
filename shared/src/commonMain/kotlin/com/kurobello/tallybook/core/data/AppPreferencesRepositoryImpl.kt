@@ -88,11 +88,14 @@ private val LEGACY_MONEDA_PRINCIPAL_KEY = stringPreferencesKey("moneda_principal
 
 /**
  * The currency an install stored in DataStore before it moved into the dataset, or `null` when none
- * (or an unknown code) is stored. Only the bootstrapper migration reads it.
+ * is stored. A stored code this build does not know throws [IOException], so the bootstrapper fails
+ * retryably and keeps the key instead of silently replacing the currency with the region's. Only
+ * the bootstrapper migration reads it.
  */
 internal suspend fun DataStore<Preferences>.legacyMonedaPrincipal(): Moneda? =
     data.first()[LEGACY_MONEDA_PRINCIPAL_KEY]?.let { code ->
       Moneda.entries.firstOrNull { it.name == code }
+          ?: throw IOException("Unknown legacy primary currency code")
     }
 
 /** Drops the legacy key so a dataset created later never inherits an old currency. */

@@ -16,11 +16,13 @@ import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import okio.IOException
 
 class AppPreferencesRepositoryTest {
 
@@ -109,15 +111,23 @@ class AppPreferencesRepositoryTest {
   }
 
   @Test
-  fun `the legacy currency is read from the DataStore only when it holds a known code`() = runTest {
+  fun `the legacy currency is absent, known, or an unreadable code`() = runTest {
     withRepository { dataStore, _ ->
       assertEquals(null, dataStore.legacyMonedaPrincipal())
 
       dataStore.edit { it[LEGACY_KEY] = Moneda.ARS.name }
       assertEquals(Moneda.ARS, dataStore.legacyMonedaPrincipal())
+    }
+  }
 
+  @Test
+  fun `an unknown legacy code fails and keeps the key`() = runTest {
+    withRepository { dataStore, _ ->
       dataStore.edit { it[LEGACY_KEY] = "UNKNOWN" }
-      assertEquals(null, dataStore.legacyMonedaPrincipal())
+
+      assertFailsWith<IOException> { dataStore.legacyMonedaPrincipal() }
+
+      assertEquals("UNKNOWN", dataStore.data.first()[LEGACY_KEY])
     }
   }
 
