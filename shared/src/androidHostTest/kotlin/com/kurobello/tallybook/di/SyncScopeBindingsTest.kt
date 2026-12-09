@@ -4,6 +4,8 @@ import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.auth.VerifiedDriveTokens
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
+import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereReaction
+import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereSink
 import com.kurobello.tallybook.core.data.dataset.SessionLifecycleListener
 import com.kurobello.tallybook.core.data.sync.CycleChecks
 import com.kurobello.tallybook.core.data.sync.CycleContext
@@ -25,6 +27,7 @@ import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -54,6 +57,18 @@ class SyncScopeBindingsTest {
         assertEquals(SyncStatus.Pending, coordinator.status.value)
         assertTrue(session.scope.get<CycleContext>().compaction is SyncCompactor)
         assertSame(session.scope.get<SyncCycle>(), session.scope.get<SyncCycle>())
+      }
+
+  @Test
+  fun `the cycle reports an erase made elsewhere to the real reaction`() =
+      withApplication { application ->
+        val session = application.open(Dataset.Google(DatasetId.random(), "subject-1"))
+
+        val sink = session.scope.get<CycleContext>().erasedElsewhere
+
+        assertIs<ErasedElsewhereReaction>(sink)
+        assertSame(application.koin.get<ErasedElsewhereReaction>(), sink)
+        assertSame(sink, application.koin.get<ErasedElsewhereSink>())
       }
 
   @Test

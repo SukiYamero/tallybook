@@ -164,7 +164,7 @@ internal class CycleContext(
     val clock: Clock = Clock.System,
     val sessionIsCurrent: () -> Boolean = { true },
     compaction: CompactionHook = CompactionHook.None,
-    private val erasedElsewhere: ErasedElsewhereSink = ErasedElsewhereSink.None,
+    internal val erasedElsewhere: ErasedElsewhereSink = ErasedElsewhereSink.None,
 ) {
   private val sweeper = StraySweeper(telemetry)
 
