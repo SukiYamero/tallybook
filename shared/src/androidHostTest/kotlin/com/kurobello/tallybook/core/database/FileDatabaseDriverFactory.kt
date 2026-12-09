@@ -7,8 +7,12 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import java.io.File
 import java.util.Properties
+import okio.FileSystem
+import okio.IOException
+import okio.Path.Companion.toOkioPath
 
 /**
  * Fails every use after [close], like the Android and iOS drivers do; the JDBC driver would quietly
@@ -77,7 +81,17 @@ internal class FileDatabaseDriverFactory(private val directory: File) : Database
     return driver
   }
 
+  val deleted = mutableListOf<Dataset>()
+  var failDeletes = false
+
+  override fun exists(dataset: Dataset.Google): Boolean = fileOf(dataset).exists()
+
+  override fun googleDatasetIds(): List<DatasetId> =
+      directory.listFiles().orEmpty().mapNotNull { googleDatasetIdOf(it.name) }
+
   override fun deleteDatabase(dataset: Dataset) {
-    fileOf(dataset).delete()
+    if (failDeletes) throw IOException("The file cannot be removed")
+    deleted += dataset
+    deleteDatabaseFiles(FileSystem.SYSTEM, fileOf(dataset).toOkioPath())
   }
 }

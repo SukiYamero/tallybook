@@ -14,9 +14,13 @@ fun interface GuestUserDataSource {
   suspend fun hasUserData(): DataOutcome<Boolean>
 }
 
-/** What startup selection reads besides the account link. */
+/**
+ * What startup selection reads besides the account link. [googleFileExists] keeps a retained
+ * dataset whose file is gone from opening as a new, empty one.
+ */
 class StartupSources(
     val retained: RetainedDatasetRepository,
+    val googleFileExists: (Dataset.Google) -> Boolean = { true },
     val guestUserData: GuestUserDataSource,
 )
 

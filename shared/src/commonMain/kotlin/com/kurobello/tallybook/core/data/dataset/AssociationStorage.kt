@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.fold
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import kotlinx.coroutines.CoroutineDispatcher
@@ -70,6 +71,10 @@ internal class AssociationStorage(
   /** Every row that moves with the guest data, ordered by key. */
   suspend fun capture(db: AssociationDb): DataOutcome<List<SyncAggregate>> =
       db.database.captureForAssociation(dispatcher, failures)
+
+  fun exists(dataset: Dataset.Google): Boolean = driverFactory.exists(dataset)
+
+  fun googleDatasetIds(): List<DatasetId> = driverFactory.googleDatasetIds()
 
   /** The caller has closed every driver of [dataset]. */
   suspend fun delete(dataset: Dataset) {

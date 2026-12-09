@@ -31,3 +31,28 @@ file for an existing record.
 Full host suite, detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`;
 Xiaomi: kill the app during the move (after the progress UI appears) and reopen → one dataset with the
 data.
+
+## As built
+
+- `DatasetRecovery` (the bound `StartupRecovery`) runs inside the startup transition: for every
+  `tallybook-<id>.db` that the record does not name it opens the file privately and deletes it only
+  when `sync_state.association` is `building`; `ready`, no `sync_state` row and unreadable files are
+  kept and reported (`DATASET_RECOVER_ORPHAN`). An unreadable record skips everything. It then runs
+  `GuestEraser`. Recovery never throws, so a leftover it cannot delete never blocks startup.
+- `GuestEraser.eraseIfBackedUp()` deletes the guest file and then clears `guestPendingErase` only when
+  the record's Google database is readable, `ready`, owned by the record's account, has a verified
+  base, no staged file and an empty outbox (stricter than "verified base": a merge into a dataset
+  that already had a base leaves moved rows only in the outbox). An open guest, a closing session, a
+  missing file or any failed read keeps the guest.
+- A record whose file is missing: `select()` returns `GuestWithError(RetainedDatasetFileMissing)`
+  through `StartupSources.googleFileExists` (so a Retry or a record change never opens a new, empty
+  dataset), and `DatasetAssociation.openRetained` throws the same error instead of resuming.
+- Post-upload hook: `SyncCoordinator` calls `GuestEraseCheck.cycleCompleted()` after a cycle that
+  ended `UpToDate` or `Pending`. `GuestEraseTrigger` launches the check on the app scope under
+  `DatasetTransitions.exclusively` (the transition lock, no published state), so the coordinator
+  never closes or switches a dataset and never waits for the lock. Once the flag is cleared later
+  calls are no-ops, so a verified upload erases the guest exactly once.
+- Platform seam: `DatabaseDriverFactory.exists(Dataset.Google)` and `googleDatasetIds()` (Android
+  lists `noBackupFilesDir`; iOS reports none, so recovery does nothing there).
+- Kept on purpose: a `ready` Google file that no record names (a kill after step 4) stays on disk and
+  is reported on every start; the guest keeps all data and a new move builds a fresh dataset.

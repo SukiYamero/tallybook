@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.sync
 
+import com.kurobello.tallybook.core.data.dataset.GuestEraseCheck
 import com.kurobello.tallybook.core.data.dataset.SessionLifecycleListener
 import com.kurobello.tallybook.core.model.sync.SyncStatus
 import kotlin.time.Clock
@@ -27,6 +28,7 @@ import kotlinx.coroutines.launch
  * A local database failure inside a cycle is reported and becomes a retryable failure; it never
  * stops the loop.
  */
+@Suppress("LongParameterList")
 internal class SyncCoordinator(
     private val cycle: SyncCycle,
     private val stateStore: SyncStateStore,
@@ -34,6 +36,7 @@ internal class SyncCoordinator(
     private val session: SyncSession,
     private val clock: Clock,
     private val reporting: SyncReporting,
+    private val guestErase: GuestEraseCheck = GuestEraseCheck.None,
 ) : SessionLifecycleListener {
   private val events = Channel<SyncEvent>(Channel.UNLIMITED)
   private val memory = SyncMemory(clock)
@@ -126,6 +129,8 @@ internal class SyncCoordinator(
     val result = runCycle(mode)
     memory.record(result)
     reporting.guarded { failureStreak.record(result) }
+    // Only asks: the check runs on the app scope, so the coordinator never closes or switches.
+    if (result is SyncStatus.UpToDate || result == SyncStatus.Pending) guestErase.cycleCompleted()
   }
 
   @Suppress("TooGenericExceptionCaught")

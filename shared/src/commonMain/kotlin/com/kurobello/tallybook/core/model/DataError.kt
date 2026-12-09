@@ -13,5 +13,8 @@ sealed class DataError(message: String, cause: Throwable? = null) : Exception(me
   /** The single retained Google dataset slot already belongs to a different dataset. */
   class RetainedDatasetConflict : DataError("Another Google dataset is already retained")
 
+  /** A retained Google dataset names a database file that is not on this device. */
+  class RetainedDatasetFileMissing : DataError("The retained Google dataset file is missing")
+
   class Unknown(cause: Throwable) : DataError("Error inesperado", cause)
 }

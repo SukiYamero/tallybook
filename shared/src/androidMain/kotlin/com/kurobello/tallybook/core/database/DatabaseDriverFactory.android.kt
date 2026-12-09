@@ -4,6 +4,7 @@ import android.content.Context
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import java.io.File
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
@@ -23,6 +24,11 @@ internal class AndroidDatabaseDriverFactory(private val context: Context) : Data
                 useNoBackupDirectory = true,
             )
       }
+
+  override fun exists(dataset: Dataset.Google): Boolean = databaseFile(dataset).exists()
+
+  override fun googleDatasetIds(): List<DatasetId> =
+      context.noBackupFilesDir.listFiles().orEmpty().mapNotNull { googleDatasetIdOf(it.name) }
 
   override fun deleteDatabase(dataset: Dataset) {
     deleteDatabaseFiles(FileSystem.SYSTEM, databaseFile(dataset).toOkioPath())

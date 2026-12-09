@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.sync
 
 import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.data.dataset.GuestEraseCheck
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.sync.CompactionPlan
@@ -60,11 +61,20 @@ private class CountingCompaction : CompactionHook {
   }
 }
 
+private class CountingGuestErase : GuestEraseCheck {
+  var calls = 0
+
+  override fun cycleCompleted() {
+    calls++
+  }
+}
+
 /** A coordinator over a real file-backed dataset, a fake Drive and the test scheduler's clock. */
 private class Rig(val h: CycleHarness, private val test: TestScope) {
   val jobs = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
   val connectivity = MutableStateFlow(true)
   val failures = RecordingFailures()
+  val guestErase = CountingGuestErase()
   val session = SyncSession(jobs) { epoch }
   var epoch: Long? = 1L
   lateinit var coordinator: SyncCoordinator
@@ -104,6 +114,7 @@ private class Rig(val h: CycleHarness, private val test: TestScope) {
             session = session,
             clock = h.wall,
             reporting = SyncReporting(h.telemetry, failures),
+            guestErase = guestErase,
         )
     coordinator.onOpen()
     test.runCurrent()
@@ -711,6 +722,22 @@ class SyncCoordinatorTest {
     assertEquals(listOf(SyncFileKind.Base), kinds)
     assertEquals(1, lists)
   }
+
+  @Test
+  fun `a cycle that uploaded asks the guest erase check once and a failed one does not`() =
+      coordinatorTest {
+        edit()
+        open()
+        h.audited.failAlways("list", GoogleApiError.Network)
+        foreground()
+        assertEquals(0, guestErase.calls)
+
+        h.audited.failAlways("list", null)
+        foreground()
+
+        assertNotNull(h.stateStore.read()?.verifiedBaseFileId)
+        assertEquals(1, guestErase.calls)
+      }
 
   private fun Rig.changedMovimientos(): Set<String> =
       h.audited.stored.values

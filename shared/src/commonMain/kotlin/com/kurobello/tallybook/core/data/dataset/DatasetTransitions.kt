@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.fold
@@ -99,6 +100,13 @@ class DatasetTransitions(
     }
   }
 
+  /**
+   * Runs [block] while no transition runs, without publishing any state: for background work that
+   * must not interleave with an open or a close but is not itself a transition.
+   */
+  internal suspend fun <T> exclusively(block: suspend () -> T): T =
+      runner.operations.withLock { block() }
+
   private suspend fun applyLocked() {
     if (!startupDone) {
       val startup: suspend TransitionScope.() -> Unit = {
@@ -133,11 +141,15 @@ class DatasetTransitions(
     val link = accountLinks.link.first()
     val record = sources.retained.record.first()
     val withoutGuestData = selectStartup(link, record, guestHasUserData = false)
-    if (withoutGuestData !is StartupSelection.OpenGoogle) return withoutGuestData
-    // A failed read is already reported by the source and only decides the merge offer, so it
-    // never blocks opening the Google dataset.
-    val guestHasUserData = sources.guestUserData.hasUserData().fold({ it }, { false })
-    return selectStartup(link, record, guestHasUserData)
+    return when {
+      withoutGuestData !is StartupSelection.OpenGoogle -> withoutGuestData
+      !sources.googleFileExists(withoutGuestData.dataset) ->
+          StartupSelection.GuestWithError(DataError.RetainedDatasetFileMissing())
+      // A failed read is already reported by the source and only decides the merge offer, so it
+      // never blocks opening the Google dataset.
+      else ->
+          selectStartup(link, record, sources.guestUserData.hasUserData().fold({ it }, { false }))
+    }
   }
 }
 
