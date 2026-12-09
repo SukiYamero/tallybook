@@ -31,6 +31,12 @@ internal class CycleChecks(
           .andThen { listing -> checkClock(listing.serverTime, mode).map { listing } }
 
   /**
+   * What a marker check needs and no more: the dataset may publish, the token is its owner's, the
+   * listing names no erase of it. Nothing is settled, released or repaired.
+   */
+  suspend fun markers(): Step<Unit> = readyState().andThen { token() }.andThen { list() }.map {}
+
+  /**
    * A dataset still being associated has nothing to publish, and one of another owner is not ours.
    */
   private suspend fun readyState(): Step<Unit> {
@@ -70,7 +76,7 @@ internal class CycleChecks(
 
   private suspend fun list(): Step<Listing> {
     context.step = SyncStep.LIST
-    return context.settle(drive.listing())
+    return context.listing(drive)
   }
 
   /**

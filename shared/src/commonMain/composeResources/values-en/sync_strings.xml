@@ -10,4 +10,5 @@
     <string name="sync_erase_working">Erasing your data from this phone.</string>
     <string name="sync_erase_failed_title">We couldn’t erase your data from this phone</string>
     <string name="sync_erase_failed_body">Try again.</string>
+    <string name="profile_backup_erased_elsewhere">Updating your data.</string>
 </resources>

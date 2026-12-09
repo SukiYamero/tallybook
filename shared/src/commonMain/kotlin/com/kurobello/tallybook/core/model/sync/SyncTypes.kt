@@ -86,6 +86,12 @@ sealed interface SyncStatus {
   data object CheckDate : SyncStatus
 
   data object DriveFull : SyncStatus
+
+  /**
+   * An erase marker names this dataset: another device of the account erased it. The cycle stopped
+   * before it applied or published anything and asked for the local erase. Never persisted.
+   */
+  data object ErasedElsewhere : SyncStatus
 }
 
 /** A persisted step of a sync operation, where tests and debug tools can kill or delay the run. */

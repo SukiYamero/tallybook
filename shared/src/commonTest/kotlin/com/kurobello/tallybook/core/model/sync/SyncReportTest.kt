@@ -254,6 +254,7 @@ class SyncReportTest {
             SyncStatus.SomeFilesUnreadable(3),
             SyncStatus.CheckDate,
             SyncStatus.DriveFull,
+            SyncStatus.ErasedElsewhere,
         )
 
     val outcomes = statuses.map { it.toOutcome() }

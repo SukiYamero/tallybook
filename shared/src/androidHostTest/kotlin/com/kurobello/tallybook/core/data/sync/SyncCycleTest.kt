@@ -35,7 +35,8 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CancellationException
 
-private val THREE_CALLS = listOf("list", "generateIds", "create")
+/** The post-upload re-list closes every uploading cycle. */
+private val UPLOAD_CALLS = listOf("list", "generateIds", "create", "list")
 
 class SyncCycleTest {
 
@@ -50,7 +51,7 @@ class SyncCycleTest {
     val first = h.run()
 
     assertIs<SyncStatus.UpToDate>(first, first.toString())
-    assertEquals(THREE_CALLS, h.audited.log)
+    assertEquals(UPLOAD_CALLS, h.audited.log)
     assertEquals(listOf(SyncFileKind.Base), h.audited.createdKinds())
     assertEquals("gen-1", h.stateStore.read()?.verifiedBaseFileId)
     assertEquals(emptySet(), h.fixture.outbox())
@@ -65,7 +66,7 @@ class SyncCycleTest {
     val second = h.run()
 
     assertIs<SyncStatus.UpToDate>(second)
-    assertEquals(THREE_CALLS, h.audited.log)
+    assertEquals(UPLOAD_CALLS, h.audited.log)
     assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), h.audited.createdKinds())
     assertEquals(
         listOf("movimiento:mov-2"),
@@ -197,7 +198,11 @@ class SyncCycleTest {
 
     h.run()
 
-    assertEquals(listOf("list", "generateIds", "create", "list"), h.audited.log)
+    assertEquals(
+        listOf("list", "generateIds", "create", "list", "list"),
+        h.audited.log,
+        "The post-upload re-list, then the planning listing",
+    )
     val plan = compaction.plans.single()
     assertTrue("gen-2" in plan.manifest)
     assertEquals(51, plan.manifest.size)
@@ -704,7 +709,7 @@ class SyncCycleTest {
 
     assertEquals(listOf("secret-token-1"), h.client.invalidated)
     assertEquals(2, h.userInfoCalls)
-    assertEquals(2, h.audited.count("list"))
+    assertEquals(3, h.audited.count("list"), "the rejected listing, its retry and the re-list")
   }
 
   @Test

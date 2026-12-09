@@ -134,7 +134,9 @@ internal class SyncCoordinator(
 
   private suspend fun execute(mode: CycleMode, plan: Plan) {
     if (!session.pin()) return
-    if (plan.retryUnreadable || (retryOnOpen && mode != CycleMode.PublishOnly)) {
+    val markersOnly = mode == CycleMode.MarkersOnly
+    val firstFetch = retryOnOpen && mode != CycleMode.PublishOnly && !markersOnly
+    if (plan.retryUnreadable || firstFetch) {
       retryOnOpen = false
       stateStore.retryQuarantined()
     }
@@ -142,12 +144,12 @@ internal class SyncCoordinator(
       plan.forgetBase -> stateStore.forgetVerifiedBase()
       plan.clearPause -> stateStore.clearPause()
     }
-    memory.show(SyncStatus.BackingUp)
+    if (!markersOnly) memory.show(SyncStatus.BackingUp)
     val result = runCycle(mode)
     memory.record(result)
     reporting.guarded { failureStreak.record(result) }
     // Only asks: the check runs on the app scope, so the coordinator never closes or switches.
-    if (result.ranToEnd()) guestErase.cycleCompleted()
+    if (result.ranToEnd() && !markersOnly) guestErase.cycleCompleted()
   }
 
   @Suppress("TooGenericExceptionCaught")

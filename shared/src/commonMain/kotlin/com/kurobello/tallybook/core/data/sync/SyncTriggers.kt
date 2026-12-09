@@ -35,8 +35,8 @@ private val HELD_UNTIL_REQUESTED = setOf(SyncPause.CouldNotVerify, SyncPause.Too
  * The rules of the backup README, "Sync coordinator", as decisions: each event either adds to the
  * [Plan] of the batch, arms a timer, or does nothing. A persisted pause blocks every automatic
  * trigger; foreground, connectivity (for Drive full) and an explicit request clear it first, except
- * that the pauses in [HELD_UNTIL_REQUESTED] survive foreground. Used from the coordinator's loop
- * only.
+ * that the pauses in [HELD_UNTIL_REQUESTED] survive foreground, which only looks for an erase
+ * marker at most once per [LISTING_FRESH]. Used from the coordinator's loop only.
  */
 internal class SyncTriggers(
     private val stateStore: SyncStateStore,
@@ -85,7 +85,11 @@ internal class SyncTriggers(
 
   private suspend fun onForegrounded(plan: Plan) {
     val snap = stateStore.snapshot() ?: return
-    if (snap.state.pause in HELD_UNTIL_REQUESTED) return
+    if (snap.state.pause in HELD_UNTIL_REQUESTED) {
+      // The pause stays, but another device may have erased the account meanwhile.
+      if (memory.listingIsStale()) automatic(snap, CycleMode.MarkersOnly, plan)
+      return
+    }
     afterWindow(snap, plan, clearsPause = snap.paused)
   }
 
