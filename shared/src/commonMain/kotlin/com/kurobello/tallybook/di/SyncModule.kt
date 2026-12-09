@@ -2,6 +2,7 @@ package com.kurobello.tallybook.di
 
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
+import com.kurobello.tallybook.core.data.dataset.DatasetConvergenceTrigger
 import com.kurobello.tallybook.core.data.dataset.SessionLifecycleListener
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.dataset.sessionJobsQualifier
@@ -84,7 +85,7 @@ val syncScopeModule = module {
           clock = get(),
       )
     }
-    scoped<ConvergenceCheck> { ConvergenceCheck.None }
+    scoped<ConvergenceCheck> { get<DatasetConvergenceTrigger>() }
     scoped { ListingInspector(drive = get(), context = get(), convergence = get()) }
     scoped { SyncFileFetcher(drive = get(), codec = get()) }
     scoped {

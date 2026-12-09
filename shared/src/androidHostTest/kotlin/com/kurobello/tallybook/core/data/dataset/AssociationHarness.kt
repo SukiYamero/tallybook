@@ -144,6 +144,20 @@ internal class AssociationHarness(
           checkpoints = checkpoints,
       )
 
+  val convergence =
+      DatasetConvergence(
+          transitions = transitions,
+          datasets = fixture.controller,
+          retained = fixture.retained,
+          storage = storage,
+          changeClock = changeClock,
+          driveFor = driveFor,
+          codec = codec,
+          checkpoints = checkpoints,
+          telemetry = telemetry,
+          failures = failures,
+      )
+
   /** Writes [rows] into the guest file through a connection of its own. */
   fun seedGuest(rows: List<SyncAggregate>) {
     val driver = fixture.factory.createDriver(Dataset.Guest)

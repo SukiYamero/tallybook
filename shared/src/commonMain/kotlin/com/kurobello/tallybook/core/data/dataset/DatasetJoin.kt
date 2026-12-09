@@ -2,39 +2,20 @@ package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.ChangeClock
 import com.kurobello.tallybook.core.data.DataFailureReporter
-import com.kurobello.tallybook.core.data.auth.DriveCall
-import com.kurobello.tallybook.core.data.sync.ApplyResult
-import com.kurobello.tallybook.core.data.sync.Listing
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
-import com.kurobello.tallybook.core.data.sync.SyncApplier
 import com.kurobello.tallybook.core.data.sync.SyncCodec
-import com.kurobello.tallybook.core.data.sync.SyncFileFetcher
-import com.kurobello.tallybook.core.data.sync.SyncRepairs
-import com.kurobello.tallybook.core.data.sync.listingInput
-import com.kurobello.tallybook.core.data.sync.selectAllAggregates
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.JoinTarget
-import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
-import com.kurobello.tallybook.core.model.sync.StampBound
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.AssociationStep
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
-import com.kurobello.tallybook.core.model.sync.SyncFile
-import com.kurobello.tallybook.core.model.sync.SyncMerge
-import com.kurobello.tallybook.core.model.sync.SyncState
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
-import com.kurobello.tallybook.core.model.sync.analyze
 import com.kurobello.tallybook.core.model.sync.joinTarget
-import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.withContext
-
-// A listing that vanishes under the join (another device compacted) is read again this many times.
-private const val MAX_RELISTS = 3
 
 /** The checkpoints of a join, numbered from [AssociationSteps.JOIN]. */
 private enum class JoinStep {
@@ -56,63 +37,19 @@ internal sealed class JoinFailure(message: String) : IllegalStateException(messa
       JoinFailure("Kept an earlier dataset file that is not an abandoned build")
 
   class TargetChanged : JoinFailure("Drive no longer names the dataset of the earlier build")
-
-  class ListingFailed : JoinFailure("Drive could not be listed with a server time")
-
-  class NotJoinable : JoinFailure("The listing no longer allows joining the dataset")
-
-  class ApplyStopped : JoinFailure("Applying the dataset's files did not complete")
-
-  class Unapplied : JoinFailure("Files were still unapplied after the apply")
-
-  class Relisted : JoinFailure("The listing kept changing while the files were applied")
 }
 
 /** The target comes from this run's listing, never from the attempt that was killed. */
 private suspend fun OwnerDrive.requireTarget(owner: Dataset.Google) {
-  val target = joinTarget(listing().files, SYNC_FILE_FORMAT_VERSION)
+  val target = joinTarget(listOrThrow().files, SYNC_FILE_FORMAT_VERSION)
   if (target != JoinTarget.Dataset(owner.id)) throw JoinFailure.TargetChanged()
 }
-
-// An unreadable file has no state.
-@Suppress("TooGenericExceptionCaught")
-private suspend fun AssociationStorage.readSyncState(owner: Dataset.Google): SyncState? =
-    try {
-      withDatabase(owner) { it.state.readTransaction { current() } }
-    } catch (error: CancellationException) {
-      throw error
-    } catch (_: Exception) {
-      null
-    }
 
 /** What an unrecorded file of the target's ID is. */
 private enum class EarlierAttempt {
   None,
   CompletedBuild,
 }
-
-/** The files a listing leaves to apply and the bases it names as current. */
-private class JoinPlan(val toApply: List<SyncFile.Recognized>, val currentBases: List<String>)
-
-private fun ListingDecision.joinPlan(): JoinPlan =
-    when (this) {
-      is ListingDecision.Ready -> JoinPlan(toApply, currentBases)
-      is ListingDecision.NeedsFirstBase -> JoinPlan(toApply, emptyList())
-      else -> throw JoinFailure.NotJoinable()
-    }
-
-private suspend fun OwnerDrive.listing(): Listing =
-    when (val call = call { list(it) }) {
-      is DriveCall.NoToken -> throw JoinFailure.ListingFailed()
-      is DriveCall.Completed ->
-          when (val result = call.result) {
-            is GoogleApiResult.Failure -> throw JoinFailure.ListingFailed()
-            is GoogleApiResult.Success -> result.value
-          }
-    }
-
-private suspend fun plan(owner: Dataset.Google, db: AssociationDb, listing: Listing): JoinPlan =
-    analyze(db.state.readTransaction { listingInput(listing.files, owner.id) }).joinPlan()
 
 /**
  * Joining an account whose Drive already holds a dataset (decision D2 for an existing dataset): the
@@ -211,7 +148,18 @@ internal class DatasetJoin(
     db.state.create(owner.subject, AssociationState.Building)
     reached(JoinStep.Building)
     storage.prepare(changeClock, db).orThrow()
-    val currentBases = applyDriveFiles(owner, db)
+    val currentBases =
+        PrivateDriveApply(
+                owner = owner,
+                db = db,
+                drive = driveFor(owner),
+                clock = changeClock,
+                codec = codec,
+                checkpoints = checkpoints,
+                telemetry = telemetry,
+                failures = failures,
+            )
+            .run()
     reached(JoinStep.Applied)
     val moved = mergeGuest(db)
     reached(JoinStep.GuestMerged)
@@ -220,76 +168,14 @@ internal class DatasetJoin(
     return moved != null
   }
 
-  /** Lists, releases quarantines that Google's time has passed, analyzes and applies. */
-  private suspend fun applyDriveFiles(owner: Dataset.Google, db: AssociationDb): List<String> {
-    val drive = driveFor(owner)
-    val applier =
-        SyncApplier(
-            fetcher = SyncFileFetcher(drive, codec),
-            localStore = db.local,
-            stateStore = db.state,
-            clock = changeClock,
-            checkpoints = checkpoints,
-            telemetry = telemetry,
-            failures = failures,
-            repairs = SyncRepairs::run,
-        )
-    repeat(MAX_RELISTS + 1) {
-      applyListing(owner, db, drive, applier)?.let {
-        return it
-      }
-    }
-    throw JoinFailure.Relisted()
-  }
-
-  /** The current bases once everything the listing named is applied; `null`: list again. */
-  private suspend fun applyListing(
-      owner: Dataset.Google,
-      db: AssociationDb,
-      drive: OwnerDrive,
-      applier: SyncApplier,
-  ): List<String>? {
-    val listing = drive.listing()
-    val serverTime = listing.serverTime ?: throw JoinFailure.ListingFailed()
-    db.state.releaseFutureStamps(StampBound.limit(serverTime).toEpochMilliseconds())
-    val kinds =
-        listing.files.filterIsInstance<SyncFile.Recognized>().associate { it.fileId to it.kind }
-    return when (applier.apply(plan(owner, db, listing).toApply, serverTime, kinds)) {
-      is ApplyResult.Applied,
-      ApplyResult.NothingToApply -> settledBases(owner, db, listing)
-      ApplyResult.Relist -> null
-      is ApplyResult.Paused,
-      is ApplyResult.DriveFailure,
-      ApplyResult.LocalFailure -> throw JoinFailure.ApplyStopped()
-    }
-  }
-
-  private suspend fun settledBases(
-      owner: Dataset.Google,
-      db: AssociationDb,
-      listing: Listing,
-  ): List<String> {
-    val after = plan(owner, db, listing)
-    if (after.toApply.isNotEmpty()) throw JoinFailure.Unapplied()
-    return after.currentBases
-  }
-
   /**
    * Merges the guest into the dataset the files built and repairs the result; `null` when the guest
-   * holds only predefined data, which needs no merge. The merge is verified before the repairs
-   * rewrite anything: the dataset must hold exactly the merge of what Drive gave it and what the
-   * guest captured, with only the `SEED` rows restamped.
+   * holds only predefined data, which needs no merge.
    */
   private suspend fun mergeGuest(db: AssociationDb): AssociationCounts? {
     if (!guestHoldsUserData()) return null
     val captured = storage.captureGuest().orThrow()
-    val held = withContext(storage.dispatcher) { db.database.selectAllAggregates() }
-    val expected = SyncMerge.merge(held.associateBy { it.key }, captured.asSequence()).aggregates
-    db.local.mergeIn(captured.asSequence()).orThrow()
-    storage.prepare(changeClock, db).orThrow()
-    val restamped = db.local.restampForSync(changeClock).orThrow()
-    verifyCopy(expected.values.toList(), restamped, db, storage.dispatcher)
-    db.local.runRepairs(changeClock, SyncRepairs::run).orThrow()
+    mergeCapturedInto(captured, db, storage, changeClock)
     return countsOf(captured)
   }
 

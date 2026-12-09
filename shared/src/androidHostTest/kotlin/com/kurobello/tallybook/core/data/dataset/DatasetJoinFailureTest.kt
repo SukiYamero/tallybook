@@ -367,7 +367,7 @@ class DatasetJoinFailureTest {
 
     val (operation, error) = bed.failures.failures.single()
     assertEquals(DataOperation.DATASET_JOIN, operation)
-    assertIs<JoinFailure.ListingFailed>(error)
+    assertIs<PrivateApplyFailure.ListingFailed>(error)
     val text = error.stackTraceToString().substringBefore("\tat ")
     assertFalse("secret" in text || DRIVE_DATASET.id.value in text, text)
     assertEquals(SyncBreadcrumb.Join, bed.harness.telemetry.crumbs.first())
