@@ -57,13 +57,7 @@ class AppStartupViewModel(
 
   // The guest session outlives this ViewModel: a new Activity over a live process reuses it, since
   // reopening would close the database the global repositories still hold.
-  private suspend fun openGuest(): DataOutcome<Unit> {
-    val current = datasets.active.value
-    if (current is ActiveDataset.Open && current.session.dataset == Dataset.Guest) {
-      return DataOutcome.Success(Unit)
-    }
-    return datasets.open(Dataset.Guest).map {}
-  }
+  private suspend fun openGuest(): DataOutcome<Unit> = datasets.ensureOpen(Dataset.Guest).map {}
 
   // Stays subscribed so finishing onboarding opens the shell and an epoch bump replaces it; the
   // link never returns to Undecided.

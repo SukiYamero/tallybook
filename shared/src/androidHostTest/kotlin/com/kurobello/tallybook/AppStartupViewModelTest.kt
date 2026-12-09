@@ -53,7 +53,7 @@ class AppStartupViewModelTest {
   }
 
   @Test
-  fun opensTheGuestDatasetOnceAndExposesItsSessionKey() = runTest {
+  fun `opens the guest dataset once and exposes its session key`() = runTest {
     val fixture = fixture()
     val viewModel = fixture.viewModel(backgroundScope)
 
@@ -66,7 +66,7 @@ class AppStartupViewModelTest {
   }
 
   @Test
-  fun exposesFailureUntilRetrySucceeds() = runTest {
+  fun `exposes the failure until a retry succeeds`() = runTest {
     val outcomes =
         listOf<DataOutcome<Unit>>(
             DataOutcome.Failure(DataError.Local(IllegalStateException())),
@@ -87,7 +87,7 @@ class AppStartupViewModelTest {
   }
 
   @Test
-  fun ignoresRetryWhileOpeningIsRunning() = runTest {
+  fun `ignores a retry while opening is running`() = runTest {
     val started = CompletableDeferred<Unit>()
     val result = CompletableDeferred<DataOutcome<Unit>>()
     val fixture = fixture {
@@ -109,7 +109,7 @@ class AppStartupViewModelTest {
   }
 
   @Test
-  fun firstLaunchShowsOnboardingUntilAChoiceIsRecorded() = runTest {
+  fun `first launch shows onboarding until a choice is recorded`() = runTest {
     val links = FakeAccountLinkRepository(AccountLink.Undecided)
     val fixture = fixture()
     val viewModel = fixture.viewModel(backgroundScope, links)
@@ -124,7 +124,7 @@ class AppStartupViewModelTest {
   }
 
   @Test
-  fun onboardingIsSkippedWhenGoogleIsUnavailableOrTheLinkIsUnreadable() = runTest {
+  fun `onboarding is skipped when Google is unavailable or the link is unreadable`() = runTest {
     val unsupported = FakeAccountLinkRepository(AccountLink.Undecided, googleAvailable = false)
     val unreadable = FakeAccountLinkRepository(AccountLink.Undecided)
     unreadable.state.value = DataOutcome.Failure(DataError.Local(IllegalStateException()))
@@ -138,7 +138,7 @@ class AppStartupViewModelTest {
   }
 
   @Test
-  fun aNewViewModelOverALiveProcessReusesTheOpenGuestSession() = runTest {
+  fun `a new view model over a live process reuses the open guest session`() = runTest {
     val fixture = fixture()
     fixture.viewModel(backgroundScope)
     runCurrent()
@@ -153,7 +153,22 @@ class AppStartupViewModelTest {
   }
 
   @Test
-  fun anEpochBumpPublishesTheNewKeyAndAClosingSessionShowsLoading() = runTest {
+  fun `two view models starting together share one guest session`() = runTest {
+    val fixture = fixture()
+    val first = fixture.viewModel(backgroundScope)
+    val second = fixture.viewModel(backgroundScope)
+
+    runCurrent()
+
+    val session = (fixture.controller.active.value as ActiveDataset.Open).session
+    assertEquals(1, fixture.bootstraps)
+    assertEquals(1, fixture.factory.drivers.size)
+    assertEquals(AppStartupUiState.Ready(session.key), first.uiState.value)
+    assertEquals(AppStartupUiState.Ready(session.key), second.uiState.value)
+  }
+
+  @Test
+  fun `an epoch bump publishes the new key and a closing session shows loading`() = runTest {
     val fixture = fixture()
     val viewModel = fixture.viewModel(backgroundScope)
     runCurrent()

@@ -82,6 +82,20 @@ class ActiveDatasetController(
     openLocked(dataset)
   }
 
+  /**
+   * Returns the open session when it already holds [dataset], else opens it. The check and the open
+   * share the operation lock so concurrent callers never re-key each other's session.
+   */
+  suspend fun ensureOpen(dataset: Dataset): DataOutcome<DatasetSession> = operations.withLock {
+    val current = (active.value as? ActiveDataset.Open)?.session
+    if (current != null && current.dataset == dataset) {
+      DataOutcome.Success(current)
+    } else {
+      closeCurrent()
+      openLocked(dataset)
+    }
+  }
+
   /** Publishes a new key on the open session's scope; the driver stays open. */
   suspend fun bumpEpoch(): DataOutcome<DatasetSession> = operations.withLock {
     val current = active.value as? ActiveDataset.Open
@@ -106,9 +120,14 @@ class ActiveDatasetController(
           is ActiveDataset.Open -> current.session.also { active.value = ActiveDataset.Closing(it) }
           is ActiveDataset.Closing -> current.session
         }
-    shellRefs.first { refs -> refs[session.key] == null }
+    // Every epoch of a session shares its scope, and closed sessions leave no keys behind, so a
+    // dataset ID identifies the shells that still use this scope, including superseded keys.
+    shellRefs.first { refs -> refs.keys.none { it.datasetId == session.key.datasetId } }
     session.jobs.coroutineContext.job.cancelAndJoin()
-    withContext(ioDispatcher) { if (!session.scope.closed) session.scope.close() }
+    // A driver that fails to close must not pin the controller in Closing: the scope is already
+    // marked closed, so no caller could retry the close.
+    runCatching { withContext(ioDispatcher) { if (!session.scope.closed) session.scope.close() } }
+        .onFailure { if (it is CancellationException) throw it }
     active.value = ActiveDataset.None
   }
 

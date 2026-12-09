@@ -371,17 +371,81 @@ class ActiveDatasetControllerTest {
   }
 
   @Test
-  fun `closing after a bump does not wait for the superseded key`() = runTest {
+  fun `closing after a bump waits for the superseded key too`() = runTest {
     val fixture = fixture()
     val session = fixture.openSession(Dataset.Guest)
     fixture.controller.attachShell(session.key)
-    fixture.controller.bumpEpoch()
+    val bumped = assertIs<DataOutcome.Success<DatasetSession>>(fixture.controller.bumpEpoch()).data
+    fixture.controller.attachShell(bumped.key)
 
     val closing = launch { fixture.controller.close() }
+    runCurrent()
+    fixture.controller.releaseShell(bumped.key)
+    runCurrent()
+
+    assertTrue(closing.isActive)
+    assertFalse(fixture.factory.drivers.single().isClosed)
+    assertTrue(session.jobs.coroutineContext[Job]!!.isActive)
+
+    fixture.controller.releaseShell(session.key)
     runCurrent()
 
     assertTrue(closing.isCompleted)
     assertEquals(ActiveDataset.None, fixture.controller.active.value)
+    assertTrue(fixture.factory.drivers.single().isClosed)
+  }
+
+  @Test
+  fun `ensureOpen opens a dataset once for concurrent callers and then reuses it`() = runTest {
+    val fixture = fixture()
+    val first = async { fixture.controller.ensureOpen(Dataset.Guest) }
+    val second = async { fixture.controller.ensureOpen(Dataset.Guest) }
+    runCurrent()
+
+    val firstSession = assertIs<DataOutcome.Success<DatasetSession>>(first.await()).data
+    val secondSession = assertIs<DataOutcome.Success<DatasetSession>>(second.await()).data
+    assertSame(firstSession, secondSession)
+    assertEquals(1, fixture.factory.drivers.size)
+
+    val bumped = assertIs<DataOutcome.Success<DatasetSession>>(fixture.controller.bumpEpoch()).data
+    val reused =
+        assertIs<DataOutcome.Success<DatasetSession>>(fixture.controller.ensureOpen(Dataset.Guest))
+    assertSame(bumped, reused.data)
+    assertEquals(1, fixture.factory.drivers.size)
+  }
+
+  @Test
+  fun `ensureOpen switches when another dataset is open`() = runTest {
+    val fixture = fixture()
+    fixture.openSession(Dataset.Guest)
+
+    val outcome = fixture.controller.ensureOpen(google)
+
+    assertEquals(google, assertIs<DataOutcome.Success<DatasetSession>>(outcome).data.dataset)
+    assertTrue(fixture.factory.driversOf(Dataset.Guest).single().isClosed)
+  }
+
+  @Test
+  fun `a driver that fails to close still ends the close at none`() = runTest {
+    val fixture = fixture(closeFailure = IllegalStateException("driver close"))
+    val session = fixture.openSession(Dataset.Guest)
+
+    fixture.controller.close()
+
+    assertEquals(ActiveDataset.None, fixture.controller.active.value)
+    assertTrue(fixture.factory.drivers.single().isClosed)
+    assertTrue(session.jobs.coroutineContext[Job]!!.isCompleted)
+  }
+
+  @Test
+  fun `a driver that fails to close does not stop the next open from succeeding`() = runTest {
+    val fixture = fixture(closeFailure = IllegalStateException("driver close"))
+    fixture.openSession(Dataset.Guest)
+
+    val outcome = fixture.controller.open(google)
+
+    val session = assertIs<DataOutcome.Success<DatasetSession>>(outcome).data
+    assertEquals(ActiveDataset.Open(session), fixture.controller.active.value)
   }
 
   @Test
@@ -576,12 +640,14 @@ class ActiveDatasetControllerTest {
   }
 
   private fun TestScope.fixture(
-      bootstrap: suspend (Scope) -> DataOutcome<Unit> = { DataOutcome.Success(Unit) }
-  ): Fixture = Fixture(StandardTestDispatcher(testScheduler), bootstrap)
+      closeFailure: Throwable? = null,
+      bootstrap: suspend (Scope) -> DataOutcome<Unit> = { DataOutcome.Success(Unit) },
+  ): Fixture = Fixture(StandardTestDispatcher(testScheduler), bootstrap, closeFailure)
 
   private inner class Fixture(
       val dispatcher: CoroutineDispatcher,
       bootstrap: suspend (Scope) -> DataOutcome<Unit>,
+      private var closeFailure: Throwable?,
   ) {
     val factory = FileDatabaseDriverFactory(directory).also(factories::add)
     val listenerEvents = mutableListOf<String>()
@@ -594,7 +660,14 @@ class ActiveDatasetControllerTest {
                     scope(datasetScopeQualifier) {
                       scoped<SqlDriver> {
                         get<DatabaseDriverFactory>().createDriver(get<Dataset>())
-                      } onClose { it?.close() }
+                      } onClose
+                          {
+                            it?.close()
+                            closeFailure?.let { failure ->
+                              closeFailure = null
+                              throw failure
+                            }
+                          }
                       scoped { TallybookDatabase(get()) }
                       scoped { NoteRepository(get(), get()) }
                       scoped<SessionLifecycleListener> { RecordingListener(listenerEvents) }
