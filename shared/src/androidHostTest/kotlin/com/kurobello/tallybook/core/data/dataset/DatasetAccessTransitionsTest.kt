@@ -510,7 +510,6 @@ class DatasetAccessTransitionsTest {
                 DATASET_A,
                 DatasetAccess.Linked,
                 offerMergeGuest = false,
-                guestClaimedByAnother = true,
             )
         ),
         bed.transitions.state.value,
@@ -524,10 +523,7 @@ class DatasetAccessTransitionsTest {
     val guestRows = bed.guest(GUEST_USER_ROWS)
     bed.start()
 
-    assertEquals(
-        AssociationInspection.SeedsOnly(guestClaimedByAnother = true),
-        bed.association.inspect(),
-    )
+    assertEquals(AssociationInspection.SeedsOnly, bed.association.inspect())
     assertNotNull(bed.association.createFromSeeds().await())
     runCurrent()
     val created = bed.fixture.retained.current.recordOf(DATASET_A.subject)!!.dataset
@@ -552,7 +548,6 @@ class DatasetAccessTransitionsTest {
 
     val inspection = assertIs<AssociationInspection.Join>(bed.association.inspect())
     assertNull(inspection.guestCounts)
-    assertTrue(inspection.guestClaimedByAnother)
     assertNotNull(bed.association.join(DRIVE_DATASET.id).await())
     runCurrent()
 
@@ -564,21 +559,7 @@ class DatasetAccessTransitionsTest {
   }
 
   @Test
-  fun `another account's claim is reported only when the guest has user data`() = runTest {
-    val bed = JoinTestBed(this, directory).also { beds += it }
-    bed.drive.standardDataset()
-    bed.fixture.retained.set(stateOf(recordOf(DATASET_B, GuestClaim.Diverged), last = DATASET_B))
-    bed.guest(GUEST_SEED_ROWS)
-    bed.start()
-
-    val inspection = assertIs<AssociationInspection.Join>(bed.association.inspect())
-
-    assertNull(inspection.guestCounts)
-    assertFalse(inspection.guestClaimedByAnother)
-  }
-
-  @Test
-  fun `without a claim the guest data is offered and nothing is reported`() = runTest {
+  fun `without a claim the guest data is offered`() = runTest {
     val bed = JoinTestBed(this, directory).also { beds += it }
     bed.drive.standardDataset()
     bed.guest(GUEST_USER_ROWS)
@@ -587,7 +568,6 @@ class DatasetAccessTransitionsTest {
     val inspection = assertIs<AssociationInspection.Join>(bed.association.inspect())
 
     assertNotNull(inspection.guestCounts)
-    assertFalse(inspection.guestClaimedByAnother)
   }
 
   // ---- helpers -----------------------------------------------------------------------------

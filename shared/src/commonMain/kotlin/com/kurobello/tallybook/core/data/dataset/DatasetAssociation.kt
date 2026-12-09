@@ -31,20 +31,16 @@ sealed interface AssociationInspection {
    * The account already has a dataset to join. [guestCounts] is `null` when this device holds only
    * predefined data, or the guest data is claimed by another account, so there is nothing to ask
    * about; [tooLarge]: a backup of the guest data would not fit, so the guest data is not offered
-   * the join. [guestClaimedByAnother]: the guest has user data that another account holds the claim
-   * on, which is why [guestCounts] is `null`.
+   * the join.
    */
   data class Join(
       val datasetId: DatasetId,
       val email: String,
       val guestCounts: AssociationCounts?,
       val tooLarge: Boolean,
-      val guestClaimedByAnother: Boolean = false,
   ) : AssociationInspection {
     // The email identifies a person and must not reach logs through the data-class default.
-    override fun toString(): String =
-        "Join(guestCounts=$guestCounts, tooLarge=$tooLarge, " +
-            "guestClaimedByAnother=$guestClaimedByAnother)"
+    override fun toString(): String = "Join(guestCounts=$guestCounts, tooLarge=$tooLarge)"
   }
 
   /** The account's files need a newer app; nothing can be joined now and nothing changes. */
@@ -55,10 +51,9 @@ sealed interface AssociationInspection {
 
   /**
    * The guest holds only predefined data, or data that another account claimed, so the Google
-   * dataset needs no move. [guestClaimedByAnother] tells the second case apart: the guest has user
-   * data that is not offered here.
+   * dataset needs no move.
    */
-  data class SeedsOnly(val guestClaimedByAnother: Boolean = false) : AssociationInspection
+  data object SeedsOnly : AssociationInspection
 
   /** [tooLarge]: a backup of this data would not fit, so the move is not offered. */
   data class Offer(val counts: AssociationCounts, val email: String, val tooLarge: Boolean) :

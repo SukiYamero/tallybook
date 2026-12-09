@@ -591,7 +591,6 @@ class AssociationRecoveryTest {
                     TEST_GOOGLE_DATASET,
                     DatasetAccess.Linked,
                     offerMergeGuest = false,
-                    guestClaimedByAnother = true,
                 )
             ),
             device.transitions.state.value,

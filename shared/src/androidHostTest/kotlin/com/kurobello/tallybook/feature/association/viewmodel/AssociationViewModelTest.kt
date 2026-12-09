@@ -43,15 +43,6 @@ private val OFFER_MERGE =
         )
     )
 
-private val OFFER_EXPLANATION =
-    TransitionState.Idle(
-        StartupSelection.OpenGoogle(
-            TEST_GOOGLE_DATASET,
-            DatasetAccess.Linked,
-            offerMergeGuest = false,
-            guestClaimedByAnother = true,
-        )
-    )
 private val NO_OFFER =
     TransitionState.Idle(
         StartupSelection.OpenGoogle(
@@ -433,7 +424,7 @@ class AssociationViewModelTest {
 
   @Test
   fun `guest data of predefined rows only opens the Google dataset without a question`() = runTest {
-    gateway.inspections += AssociationInspection.SeedsOnly()
+    gateway.inspections += AssociationInspection.SeedsOnly
     val viewModel = viewModel()
 
     select(OFFER_ASSOCIATION)
@@ -446,7 +437,7 @@ class AssociationViewModelTest {
   @Test
   fun `creating the dataset from predefined data waits for the app to be in front`() = runTest {
     foreground.set(false)
-    gateway.inspections += AssociationInspection.SeedsOnly()
+    gateway.inspections += AssociationInspection.SeedsOnly
     viewModel()
 
     select(OFFER_ASSOCIATION)
@@ -598,96 +589,52 @@ class AssociationViewModelTest {
   }
 
   @Test
-  fun `a claimed guest is explained from Profile and offers nothing to confirm`() = runTest {
+  fun `another account's claim leaves no offer, no sheet and no Profile entry`() = runTest {
     val viewModel = viewModel()
 
-    select(OFFER_EXPLANATION)
-
-    assertNull(viewModel.uiState.value.sheet)
-    assertTrue(viewModel.offerAvailable.value)
-
+    select(NO_OFFER)
     viewModel.onOpenOffer()
     runCurrent()
     viewModel.onConfirm()
     viewModel.onRetry()
-    viewModel.onOpenStore()
 
-    val state = viewModel.uiState.value
-    assertEquals(AssociationSheet.GuestClaimedElsewhere, state.sheet)
-    assertTrue(state.isSheetVisible)
-    assertFalse(state.canConfirm)
+    assertNull(viewModel.uiState.value.sheet)
+    assertFalse(viewModel.offerAvailable.value)
     assertEquals(0, gateway.inspectCalls)
     assertEquals(0, gateway.moveCalls + gateway.seedCalls)
     assertTrue(gateway.joined.isEmpty() && gateway.merged.isEmpty())
   }
 
   @Test
-  fun `closing the explanation keeps the entry and the sheet opens again from it`() = runTest {
-    val viewModel = viewModel()
-    select(OFFER_EXPLANATION)
-    viewModel.onOpenOffer()
-    runCurrent()
-
-    viewModel.onDismiss()
-    runCurrent()
-
-    assertNull(viewModel.uiState.value.sheet)
-    assertTrue(viewModel.offerAvailable.value)
-
-    viewModel.onOpenOffer()
-    runCurrent()
-
-    assertEquals(AssociationSheet.GuestClaimedElsewhere, viewModel.uiState.value.sheet)
-  }
-
-  @Test
-  fun `the explanation follows the association that just finished without taking the guest`() =
+  fun `a new dataset for an account whose guest is claimed shows nothing and takes no guest data`() =
       runTest {
-        gateway.inspections += AssociationInspection.SeedsOnly(guestClaimedByAnother = true)
+        gateway.inspections += AssociationInspection.SeedsOnly
         val viewModel = viewModel()
 
         select(OFFER_ASSOCIATION)
+        select(NO_OFFER)
+
         assertEquals(1, gateway.seedCalls)
         assertNull(viewModel.uiState.value.sheet)
-        select(OFFER_EXPLANATION)
-
-        assertEquals(AssociationSheet.GuestClaimedElsewhere, viewModel.uiState.value.sheet)
+        assertFalse(viewModel.offerAvailable.value)
         assertEquals(0, gateway.moveCalls)
-        assertTrue(gateway.merged.isEmpty())
+        assertTrue(gateway.joined.isEmpty() && gateway.merged.isEmpty())
       }
 
   @Test
-  fun `a joined account whose guest is claimed is told once and no sheet asks first`() = runTest {
-    gateway.inspections +=
-        AssociationInspection.Join(
-            JOIN_ID,
-            EMAIL,
-            guestCounts = null,
-            tooLarge = false,
-            guestClaimedByAnother = true,
-        )
-    val viewModel = viewModel()
+  fun `a join for an account whose guest is claimed shows nothing and takes no guest data`() =
+      runTest {
+        gateway.inspections +=
+            AssociationInspection.Join(JOIN_ID, EMAIL, guestCounts = null, tooLarge = false)
+        val viewModel = viewModel()
 
-    select(OFFER_ASSOCIATION)
+        select(OFFER_ASSOCIATION)
+        select(NO_OFFER)
 
-    assertNull(viewModel.uiState.value.sheet)
-    assertEquals(listOf(JOIN_ID), gateway.joined)
-
-    select(OFFER_EXPLANATION)
-
-    assertEquals(AssociationSheet.GuestClaimedElsewhere, viewModel.uiState.value.sheet)
-  }
-
-  @Test
-  fun `the explanation goes away when the claim clears`() = runTest {
-    val viewModel = viewModel()
-    select(OFFER_EXPLANATION)
-    viewModel.onOpenOffer()
-    runCurrent()
-
-    select(NO_OFFER)
-
-    assertNull(viewModel.uiState.value.sheet)
-    assertFalse(viewModel.offerAvailable.value)
-  }
+        assertEquals(listOf(JOIN_ID), gateway.joined)
+        assertNull(viewModel.uiState.value.sheet)
+        assertFalse(viewModel.offerAvailable.value)
+        assertEquals(0, gateway.moveCalls + gateway.seedCalls)
+        assertTrue(gateway.merged.isEmpty())
+      }
 }

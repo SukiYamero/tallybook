@@ -1150,6 +1150,10 @@ Drive persistence; a second device linked to the same account merges the same da
   files were written by a newer app the sheet says "Actualiza Tallybook para unir tus datos" with the
   store action; if they cannot be read it says so, keeps the guest data and offers "Reintentar" — a
   joining device never gets the whole-copy choice.
+- **Guest data waiting for its first backup.** While the account that received the guest data has
+  not yet verified its first backup of it, no other account is offered that data and none is told
+  why: the other account joins its Drive dataset or starts a new one without it, and its Profile
+  shows no move entry. Signing in with the first account again, online, finishes the backup.
 - Guest data and retained Google-owned data are isolated. The MVP exposes no multiple-account/profile
   switcher. Its storage ownership must nevertheless support these two access modes without mixing data.
 - A Google-account setting controls local access after explicit sign-out. When enabled, the same
