@@ -89,6 +89,7 @@ kotlin {
       implementation(libs.koin.composeViewmodel)
       implementation(libs.navigation3.runtime)
       implementation(libs.navigation3.ui)
+      implementation(libs.okio)
       implementation(libs.sqldelight.runtime)
       implementation(libs.sqldelight.coroutinesExtensions)
       implementation(libs.vico.compose)
