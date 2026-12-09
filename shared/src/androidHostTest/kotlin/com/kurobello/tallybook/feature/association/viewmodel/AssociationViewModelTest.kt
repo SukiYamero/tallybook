@@ -8,6 +8,7 @@ import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 
 private val COUNTS = AssociationCounts(movimientos = 12, cuentas = 1, categorias = 3)
 private const val EMAIL = "person@example.com"
+private val JOIN_ID = checkNotNull(DatasetId.parse("0a0a0a0a-0a0a"))
 private val OFFER = AssociationInspection.Offer(COUNTS, EMAIL, tooLarge = false)
 private val OFFER_ASSOCIATION = TransitionState.Idle(StartupSelection.OpenGuest(true))
 private val OFFER_MERGE =
@@ -115,14 +117,23 @@ class AssociationViewModelTest {
 
   @Test
   fun `an account with backups is told that joining comes later`() = runTest {
-    gateway.inspections += AssociationInspection.BackupsFound
-    val viewModel = viewModel()
+    val inspections =
+        listOf(
+            AssociationInspection.Join(JOIN_ID, EMAIL, COUNTS, tooLarge = false),
+            AssociationInspection.Join(JOIN_ID, EMAIL, guestCounts = null, tooLarge = false),
+            AssociationInspection.UpdateRequired,
+            AssociationInspection.Unreadable,
+        )
+    inspections.forEach { inspection ->
+      gateway.inspections += inspection
+      val viewModel = viewModel()
 
-    select(OFFER_ASSOCIATION)
-    viewModel.onConfirm()
+      select(OFFER_ASSOCIATION)
+      viewModel.onConfirm()
 
-    assertEquals(AssociationSheet.BackupsFound, viewModel.uiState.value.sheet)
-    assertEquals(0, gateway.moveCalls)
+      assertEquals(AssociationSheet.BackupsFound, viewModel.uiState.value.sheet, "$inspection")
+      assertEquals(0, gateway.moveCalls)
+    }
   }
 
   @Test

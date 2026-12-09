@@ -71,6 +71,7 @@ internal class AssociationHarness(
     scope: TestScope,
     codec: SyncCodec = SyncCodec(),
     changeClock: ChangeClock = HybridChangeClock(WallClock(), OwnNode),
+    ids: DatasetIdFactory = DatasetIdFactory.Random,
 ) {
   val remote = AuditedRemote()
   val client = FakeDriveClient()
@@ -112,9 +113,11 @@ internal class AssociationHarness(
                   driveFor = { owner -> OwnerDrive(owner, tokens, remote, pause = {}) },
                   storage = storage,
                   sizeCheck = BaseSizeCheck(codec, OwnNode, wall, dispatcher),
+                  ids = ids,
               ),
           storage = storage,
           changeClock = changeClock,
+          ids = ids,
           checkpoints =
               SyncCheckpoints {
                 reached += it

@@ -410,7 +410,7 @@ class OrphanReportingTest {
             "Kept a dataset file while the guest database is missing",
             "Kept a dataset file without sync state",
             "Kept a dataset that no record names and is not building",
-            "Kept a building dataset that has a base, a staged file or an applied file",
+            "Kept a building dataset that has a verified base or a staged file",
             "Kept a dataset file that could not be read or deleted",
         )
   }

@@ -123,7 +123,7 @@ class DatasetAssociationTest {
     harness.remote.listedOnly += listedFile("someone-elses-base")
     val before = harness.guestRows()
 
-    assertEquals(AssociationInspection.BackupsFound, harness.association.inspect())
+    assertIs<AssociationInspection.Join>(harness.association.inspect())
 
     assertEquals(before, harness.guestRows())
     assertNull(harness.retainedRecord())
