@@ -28,7 +28,8 @@ import kotlinx.coroutines.launch
  * A local database failure inside a cycle is reported and becomes a retryable failure; it never
  * stops the loop.
  */
-@Suppress("LongParameterList")
+// One owner of the session's triggers and loop, and the two operations a whole-copy choice needs.
+@Suppress("LongParameterList", "TooManyFunctions")
 internal class SyncCoordinator(
     private val cycle: SyncCycle,
     private val stateStore: SyncStateStore,
@@ -37,7 +38,7 @@ internal class SyncCoordinator(
     private val clock: Clock,
     private val reporting: SyncReporting,
     private val guestErase: GuestEraseCheck = GuestEraseCheck.None,
-) : SessionLifecycleListener {
+) : SessionLifecycleListener, CycleControl {
   private val events = Channel<SyncEvent>(Channel.UNLIMITED)
   private val memory = SyncMemory(clock)
   private val triggers =
@@ -75,6 +76,12 @@ internal class SyncCoordinator(
 
   /** D3: forgets the verified base and the listing, then runs a full cycle that uploads a base. */
   suspend fun backUpAgain(): SyncStatus = request(again = true)
+
+  override suspend fun <T> exclusive(block: suspend () -> T): T = cycle.exclusive(block)
+
+  override fun requestCycle() {
+    events.trySend(SyncEvent.Request(again = false, waiter = CompletableDeferred()))
+  }
 
   private suspend fun request(again: Boolean): SyncStatus {
     val waiter = CompletableDeferred<SyncStatus>()

@@ -287,6 +287,37 @@ class SyncLocalStore(
     with(stateStore) { clearOutbox() }
   }
 
+  /**
+   * "Use Drive's copy", all or nothing: replaces every synced row with [WholeCopyReplacement], then
+   * records what the next cycle must believe in the same transaction (the folded files and the
+   * files their manifests cover as applied with those manifests, the declined files, the current
+   * bases, no outbox, no pause). It checks first that the rows are still the ones the protected
+   * copy holds ([LocalChangedSinceProtection]) and afterwards that they equal the fold, so a row
+   * written in between is never lost unprotected and a bad write never commits. Callers prepare the
+   * [ChangeClock] afterwards: the stored maximum stamp may have risen.
+   */
+  suspend fun replaceWithDriveCopy(copy: WholeCopyReplacement): DataOutcome<Unit> = inTransaction {
+    if (CanonicalContent.hash(database.selectAllAggregates().asSequence()) != copy.protectedHash) {
+      throw LocalChangedSinceProtection()
+    }
+    SyncTables.all.forEach { database.deleteAllRaw(it) }
+    copy.aggregates.forEach { database.upsertAggregateRaw(it) }
+    check(
+        CanonicalContent.hash(database.selectAllAggregates().asSequence()) ==
+            CanonicalContent.hash(copy.aggregates.asSequence())
+    ) {
+      "The replaced rows do not equal the folded copy"
+    }
+    with(stateStore) {
+      clearOutbox()
+      this@inTransaction.decline(copy.declined)
+      recordApplied(copy.applied)
+      copy.manifests.forEach { (baseId, manifest) -> recordBaseManifest(baseId, manifest) }
+      this@inTransaction.recordListing(copy.currentBases)
+      this@inTransaction.clearPause()
+    }
+  }
+
   /** Writes what wins in [chunk] and returns the keys it wrote. */
   private fun mergeChunk(chunk: List<SyncAggregate>): Set<AggregateKey> {
     val local = loadAggregates(chunk.map { it.key }.distinct()).associateBy { it.key }

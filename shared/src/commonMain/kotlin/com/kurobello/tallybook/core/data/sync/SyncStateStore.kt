@@ -305,6 +305,24 @@ class SyncStateStore(
     entries.forEach { this.quarantine(it.fileId, it.reason, it.maxStampMillis) }
   }
 
+  /**
+   * Leaves [fileIds] out for good: each is quarantined as [QuarantineReason.Declined], which every
+   * later listing analysis removes before it computes anything. A declined file is no longer a base
+   * this database knows or relies on, so it leaves the known bases, and when it was the verified
+   * base the verification and the cleanup it installed go too: a base the person cannot read is no
+   * authority for a delete.
+   */
+  fun TransactionWithoutReturn.decline(fileIds: Collection<String>) {
+    val state = requireState()
+    this.quarantineMany(fileIds.map { QuarantineEntry(it, QuarantineReason.Declined) })
+    if (state.verified_base_file_id in fileIds) {
+      this.forgetVerifiedBase()
+      queries.selectCleanup().executeAsList().forEach { this.removeCleanup(it) }
+    }
+    val known = Json.decodeFromString(idListSerializer, requireState().last_known_bases)
+    if (known.any { it in fileIds }) this.recordListing(known.filterNot { it in fileIds })
+  }
+
   /** Lifts the quarantine of [fileIds]; an ID that is not quarantined is ignored. */
   fun TransactionWithoutReturn.clearQuarantine(fileIds: Collection<String>) {
     fileIds.forEach { queries.deleteQuarantine(it) }
@@ -422,6 +440,12 @@ class SyncStateStore(
 
   suspend fun quarantineMany(entries: Collection<QuarantineEntry>) = inTransaction {
     this.quarantineMany(entries)
+  }
+
+  /** [decline] and lifting the pause the declined files raised, in one transaction. */
+  suspend fun declineAndResume(fileIds: Collection<String>) = inTransaction {
+    this.decline(fileIds)
+    this.clearPause()
   }
 
   suspend fun clearQuarantine(fileIds: Collection<String>) = inTransaction {

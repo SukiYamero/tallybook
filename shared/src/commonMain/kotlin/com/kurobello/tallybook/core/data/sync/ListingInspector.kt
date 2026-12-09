@@ -62,7 +62,8 @@ internal class ListingInspector(
   /** The decision alone, with no pause, write or event: for a listing the cycle took itself. */
   suspend fun decide(listing: Listing): ListingDecision = analyze(input(listing))
 
-  private suspend fun input(listing: Listing): ListingInput = stateStore.readTransaction {
+  /** The pure analysis' input for [listing] and this database's bookkeeping. */
+  suspend fun input(listing: Listing): ListingInput = stateStore.readTransaction {
     val state = checkNotNull(current()) { "The dataset has no sync state" }
     val applied = appliedFiles()
     ListingInput(

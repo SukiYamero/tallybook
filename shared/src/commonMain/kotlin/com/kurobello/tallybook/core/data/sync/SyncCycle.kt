@@ -50,6 +50,9 @@ internal class SyncCycle(
     status
   }
 
+  /** Runs [block] while no cycle runs and none starts: the same lock [run] holds. */
+  suspend fun <T> exclusive(block: suspend () -> T): T = lock.withLock { block() }
+
   private suspend fun execute(mode: CycleMode): SyncStatus {
     val outcome =
         checks

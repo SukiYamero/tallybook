@@ -124,4 +124,5 @@ enum class DataOperation(
   DATASET_ERASE_GUEST("dataset.eraseGuest", OperationKind.WRITE),
   SYNC_CYCLE("sync.cycle", OperationKind.WRITE),
   SYNC_APPLY("sync.apply", OperationKind.WRITE),
+  SYNC_CHOICE("sync.choice", OperationKind.WRITE),
 }
