@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.InstallationIdRepository
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.LocalArtifacts
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
@@ -50,7 +51,8 @@ private object OfferNode : InstallationIdRepository {
 }
 
 private object NoArtifacts : LocalArtifacts {
-  override suspend fun clearExports(): DataOutcome<Unit> = DataOutcome.Success(Unit)
+  override suspend fun clearExports(owner: ExportOwner): DataOutcome<Unit> =
+      DataOutcome.Success(Unit)
 }
 
 private class TransitionsOnlyGateway(override val transition: StateFlow<TransitionState>) :

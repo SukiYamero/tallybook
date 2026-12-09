@@ -1,6 +1,9 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.InstallationIdRepository
+import com.kurobello.tallybook.core.data.export.AndroidExportFiles
+import com.kurobello.tallybook.core.data.export.AndroidLocalArtifacts
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
 import com.kurobello.tallybook.core.data.sync.choice.ProtectedCopy
@@ -31,6 +34,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -78,8 +82,7 @@ private class EraserWorld(
   val copies = FailingCopies(bed.protectedCopies)
   val gate = ErasureGate()
   private val dispatcher: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler)
-  private val storage =
-      AssociationStorage(fixture.controller, fixture.factory, EraserNode, dispatcher)
+  val storage = AssociationStorage(fixture.controller, fixture.factory, EraserNode, dispatcher)
   val eraser =
       RetainedDatasetEraser(fixture.controller, fixture.retained, storage, artifacts, copies, gate)
 
@@ -152,7 +155,10 @@ class RetainedDatasetEraserTest {
         assertEquals(recordB, world.state.recordOf(SUBJECT_B))
         assertEquals(bBefore, bed.snapshot(SUBJECT_B, accountB))
         assertEquals(2, bed.copiesOf(SUBJECT_B).size)
-        assertEquals(1, world.artifacts.clears)
+        assertEquals(
+            listOf<ExportOwner>(ExportOwner.Account(SUBJECT_A)),
+            world.artifacts.clearedOwners,
+        )
       }
 
   @Test
@@ -429,6 +435,32 @@ class RetainedDatasetEraserTest {
 
         assertNull(world.state.recordOf(SUBJECT_A))
         assertTrue(bed.copiesOf(SUBJECT_A).isEmpty())
+      }
+
+  @Test
+  fun `erasing one account deletes its export and leaves the guest's and another account's`() =
+      runTest {
+        val world = twoAccounts()
+        val exports = directory.resolve("exports")
+        val files = AndroidExportFiles(exports)
+        val guestExport = files.write(ExportOwner.Guest, "tallybook-guest.csv", "g")
+        val aExport = files.write(ExportOwner.Account(SUBJECT_A), "tallybook-a.csv", "a")
+        val bExport = files.write(ExportOwner.Account(SUBJECT_B), "tallybook-b.csv", "b")
+        val eraser =
+            RetainedDatasetEraser(
+                world.fixture.controller,
+                world.fixture.retained,
+                world.storage,
+                AndroidLocalArtifacts(exports, Dispatchers.Unconfined),
+                world.copies,
+                world.gate,
+            )
+
+        eraser.eraseLocal(SUBJECT_A, LocalEraseScope.AllGoogleData, ClearAuthority.LocalErase)
+
+        assertFalse(aExport.exists())
+        assertEquals("g", guestExport.readText())
+        assertEquals("b", bExport.readText())
       }
 
   @Test

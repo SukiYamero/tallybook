@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.InstallationIdRepository
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
 import com.kurobello.tallybook.core.data.sync.movimientoAggregate
@@ -268,7 +269,10 @@ class GoogleDataErasureTest {
         assertNotNull(phone.erasure.erase().also { runCurrent() }.await())
 
         assertTrue(phone.bed.copiesOf(TEST_GOOGLE_DATASET.subject).isEmpty())
-        assertEquals(1, phone.artifacts.clears)
+        assertEquals(
+            listOf<ExportOwner>(ExportOwner.Account(TEST_GOOGLE_DATASET.subject)),
+            phone.artifacts.clearedOwners,
+        )
         assertEquals(before, phone.bed.snapshot(other.subject, listOf(other)))
         assertEquals(listOf(otherRecord), phone.fixture.retained.current.records)
         assertEquals(Dataset.Guest, phone.fixture.openDataset())

@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.LocalArtifacts
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -32,7 +33,7 @@ internal class GuestDataWipe(
     retained.state.first().orThrow().claimed?.let {
       retained.clearGuestPendingErase(it.dataset.subject).orThrow()
     }
-    artifacts().clearExports()
+    artifacts().clearExports(ExportOwner.Guest)
     accountLinks.signOut().orThrow()
     retained.setGuestEraseOwed(false).orThrow()
   }

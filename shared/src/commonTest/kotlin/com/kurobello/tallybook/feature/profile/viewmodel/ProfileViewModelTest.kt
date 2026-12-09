@@ -15,6 +15,7 @@ import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.RepositoryExportSource
@@ -360,6 +361,20 @@ class ProfileViewModelTest {
     runCurrent()
     assertEquals(ProfileExport.FAILED, vm.uiState.value.export)
     assertEquals(1, sharer.shared.size)
+  }
+
+  @Test
+  fun exportIsWrittenUnderTheOwnerOfTheOpenDataset() = runTest {
+    val sharer = FakeSharer()
+    val owner: ExportOwner = ExportOwner.Account("subject-a")
+    val vm =
+        profileViewModel(FakePreferences(AppPreferences()), sharer = sharer, exportOwner = owner)
+    runCurrent()
+
+    vm.onExport(LABELS)
+    runCurrent()
+
+    assertEquals(listOf(owner), sharer.owners)
   }
 
   @Test
@@ -1070,6 +1085,7 @@ private fun TestScope.profileViewModel(
     monedaPrincipal: MonedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
     backupSource: ProfileBackupSource? = null,
     storeLink: StoreLink? = null,
+    exportOwner: ExportOwner = ExportOwner.Guest,
     offersGuestErase: Boolean = false,
 ): ProfileViewModel {
   val clock =
@@ -1081,6 +1097,7 @@ private fun TestScope.profileViewModel(
       monedaPrincipal = monedaPrincipal,
       export =
           ProfileExportDependencies(
+              owner = exportOwner,
               source =
                   RepositoryExportSource(
                       movimientos = movimientos,
@@ -1279,9 +1296,11 @@ private fun unused(): Nothing = throw UnsupportedOperationException("Not used by
 
 private class FakeSharer : MovimientoExportSharer {
   val shared = mutableListOf<Pair<String, String>>()
+  val owners = mutableListOf<ExportOwner>()
   var result: DataOutcome<Unit> = DataOutcome.Success(Unit)
 
-  override suspend fun share(fileName: String, csv: String): DataOutcome<Unit> {
+  override suspend fun share(owner: ExportOwner, fileName: String, csv: String): DataOutcome<Unit> {
+    owners += owner
     if (result is DataOutcome.Success) shared += fileName to csv
     return result
   }

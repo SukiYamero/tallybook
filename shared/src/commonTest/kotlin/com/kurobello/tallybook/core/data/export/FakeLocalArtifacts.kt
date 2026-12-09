@@ -10,8 +10,12 @@ internal class FakeLocalArtifacts : LocalArtifacts {
   var clears = 0
     private set
 
-  override suspend fun clearExports(): DataOutcome<Unit> {
+  /** The owner of every clear, in order. */
+  val clearedOwners = mutableListOf<ExportOwner>()
+
+  override suspend fun clearExports(owner: ExportOwner): DataOutcome<Unit> {
     clears++
+    clearedOwners += owner
     return if (failing) DataOutcome.Failure(DataError.Local(IllegalStateException("exports")))
     else DataOutcome.Success(Unit)
   }

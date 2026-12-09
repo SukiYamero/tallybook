@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.dataset
 
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.LocalArtifacts
 import com.kurobello.tallybook.core.data.sync.choice.ProtectedCopyStore
 import com.kurobello.tallybook.core.model.DataError
@@ -21,7 +22,7 @@ enum class LocalEraseScope {
 
 /**
  * Removes what one account's data leaves on this phone: its databases, its protected copies, the
- * CSV export and, when asked, the guest copy; then its record. It never reads, deletes or reorders
+ * CSV exports and, when asked, the guest copy; then its record. It never reads, deletes or reorders
  * another account's record, database or copy.
  *
  * It starts no transition: the caller holds one, and a session close completes only when the shell
@@ -76,7 +77,7 @@ internal class RetainedDatasetEraser(
     owned.forEach { storage.delete(it) }
     protectedCopies.deleteFor(subject, owned.mapTo(mutableSetOf()) { it.id }).orThrow()
     if (alsoGuestCopy) storage.delete(Dataset.Guest)
-    artifacts.clearExports()
+    artifacts.clearExports(ExportOwner.Account(subject))
 
     afterFile()
     retained.clear(subject, authority).orThrow()
