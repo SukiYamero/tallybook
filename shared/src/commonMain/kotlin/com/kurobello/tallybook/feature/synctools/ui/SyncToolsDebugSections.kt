@@ -19,6 +19,21 @@ internal fun LazyListScope.readoutSection(uiState: SyncToolsUiState) {
   }
 }
 
+internal fun LazyListScope.wipeAllSection(uiState: SyncToolsUiState, actions: SyncToolsActions) {
+  item(key = "wipe-all-title") { SectionTitle("Drive folder (debug only)") }
+  item(key = "wipe-all-note") { TallybookText(text = WIPE_ALL_NOTE) }
+  item(key = "wipe-all") {
+    TallybookButton(
+        onClick = actions::onWipeAllDriveFiles,
+        enabled = uiState.canWipeAll,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+      TallybookText(text = wipeAllLabel(uiState))
+    }
+    uiState.lastWipeAll?.let { TallybookText(text = wipeAllResult(it)) }
+  }
+}
+
 internal fun LazyListScope.poisonSection(uiState: SyncToolsUiState, actions: SyncToolsActions) {
   item(key = "poison-title") { SectionTitle("Poison files (debug only)") }
   item(key = "poison-note") { TallybookText(text = POISON_NOTE) }

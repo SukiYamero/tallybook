@@ -70,10 +70,12 @@ internal fun SyncToolsScreen(
       }
       if (!uiState.hasGoogleDataset) {
         item(key = "none") { TallybookText(text = NO_GOOGLE_DATASET) }
+        wipeAllSection(uiState, actions)
         accountStoreSection(uiState, actions)
       } else {
         readoutSection(uiState)
         runControls(uiState, actions)
+        wipeAllSection(uiState, actions)
         localSection(uiState)
         driveSection(uiState)
         poisonSection(uiState, actions)
