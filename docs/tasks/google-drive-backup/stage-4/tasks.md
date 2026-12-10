@@ -225,3 +225,21 @@ Play readiness (production project, branding verification, public privacy/deleti
 safety) is a separate increment; see the
 [README](../README.md#google-cloud-platform-configuration-and-play-readiness). The Profile erase (tasks 25 and 26) is
 the in-app deletion pathway that increment will reference.
+
+## Exit evidence
+
+**Host evidence.** Recorded on `c037bec2`, run against the full feature branch:
+- `:shared:testAndroidHostTest -Ptallybook.simSeeds=200 -Ptallybook.simWorldSeeds=200`: 4030 tests, 0 failures, 1 skipped. This includes the multi-device erasure world and the single-device matrix.
+- detekt, ktfmtCheck, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`, `:shared:compileTestKotlinIosSimulatorArm64` and `:shared:compileAndroidDeviceTest` all pass.
+
+**Boundary review.** Two independent reviewers covered the stage: one on the sync core, one on dataset state and the UI. They raised no critical findings. Every important and minor finding is fixed, with fail-first tests, in the merges `880e5313` and `c037bec2`.
+
+**Still to do.**
+- The device exit on the Xiaomi and the tablet (the steps above).
+- The device-only Compose UI tests under `commonTest/.../ui/test/`.
+- The review items that can only be confirmed on a phone:
+  - the welcome screen after a sign-in and sign-out in one process;
+  - TalkBack on "Estamos borrando…";
+  - no dialog left over during an auto-resume;
+  - network flicker;
+  - a refused guest copy.
