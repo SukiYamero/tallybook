@@ -25,6 +25,9 @@ import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import com.kurobello.tallybook.core.network.google.toAccessError
 import kotlin.time.Clock
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 
 /** What the confirmation of an erasure may say, read without a Drive call. */
@@ -149,6 +152,17 @@ internal constructor(
     private val owedCredentialClear: OwedCredentialClear =
         OwedCredentialClear(retained, accountLinks),
 ) {
+  /**
+   * The linked account's dataset while this phone holds its record, `null` otherwise (no link, a
+   * link without a record, an unreadable store): the only account an erasure can target.
+   */
+  val owner: Flow<Dataset.Google?> =
+      combine(retained.state, accountLinks.link) { state, link ->
+            val subject = ((link as? DataOutcome.Success)?.data as? AccountLink.Google)?.account
+            subject?.let { (state as? DataOutcome.Success)?.data?.recordOf(it.subject)?.dataset }
+          }
+          .distinctUntilChanged()
+
   /** Reads what the confirmation needs; it calls neither Drive, Google nor the network. */
   suspend fun preflight(): ErasePreflight =
       when (val target = target()) {

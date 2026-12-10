@@ -49,6 +49,21 @@ internal sealed interface ErasureStep {
   data object Running : ErasureStep
 }
 
+/** The account of the question that is up; `null` while there is none or the work already runs. */
+internal val ErasureStep.askedOwner: Dataset.Google?
+  get() =
+      when (this) {
+        is ErasureStep.ConfirmFirst -> owner
+        is ErasureStep.ConfirmFinal -> owner
+        ErasureStep.Idle,
+        ErasureStep.Authenticating,
+        ErasureStep.Running -> null
+      }
+
+/** This step while its question still belongs to the [linked] account; [ErasureStep.Idle] after. */
+internal fun ErasureStep.forAccount(linked: Dataset.Google?): ErasureStep =
+    if (askedOwner != null && askedOwner != linked) ErasureStep.Idle else this
+
 internal val ErasureStep.asksFirst: Boolean
   get() = this is ErasureStep.ConfirmFirst
 

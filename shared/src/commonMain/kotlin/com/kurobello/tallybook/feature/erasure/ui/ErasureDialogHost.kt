@@ -56,8 +56,13 @@ internal fun ErasureDialogHost(viewModel: ErasureViewModel) {
   val step by viewModel.step.collectAsStateWithLifecycle()
   var message by remember { mutableStateOf<TallybookSnackbarMessage?>(null) }
   var nextToken by remember { mutableLongStateOf(0L) }
+  var resumeFailureToken by remember { mutableStateOf<Long?>(null) }
+  val offered by viewModel.offered.collectAsStateWithLifecycle()
+  // The retry of a failure is meaningless once the erase it belongs to has completed.
+  LaunchedEffect(offered) { if (!offered && message?.token == resumeFailureToken) message = null }
   LaunchedEffect(viewModel) {
     viewModel.effects.collect { effect ->
+      if (effect == ErasureEffect.ResumeFailed) resumeFailureToken = nextToken + 1
       message =
           TallybookSnackbarMessage(
               token = ++nextToken,
