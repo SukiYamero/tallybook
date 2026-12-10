@@ -1,7 +1,7 @@
 <resources>
     <string name="erasure_guest_failed">Não foi possível apagar os dados de convidado. Tente novamente.</string>
     <string name="erasure_google_working">Estamos apagando seus dados deste telefone e do seu Drive.</string>
-    <string name="erasure_explain_offline">Você precisa de conexão para apagar os backups do seu Drive.</string>
+    <string name="erasure_offline">É preciso estar conectado à internet para apagar seus dados.</string>
     <string name="erasure_profile_action">Apagar dados</string>
     <string name="erasure_requires_connection">Requer conexão com a internet</string>
     <string name="erasure_confirm_title">Apagar seus dados do Drive e deste telefone?</string>

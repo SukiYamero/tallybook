@@ -176,7 +176,7 @@ class ErasureGraphHostTest {
       }
 
   @Test
-  fun `a delete that failed is finished by the automatic resume when the network returns`() =
+  fun `a delete that failed is finished by the automatic resume with no network change`() =
       runTest {
         val drive = newFakeDrive().also { it.seedAccountFiles() }
         val graph = graph(retainedOf(recordA(), recordB(former = B_FORMER)), drive)
@@ -185,22 +185,13 @@ class ErasureGraphHostTest {
         drive.onCall(DriveOp.Delete, 2) {
           drive.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
         }
-
-        graph.confirmErasure()
-        bed.settleUntil("the first run ended") {
-          bed.recordOf(ACCOUNT_A)?.googleErasePending != null && !graph.stepIs { it.isBusy }
-        }
-
-        assertTrue(drive.dataFileIds.isNotEmpty(), "the failed delete left files")
         val signIns = picker.signIns
 
-        bed.network.available.value = false
-        runCurrent()
-        bed.network.available.value = true
+        graph.confirmErasure()
         bed.settleUntil("the automatic resume finished") { bed.recordOf(ACCOUNT_A) == null }
 
         assertTrue(drive.dataFileIds.isEmpty(), "Tallybook files are left: ${drive.dataFileIds}")
-        assertEquals(signIns, picker.signIns, "the resume asks the person for nothing")
+        assertEquals(signIns + 1, picker.signIns, "only the confirmation asks the person")
         assertEquals(listOf(B_ROW), bed.rowsOf(B_DATASET))
         assertEquals(bed.recordOf(ACCOUNT_B), recordB(former = B_FORMER))
       }

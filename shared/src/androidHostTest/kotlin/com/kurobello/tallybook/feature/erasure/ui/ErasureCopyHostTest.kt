@@ -31,13 +31,13 @@ import tallybook.shared.generated.resources.erased_elsewhere_failed
 import tallybook.shared.generated.resources.erasure_confirm_body
 import tallybook.shared.generated.resources.erasure_confirm_continue
 import tallybook.shared.generated.resources.erasure_confirm_title
-import tallybook.shared.generated.resources.erasure_explain_offline
 import tallybook.shared.generated.resources.erasure_final_confirm
 import tallybook.shared.generated.resources.erasure_final_title
 import tallybook.shared.generated.resources.erasure_google_working
 import tallybook.shared.generated.resources.erasure_message_could_not_start
 import tallybook.shared.generated.resources.erasure_no_retained
 import tallybook.shared.generated.resources.erasure_not_signed_in
+import tallybook.shared.generated.resources.erasure_offline
 import tallybook.shared.generated.resources.erasure_problem_cleanup_pending
 import tallybook.shared.generated.resources.erasure_problem_wrong_account
 import tallybook.shared.generated.resources.erasure_profile_action
@@ -56,7 +56,7 @@ private val PLAIN_KEYS: List<StringResource> =
         Res.string.erasure_final_confirm,
         Res.string.erasure_google_working,
         Res.string.erased_elsewhere_failed,
-        Res.string.erasure_explain_offline,
+        Res.string.erasure_offline,
         Res.string.erasure_not_signed_in,
         Res.string.erasure_no_retained,
         Res.string.erasure_problem_wrong_account,
@@ -84,7 +84,6 @@ private const val RESOURCES_DIR = "src/commonMain/composeResources"
 private val FOLDERS = listOf("values", "values-en", "values-es-rAR", "values-pt-rBR")
 private val RESOURCE_NAME = Regex("""<(?:string|plurals|string-array) name="([^"]+)"""")
 
-// Only `erasure_explain_offline` survives from the explanation sheet: the refusal snackbar uses it.
 private val REMOVED_PREFIXES =
     listOf(
         "erasure_explain_",
@@ -210,9 +209,7 @@ class ErasureCopyHostTest {
     FOLDERS.forEach { folder ->
       val keys = keysOf(folder)
       assertEquals(defaultKeys, keys, folder)
-      val leftovers = keys.filter { key ->
-        REMOVED_PREFIXES.any { key.startsWith(it) } && key != "erasure_explain_offline"
-      }
+      val leftovers = keys.filter { key -> REMOVED_PREFIXES.any { key.startsWith(it) } }
       assertEquals(emptyList(), leftovers, folder)
     }
   }
