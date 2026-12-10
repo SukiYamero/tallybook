@@ -183,6 +183,13 @@ interface RetainedDatasetRepository {
   suspend fun markGoogleErasePending(subject: String, plan: ErasePlan): DataOutcome<Unit>
 
   /**
+   * Records, in one edit of the record, that the erase of [subject] has used its one pre-marker
+   * delete to make room on a full Drive, so no resume deletes another file before the marker. A
+   * record without a pending erase is [com.kurobello.tallybook.core.model.DataError.InvalidInput].
+   */
+  suspend fun markEraseRoomFreed(subject: String): DataOutcome<Unit>
+
+  /**
    * Records that another device erased the datasets [namedIds] of [subject]'s account, in one edit
    * of the record. It changes nothing and answers [ErasedElsewhereMark.NotApplicable] when there is
    * no record, the record carries the erase marker, or neither its dataset nor its `convergedFrom`

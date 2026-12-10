@@ -124,6 +124,10 @@ enum class DataOperation(
       "retainedDataset.markGoogleErasePending",
       OperationKind.WRITE,
   ),
+  RETAINED_DATASET_MARK_ERASE_ROOM_FREED(
+      "retainedDataset.markEraseRoomFreed",
+      OperationKind.WRITE,
+  ),
   RETAINED_DATASET_SIGN_OUT_PENDING_OBSERVE(
       "retainedDataset.signOutPendingObserve",
       OperationKind.READ,

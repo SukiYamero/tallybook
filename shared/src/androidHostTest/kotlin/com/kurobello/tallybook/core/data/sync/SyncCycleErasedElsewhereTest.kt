@@ -213,6 +213,23 @@ class SyncCycleErasedElsewhereTest {
       }
 
   @Test
+  fun `a marker found by the re-list after a missing file stops the cycle as erased elsewhere`() =
+      withCycle { h ->
+        h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+        h.audited.staleListed += listedFile("ghost")
+        h.audited.atListing(2) { h.audited.markers[CYCLE_MARKER_ID] = marker(OWN) }
+
+        assertEquals(SyncStatus.ErasedElsewhere, h.run())
+
+        assertEquals(2, h.audited.count("list"), "the cycle listing and the apply step's re-list")
+        assertEquals(1, h.audited.count("download"), "no second attempt after the marker")
+        assertEquals(0, h.audited.count("create"))
+        assertEquals(listOf(ErasedElsewhereEvidence(h.owner, setOf(OWN), DEVICE)), h.erasures)
+        assertEquals(1, h.fixture.outbox().size, "nothing was captured")
+        h.assertNoLeak()
+      }
+
+  @Test
   fun `a marker that lands after the re-list is handled by the next cycle`() = withCycle { h ->
     h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
     assertIs<SyncStatus.UpToDate>(h.run())
@@ -375,22 +392,24 @@ class SyncCycleErasedElsewhereTest {
   }
 
   @Test
-  fun `maintenance's planning listing returns the stop and compacts nothing`() = withCycle { h ->
-    h.realCompaction = true
-    seedOwnBase(h)
-    ForeignWriter(h.audited).change("chg-1", movimientoAggregate("mov-9", foreignStamp(10)))
-    h.fixture.write(movimientoAggregate("mov-8", ownStamp(30)))
-    h.tuning = LOW
-    val created = h.audited.createdLog.size
-    // The cycle's listing, the one after the upload, then the one that plans the compaction.
-    h.audited.atListing(3) { h.audited.markers[CYCLE_MARKER_ID] = marker(OWN) }
+  fun `the compactor's listing after an upload returns the stop and compacts nothing`() =
+      withCycle { h ->
+        h.realCompaction = true
+        seedOwnBase(h)
+        ForeignWriter(h.audited).change("chg-1", movimientoAggregate("mov-9", foreignStamp(10)))
+        h.fixture.write(movimientoAggregate("mov-8", ownStamp(30)))
+        h.tuning = LOW
+        val created = h.audited.createdLog.size
+        // The cycle's listing, the one after the upload (which the plan reuses), then the
+        // compactor's.
+        h.audited.atListing(3) { h.audited.markers[CYCLE_MARKER_ID] = marker(OWN) }
 
-    assertEquals(SyncStatus.ErasedElsewhere, h.run())
+        assertEquals(SyncStatus.ErasedElsewhere, h.run())
 
-    assertEquals(created + 1, h.audited.createdLog.size, "only the change file was created")
-    assertEquals(SyncFileKind.Change, h.audited.createdLog.last().second)
-    assertEquals(1, h.erasures.size)
-  }
+        assertEquals(created + 1, h.audited.createdLog.size, "only the change file was created")
+        assertEquals(SyncFileKind.Change, h.audited.createdLog.last().second)
+        assertEquals(1, h.erasures.size)
+      }
 
   @Test
   fun `the cleanup's superseder listing returns the stop and deletes nothing of its set`() =

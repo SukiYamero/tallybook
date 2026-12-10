@@ -134,6 +134,19 @@ internal class EraseMarkerFilesTest {
   }
 
   @Test
+  fun aMarkerIsJudgedByTheMarkerFormatVersionNotTheSyncFileOne() {
+    val ahead = valid() + ("formatVersion" to "2")
+    val aheadOfMarkers =
+        DriveFileDto("m1", ahead).toSyncFile(supportedFormatVersion = 5, supportedMarkerVersion = 1)
+
+    assertIs<SyncFile.Unrecognized>(aheadOfMarkers)
+    val knownToMarkers =
+        DriveFileDto("m1", ahead).toSyncFile(supportedFormatVersion = 1, supportedMarkerVersion = 2)
+
+    assertIs<SyncFile.EraseMarker>(knownToMarkers)
+  }
+
+  @Test
   fun aMissingOrInvalidFormatVersionIsUnreadable() {
     listOf(null, "0", "-1", "abc", "").forEach { value ->
       val properties =

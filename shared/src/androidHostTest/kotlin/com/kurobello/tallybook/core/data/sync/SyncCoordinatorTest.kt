@@ -564,6 +564,40 @@ class SyncCoordinatorTest {
   }
 
   @Test
+  fun `markers only that fails leaves the failure row, the streak telemetry and the shown pause`() =
+      coordinatorTest {
+        edit()
+        open()
+        assertIs<SyncStatus.UpToDate>(h.run())
+        h.stateStore.pause(SyncPause.TooLarge)
+        repeat(REPEATED_FAILURE_STREAK - 1) { h.stateStore.recordFailure("permission_denied") }
+        passes(6.minutes)
+        h.audited.failAlways("list", GoogleApiError.PermissionDenied)
+
+        foreground()
+
+        assertEquals(REPEATED_FAILURE_STREAK - 1, h.stateStore.read()?.failure?.streak)
+        assertEquals(emptyList(), h.telemetry.events)
+        assertEquals(SyncStatus.TooLarge, coordinator.status.value)
+        assertEquals(SyncPause.TooLarge, h.stateStore.read()?.pause)
+      }
+
+  @Test
+  fun `markers only that succeeds does not clear a failure row`() = coordinatorTest {
+    edit()
+    open()
+    assertIs<SyncStatus.UpToDate>(h.run())
+    h.stateStore.pause(SyncPause.TooLarge)
+    h.stateStore.recordFailure("permission_denied")
+    passes(6.minutes)
+
+    foreground()
+
+    assertEquals(1, h.stateStore.read()?.failure?.streak)
+    assertEquals(SyncStatus.TooLarge, coordinator.status.value)
+  }
+
+  @Test
   fun `a held pause that foreground did not clear is cleared by Back up now`() = coordinatorTest {
     edit()
     open()

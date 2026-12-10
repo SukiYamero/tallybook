@@ -3,6 +3,7 @@ package com.kurobello.tallybook.core.network.google
 import com.kurobello.tallybook.core.data.sync.SyncFileFormat
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.ERASE_MARKER_FORMAT_VERSION
 import com.kurobello.tallybook.core.model.sync.ERASE_MARKER_KIND
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
@@ -77,7 +78,10 @@ internal fun requireWithinDriveLimits(properties: Map<String, String>) {
 }
 
 /** `null` for a file that is not Tallybook's: it has no `tallybookKind`. */
-internal fun DriveFileDto.toSyncFile(supportedFormatVersion: Int): SyncFile? {
+internal fun DriveFileDto.toSyncFile(
+    supportedFormatVersion: Int,
+    supportedMarkerVersion: Int = ERASE_MARKER_FORMAT_VERSION,
+): SyncFile? {
   val properties = appProperties.orEmpty()
   val kindValue = properties[KIND_KEY] ?: return null
   val formatVersion = properties[FORMAT_VERSION_KEY]?.toIntOrNull()
@@ -86,7 +90,7 @@ internal fun DriveFileDto.toSyncFile(supportedFormatVersion: Int): SyncFile? {
   val file =
       when {
         kindValue == ERASE_MARKER_KIND ->
-            readMarker(formatVersion, supportedFormatVersion, properties)
+            readMarker(formatVersion, supportedMarkerVersion, properties)
         kind == null -> SyncFile.Unrecognized(id, kindValue, formatVersion, datasetId = datasetId)
         formatVersion == null || formatVersion < 1 ->
             unreadable("invalid:$FORMAT_VERSION_KEY", kind)

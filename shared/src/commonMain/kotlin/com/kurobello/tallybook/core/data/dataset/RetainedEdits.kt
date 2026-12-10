@@ -98,6 +98,18 @@ internal fun RetainedState.markingGoogleErasePending(
   }
 }
 
+internal fun RetainedState.markingEraseRoomFreed(subject: String): DataOutcome<RetainedState> {
+  val plan =
+      recordOf(subject)?.googleErasePending ?: return invalid("No pending erase to mark room for")
+  return if (plan.roomFreed) {
+    DataOutcome.Success(this)
+  } else {
+    DataOutcome.Success(
+        replacing(subject) { it.copy(googleErasePending = plan.copy(roomFreed = true)) }
+    )
+  }
+}
+
 /**
  * The state with the intent set, `null` when the request does not apply: no record, a record that
  * carries the erase marker, or one that neither is nor was any of [namedIds]. An intent that is

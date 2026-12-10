@@ -11,6 +11,7 @@ import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepositoryImpl
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
+import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
@@ -303,6 +304,54 @@ class RetainedEraseMarkerTest {
   }
 
   @Test
+  fun `the earlier-named ids and the room flag are stored in the plan and read back`() = runTest {
+    withDeviceStore { store ->
+      repository(store).retain(a, false)
+      val plan =
+          ErasePlan(setOf(a.id), "marker-1", namedBefore = setOf(DatasetId.parse("dataset-x")!!))
+      repository(store).markGoogleErasePending(a.subject, plan)
+
+      assertEquals(DataOutcome.Success(Unit), repository(store).markEraseRoomFreed(a.subject))
+      assertEquals(DataOutcome.Success(Unit), repository(store).markEraseRoomFreed(a.subject))
+
+      val stored = store.data.first()[DOCUMENT]!!
+      assertTrue(""""p":{"i":["dataset-a"],"m":"marker-1","n":["dataset-x"],"f":true}""" in stored)
+      assertEquals(
+          plan.copy(roomFreed = true),
+          repository(store).current().recordOf(a.subject)?.googleErasePending,
+      )
+    }
+  }
+
+  @Test
+  fun `a plan stored without the flag reads as room not freed`() = runTest {
+    withDeviceStore { store ->
+      store.edit {
+        it[DOCUMENT] =
+            """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"absent","e":true,""" +
+                """"p":{"i":["dataset-a"],"m":"marker-1"}}]}"""
+      }
+
+      val plan = repository(store).current().recordOf(a.subject)?.googleErasePending
+
+      assertEquals(ErasePlan(setOf(a.id), "marker-1"), plan)
+      assertFalse(plan!!.roomFreed)
+    }
+  }
+
+  @Test
+  fun `room is only marked on a record with a pending erase`() = runTest {
+    withDeviceStore { store ->
+      repository(store).retain(a, false)
+
+      val outcome = repository(store).markEraseRoomFreed(a.subject)
+
+      assertIs<DataError.InvalidInput>(assertIs<DataOutcome.Failure>(outcome).error)
+      assertNull(repository(store).current().recordOf(a.subject)?.googleErasePending)
+    }
+  }
+
+  @Test
   fun `a marker without its plan, or a plan without its marker, is an invalid store`() = runTest {
     val documents =
         listOf(
@@ -317,6 +366,10 @@ class RetainedEraseMarkerTest {
                 """"p":{"i":["dataset-a","dataset-a"],"m":"marker-1"}}]}""",
             """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"absent","e":true,""" +
                 """"p":{"i":["dataset-a"],"m":" "}}]}""",
+            """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"absent","e":true,""" +
+                """"p":{"i":["dataset-a"],"m":"marker-1","n":["dataset-a"]}}]}""",
+            """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"absent","e":true,""" +
+                """"p":{"i":["dataset-a"],"m":"marker-1","n":["guest"]}}]}""",
         )
     documents.forEach { document ->
       withDeviceStore { store ->

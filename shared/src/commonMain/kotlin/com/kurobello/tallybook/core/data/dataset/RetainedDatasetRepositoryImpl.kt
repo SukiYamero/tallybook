@@ -170,6 +170,11 @@ class RetainedDatasetRepositoryImpl(
         it.markingGoogleErasePending(subject, plan)
       }
 
+  override suspend fun markEraseRoomFreed(subject: String): DataOutcome<Unit> =
+      write(DataOperation.RETAINED_DATASET_MARK_ERASE_ROOM_FREED) {
+        it.markingEraseRoomFreed(subject)
+      }
+
   override suspend fun markErasedElsewhere(
       subject: String,
       namedIds: Set<DatasetId>,

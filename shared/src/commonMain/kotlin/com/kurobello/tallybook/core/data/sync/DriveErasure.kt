@@ -60,6 +60,7 @@ internal sealed interface DriveErasureResult {
 }
 
 private const val MAX_ROUNDS = 3
+private val LOCAL_STORAGE_FAILURE = SyncStatus.Failed("local_storage", retryable = true)
 private val DEFAULT_VERIFICATION_GAP = 5.seconds
 
 private val reasonByFailureCode =
@@ -89,16 +90,16 @@ private fun SyncFile.isAccessCheck(): Boolean =
     this is SyncFile.Unrecognized && kindValue == ACCESS_CHECK_KIND
 
 /**
- * What an erasure of [frozen] may delete, in order: current bases, then those a listed base
+ * What an erasure of [deletable] may delete, in order: current bases, then those a listed base
  * supersedes, then changes, then the files that name no dataset, then everything else of a frozen
  * dataset. An erasure interrupted halfway leaves other devices a dataset without a base, which they
  * read as "backups missing", never a healthy-looking one.
  *
  * A marker of any kind or version is never in the result, and neither is a file of a dataset
- * outside [frozen]: that is another device's new dataset.
+ * outside [deletable]: that is another device's new dataset.
  */
-private fun List<SyncFile>.inErasureOrder(frozen: Set<DatasetId>): List<SyncFile> {
-  val allowed: Set<DatasetId?> = frozen + null
+private fun List<SyncFile>.inErasureOrder(deletable: Set<DatasetId>): List<SyncFile> {
+  val allowed: Set<DatasetId?> = deletable + null
   val erasable = filterNot { it.isEraseMarkerFile() }.filter { it.namedDataset() in allowed }
   val bases =
       erasable.filterIsInstance<SyncFile.Recognized>().filter { it.kind == SyncFileKind.Base }
@@ -252,14 +253,16 @@ internal class DriveErasure(
   /**
    * [extraIds] are files this device may have created that no listing shows yet: they are deleted
    * by ID, and probed by ID before and after the verification gap. [progress] receives the share of
-   * the first deletion pass that is done.
+   * the first deletion pass that is done. [onRoomFreed] records that the plan's one pre-marker
+   * delete is being used and answers whether it was stored; when it was not, nothing is deleted.
    */
   suspend fun erase(
       plan: ErasePlan,
       extraIds: Set<String>,
       stamp: EraseStamp,
       progress: (Float) -> Unit = {},
-  ): DriveErasureResult = Run(plan, extraIds, stamp, progress).execute()
+      onRoomFreed: suspend () -> Boolean = { true },
+  ): DriveErasureResult = Run(plan, extraIds, stamp, progress, onRoomFreed).execute()
 
   @Suppress("TooManyFunctions") // One run is one flow; its steps share the ledger and the plan.
   private inner class Run(
@@ -267,6 +270,7 @@ internal class DriveErasure(
       private val extraIds: Set<String>,
       private val stamp: EraseStamp,
       private val progress: (Float) -> Unit,
+      private val onRoomFreed: suspend () -> Boolean,
   ) {
     private val ledger = ErasureLedger(telemetry)
     private var markerId = plan.markerFileId
@@ -278,7 +282,7 @@ internal class DriveErasure(
       val outcome =
           list()
               .andThen { listing ->
-                val erasable = listing.files.inErasureOrder(plan.frozenIds)
+                val erasable = listing.files.inErasureOrder(plan.deletableIds)
                 ledger.listedData = erasable.count { !it.isAccessCheck() }
                 writeMarkerFirst(listing).andThen {
                   ledger.markers = 1
@@ -307,7 +311,11 @@ internal class DriveErasure(
         lookup(markerId).andThen { existing ->
           when {
             existing == null ->
-                writeMarker(markerId, listing.serverTime ?: stamp.erasedAt, room = listing)
+                writeMarker(
+                    markerId,
+                    listing.serverTime ?: stamp.erasedAt,
+                    room = listing.takeUnless { plan.roomFreed },
+                )
             existing.namesPlan() -> Pass.Got(Unit)
             else -> ledger.markerMissing()
           }
@@ -316,7 +324,8 @@ internal class DriveErasure(
     /**
      * Creates the marker and reads it back by ID. When Drive is full and [room] is given, one
      * change file of a planned dataset is deleted (never a base, so no dataset loses its base
-     * before the marker exists) and the create is tried once more.
+     * before the marker exists) and the create is tried once more. [room] is given only while the
+     * plan has not used its one such delete, which is recorded before the delete is sent.
      */
     private suspend fun writeMarker(id: String, erasedAt: Instant, room: Listing?): Pass<Unit> =
         when (val attempt = createMarker(id, erasedAt)) {
@@ -351,17 +360,24 @@ internal class DriveErasure(
     private suspend fun makeRoom(listing: Listing): Pass<Unit> {
       val victim =
           listing.files.filterIsInstance<SyncFile.Recognized>().firstOrNull {
-            it.kind == SyncFileKind.Change && it.datasetId in plan.frozenIds
-          } ?: return Pass.Got(Unit)
-      return when (val outcome = drive.deleteFiles(listOf(victim.fileId))) {
-        is FileDeletion.Done -> {
-          ledger.count(victim)
-          freedBeforeMarker += victim.fileId
-          Pass.Got(Unit)
-        }
-        is FileDeletion.Failed -> ledger.halted(outcome.status, remaining = 0)
+            it.kind == SyncFileKind.Change && it.datasetId in plan.deletableIds
+          }
+      return when {
+        victim == null -> Pass.Got(Unit)
+        !onRoomFreed() -> ledger.halted(LOCAL_STORAGE_FAILURE, remaining = 0)
+        else -> deleteForRoom(victim)
       }
     }
+
+    private suspend fun deleteForRoom(victim: SyncFile): Pass<Unit> =
+        when (val outcome = drive.deleteFiles(listOf(victim.fileId))) {
+          is FileDeletion.Done -> {
+            ledger.count(victim)
+            freedBeforeMarker += victim.fileId
+            Pass.Got(Unit)
+          }
+          is FileDeletion.Failed -> ledger.halted(outcome.status, remaining = 0)
+        }
 
     private suspend fun verify(): Pass<DriveErasureResult.Erased> {
       var lastFound = 0
@@ -461,7 +477,7 @@ internal class DriveErasure(
         list().andThen { listing ->
           val markers = listing.files.filterIsInstance<SyncFile.EraseMarker>()
           ledger.markers = maxOf(markers.size, 1)
-          val listed = listing.files.inErasureOrder(plan.frozenIds).map { it.fileId }
+          val listed = listing.files.inErasureOrder(plan.deletableIds).map { it.fileId }
           val unlisted = extraIds - markerIds() - listing.files.mapTo(HashSet()) { it.fileId }
           probe(listed + unlisted).andThen { Pass.Got(Found(it, markers)) }
         }
@@ -474,7 +490,7 @@ internal class DriveErasure(
           is Pass.Got -> found.value?.let(existing::add)
         }
       }
-      return Pass.Got(existing.inErasureOrder(plan.frozenIds))
+      return Pass.Got(existing.inErasureOrder(plan.deletableIds))
     }
 
     private suspend fun list(): Pass<Listing> = ledger.settle(drive.listingRaw()) { it }

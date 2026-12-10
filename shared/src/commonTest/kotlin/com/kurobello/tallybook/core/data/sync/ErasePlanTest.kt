@@ -15,6 +15,7 @@ private val OWN = checkNotNull(DatasetId.parse("own-dataset"))
 private val FORMER = checkNotNull(DatasetId.parse("former-dataset"))
 private const val MARKER_FILE = "marker-file"
 private const val LONG_ID_LENGTH = 64
+private const val PRIOR_ERASES = 70
 
 private fun id(raw: String) = checkNotNull(DatasetId.parse(raw))
 
@@ -49,7 +50,7 @@ class ErasePlanTest {
   }
 
   @Test
-  fun theIdsOfEveryClassOfFileAndOfReadableMarkersJoinThePlan() {
+  fun theIdsOfEveryClassOfFileJoinThePlanButAMarkersOwnIdsDoNot() {
     val listed =
         listing(
             recognized("f1", id("recognized-id")),
@@ -74,16 +75,52 @@ class ErasePlanTest {
     val planned = plan(ErasePlan.from(listed, setOf(OWN), MARKER_FILE))
 
     assertEquals(
-        setOf(
-            OWN,
-            id("recognized-id"),
-            id("unreadable-id"),
-            id("unrecognized-id"),
-            id("marker-id-a"),
-            id("marker-id-b"),
-        ),
+        setOf(OWN, id("recognized-id"), id("unreadable-id"), id("unrecognized-id")),
         planned.frozenIds,
     )
+    assertEquals(emptySet(), planned.namedBefore)
+  }
+
+  @Test
+  fun idsAMarkerAlreadyNamesAreNotNamedAgainButTheirFilesStillGo() {
+    val old = id("old-erased")
+    val oldWithoutFiles = id("old-clean")
+    val listed =
+        listing(
+            SyncFile.EraseMarker("m1", setOf(old, oldWithoutFiles), Instant.DISTANT_FUTURE, null),
+            recognized("stray", old),
+            recognized("fresh", id("fresh-id")),
+        )
+
+    val planned = plan(ErasePlan.from(listed, setOf(OWN), MARKER_FILE))
+
+    assertEquals(setOf(OWN, id("fresh-id")), planned.frozenIds)
+    assertEquals(setOf(old), planned.namedBefore, "only a listed file's dataset needs deleting")
+    assertEquals(setOf(OWN, id("fresh-id"), old), planned.deletableIds)
+  }
+
+  @Test
+  fun anAccountThatErasedSeventyTimesCanErase() {
+    val markers =
+        List(PRIOR_ERASES) { index ->
+          SyncFile.EraseMarker("m-$index", setOf(id("erased-$index")), Instant.DISTANT_FUTURE, null)
+        }
+    val strays = List(PRIOR_ERASES) { index -> recognized("s-$index", id("erased-$index")) }
+    val listed = listing(*(markers + strays + recognized("new", id("new-id"))).toTypedArray())
+
+    val planned = plan(ErasePlan.from(listed, setOf(OWN), MARKER_FILE))
+
+    assertEquals(setOf(OWN, id("new-id")), planned.frozenIds)
+    assertEquals(PRIOR_ERASES, planned.namedBefore.size)
+  }
+
+  @Test
+  fun anOwnIdThatAMarkerAlreadyNamesStillGetsAMarkerOfItsOwn() {
+    val listed = listing(SyncFile.EraseMarker("m1", setOf(OWN), Instant.DISTANT_FUTURE, null))
+
+    val planned = plan(ErasePlan.from(listed, setOf(OWN), MARKER_FILE))
+
+    assertEquals(setOf(OWN), planned.frozenIds)
   }
 
   @Test
