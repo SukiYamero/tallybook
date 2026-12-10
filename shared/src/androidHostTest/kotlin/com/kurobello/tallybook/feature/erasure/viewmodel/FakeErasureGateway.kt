@@ -16,6 +16,9 @@ internal class FakeErasureGateway : ErasureGateway {
   val network = MutableStateFlow(true)
   override val online = network
 
+  val linkedOwner = MutableStateFlow<Dataset.Google?>(A_DATASET)
+  override val owner = linkedOwner
+
   val resumeFailureSignals = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
   override val resumeFailures = resumeFailureSignals
 

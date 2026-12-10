@@ -4,7 +4,9 @@ import app.cash.sqldelight.db.SqlDriver
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.dataset.DatasetConvergenceTrigger
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
+import com.kurobello.tallybook.core.data.dataset.guestEraseOffered
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
@@ -44,6 +46,7 @@ import com.kurobello.tallybook.feature.transfers.viewmodel.ManageTransferenciaRe
 import com.kurobello.tallybook.feature.transfers.viewmodel.ManageTransferenciaViewModel
 import com.kurobello.tallybook.feature.transfers.viewmodel.RecentTransferenciasViewModel
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.flowOf
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
 import org.koin.core.scope.Scope
@@ -169,7 +172,10 @@ val datasetScopeModule = module {
           computationDispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)),
           backupSource = backupSourceOrNull(),
           storeLink = get(),
-          offersGuestErase = get<Dataset>() is Dataset.Guest,
+          guestEraseOffered =
+              if (get<Dataset>() is Dataset.Guest)
+                  get<RetainedDatasetRepository>().guestEraseOffered()
+              else flowOf(false),
       )
     }
     viewModel {

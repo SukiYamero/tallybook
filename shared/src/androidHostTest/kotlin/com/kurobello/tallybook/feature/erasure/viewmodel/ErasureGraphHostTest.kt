@@ -5,6 +5,7 @@ import com.kurobello.tallybook.AppStartupViewModel
 import com.kurobello.tallybook.core.data.auth.DriveAccessVerifier
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.auth.OwnerReauthentication
+import com.kurobello.tallybook.core.data.dataset.ERASURE_PLAN_A
 import com.kurobello.tallybook.core.data.dataset.ErasureBed
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.ACCOUNT_A
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.ACCOUNT_B
@@ -232,5 +233,72 @@ class ErasureGraphHostTest {
     assertEquals(ErasureStep.Idle, graph.viewModel.step.value)
     assertEquals(0, picker.signIns)
     assertTrue(drive.audit.none { it is DriveEvent.Deleted })
+  }
+
+  @Test
+  fun `a resume that completes while the final question is up closes it with no message`() =
+      runTest {
+        val drive = newFakeDrive().also { it.seedAccountFiles() }
+        val graph = graph(retainedOf(recordA(marked = ERASURE_PLAN_A), recordB()), drive)
+        val bed = graph.bed
+        graph.viewModel.start()
+        bed.settleUntil("the first question") { graph.stepIs { it is ErasureStep.ConfirmFirst } }
+        graph.viewModel.continueToFinal()
+        runCurrent()
+        assertEquals(ErasureStep.ConfirmFinal(A_DATASET), graph.viewModel.step.value)
+
+        bed.resumer.start()
+        bed.settleUntil("the resume ended") { bed.recordOf(ACCOUNT_A) == null }
+        bed.settleUntil("the question closed") { graph.stepIs { it == ErasureStep.Idle } }
+
+        assertEquals(DataOutcome.Success(AccountLink.Undecided), bed.fixture.links.state.value)
+        assertTrue(graph.effects.isEmpty(), "${graph.effects}")
+      }
+
+  @Test
+  fun `a record and link that vanish while the first question is up close it with no message`() =
+      runTest {
+        val graph = graph(retainedOf(recordA(), recordB()))
+        val bed = graph.bed
+        graph.viewModel.start()
+        bed.settleUntil("the first question") { graph.stepIs { it is ErasureStep.ConfirmFirst } }
+
+        bed.fixture.retained.set(retainedOf(recordB()))
+        bed.fixture.links.state.value = DataOutcome.Success(AccountLink.Undecided)
+
+        bed.settleUntil("the question closed") { graph.stepIs { it == ErasureStep.Idle } }
+        assertTrue(graph.effects.isEmpty(), "${graph.effects}")
+      }
+
+  @Test
+  fun `a link that moves to another account closes the questions of the first one`() = runTest {
+    val graph = graph(retainedOf(recordA(), recordB()))
+    val bed = graph.bed
+    graph.viewModel.start()
+    bed.settleUntil("the first question") { graph.stepIs { it is ErasureStep.ConfirmFirst } }
+    graph.viewModel.continueToFinal()
+    runCurrent()
+    assertEquals(ErasureStep.ConfirmFinal(A_DATASET), graph.viewModel.step.value)
+
+    bed.fixture.links.state.value = linkOf(ACCOUNT_B)
+
+    bed.settleUntil("the question closed") { graph.stepIs { it == ErasureStep.Idle } }
+    assertTrue(graph.effects.isEmpty(), "${graph.effects}")
+  }
+
+  @Test
+  fun `the entry is offered only for a linked account that has a record`() = runTest {
+    val graph = graph(retainedOf(recordA(), recordB()))
+    val bed = graph.bed
+    graph.bed.settleUntil("the entry is offered") { graph.viewModel.offered.value }
+
+    bed.fixture.retained.set(retainedOf(recordB()))
+    bed.settleUntil("the entry is withdrawn") { !graph.viewModel.offered.value }
+
+    bed.fixture.retained.set(retainedOf(recordA(), recordB()))
+    bed.settleUntil("the entry is offered again") { graph.viewModel.offered.value }
+
+    bed.fixture.links.state.value = DataOutcome.Success(AccountLink.Guest)
+    bed.settleUntil("the entry is withdrawn without a link") { !graph.viewModel.offered.value }
   }
 }
