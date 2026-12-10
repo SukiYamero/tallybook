@@ -36,7 +36,7 @@ class OwedSignOutTest {
 
   @Test
   fun `nothing owed signs nobody out`() = runTest {
-    assertEquals(OwedSignOutOutcome.NothingOwed, owed.finish())
+    owed.finish()
 
     assertEquals(0, links.signOutCalls)
     assertEquals(
@@ -49,7 +49,7 @@ class OwedSignOutTest {
   fun `a link that is still the owing account's is signed out and the flag is cleared`() = runTest {
     retained.signOutOwed = TEST_GOOGLE_ACCOUNT.subject
 
-    assertEquals(OwedSignOutOutcome.SignedOut, owed.finish())
+    owed.finish()
 
     assertEquals(DataOutcome.Success(AccountLink.Undecided), links.state.value)
     assertNull(retained.signOutOwed)
@@ -75,9 +75,8 @@ class OwedSignOutTest {
     links.state.value = DataOutcome.Success(AccountLink.Google(ACCOUNT_B))
     var hooked = false
 
-    val outcome = owed.finish { hooked = true }
+    owed.finish { hooked = true }
 
-    assertEquals(OwedSignOutOutcome.StaleFlagCleared, outcome)
     assertEquals(0, links.signOutCalls)
     assertEquals(false, hooked)
     assertNull(retained.signOutOwed)
@@ -90,7 +89,7 @@ class OwedSignOutTest {
       retained.signOutOwed = TEST_GOOGLE_ACCOUNT.subject
       links.state.value = DataOutcome.Success(link)
 
-      assertEquals(OwedSignOutOutcome.StaleFlagCleared, owed.finish(), "$link")
+      owed.finish()
       assertNull(retained.signOutOwed)
     }
     assertEquals(0, links.signOutCalls)
@@ -102,7 +101,7 @@ class OwedSignOutTest {
     links.signOutResult = { DataOutcome.Failure(DataError.Local(IOException("link"))) }
     var hooked = false
 
-    assertEquals(OwedSignOutOutcome.SignOutFailed, owed.finish { hooked = true })
+    owed.finish { hooked = true }
 
     assertEquals(TEST_GOOGLE_ACCOUNT.subject, retained.signOutOwed)
     assertEquals(false, hooked)
@@ -117,7 +116,7 @@ class OwedSignOutTest {
     retained.signOutOwed = TEST_GOOGLE_ACCOUNT.subject
     links.signOutResult = { throw IllegalStateException("link") }
 
-    assertEquals(OwedSignOutOutcome.SignOutFailed, owed.finish())
+    owed.finish()
 
     assertEquals(TEST_GOOGLE_ACCOUNT.subject, retained.signOutOwed)
     assertEquals(listOf(DataOperation.ACCOUNT_LINK_CLEAR), failures.operations)
@@ -126,11 +125,11 @@ class OwedSignOutTest {
   @Test
   fun `an unreadable flag or link does nothing and keeps the flag`() = runTest {
     retained.failSignOutPendingReads(DataError.Local(IOException("flag")))
-    assertEquals(OwedSignOutOutcome.Unreadable, owed.finish())
+    owed.finish()
 
     retained.signOutOwed = TEST_GOOGLE_ACCOUNT.subject
     links.state.value = DataOutcome.Failure(DataError.Local(IOException("link")))
-    assertEquals(OwedSignOutOutcome.Unreadable, owed.finish())
+    owed.finish()
 
     assertEquals(0, links.signOutCalls)
     assertEquals(TEST_GOOGLE_ACCOUNT.subject, retained.signOutOwed)
@@ -144,6 +143,8 @@ class OwedSignOutTest {
     assertEquals(TEST_GOOGLE_ACCOUNT.subject, retained.signOutOwed)
 
     links.state.value = DataOutcome.Success(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
-    assertEquals(OwedSignOutOutcome.SignOutFailed, owed.finish { throw IOException("hook") })
+    owed.finish { throw IOException("hook") }
+    assertEquals(TEST_GOOGLE_ACCOUNT.subject, retained.signOutOwed)
+    assertEquals(listOf(DataOperation.ACCOUNT_LINK_CLEAR), failures.operations)
   }
 }
