@@ -134,6 +134,72 @@ class AccountLinkRepositoryTest {
   }
 
   @Test
+  fun `another account is refused while the linked account holds a moved claim`() = runTest {
+    withDeviceStore { store ->
+      val client = RecordingClient()
+      val repository = repository(store, client = client)
+      repository.connectDrive(account)
+      retained(store).retain(retainedDataset(account.subject), guestPendingErase = true)
+      val before = store.data.first().asMap()
+      val another = GoogleAccount("subject-B", "b@example.com", null)
+
+      assertEquals(
+          GoogleAccessResult.Failure(GoogleAccessError.MigrationPending),
+          repository.connectDrive(another),
+      )
+
+      assertEquals(DataOutcome.Success(AccountLink.Google(account)), repository.link.first())
+      assertEquals(before, store.data.first().asMap())
+      assertEquals(1, client.authorizations)
+    }
+  }
+
+  @Test
+  fun `the same account reconnects and an unclaimed account switches while a claim is elsewhere`() =
+      runTest {
+        withDeviceStore { store ->
+          val repository = repository(store)
+          repository.connectDrive(account)
+          retained(store).retain(retainedDataset(account.subject), guestPendingErase = true)
+
+          assertEquals(GoogleAccessResult.Success(account), repository.connectDrive(account))
+
+          retained(store).clearGuestPendingErase(account.subject)
+          val another = GoogleAccount("subject-B", "b@example.com", null)
+          assertEquals(GoogleAccessResult.Success(another), repository.connectDrive(another))
+          assertEquals(DataOutcome.Success(AccountLink.Google(another)), repository.link.first())
+        }
+      }
+
+  @Test
+  fun `a claim held by an account that is not linked does not block a link`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      val another = GoogleAccount("subject-B", "b@example.com", null)
+      retained(store).retain(retainedDataset(another.subject), guestPendingErase = true)
+      repository.connectDrive(account)
+
+      assertEquals(GoogleAccessResult.Success(another), repository.connectDrive(another))
+    }
+  }
+
+  @Test
+  fun `an unreadable retained store refuses a switch away from the linked account`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      repository.connectDrive(account)
+      store.edit { it[stringPreferencesKey("retained_datasets")] = "not a document" }
+      val another = GoogleAccount("subject-B", "b@example.com", null)
+
+      assertEquals(
+          GoogleAccessResult.Failure(GoogleAccessError.LocalStorage),
+          repository.connectDrive(another),
+      )
+      assertEquals(DataOutcome.Success(AccountLink.Google(account)), repository.link.first())
+    }
+  }
+
+  @Test
   fun `signing out clears the account and the native credential state`() = runTest {
     withDeviceStore { store ->
       val client = RecordingClient()

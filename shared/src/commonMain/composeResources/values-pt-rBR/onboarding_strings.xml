@@ -37,6 +37,8 @@
     <string name="profile_account_sign_out">Sair</string>
     <string name="profile_account_signing_out">Saindo</string>
     <string name="profile_account_sign_out_error">Não foi possível sair. Tente novamente.</string>
+    <string name="sign_out_blocked_migration">Conecte-se à internet para terminar de passar seus dados para a sua conta. Depois você poderá sair.</string>
+    <string name="sign_out_blocked_migration_pending">Ainda não terminamos de passar seus dados para a sua conta. Confira o backup em Perfil; depois você poderá sair.</string>
     <string name="profile_account_google_local_body">%1$s · Suas movimentações ficam salvas neste dispositivo.</string>
     <string name="profile_account_entry_association">Passar meus dados para a conta</string>
     <string name="profile_backup_up_to_date_now">Backup feito · agora há pouco</string>

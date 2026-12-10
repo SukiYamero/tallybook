@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.asLocalDataOutcome
+import com.kurobello.tallybook.core.data.dataset.GuestClaim
 import com.kurobello.tallybook.core.data.dataset.RetainedDocument
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOperation
@@ -17,6 +18,7 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import okio.IOException
 
@@ -40,11 +42,36 @@ class AccountLinkRepositoryImpl(
   override suspend fun signIn(): GoogleAccessResult<GoogleAccount> = client.signIn()
 
   override suspend fun connectDrive(account: GoogleAccount): GoogleAccessResult<GoogleAccount> {
-    val rejection = verifyDrive(account)
+    val rejection = migrationRefusal(account) ?: verifyDrive(account)
     if (rejection != null) return rejection
     return when (edit(DataOperation.ACCOUNT_LINK_SET_GOOGLE) { it.storeGoogle(account) }) {
       is DataOutcome.Success -> GoogleAccessResult.Success(account)
       is DataOutcome.Failure -> GoogleAccessResult.Failure(GoogleAccessError.LocalStorage)
+    }
+  }
+
+  // Defense in depth: reaching another account's sign-in already needs the sign-out the migration
+  // lock refuses. Only a switch away from the linked account reads the retained store.
+  private suspend fun migrationRefusal(account: GoogleAccount): GoogleAccessResult.Failure? =
+      try {
+        migrationRefusal(account, deviceDataStore.data.first())
+      } catch (error: IOException) {
+        failures.onFailure(DataOperation.ACCOUNT_LINK_OBSERVE, error)
+        GoogleAccessResult.Failure(GoogleAccessError.LocalStorage)
+      }
+
+  private fun migrationRefusal(
+      account: GoogleAccount,
+      stored: Preferences,
+  ): GoogleAccessResult.Failure? {
+    val linked = (stored.toAccountLink() as? AccountLink.Google)?.account
+    if (linked == null || linked.subject == account.subject) return null
+    return when (val retained = RetainedDocument.read(stored)) {
+      is DataOutcome.Failure -> GoogleAccessResult.Failure(GoogleAccessError.LocalStorage)
+      is DataOutcome.Success ->
+          GoogleAccessResult.Failure(GoogleAccessError.MigrationPending).takeIf {
+            retained.data.recordOf(linked.subject)?.guestClaim == GuestClaim.Moved
+          }
     }
   }
 

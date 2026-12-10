@@ -21,6 +21,11 @@ enum class GoogleAccessError {
   CleanupPending,
   LocalStorage,
 
+  /**
+   * The linked account's guest data is not yet verified as backed up: no other account may link.
+   */
+  MigrationPending,
+
   /** Drive access needs the person's consent again; only a foreground user action can obtain it. */
   ConsentRequired,
 }
