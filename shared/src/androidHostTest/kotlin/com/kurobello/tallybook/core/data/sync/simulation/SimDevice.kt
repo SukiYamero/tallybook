@@ -54,6 +54,7 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.ACCESS_CHECK_KIND
+import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import com.kurobello.tallybook.core.model.sync.SyncStatus
@@ -223,8 +224,32 @@ internal class SimDevice(
   /** This device's connection to the drive. */
   val view: FakeDrive.View = drive.view(identity.index)
 
+  /**
+   * The account erasures this device ran and the reactions it made to another device's, oldest
+   * first; only the last one may still be open.
+   */
+  val erasureWindows = mutableListOf<ErasureWindow>()
+
+  private val openErasure: ErasureWindow?
+    get() = erasureWindows.lastOrNull()?.takeIf { it.isOpen }
+
+  /** The device erased the account's data on its own or reacted to another device's erase. */
+  val leftAccount: Boolean
+    get() = erasureWindows.isNotEmpty()
+
   init {
     datasetIds.fallbackTag = ('a' + identity.index).toString()
+    faults.onLocked = { kind ->
+      val open = openErasure
+      if (open == null && kind == ErasureKind.Reaction) {
+        erasureWindows +=
+            ErasureWindow(index, drive.audit.size, kind, view.calls.size).also {
+              it.markedAt = it.startSeq
+            }
+      } else if (open != null && open.markedAt == null) {
+        open.markedAt = drive.audit.size
+      }
+    }
   }
 
   private val dispatcher: CoroutineDispatcher = StandardTestDispatcher(scheduler)
@@ -327,6 +352,9 @@ internal class SimDevice(
 
   private val checkpoints = SyncCheckpoints { point ->
     holdAtGates(point)
+    if (point == ErasureSteps.checkpoint(ErasureSteps.RecordCleared)) {
+      openErasure?.let { it.clearedAt = drive.audit.size }
+    }
     val plan = killPlan
     if (plan != null && plan.point == point) {
       val seen = (checkpointCounts[point] ?: 0) + 1
@@ -539,6 +567,11 @@ internal class SimDevice(
       check(confirmed is GoogleAccessResult.Success) { "The reauthentication failed: $confirmed" }
     }
     afterReauthentication()
+    val window =
+        openErasure
+            ?: ErasureWindow(index, drive.audit.size, ErasureKind.Erase, view.calls.size).also {
+              erasureWindows += it
+            }
     val outcome =
         try {
           erasure.erase().await()
@@ -546,6 +579,7 @@ internal class SimDevice(
           if (!killed) throw error
           null
         }
+    if (window.markedAt == null) erasureWindows.remove(window)
     log.add("erase -> $outcome")
     settle()
     return outcome
@@ -612,6 +646,9 @@ internal class SimDevice(
   }
 
   private fun deleteEvidence(): DeleteEvidence {
+    if (openErasure?.kind == ErasureKind.Erase) {
+      return DeleteEvidence(index, null, null, emptySet(), erasing = true)
+    }
     val store = inSession<SyncStateStore>()
     val state = store.current()
     val verified = state?.verifiedBaseFileId

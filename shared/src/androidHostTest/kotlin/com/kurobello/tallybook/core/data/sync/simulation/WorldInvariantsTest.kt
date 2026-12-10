@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.sync.simulation
 
+import com.kurobello.tallybook.core.data.dataset.LocalDataBed
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncEncodeResult
 import com.kurobello.tallybook.core.data.sync.SyncFileFormat
@@ -14,10 +15,13 @@ import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.CanonicalContent
 import com.kurobello.tallybook.core.model.sync.CategoriaRow
 import com.kurobello.tallybook.core.model.sync.CompactionThresholds
 import com.kurobello.tallybook.core.model.sync.CuentaRow
+import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.EtiquetaRow
 import com.kurobello.tallybook.core.model.sync.MovimientoEtiquetaRow
 import com.kurobello.tallybook.core.model.sync.MovimientoRow
@@ -38,6 +42,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 
 private val GRANT = DriveAccessGrant("t", GoogleScopes.driveAccess)
@@ -867,4 +872,312 @@ class WorldInvariantsTest {
         assertTrue("seed=77" in text && "per-device state" in text, text)
         assertTrue("Drive history" in text && "log:" in text, text)
       }
+
+  /** A window of [device] that holds its lock from now on, its local marker persisted at once. */
+  private fun SimWorld.lockedWindow(
+      device: Int,
+      kind: ErasureKind = ErasureKind.Erase,
+      marked: Boolean = true,
+  ): ErasureWindow =
+      ErasureWindow(device, drive.audit.size, kind, drive.view(device).calls.size).also {
+        if (marked) it.markedAt = it.startSeq
+        this[device].erasureWindows += it
+      }
+
+  private fun markerOf(named: DatasetId) = EraseMarkerData(setOf(named), AT, "Sim")
+
+  private val AT = Instant.fromEpochSeconds(1_800_000_000)
+
+  /** Device [by] creates the erase marker [id] naming [named]. */
+  private suspend fun SimWorld.writeMarker(by: Int, id: String, named: DatasetId) {
+    drive.view(by).createEraseMarker(GRANT, id, markerOf(named))
+  }
+
+  /** The erasure delete an erasing device's evidence marks. */
+  private fun SimWorld.erasingDeletes(device: Int) {
+    drive.view(device).deleteProbe = {
+      DeleteEvidence(device, null, null, emptySet(), erasing = true)
+    }
+  }
+
+  private suspend fun SimWorld.aChange(device: Int = 1, minor: Long = 5_000): String {
+    devices.forEach { it.tuning.thresholds = CompactionThresholds(HIGH_COUNT, BYTES_OFF) }
+    this[device].insertMovimiento(minor, 9)
+    this[device].backUpNow()
+    return drive.audit.filterIsInstance<DriveEvent.Created>().last { it.device == device }.id
+  }
+
+  @Test
+  fun `a sync file created inside the erasure of its own device is flagged`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val fromSeq = drive.audit.size
+        lockedWindow(0)
+
+        this[0].insertMovimiento(5_000, 9)
+        this[0].backUpNow()
+
+        val created =
+            drive.audit.filterIsInstance<DriveEvent.Created>().filter {
+              it.device == 0 && it.isSyncFile && it.seq >= fromSeq
+            }
+        assertTrue(created.isNotEmpty(), "the device published nothing")
+        assertTrue(Invariant.ErasureSilence in healthy.violated(), "${healthy.violated()}")
+        healthy.invariants.markInFlight(*created.map { it.id }.toTypedArray())
+        assertTrue(
+            Invariant.ErasureSilence !in healthy.violated(),
+            "a create already on the wire before the erasure is allowed",
+        )
+      }
+
+  @Test
+  fun `a sync file created by a reacting device after its intent is flagged like an erasing one`() =
+      runWorld(2) {
+        val healthy = healthy()
+        lockedWindow(1, ErasureKind.Reaction)
+
+        this[1].insertMovimiento(5_000, 9)
+        this[1].backUpNow()
+
+        assertTrue(Invariant.ErasureSilence in healthy.violated(), "${healthy.violated()}")
+      }
+
+  @Test
+  fun `a sync file created by another device or after the record was cleared is not flagged`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val window = lockedWindow(0)
+        this[1].insertMovimiento(5_000, 9)
+        this[1].backUpNow()
+        assertTrue(Invariant.ErasureSilence !in healthy.violated(), "another device's create")
+
+        window.clearedAt = drive.audit.size
+        this[0].insertMovimiento(5_001, 10)
+        this[0].backUpNow()
+
+        assertTrue(
+            Invariant.ErasureSilence !in healthy.violated(),
+            "a create after the record was cleared",
+        )
+      }
+
+  @Test
+  fun `an erasure delete before any marker of its device is flagged`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val change = aChange()
+        lockedWindow(0)
+        erasingDeletes(0)
+
+        drive.view(0).delete(GRANT, change)
+
+        val violated = healthy.violated()
+        assertTrue(Invariant.ErasureOrder in violated, "$violated")
+        assertTrue(Invariant.MarkerFirst in violated, "$violated")
+      }
+
+  @Test
+  fun `an erasure delete after its marker was created and read back is accepted`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val change = aChange()
+        val dataset = this[0].session.dataset.id
+        lockedWindow(0)
+        erasingDeletes(0)
+        writeMarker(0, "marker-1", dataset)
+        drive.view(0).metadata(GRANT, "marker-1")
+
+        drive.view(0).delete(GRANT, change)
+
+        val violated = healthy.violated()
+        assertTrue(
+            violated.none { it == Invariant.ErasureOrder || it == Invariant.MarkerFirst },
+            "an erasure delete after its marker: $violated",
+        )
+        assertTrue(Invariant.DeleteProvenance !in violated, "$violated")
+      }
+
+  @Test
+  fun `a first delete sent before the marker was read back is flagged`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val change = aChange()
+        val dataset = this[0].session.dataset.id
+        lockedWindow(0)
+        erasingDeletes(0)
+        writeMarker(0, "marker-1", dataset)
+
+        drive.view(0).delete(GRANT, change)
+
+        assertTrue(Invariant.MarkerFirst in healthy.violated(), "${healthy.violated()}")
+        assertTrue(Invariant.ErasureOrder !in healthy.violated(), "the marker was created first")
+      }
+
+  @Test
+  fun `an erasure delete outside every erasure is flagged`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val change = aChange()
+        val dataset = this[0].session.dataset.id
+        lockedWindow(0).clearedAt = drive.audit.size
+        erasingDeletes(0)
+        writeMarker(0, "marker-1", dataset)
+
+        drive.view(0).delete(GRANT, change)
+
+        assertTrue(Invariant.ErasureOrder in healthy.violated(), "${healthy.violated()}")
+      }
+
+  @Test
+  fun `an erasure that deletes a base after a change it found beside it is flagged`() =
+      runWorld(2) {
+        val healthy = healthy()
+        devices.forEach { it.tuning.thresholds = CompactionThresholds(HIGH_COUNT, BYTES_OFF) }
+        this[1].insertMovimiento(5_000, 9)
+        this[1].backUpNow()
+        val found = drive.propertiesById
+        val change = found.entries.first { it.value.kind == SyncFileKind.Change }.key
+        val bases = found.entries.filter { it.value.kind == SyncFileKind.Base }.map { it.key }
+        lockedWindow(0)
+        erasingDeletes(0)
+        writeMarker(0, "marker-1", this[0].session.dataset.id)
+        drive.view(0).metadata(GRANT, "marker-1")
+
+        drive.view(0).delete(GRANT, change)
+        assertTrue(
+            Invariant.ErasureOrder !in healthy.violated(),
+            "a change on its own breaks no rule: ${healthy.violated()}",
+        )
+        bases.forEach { drive.view(0).delete(GRANT, it) }
+
+        assertTrue(Invariant.ErasureOrder in healthy.violated(), "${healthy.violated()}")
+        healthy.invariants.listingLagInjected = true
+        assertTrue(
+            Invariant.ErasureOrder !in healthy.violated(),
+            "a lagging listing may show the bases late",
+        )
+      }
+
+  @Test
+  fun `deleting an erase marker is flagged`() =
+      runWorld(2) {
+        val healthy = healthy()
+        writeMarker(0, "marker-1", datasetId(PLANTED_DATASET))
+
+        drive.view(1).delete(GRANT, "marker-1")
+
+        assertTrue(Invariant.MarkerKept in healthy.violated(), "${healthy.violated()}")
+        assertTrue(
+            Invariant.DeleteProvenance !in healthy.violated(),
+            "a marker delete is judged by one rule only",
+        )
+      }
+
+  @Test
+  fun `a delete of a marked dataset's file needs a marker created before it`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val change = aChange()
+        val dataset = this[0].session.dataset.id
+        val another = aChange(minor = 5_001)
+
+        drive.view(0).delete(GRANT, change)
+        assertTrue(Invariant.DeleteProvenance in healthy.violated(), "no marker, no manifest")
+
+        writeMarker(0, "marker-1", dataset)
+        assertTrue(
+            Invariant.MarkerAuthority in healthy.violated(),
+            "a delete that came before the marker is no sweep: ${healthy.violated()}",
+        )
+
+        drive.view(1).delete(GRANT, another)
+        val violated = healthy.invariants.violations().filter { it.detail.contains(another) }
+        assertEquals(emptyList(), violated.map { it.toString() }, "a sweep after the marker")
+      }
+
+  @Test
+  fun `a sync file created after its device listed past a marker for its dataset is a revival`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val planted = datasetId(PLANTED_DATASET)
+        val late = syncFileProperties(planted)
+        drive.view(1).list(GRANT)
+        writeMarker(0, "marker-1", planted)
+        drive.view(1).list(GRANT)
+        drive.view(1).createRaw("revived", late, byteArrayOf(1))
+
+        assertTrue(Invariant.NoRevival in healthy.violated(), "${healthy.violated()}")
+        assertTrue(
+            healthy.text(Invariant.NoRevival).contains("after its device listed past it"),
+            healthy.text(Invariant.NoRevival),
+        )
+      }
+
+  @Test
+  fun `a create sent before the marker is in flight and must be gone once someone lists`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val planted = datasetId(PLANTED_DATASET)
+        drive.view(1).list(GRANT)
+        writeMarker(0, "marker-1", planted)
+        drive.view(1).createRaw("on-the-wire", syncFileProperties(planted), byteArrayOf(1))
+
+        val violated = healthy.violated()
+        assertTrue(
+            violated.none { it == Invariant.NoRevival && "created" in healthy.text(it) },
+            "a create whose device listed before the marker is in flight: $violated",
+        )
+        assertTrue(Invariant.NoRevival in violated, "it must be gone once someone lists")
+
+        healthy.invariants.markResidual("on-the-wire")
+        assertTrue(Invariant.NoRevival !in healthy.violated(), "the declared residual")
+      }
+
+  @Test
+  fun `a device that still holds a dataset a marker names has not reacted`() =
+      runWorld(2) {
+        val healthy = healthy()
+        val dataset = this[1].session.dataset.id
+        writeMarker(0, "marker-1", datasetId(PLANTED_DATASET))
+        assertTrue(Invariant.ReactionComplete !in healthy.violated())
+
+        writeMarker(0, "marker-2", dataset)
+
+        val violated =
+            healthy.invariants.violations().filter { it.invariant == Invariant.ReactionComplete }
+        assertEquals(
+            setOf(0, 1),
+            violated.map { it.detail.substringAfter("device ").first().digitToInt() }.toSet(),
+        )
+      }
+
+  @Test
+  fun `a guest file that changed across an erase is flagged only when it had a baseline`() =
+      runWorld(2) {
+        val healthy = healthy()
+        this[1].holdGuestRows(1)
+        healthy.invariants.guest.baseline(this[1])
+
+        healthy.invariants.guest.verify(this[1])
+        assertTrue(Invariant.GuestUntouched !in healthy.violated(), "nothing changed")
+
+        healthy.invariants.guest.baseline(this[1])
+        val file = LocalDataBed(this[1].dataDirectory).databaseFile(Dataset.Guest)
+        file.appendBytes(byteArrayOf(0))
+        healthy.invariants.guest.verify(this[1])
+
+        assertTrue(Invariant.GuestUntouched in healthy.violated(), "${healthy.violated()}")
+      }
+
+  private fun syncFileProperties(dataset: DatasetId): Map<String, String> =
+      mapOf(
+          "tallybookKind" to "change",
+          "datasetId" to dataset.value,
+          "node" to "ffffffffffffffff",
+          "formatVersion" to "1",
+          "sha256" to "0".repeat(64),
+      )
+
+  private fun Healthy.text(invariant: Invariant): String =
+      invariants.violations().filter { it.invariant == invariant }.joinToString { it.detail }
 }

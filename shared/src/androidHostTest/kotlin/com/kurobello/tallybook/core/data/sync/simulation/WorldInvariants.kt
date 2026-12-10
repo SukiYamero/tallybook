@@ -1,11 +1,15 @@
 package com.kurobello.tallybook.core.data.sync.simulation
 
+import com.kurobello.tallybook.core.data.dataset.LocalDataBed
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncDecodeResult
 import com.kurobello.tallybook.core.data.sync.SyncExpectation
+import com.kurobello.tallybook.core.data.sync.isMarker
 import com.kurobello.tallybook.core.data.sync.manifestDigest
 import com.kurobello.tallybook.core.model.CategoriaOrigen
 import com.kurobello.tallybook.core.model.ChangeStamp
+import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.ACCESS_CHECK_KIND
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.CanonicalContent
 import com.kurobello.tallybook.core.model.sync.CategoriaRow
@@ -48,6 +52,14 @@ internal enum class Invariant(val title: String) {
   Repairs("6 repairs hold"),
   Occurrences("7 occurrences"),
   CleanDataLayer("8 clean data layer"),
+  ErasureOrder("9 erasure deletes follow the marker, bases first"),
+  ErasureSilence("10 no sync file while an erasure or a reaction is unfinished"),
+  MarkerFirst("11 the first delete of an erase follows its marker, created and read back"),
+  MarkerKept("12 no erase marker is ever deleted"),
+  MarkerAuthority("13 a delete of a marked dataset's file has a marker or a manifest behind it"),
+  NoRevival("14 no dataset a marker names comes back"),
+  ReactionComplete("15 a device a marker names ends without its dataset"),
+  GuestUntouched("16 a guest with no claim is not touched by an erase or a reaction"),
 }
 
 internal class Violation(val invariant: Invariant, val detail: String) {
@@ -111,6 +123,11 @@ private class Exclusion(
  */
 internal class WorldInvariants(private val world: SimWorld, private val writes: WriteLog) {
   private val poison = mutableSetOf<String>()
+  private val inFlight = mutableSetOf<String>()
+  private val residual = mutableSetOf<String>()
+
+  /** The guest files of the devices, across their erases and reactions. */
+  val guest = GuestWatch()
   private val windows = mutableListOf<ForeignWindow>()
   private val drive: FakeDrive
     get() = world.drive
@@ -121,6 +138,23 @@ internal class WorldInvariants(private val world: SimWorld, private val writes: 
   /** [fileIds] are deliberate poison: unreadable, future-stamped or foreign by design. */
   fun markPoison(vararg fileIds: String) {
     poison += fileIds
+  }
+
+  /**
+   * [fileIds] were sent by a device before its erasure began and accepted by Drive after it: the
+   * request was already on the wire, so the silence rule does not count them, and the erasure must
+   * remove them by their staged ID.
+   */
+  fun markInFlight(vararg fileIds: String) {
+    inFlight += fileIds
+  }
+
+  /**
+   * [fileIds] are strays of an erased dataset that the scenario leaves on Drive on purpose, because
+   * no device lists after them: hidden from every consumer, removed by the first device that does.
+   */
+  fun markResidual(vararg fileIds: String) {
+    residual += fileIds
   }
 
   fun watchForeignChange(fileId: String, compactor: Int, fromSeq: Int) {
@@ -159,7 +193,10 @@ internal class WorldInvariants(private val world: SimWorld, private val writes: 
         bounds(files, exclusion) +
         repairs() +
         occurrences() +
-        cleanDataLayer()
+        cleanDataLayer() +
+        erasures(files) +
+        markerRules(files) +
+        guest.changes.map { Violation(Invariant.GuestUntouched, it) }
   }
 
   /** The failure text: seed, what every device holds, Drive's history and the step log. */
@@ -182,7 +219,7 @@ internal class WorldInvariants(private val world: SimWorld, private val writes: 
       world.devices.filter { it.isBooted && it.isGoogleOpen }
 
   private suspend fun compactOnceMore() {
-    openDevices().forEach { device ->
+    world.participants().forEach { device ->
       val before = device.tuning.thresholds
       device.tuning.thresholds = CompactionThresholds(1, BYTES_RULE_OFF)
       device.insertMovimiento(COMPACTION_MINOR, COMPACTION_DAY)
@@ -202,7 +239,7 @@ internal class WorldInvariants(private val world: SimWorld, private val writes: 
     }
     val unreadablePoison = poison.filter { drive.hasFile(it) && files.envelope(it) == null }
     return Exclusion(
-        files = quarantined.keys + unreadablePoison,
+        files = quarantined.keys + unreadablePoison + strays(files),
         unexplained =
             quarantined
                 .filter { (id, reason) -> reason != QuarantineReason.Declined && id !in poison }
@@ -232,7 +269,7 @@ internal class WorldInvariants(private val world: SimWorld, private val writes: 
       exclusion: Exclusion,
   ): List<Violation> = buildList {
     val driveHash = CanonicalContent.hash(content.values.sortedBy { it.key }.asSequence())
-    val held = openDevices().associateWith { world.aggregates(it.index) }
+    val held = world.participants().associateWith { world.aggregates(it.index) }
     val hashes = held.mapValues { (_, rows) -> CanonicalContent.hash(rows.asSequence()) }
     exclusion.unexplained.forEach {
       add(Violation(Invariant.Convergence, "a device quarantined $it that no scenario marked"))
@@ -289,10 +326,11 @@ internal class WorldInvariants(private val world: SimWorld, private val writes: 
   private fun noLostWrite(content: Map<AggregateKey, SyncAggregate>): List<Violation> = buildList {
     val finals =
         listOf("Drive" to content) +
-            openDevices().map {
+            world.participants().map {
               "device ${it.index}" to world.aggregates(it.index).associateBy { row -> row.key }
             }
-    for (entry in writes.entries) {
+    val writers = world.participants().mapTo(mutableSetOf()) { it.index }
+    for (entry in writes.entries.filter { it.device in writers }) {
       for ((who, rows) in finals) {
         val final = rows[entry.key]
         val problem =
@@ -311,15 +349,21 @@ internal class WorldInvariants(private val world: SimWorld, private val writes: 
   // Invariant 3
 
   private fun deletes(files: DriveFiles): List<Violation> = buildList {
+    val marked = markedIds(files)
     for (event in drive.audit.filterIsInstance<DriveEvent.Deleted>()) {
+      val created = files.byId[event.id]
+      if (event.evidence?.erasing == true) continue
+      if (created?.tallybookKind == ACCESS_CHECK_KIND || created?.isMarker == true) continue
       val problem = provenanceProblem(event, files)
       if (problem != null) {
-        add(
-            Violation(
-                Invariant.DeleteProvenance,
-                "#${event.seq} d${event.device} ${event.id}: $problem",
-            )
-        )
+        if (created != null && markerCovers(event, created, files)) continue
+        val invariant =
+            if (created?.properties?.datasetId in marked) {
+              Invariant.MarkerAuthority
+            } else {
+              Invariant.DeleteProvenance
+            }
+        add(Violation(invariant, "#${event.seq} d${event.device} ${event.id}: $problem"))
       } else {
         contentProblems(event, files).forEach {
           add(Violation(Invariant.DeleteContent, "#${event.seq} d${event.device} ${event.id}: $it"))
@@ -534,11 +578,12 @@ internal class WorldInvariants(private val world: SimWorld, private val writes: 
   }
 
   private fun listingBound(files: DriveFiles, exclusion: Exclusion): List<Violation> {
-    val limit = openDevices().minOfOrNull { it.tuning.thresholds.changeCount }
+    val limit = world.participants().minOfOrNull { it.tuning.thresholds.changeCount }
     if (limit == null || exclusion.blocksCompaction) return emptyList()
     val changes =
         files.created.count {
-          drive.hasFile(it.id) &&
+          it.isSyncFile &&
+              drive.hasFile(it.id) &&
               it.id !in exclusion.files &&
               it.properties.kind == SyncFileKind.Change
         }
@@ -690,6 +735,236 @@ internal class WorldInvariants(private val world: SimWorld, private val writes: 
         if (unexpected) {
           add(Violation(Invariant.CleanDataLayer, "device ${device.index} reported ${event.key}"))
         }
+      }
+    }
+  }
+
+  // Invariants 9 to 14
+
+  /**
+   * An erasure's deletes are no compaction's, so no manifest covers them; their rule is order: each
+   * follows a marker its device created, and of the files Drive held when the erasure began, every
+   * base goes before any change. The device's erasure keeps it silent: no sync file of its own is
+   * created from the gate until the record is cleared, except a create already on the wire; a
+   * device that reacts to another's erase is just as silent from its persisted intent on.
+   */
+  private fun erasures(files: DriveFiles): List<Violation> = buildList {
+    val erasing =
+        drive.audit.filterIsInstance<DriveEvent.Deleted>().filter { it.evidence?.erasing == true }
+    for (event in erasing) {
+      val window = world.devices[event.device].erasureWindows.firstOrNull { it.covers(event.seq) }
+      val problem =
+          when {
+            window == null -> "was made outside any erasure of device ${event.device}"
+            window.kind != ErasureKind.Erase -> "was made by a reaction, which deletes no file"
+            markerOf(window, files, event.seq) == null -> "precedes a marker of $window"
+            else -> null
+          }
+      if (problem != null) {
+        add(
+            Violation(Invariant.ErasureOrder, "#${event.seq} d${event.device} ${event.id} $problem")
+        )
+      }
+    }
+    if (!listingLagInjected) addAll(basesFirst(erasing, files))
+    for (window in world.devices.flatMap { it.erasureWindows }) {
+      files.created
+          .filter {
+            it.device == window.device &&
+                it.isSyncFile &&
+                it.id !in inFlight &&
+                window.covers(it.seq)
+          }
+          .forEach {
+            add(
+                Violation(
+                    Invariant.ErasureSilence,
+                    "#${it.seq} d${it.device} created ${it.id} inside $window",
+                )
+            )
+          }
+    }
+    addAll(markersFirst(erasing, files))
+  }
+
+  /** The marker [window]'s device created inside it before audit entry [before], if any. */
+  private fun markerOf(window: ErasureWindow, files: DriveFiles, before: Int): DriveEvent.Created? =
+      files.created.firstOrNull {
+        it.isMarker && it.device == window.device && window.covers(it.seq) && it.seq < before
+      }
+
+  /**
+   * The first data delete of an erase follows the creation of its marker and the read-back that
+   * proves it, in the order the device sent its calls.
+   */
+  private fun markersFirst(
+      erasing: List<DriveEvent.Deleted>,
+      files: DriveFiles,
+  ): List<Violation> = buildList {
+    val log = drive.account(SIM_ACCOUNT.subject).callsByDevice
+    for (window in world.devices.flatMap { it.erasureWindows }) {
+      if (window.kind != ErasureKind.Erase) continue
+      val data = erasing.filter {
+        it.device == window.device &&
+            window.covers(it.seq) &&
+            files.byId[it.id]?.tallybookKind != ACCESS_CHECK_KIND
+      }
+      if (data.isEmpty()) continue
+      val marker = markerOf(window, files, data.first().seq)
+      if (marker == null) {
+        add(Violation(Invariant.MarkerFirst, "the first delete of $window has no marker before it"))
+        continue
+      }
+      val calls = log.filter { it.device == window.device }.drop(window.startCall).map { it.call }
+      val created = calls.indexOf("create:${marker.id}:raw")
+      val readBack = calls.drop(created + 1).indexOf("metadata:${marker.id}")
+      val firstDelete = calls.indexOfFirst {
+        it.startsWith("delete:") &&
+            files.byId[it.removePrefix("delete:")]?.tallybookKind != ACCESS_CHECK_KIND
+      }
+      if (created < 0 || readBack < 0 || firstDelete <= created + 1 + readBack) {
+        add(
+            Violation(
+                Invariant.MarkerFirst,
+                "device ${window.device} sent a delete before its marker was created and read back",
+            )
+        )
+      }
+    }
+  }
+
+  private fun basesFirst(
+      erasing: List<DriveEvent.Deleted>,
+      files: DriveFiles,
+  ): List<Violation> = buildList {
+    for (window in world.devices.flatMap { it.erasureWindows }) {
+      val deleted =
+          erasing
+              .filter { it.device == window.device && window.covers(it.seq) }
+              .mapNotNull { event ->
+                files.byId[event.id]?.takeIf { it.seq < window.startSeq }?.let { event to it }
+              }
+      val firstChange = deleted.firstOrNull { (_, file) ->
+        file.properties.kind == SyncFileKind.Change
+      }
+      val lateBase = firstChange?.let { (change, _) ->
+        deleted.firstOrNull { (event, file) ->
+          file.properties.kind == SyncFileKind.Base && event.seq > change.seq
+        }
+      }
+      if (lateBase != null) {
+        add(
+            Violation(
+                Invariant.ErasureOrder,
+                "${lateBase.first.id} was deleted after a change that the erasure of device " +
+                    "${window.device} found beside it: bases go first",
+            )
+        )
+      }
+    }
+  }
+
+  /** Every dataset an erase marker ever created on Drive names. */
+  private fun markedIds(files: DriveFiles): Set<DatasetId> =
+      files.created.filter { it.isMarker }.flatMapTo(mutableSetOf()) { it.erasedDatasets }
+
+  /** The sync files of a marked dataset that Drive still holds: hidden from every consumer. */
+  private fun strays(files: DriveFiles): Set<String> {
+    val marked = markedIds(files)
+    if (marked.isEmpty()) return emptySet()
+    return files.created
+        .filter { it.isSyncFile && drive.hasFile(it.id) && it.properties.datasetId in marked }
+        .mapTo(mutableSetOf()) { it.id }
+  }
+
+  /** A marker created before [event] names the dataset of [created]: a sweep may delete it. */
+  private fun markerCovers(
+      event: DriveEvent.Deleted,
+      created: DriveEvent.Created,
+      files: DriveFiles,
+  ): Boolean =
+      files.created.any {
+        it.isMarker && it.seq < event.seq && created.properties.datasetId in it.erasedDatasets
+      }
+
+  /**
+   * The marker rules: none is deleted, no dataset one names comes back (a create already on the
+   * wire when the marker was written excepted, and its file must be gone once someone lists), and a
+   * device that held a named dataset ends without it.
+   */
+  private fun markerRules(files: DriveFiles): List<Violation> = buildList {
+    val markers = files.created.filter { it.isMarker }
+    if (markers.isEmpty()) return@buildList
+    drive.audit.filterIsInstance<DriveEvent.Deleted>().forEach { event ->
+      if (files.byId[event.id]?.isMarker == true) {
+        add(Violation(Invariant.MarkerKept, "#${event.seq} d${event.device} deleted ${event.id}"))
+      }
+    }
+    addAll(revivals(files, markers))
+    addAll(reactionsComplete(markers))
+  }
+
+  private fun revivals(files: DriveFiles, markers: List<DriveEvent.Created>): List<Violation> =
+      buildList {
+        val log = drive.account(SIM_ACCOUNT.subject).callsByDevice
+        for (file in files.created.filter { it.isSyncFile }) {
+          val marker =
+              markers.firstOrNull {
+                it.seq < file.seq && file.properties.datasetId in it.erasedDatasets
+              } ?: continue
+          if (file.id in inFlight || sentBeforeMarker(file, marker, log)) continue
+          add(
+              Violation(
+                  Invariant.NoRevival,
+                  "#${file.seq} d${file.device} created ${file.id} of a dataset the marker " +
+                      "#${marker.seq} names, after its device listed past it",
+              )
+          )
+        }
+        if (world.participants().isNotEmpty()) {
+          strays(files)
+              .filter { it !in residual }
+              .forEach {
+                add(Violation(Invariant.NoRevival, "$it of an erased dataset is still on Drive"))
+              }
+        }
+      }
+
+  /**
+   * The creating device's last listing came before the marker was created: its create is in flight.
+   */
+  private fun sentBeforeMarker(
+      file: DriveEvent.Created,
+      marker: DriveEvent.Created,
+      log: List<DriveCallRecord>,
+  ): Boolean {
+    val markerCall = log.indexOfFirst { it.call == "create:${marker.id}:raw" }
+    val createCall = log.indexOfFirst { it.call.startsWith("create:${file.id}:") }
+    if (markerCall < 0 || createCall < 0) return false
+    val listed =
+        log.subList(0, createCall).indexOfLast { it.device == file.device && it.call == "list" }
+    return listed in 0 until markerCall
+  }
+
+  private fun reactionsComplete(markers: List<DriveEvent.Created>): List<Violation> = buildList {
+    val named = markers.flatMapTo(mutableSetOf()) { it.erasedDatasets }
+    for (device in world.devices.filter { it.isBooted && !it.killed }) {
+      val onDisk = LocalDataBed(device.dataDirectory).idsOnDisk().filter { it in named }
+      if (onDisk.isNotEmpty()) {
+        add(
+            Violation(
+                Invariant.ReactionComplete,
+                "device ${device.index} still holds ${onDisk.size} database(s) a marker names",
+            )
+        )
+      }
+      if (device.isGoogleOpen && device.session.dataset.id in named) {
+        add(
+            Violation(
+                Invariant.ReactionComplete,
+                "device ${device.index} has open a dataset a marker names",
+            )
+        )
       }
     }
   }

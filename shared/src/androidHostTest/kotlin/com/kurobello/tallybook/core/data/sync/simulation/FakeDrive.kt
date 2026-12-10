@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.sync.simulation
 
+import androidx.compose.runtime.Stable
 import com.kurobello.tallybook.core.data.sync.Listing
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.data.sync.SyncRemote
@@ -59,13 +60,15 @@ internal enum class ChecksumMode {
 
 /**
  * What the database of the deleting [device] said at the moment a delete took effect: nothing
- * another device knows counts as proof.
+ * another device knows counts as proof. [erasing] marks a delete the device's account erasure made,
+ * which no manifest covers: its own rules are checked apart.
  */
 internal class DeleteEvidence(
     val device: Int,
     val stagedId: String?,
     val verifiedBase: String?,
     val manifest: Set<String>,
+    val erasing: Boolean = false,
 )
 
 internal sealed interface DriveEvent {
@@ -126,6 +129,9 @@ private class CallHook(val op: DriveOp, val nth: Int, val action: suspend () -> 
   var seen = 0
 }
 
+/** One call a device made to Drive, as the account's folder received it. */
+internal class DriveCallRecord(val device: Int, val call: String)
+
 /** A file Drive deleted that one device's listings keep showing for a few more calls. */
 private class Ghost(val account: FakeDrive.Account, val file: SyncFile, var remaining: Int)
 
@@ -149,11 +155,21 @@ private class Ghost(val account: FakeDrive.Account, val file: SyncFile, var rema
  */
 internal class FakeDrive(private val random: Random, private val serverNow: () -> Instant) :
     SyncRemote {
-  /** One account's `appDataFolder`: its files, its history and the calls it received. */
+  /**
+   * One account's `appDataFolder`: its files, its history and the calls it received.
+   *
+   * `@Stable` because the Compose compiler gives an inner class no `$stable` field, yet a class
+   * compiled in a later incremental pass reads the field through the binary class and fails with
+   * `NoSuchFieldError`; the annotation makes the stability known without it.
+   */
+  @Stable
   inner class Account internal constructor(val subject: String) {
     internal val stored = linkedMapOf<String, Stored>()
     val audit = mutableListOf<DriveEvent>()
     val calls = mutableListOf<String>()
+
+    /** [calls] with the device that made each, in the order Drive received them. */
+    val callsByDevice = mutableListOf<DriveCallRecord>()
 
     val files: Map<String, ByteArray>
       get() = stored.mapValues { it.value.bytes }
@@ -364,6 +380,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
    * One device's connection: the [SyncRemote] its production graph gets. The calls, the lag
    * counters, the faults and the network state are its own; the files are the drive's.
    */
+  @Stable // See [Account].
   inner class View internal constructor(val device: Int) : SyncRemote {
     /** A file created now appears in this view's listings after this many listings without it. */
     var createLag = 0
@@ -510,6 +527,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
     private fun record(account: Account, call: String) {
       calls += call
       account.calls += call
+      account.callsByDevice += DriveCallRecord(device, call)
     }
 
     /** The create takes effect: Drive stores the file and the history says who made it. */

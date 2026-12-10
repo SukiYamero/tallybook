@@ -85,6 +85,12 @@ internal class Scene(val world: SimWorld) {
 
   suspend fun check() = invariants.check()
 
+  /** [devices] erased the account or reacted to an erase: what they wrote is no longer promised. */
+  fun left(vararg devices: SimDevice) = devices.forEach { writes.forget(it.index) }
+
+  /** A fresh start created a new dataset: nothing of the old epoch is promised any more. */
+  fun newEpoch() = writes.newEpoch()
+
   /**
    * One more compaction on every device, as [WorldInvariants.check] does it, for a world whose
    * poison files were removed with the debug tool before it could run.
