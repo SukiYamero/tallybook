@@ -89,6 +89,13 @@ internal class ErasureViewModel(
 
   override fun confirm() {
     val current = step.value as? ErasureStep.ConfirmFinal ?: return
+    // Google's account chooser cannot succeed offline, and the connection can drop after the
+    // entry was offered.
+    if (!available.value) {
+      step.value = ErasureStep.Idle
+      emit(ErasureEffect.Refused(ErasureMessage.Offline))
+      return
+    }
     step.value = ErasureStep.Authenticating
     work = coroutineScope.launch {
       when (val result = gateway.reauthenticate(current.owner)) {
