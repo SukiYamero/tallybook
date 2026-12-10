@@ -41,6 +41,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -277,6 +278,31 @@ class WholeCopyChoiceTest {
     assertEquals(emptyList(), rig.protectedFiles())
     assertEquals(mapOf("unreadable" to QuarantineReason.DigestMismatch), h.stateStore.quarantined())
   }
+
+  @Test
+  fun `a marker that names the dataset leaves nothing to use, keeps no copy and changes no row`() =
+      withRig { h, rig ->
+        h.pausedWithUnreadableBase()
+        val before = rig.rows()
+        h.audited.markers["marker-1"] =
+            SyncFile.EraseMarker(
+                "marker-1",
+                setOf(CYCLE_OWNER.id),
+                Instant.fromEpochMilliseconds(5),
+                null,
+            )
+
+        val preview = assertIs<ChoicePreviewResult.Loaded>(rig.choice.preview()).preview
+        assertNull(preview.drive)
+        assertEquals(0, preview.blocking)
+        assertEquals(ChoiceResult.Failed(retryable = true), rig.choice.keepThisPhone())
+        assertEquals(ChoiceResult.Failed(retryable = true), rig.choice.useDriveCopy())
+
+        assertEquals(before, rig.rows())
+        assertEquals(emptyList(), rig.protectedFiles())
+        assertEquals(SyncPause.ChoiceRequired, h.stateStore.read()?.pause)
+        assertEquals(emptyList(), h.audited.deleted)
+      }
 
   @Test
   fun `a readable file that fails to fetch fails the action and changes nothing`() =

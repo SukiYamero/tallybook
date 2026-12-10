@@ -77,6 +77,7 @@ internal class AssociationHarness(
     val telemetry: RecordingSyncTelemetry = RecordingSyncTelemetry(),
     val failures: RecordingDataFailures = RecordingDataFailures(),
     val remote: AuditedRemote = AuditedRemote(),
+    erasedElsewhere: ErasedElsewhereSink = ErasedElsewhereSink.None,
 ) {
   val client = FakeDriveClient()
   val reached = mutableListOf<SyncCheckpoint>()
@@ -157,6 +158,7 @@ internal class AssociationHarness(
           checkpoints = checkpoints,
           telemetry = telemetry,
           failures = failures,
+          erasedElsewhere = erasedElsewhere,
       )
 
   /** Writes [rows] into the guest file through a connection of its own. */

@@ -461,6 +461,62 @@ class ErasureWorldTest {
       }
 
   /**
+   * B's cycle queued a convergence into the lower dataset while the app was in the background. A
+   * marker that names B's own dataset (written by a device that never saw the lower one) lands
+   * before the app returns, so the convergence runs before any cycle lists again. It finds the
+   * marker, merges nothing into the lower dataset and B reacts, as a cycle that had listed first.
+   */
+  @Test
+  fun `EraseBeforeConvergence a convergence that finds a marker for its loser reacts and merges nothing`() =
+      runWorld(2, datasetIds = listOf(listOf(LOWER_DATASET), listOf(HIGHER_DATASET))) {
+        val scene = Scene(this)
+        val (winner, loser) = devices
+        raceToCreate(heldAtRetain = 0)
+        val old = checkNotNull(loser.retainedDataset())
+        assertEquals(datasetId(HIGHER_DATASET), old.id)
+        val loserRows = loser.liveMovimientos().keys
+        val winnerRows = winner.liveMovimientos().keys
+        val appForeground = loser.koin.get<AppForeground>()
+        loser.background()
+        appForeground.set(false)
+        run(loser) { backUpNow() }
+        run(winner) { backUpNow() }
+        scene.advance(1.minutes)
+        loser.backUpNow()
+        assertEquals(old.id, loser.session.dataset.id, "the convergence waits for the foreground")
+        scene.writes.recordAll(this)
+        drive
+            .view(winner.index)
+            .createRaw(
+                "marker-of-loser",
+                markerProperties(setOf(old.id)),
+                byteArrayOf(1),
+                erased = setOf(old.id),
+            )
+
+        appForeground.set(true)
+        loser.foreground()
+        loser.advance(5.minutes)
+
+        loser.assertReacted(old, "Planted", guestHasData = false)
+        assertEquals(1, loser.reactions())
+        assertEquals(
+            winnerRows,
+            winner.liveMovimientos().keys,
+            "a row of the erased dataset arrived",
+        )
+        val onDrive =
+            DriveReader(drive).mergedContent().map { it.root }.filterIsInstance<MovimientoRow>()
+        assertTrue(
+            onDrive.none { it.id in loserRows },
+            "a row of the erased dataset reached Drive",
+        )
+        scene.left(loser)
+        scene.check()
+        checkNoFailures()
+      }
+
+  /**
    * Drive holds files of two datasets (a convergence's leftover), an unreadable base of a third and
    * a stray file of a newer format that names a dataset: the plan names all four, and after the
    * erase only markers remain. A dataset created while the erase waits is never named, so the
