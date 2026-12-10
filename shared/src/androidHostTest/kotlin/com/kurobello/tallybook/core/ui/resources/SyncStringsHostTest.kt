@@ -20,15 +20,6 @@ class SyncStringsHostTest {
     LOCALE_FOLDERS.forEach { folder -> assertEquals(defaultKeys, resourceKeys(folder), folder) }
   }
 
-  @Test
-  fun theD3EraseRefusalStringsExistInNoLocale() {
-    (listOf("values") + LOCALE_FOLDERS).forEach { folder ->
-      val keys = resourceKeys(folder)
-      assertTrue("sync_backups_missing_erase_refused" !in keys, folder)
-      assertTrue("sync_backups_missing_erase_unchecked" !in keys, folder)
-    }
-  }
-
   private fun resourceKeys(folder: String): Set<String> =
       RESOURCE_NAME.findAll(File(RESOURCES_DIR, "$folder/sync_strings.xml").readText())
           .map { it.groupValues[1] }

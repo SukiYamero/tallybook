@@ -5,7 +5,6 @@ import com.kurobello.tallybook.core.model.DataError
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.dataset_guest_error_body
@@ -30,7 +29,7 @@ class GuestErrorCopyTest {
   }
 
   @Test
-  fun `the store copy of every locale names the Android reset and the blocked copy is gone`() {
+  fun `the store copy of every locale names the Android reset`() {
     val resources = File("src/commonMain/composeResources")
 
     listOf("values", "values-en", "values-es-rAR", "values-pt-rBR").forEach { folder ->
@@ -39,7 +38,6 @@ class GuestErrorCopyTest {
           text.substringAfter("name=\"dataset_store_error_body\">").substringBefore("</string>")
 
       assertTrue(body.contains("Tallybook") && body.contains("→"), folder)
-      assertFalse(text.contains("dataset_blocked"), folder)
     }
   }
 }

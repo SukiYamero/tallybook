@@ -57,10 +57,11 @@ import org.koin.dsl.module
 
 /**
  * The whole app over real files and DataStores, with a Google client and a Drive remote that fail
- * on any call: startup decides from persisted state alone, and a signed-out phone never opens an
- * account's dataset.
+ * on any call: startup decides from persisted state alone, so a phone whose link is undecided,
+ * guest or signed out while stopped never calls Google or Drive and never opens an account's
+ * dataset.
  */
-class SignedOutStartupTest {
+class NoGoogleCallsAtStartupTest {
   private val subject = "subject-A"
   private val dataset = Dataset.Google(DatasetId.parse("dataset-local-a")!!, subject)
   private val otherDataset = Dataset.Google(DatasetId.parse("dataset-local-b")!!, "subject-B")

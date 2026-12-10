@@ -57,7 +57,7 @@ class RetainedDatasetRepositoryTest {
   }
 
   @Test
-  fun `two records survive a recreated repository and the last retained is active`() = runTest {
+  fun `two retained records survive a recreated repository and are read by subject`() = runTest {
     withDeviceStore { store ->
       assertEquals(DataOutcome.Success(Unit), repository(store).retain(a, false))
       assertEquals(DataOutcome.Success(Unit), repository(store).retain(b, false))
