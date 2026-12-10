@@ -91,7 +91,7 @@ internal constructor(
     // The moved copy goes before anything that can fail, so a rollback that opens the guest finds
     // no claim over it: the persisted claim decides, never the guest file, and a resume after the
     // first delete still removes it.
-    eraser.eraseGuestCopy(subject)
+    eraser.eraseGuestCopy(subject, clearExports = true)
     if (closesOwnSession) {
       datasets
           .ensureOpen(Dataset.Guest)

@@ -74,7 +74,7 @@ internal class RetainedDatasetEraser(
 
     owned.forEach { storage.delete(it) }
     protectedCopies.deleteFor(subject, owned.mapTo(mutableSetOf()) { it.id }).orThrow()
-    if (alsoGuestCopy) deleteGuestCopy()
+    if (alsoGuestCopy) deleteGuestCopy(clearExports = true)
     artifacts.clearExports(ExportOwner.Account(subject))
 
     afterFile()
@@ -95,12 +95,12 @@ internal class RetainedDatasetEraser(
    * in between leaves a claim over a missing file, which the next run only clears. An open guest
    * session is closed before the delete and opened again over a fresh file.
    */
-  suspend fun eraseGuestCopy(subject: String) {
+  suspend fun eraseGuestCopy(subject: String, clearExports: Boolean = false) {
     val record = retained.state.first().orThrow().recordOf(subject)
     if (record?.guestClaim != GuestClaim.Moved) return
     val guestOpen = datasets.sessionDataset() == Dataset.Guest
     if (guestOpen) datasets.close()
-    deleteGuestCopy()
+    deleteGuestCopy(clearExports)
     retained.clearGuestPendingErase(subject).orThrow()
     if (guestOpen) {
       datasets
@@ -110,9 +110,9 @@ internal class RetainedDatasetEraser(
   }
 
   // An export of the guest made while it held the account's data came from that data.
-  private suspend fun deleteGuestCopy() {
+  private suspend fun deleteGuestCopy(clearExports: Boolean) {
     storage.delete(Dataset.Guest)
-    artifacts.clearExports(ExportOwner.Guest)
+    if (clearExports) artifacts.clearExports(ExportOwner.Guest)
   }
 
   private suspend fun ownedDatasets(

@@ -27,8 +27,7 @@ class ErasureGuestCopySimTest {
 
   /**
    * How many sessions the controller opened since the Google session of epoch [googleEpoch]: epochs
-   * count up per open, so the open guest of an erase that opened it once is one past it, and one
-   * that had to reopen it over a fresh file is further.
+   * count up per open, so a guest that opened once, over the fresh file, is one past it.
    */
   private fun SimDevice.opensSince(googleEpoch: Long): Long = session.epoch - googleEpoch
 
@@ -65,7 +64,7 @@ class ErasureGuestCopySimTest {
               calls.none { it.startsWith("create:") || it.startsWith("delete:") },
               "corrupt=$corrupt: Drive was written before the guest copy went: $calls",
           )
-          assertTrue(d.opensSince(googleEpoch) >= 2, "corrupt=$corrupt: the guest was not reopened")
+          assertEquals(1, d.opensSince(googleEpoch), "corrupt=$corrupt: the moved copy was opened")
           assertErased(a, record, guestHasData = false)
           assertEquals(emptySet(), d.openGuestMovimientos())
           assertNull(records().claimed)
