@@ -144,6 +144,12 @@ internal class SyncMemory(private val clock: Clock) {
     if (result.listed()) lastListingAt = clock.now()
   }
 
+  /** A markers-only look keeps the pause shown and only tells whether the listing worked. */
+  fun recordListing(result: SyncStatus, pause: SyncStatus?) {
+    pause?.let { status.value = it }
+    if (result.listed()) lastListingAt = clock.now()
+  }
+
   fun endedUnreachable(): Boolean =
       lastResult == SyncStatus.Offline || lastResult == SyncStatus.DriveFull
 

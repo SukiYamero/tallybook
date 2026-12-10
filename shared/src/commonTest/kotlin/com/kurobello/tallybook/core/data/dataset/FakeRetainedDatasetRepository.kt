@@ -156,6 +156,10 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
         it.markingGoogleErasePending(subject, plan)
       }
 
+  override suspend fun markEraseRoomFreed(subject: String): DataOutcome<Unit> = edit {
+    it.markingEraseRoomFreed(subject)
+  }
+
   override suspend fun markErasedElsewhere(
       subject: String,
       namedIds: Set<DatasetId>,

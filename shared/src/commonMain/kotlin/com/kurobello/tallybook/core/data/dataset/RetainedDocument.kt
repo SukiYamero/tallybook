@@ -34,6 +34,11 @@ private enum class StoredClaim(val claim: GuestClaim) {
 private class StoredPlan(
     @SerialName("i") val ids: List<String>,
     @SerialName("m") val markerFileId: String,
+    // Absent when empty, and from every document written before the cap stopped counting old
+    // erases.
+    @SerialName("n") val namedBefore: List<String>? = null,
+    // Absent unless the one pre-marker delete of a full Drive was used.
+    @SerialName("f") val roomFreed: Boolean? = null,
 )
 
 @Serializable
@@ -253,12 +258,17 @@ internal object RetainedDocument {
     val stored = erasePlan
     if (erasePending != (stored != null)) invalid("The erase marker and its plan do not match")
     return stored?.let { plan ->
-      val ids = plan.ids.map(::validDatasetId).toSet()
-      if (ids.isEmpty() || ids.size != plan.ids.size || plan.markerFileId.isBlank()) {
+      val ids = plan.ids.map(::validDatasetId)
+      val earlier = plan.namedBefore.orEmpty().map(::validDatasetId)
+      if (
+          ids.isEmpty() ||
+              (ids + earlier).let { it.toSet().size != it.size } ||
+              plan.markerFileId.isBlank()
+      ) {
         invalid("A retained erase plan is not valid")
       }
       try {
-        ErasePlan(ids, plan.markerFileId)
+        ErasePlan(ids.toSet(), plan.markerFileId, earlier.toSet(), plan.roomFreed == true)
       } catch (_: IllegalArgumentException) {
         invalid("A retained erase plan is not valid")
       }
@@ -266,7 +276,12 @@ internal object RetainedDocument {
   }
 
   private fun ErasePlan.toStored() =
-      StoredPlan(ids = frozenIds.map { it.value }.sorted(), markerFileId = markerFileId)
+      StoredPlan(
+          ids = frozenIds.map { it.value }.sorted(),
+          markerFileId = markerFileId,
+          namedBefore = namedBefore.takeIf { it.isNotEmpty() }?.map { it.value }?.sorted(),
+          roomFreed = true.takeIf { roomFreed },
+      )
 
   private fun RetainedRecord.toStored() =
       StoredRecord(

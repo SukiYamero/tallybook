@@ -48,7 +48,7 @@ internal class CompactionUpload(
     }
   }
 
-  private fun published(step: Step<Long?>): Step<Unit> =
+  private fun published(step: Step<Uploaded?>): Step<Unit> =
       when (step) {
         is Step.Ok -> {
           context.telemetry.breadcrumb(SyncBreadcrumb.CompactionVerified)

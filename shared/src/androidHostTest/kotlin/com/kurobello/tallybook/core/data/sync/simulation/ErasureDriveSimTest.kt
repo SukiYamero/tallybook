@@ -4,11 +4,13 @@ import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.dataset.ErasureRefusal
 import com.kurobello.tallybook.core.data.sync.DriveErasureReason
 import com.kurobello.tallybook.core.data.sync.SyncCoordinator
+import com.kurobello.tallybook.core.data.sync.SyncRemote
 import com.kurobello.tallybook.core.data.sync.createdMarkerIds
 import com.kurobello.tallybook.core.data.sync.hidingErased
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import com.kurobello.tallybook.core.model.sync.ERASE_MARKER_KIND
+import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
 import com.kurobello.tallybook.core.model.sync.SyncCountKey
@@ -27,6 +29,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 /**
  * What the erase does on Drive: the marker is the first write and the plan's own, a frozen set is
@@ -224,6 +227,66 @@ class ErasureDriveSimTest {
       }
 
   @Test
+  fun `a resume on a Drive that is still full frees no second change file`() =
+      runPhone(seed = 58) {
+        device.autoResume = false
+        openAccount(a, guestRows = 2)
+        val d = device
+        seedDriveFile(a, "leftover-change-1", SyncFileKind.Change)
+        seedDriveFile(a, "leftover-change-2", SyncFileKind.Change)
+        val record = checkNotNull(d.retainedRecord(a))
+        drive.full = true
+
+        assertEquals(ErasureOutcome.Incomplete(DriveErasureReason.DriveFull), d.erase())
+
+        val auditAfterFirst = driveA.audit.size
+        assertEquals(1, driveA.audit.filterIsInstance<DriveEvent.Deleted>().size)
+        assertTrue(checkNotNull(records().recordOf(a.subject)?.googleErasePending).roomFreed)
+        d.restart()
+        d.startResumer()
+        d.advance(10.minutes)
+
+        val afterResume = driveA.audit.drop(auditAfterFirst)
+        assertEquals(emptyList(), afterResume.filterIsInstance<DriveEvent.Deleted>())
+        assertNotNull(records().recordOf(a.subject)?.googleErasePending)
+        drive.full = false
+        d.restart()
+        d.startResumer()
+        d.advance(10.minutes)
+
+        assertErased(a, record, plannedIds(record) + LEFTOVER_ID)
+        checkNoFailures()
+      }
+
+  /**
+   * Every erase leaves a marker that is never deleted, so the ids they name must not count against
+   * the cap of the next erase, and the next marker must not name them again.
+   */
+  @Test
+  fun `an account that erased seventy times erases again and names only its new ids`() =
+      runPhone(seed = 59) {
+        openAccount(a, guestRows = 2)
+        val d = device
+        val remote: SyncRemote = d.view
+        repeat(PRIOR_ERASES) { index ->
+          val named = setOf(datasetId("erased-dataset-$index"))
+          remote.createEraseMarker(grant, "old-marker-$index", EraseMarkerData(named, PRIOR, null))
+        }
+        seedDriveFile(a, "old-stray", SyncFileKind.Change, dataset = "erased-dataset-3")
+        val record = checkNotNull(d.retainedRecord(a))
+
+        assertEquals(ErasureOutcome.Erased, d.erase())
+
+        val markers = driveA.markers().filterIsInstance<SyncFile.EraseMarker>()
+        assertEquals(PRIOR_ERASES + 1, markers.size)
+        val fresh = markers.single { !it.fileId.startsWith("old-marker-") }
+        assertEquals(plannedIds(record), fresh.datasetIds)
+        assertFalse(driveA.hasFile("old-stray"), "a file of an earlier erase's dataset was left")
+        assertEquals(PRIOR_ERASES + 1, driveA.markerIds().size)
+        checkNoFailures()
+      }
+
+  @Test
   fun `a Drive with 61 datasets refuses before any change`() =
       runPhone(seed = 55) {
         openAccount(a, guestRows = 2)
@@ -412,5 +475,7 @@ class ErasureDriveSimTest {
 
   private companion object {
     const val OTHER_DATASETS = 60
+    const val PRIOR_ERASES = 70
+    val PRIOR = Instant.fromEpochSeconds(1_800_000_000)
   }
 }

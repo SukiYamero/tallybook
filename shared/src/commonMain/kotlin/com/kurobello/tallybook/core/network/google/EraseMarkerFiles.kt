@@ -69,10 +69,10 @@ private fun packIds(sortedIds: List<String>): List<String> {
  */
 internal fun DriveFileDto.readMarker(
     formatVersion: Int?,
-    supportedFormatVersion: Int,
+    supportedMarkerVersion: Int,
     properties: Map<String, String>,
 ): SyncFile {
-  if (formatVersion != null && formatVersion > supportedFormatVersion) {
+  if (formatVersion != null && formatVersion > supportedMarkerVersion) {
     return SyncFile.Unrecognized(id, ERASE_MARKER_KIND, formatVersion, datasetId = namedDatasetId())
   }
   val rawIds = markerRawIds(properties)

@@ -188,7 +188,7 @@ class SyncCycleTest {
   }
 
   @Test
-  fun `the upload that makes compaction due is listed again before the plan`() = withCycle { h ->
+  fun `the upload that makes compaction due plans from the post-upload listing`() = withCycle { h ->
     val compaction = RecordingCompaction().also { h.compaction = it }
     h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
     h.run()
@@ -199,9 +199,9 @@ class SyncCycleTest {
     h.run()
 
     assertEquals(
-        listOf("list", "generateIds", "create", "list", "list"),
+        UPLOAD_CALLS,
         h.audited.log,
-        "The post-upload re-list, then the planning listing",
+        "The post-upload listing is the one the plan reads",
     )
     val plan = compaction.plans.single()
     assertTrue("gen-2" in plan.manifest)

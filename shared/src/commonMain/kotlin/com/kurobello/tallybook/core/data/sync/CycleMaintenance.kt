@@ -28,8 +28,8 @@ internal class CycleMaintenance(
 ) {
   private val stateStore = context.stateStore
 
-  /** [uploaded] is the size of the file this cycle published, `null` when it published nothing. */
-  suspend fun maintain(analysis: Analysis, uploaded: Long?): Step<Unit> =
+  /** [uploaded] is what this cycle published, `null` when it published nothing. */
+  suspend fun maintain(analysis: Analysis, uploaded: Uploaded?): Step<Unit> =
       when (val granted = drive.grant()) {
         is GoogleAccessResult.Failure -> Step.Stop(granted.error.toStatus())
         is GoogleAccessResult.Success -> {
@@ -57,37 +57,31 @@ internal class CycleMaintenance(
   private suspend fun compact(
       grant: DriveAccessGrant,
       analysis: Analysis,
-      uploaded: Long?,
+      uploaded: Uploaded?,
   ): Step<Unit> =
-      plan(analysis, uploaded).andThen { plan ->
-        plan?.let {
-          context.step = SyncStep.COMPACT
-          context.compaction.compact(grant, it).asStep()
-        } ?: Proceed
-      }
+      plan(analysis, uploaded)?.let {
+        context.step = SyncStep.COMPACT
+        context.compaction.compact(grant, it).asStep()
+      } ?: Proceed
 
   /**
-   * A listing taken before the upload decides whether compaction can be due: the upload adds one
-   * uncovered change of [uploaded] bytes. Only then is the listing read again, so a normal cycle
-   * stays at list, generateIds and create.
+   * The listing taken before the upload decides whether compaction can be due: the upload adds one
+   * uncovered change of [Uploaded.size] bytes. The plan itself reads the listing the publisher took
+   * right after the upload, so it sees the file just written and costs no request.
    */
-  private suspend fun plan(analysis: Analysis, uploaded: Long?): Step<CompactionPlan?> {
+  private suspend fun plan(analysis: Analysis, uploaded: Uploaded?): CompactionPlan? {
     val ready = analysis.decision as? ListingDecision.Ready
     val grown =
-        ready
-            ?.takeIf { uploaded != null }
-            ?.let {
-              it.copy(
-                  uncoveredChanges = it.uncoveredChanges + uploadedChange(checkNotNull(uploaded))
-              )
-            } ?: ready
+        if (ready != null && uploaded != null) {
+          ready.copy(uncoveredChanges = ready.uncoveredChanges + uploadedChange(uploaded.size))
+        } else {
+          ready
+        }
     val due = grown?.let { compactionDue(it, baseBytes(it, analysis.listing), tuning.thresholds) }
     return if (due == true && stateStore.read()?.pause == null) {
-      (if (uploaded == null) Step.Ok(analysis.listing) else relist()).map { listing ->
-        listing?.let { inspector.compactionPlan(it) }
-      }
+      inspector.compactionPlan(uploaded?.listing ?: analysis.listing)
     } else {
-      Step.Ok(null)
+      null
     }
   }
 
@@ -106,9 +100,6 @@ internal class CycleMaintenance(
           md5Checksum = null,
           sha256Checksum = null,
       )
-
-  /** A failed re-list only skips compaction (the upload already succeeded); a marker ends it. */
-  private suspend fun relist(): Step<Listing?> = context.listingOrNull(drive)
 
   private fun baseBytes(ready: ListingDecision.Ready, listing: Listing): Long {
     val current = ready.currentBases.toSet()

@@ -239,7 +239,15 @@ internal constructor(
       run: Run,
   ): ErasureOutcome {
     val stamp = EraseStamp(deviceModel.name(), clock.now())
-    val deletion = erasureFor(drive).erase(plan, stagedFileIds(owner), stamp, run.progress)
+    val deletion =
+        erasureFor(drive)
+            .erase(
+                plan,
+                stagedFileIds(owner),
+                stamp,
+                run.progress,
+                onRoomFreed = { retained.markEraseRoomFreed(owner.subject) is DataOutcome.Success },
+            )
     if (deletion is DriveErasureResult.Incomplete) return ErasureOutcome.Incomplete(deletion.reason)
     val silent = run.landing == ErasureLanding.StayOnGuest
     eraser.eraseLocal(

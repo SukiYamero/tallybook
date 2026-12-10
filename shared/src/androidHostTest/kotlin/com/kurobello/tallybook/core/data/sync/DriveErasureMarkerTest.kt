@@ -335,6 +335,77 @@ class DriveErasureMarkerTest {
       }
 
   @Test
+  fun `the one change freed for room is reported before it is deleted`() = runTest {
+    drive.seedChange("c1")
+    drive.seedChange("c2")
+    drive.failNext(DriveOp.Create, DriveFault.Fail(GoogleApiError.StorageFull))
+    val deletedWhenReported = mutableListOf<Int>()
+
+    val result =
+        rig.erase(
+            onRoomFreed = {
+              deletedWhenReported += drive.deletedIds.size
+              true
+            }
+        )
+
+    assertEquals(DriveErasureResult.Erased(deleted = 2, markers = 1), result)
+    assertEquals(listOf(0), deletedWhenReported)
+  }
+
+  @Test
+  fun `a plan whose room is already freed deletes nothing more on a full drive`() = runTest {
+    drive.seedBase("b1")
+    drive.seedChange("c1")
+    drive.seedChange("c2")
+    drive.failNext(DriveOp.Create, DriveFault.Fail(GoogleApiError.StorageFull))
+
+    val result = rig.erase(plan = ERASE_PLAN.copy(roomFreed = true))
+
+    assertEquals(
+        DriveErasureResult.Incomplete(DriveErasureReason.DriveFull, 0, 0, markers = 0),
+        result,
+    )
+    assertEquals(emptyList(), drive.deletedIds)
+    assertEquals(emptyList(), drive.createdMarkerIds)
+  }
+
+  @Test
+  fun `a freed change that cannot be recorded is not deleted`() = runTest {
+    drive.seedChange("c1")
+    drive.failNext(DriveOp.Create, DriveFault.Fail(GoogleApiError.StorageFull))
+
+    val result = rig.erase(onRoomFreed = { false })
+
+    assertEquals(
+        DriveErasureResult.Incomplete(DriveErasureReason.Unknown, 0, 0, markers = 0),
+        result,
+    )
+    assertEquals(emptyList(), drive.deletedIds)
+  }
+
+  @Test
+  fun `a marker names only the plan's new ids and the datasets an old marker named still go`() =
+      runTest {
+        drive.seedMarker("old-marker", setOf(DATASET_OLD))
+        drive.seedChange("old-stray", DATASET_OLD)
+        drive.seedChange("c1")
+        drive.seedChange("later", DATASET_NEW)
+        val plan = ErasePlan(setOf(DATASET_A), MARKER_ID, namedBefore = setOf(DATASET_OLD))
+
+        val result = rig.erase(plan = plan)
+
+        assertEquals(DriveErasureResult.Erased(deleted = 2, markers = 2), result)
+        val markers = drive.readableMarkers().associate { it.fileId to it.datasetIds }
+        assertEquals(
+            mapOf("old-marker" to setOf(DATASET_OLD), MARKER_ID to setOf(DATASET_A)),
+            markers,
+        )
+        assertEquals(setOf("old-stray", "c1"), drive.deletedIds.toSet())
+        assertTrue("later" in drive.files, "a dataset the plan never froze is untouched")
+      }
+
+  @Test
   fun `a failing marker create is incomplete with nothing deleted and one clean event`() = runTest {
     val failures =
         mapOf(
