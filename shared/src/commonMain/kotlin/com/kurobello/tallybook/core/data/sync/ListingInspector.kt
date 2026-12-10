@@ -84,12 +84,18 @@ internal class ListingInspector(
   /**
    * What a cycle that completed ends with while a lower dataset's convergence is held: it asks for
    * the convergence again, and an up-to-date dataset is shown as [SyncStatus.ConvergenceBlocked]
-   * because its backup is to its own files only.
+   * because its backup is to its own files only, or as [SyncStatus.UpdateRequired] when the lower
+   * dataset's files are what an update would let it join. The status asks for the update without
+   * pausing: this dataset keeps publishing.
    */
   fun heldStatus(status: SyncStatus): SyncStatus {
     val winner = heldWinner ?: return status
     convergence.requested(winner)
-    return if (status is SyncStatus.UpToDate) SyncStatus.ConvergenceBlocked else status
+    return when {
+      status !is SyncStatus.UpToDate -> status
+      convergence.needsNewerApp(winner) -> SyncStatus.UpdateRequired
+      else -> SyncStatus.ConvergenceBlocked
+    }
   }
 
   /**

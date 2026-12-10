@@ -16,6 +16,7 @@ import com.kurobello.tallybook.core.model.sync.ListingDecision
 import com.kurobello.tallybook.core.model.sync.StampBound
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import com.kurobello.tallybook.core.model.sync.SyncFile
+import com.kurobello.tallybook.core.model.sync.SyncPause
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.core.model.sync.analyze
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
@@ -26,7 +27,7 @@ private const val MAX_RELISTS = 3
 // One class per reason: the reporter dedupes by exception type, and the messages are fixed so a
 // report never carries a file ID or content. [isPermanent] is true for a dataset whose files this
 // device cannot apply however often it tries (unreadable, of another owner, too large, newer
-// format, erased by its owner); a Drive, network or storage failure is never permanent.
+// format or schema, erased by its owner); a Drive, network or storage failure is never permanent.
 internal sealed class PrivateApplyFailure(message: String, val isPermanent: Boolean = false) :
     IllegalStateException(message) {
   class ListingFailed : PrivateApplyFailure("Drive could not be listed with a server time")
@@ -36,6 +37,10 @@ internal sealed class PrivateApplyFailure(message: String, val isPermanent: Bool
 
   class ApplyBlocked :
       PrivateApplyFailure("A file of the dataset cannot be applied by this device", true)
+
+  /** Only an app update can apply the files, which is what the person is told. */
+  class UpdateRequired :
+      PrivateApplyFailure("A file of the dataset was written by a newer app", true)
 
   class TargetErased :
       PrivateApplyFailure("An erase marker names the dataset that was to be applied", true)
@@ -58,10 +63,11 @@ internal suspend fun OwnerDrive.listOrThrow(): Listing =
     }
 
 private fun ApplyResult.stopped(): PrivateApplyFailure =
-    if (this is ApplyResult.Paused) {
-      PrivateApplyFailure.ApplyBlocked()
-    } else {
-      PrivateApplyFailure.ApplyStopped()
+    when {
+      this is ApplyResult.Paused && pause == SyncPause.UpdateRequired ->
+          PrivateApplyFailure.UpdateRequired()
+      this is ApplyResult.Paused -> PrivateApplyFailure.ApplyBlocked()
+      else -> PrivateApplyFailure.ApplyStopped()
     }
 
 /** The files a listing leaves to apply and the bases it names as current. */

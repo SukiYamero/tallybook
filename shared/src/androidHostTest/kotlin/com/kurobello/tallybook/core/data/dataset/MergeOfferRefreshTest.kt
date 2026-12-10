@@ -58,6 +58,7 @@ private object NoArtifacts : LocalArtifacts {
 private class TransitionsOnlyGateway(override val transition: StateFlow<TransitionState>) :
     AssociationGateway {
   override val targetChanged: Flow<Unit> = emptyFlow()
+  override val updateRequired: Flow<Unit> = emptyFlow()
 
   override suspend fun inspect(): AssociationInspection = error("Not used by this test")
 

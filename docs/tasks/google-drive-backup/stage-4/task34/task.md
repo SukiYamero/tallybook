@@ -54,3 +54,31 @@ never a failure with a Retry that cannot succeed. Nothing new is written, and th
 - Convergence with a winner whose base needs a newer app shows no transition failure with a Retry. The
   update-required status shows, and the loser stays open and usable.
 - Use real seams (`FakeDrive`, the real decoder), not mocks of `PrivateDriveApply`.
+
+## As built
+
+Deviations from the spec's wording and what a reader of the code needs to know:
+
+- **Immediate hold.** A convergence that stops on update-required records the block until it is held
+  (`holdConvergence`, the same `recordConvergenceBlock` call repeated) instead of counting 1, 2, 3.
+  Counting would show the Retry screen twice and leave the loser on `Converging`, without backing up,
+  until the third try. Every other permanent failure still counts and shows its screen.
+- **In-memory flag, not a pause.** The update-required status of a held convergence comes from
+  `DatasetConvergence.newerAppWinner`, read by the `ListingInspector.heldStatus` through
+  `ConvergenceCheck.needsNewerApp`. A persisted pause would stop automatic publishing (the loser must
+  keep backing up), and a persisted reason needs a `.sq` change on the unreleased migration. An edit
+  returns the status to `Pending` (`SyncMemory.markPending`), unless the dataset's own persisted pause
+  says update-required.
+- **Restart behaviour.** A new process has no flag: it shows `ConvergenceBlocked` until its first
+  convergence attempt (the trigger runs one on the next foreground or Back up now, when the cycle asks)
+  learns it again; the next cycle then shows `UpdateRequired`. Pinned in `SyncConvergenceHoldTest`.
+- **Clearing.** The flag is cleared only by a convergence that builds, or by another permanent failure.
+  A network or Drive failure leaves it. While it stands the trigger skips the foreground retry and runs
+  only on Back up now (`DatasetConvergenceTrigger`).
+- **No failure report.** Neither the join (`JoinFailure.UpdateRequired` is expected) nor the convergence
+  reports to the failure reporter or advances the repeated-failure streak; the applier's `NEWER_FORMAT`
+  event is the only telemetry.
+- **Join mechanics.** The join undoes its own work in `DatasetJoin.buildOrUndo` (delete the building
+  file, reopen the guest) because the transition runner only rolls back a block that throws, and the
+  signal leaves `join()` as a typed non-failure like `targetChanged` (`DatasetAssociation.updateRequired`).
+

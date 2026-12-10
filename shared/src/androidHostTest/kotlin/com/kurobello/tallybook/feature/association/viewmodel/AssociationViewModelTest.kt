@@ -61,6 +61,8 @@ private class FakeAssociationGateway : AssociationGateway {
       MutableStateFlow(TransitionState.Idle(null))
   val staleTargets = MutableSharedFlow<Unit>()
   override val targetChanged: Flow<Unit> = staleTargets
+  val newerAppSignals = MutableSharedFlow<Unit>()
+  override val updateRequired: Flow<Unit> = newerAppSignals
   val inspections = ArrayDeque<AssociationInspection>()
   var counts: AssociationCounts? = COUNTS
   var inspectCalls = 0
@@ -213,6 +215,46 @@ class AssociationViewModelTest {
         viewModel.onConfirm()
         assertEquals(listOf(JOIN_ID, lower), gateway.joined, "The new target, never the old one")
       }
+
+  @Test
+  fun `a join that needs a newer app ends on the update sheet and never asks again`() = runTest {
+    gateway.inspections += JOIN
+    val viewModel = viewModel(FakeStoreLink("market://details"))
+    select(OFFER_ASSOCIATION)
+    viewModel.onConfirm()
+    runCurrent()
+
+    gateway.newerAppSignals.emit(Unit)
+    runCurrent()
+
+    assertEquals(
+        AssociationSheet.UpdateRequired(canOpenStore = true),
+        viewModel.uiState.value.sheet,
+    )
+    assertFalse(viewModel.uiState.value.canConfirm)
+    assertEquals(1, gateway.inspectCalls)
+    assertEquals(listOf(JOIN_ID), gateway.joined)
+
+    select(OFFER_ASSOCIATION)
+    viewModel.onConfirm()
+    assertEquals(listOf(JOIN_ID), gateway.joined, "The update sheet cannot join again")
+  }
+
+  @Test
+  fun `a join of seeds only that needs a newer app also ends on the update sheet`() = runTest {
+    gateway.inspections += JOIN.copy(guestCounts = null)
+    val viewModel = viewModel()
+    select(OFFER_ASSOCIATION)
+    assertEquals(listOf(JOIN_ID), gateway.joined)
+
+    gateway.newerAppSignals.emit(Unit)
+    runCurrent()
+
+    assertEquals(
+        AssociationSheet.UpdateRequired(canOpenStore = false),
+        viewModel.uiState.value.sheet,
+    )
+  }
 
   @Test
   fun `a second tap while the join works does nothing`() = runTest {

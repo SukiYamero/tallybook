@@ -462,7 +462,7 @@ One cycle at a time for the open Google dataset; exact steps in
   or the other account holds the guest rows. A
   pending convergence shows its own status ("Uniendo tus datos"); one that keeps failing shows the transition's failure with Retry and a repeated-failure event, never a loop.
   A lower dataset this device can never apply (an unreadable or foreign-owner base, one too large, a
-  newer format) must not freeze it either: the third such failure in a row is persisted in the
+  newer format or schema) must not freeze it either: the third such failure in a row is persisted in the
   loser's `sync_state` (`convergence_blocked_by`, `convergence_blocked_streak`), and from then on the
   cycle stops short-circuiting on that dataset. It publishes, compacts and cleans up its **own**
   dataset H as usual (the one deliberate exception to "a loser publishes nothing while a lower
@@ -474,6 +474,20 @@ One cycle at a time for the open Google dataset; exact steps in
   meanwhile is among the loser's applied files, so it is absorbed and deleted through the winner's
   verified manifest exactly as above. The whole-copy choice then remains only for unreadable bases and
   files of a different owner.
+  A lower dataset whose files **need a newer app** (a base or change written with a higher schema) is
+  the one permanent reason that is held **at once**: retrying cannot succeed until the app is updated,
+  so no failure screen with a Retry is shown. The convergence ends held (the loser reopened, the
+  winner's file deleted, no failure report; the `NEWER_FORMAT` event is the telemetry), the loser keeps
+  publishing to its own files as above, and the cycle ends as `UpdateRequired` ("update Tallybook")
+  instead of `ConvergenceBlocked`. That status is **not** a persisted pause: it comes from an
+  in-memory finding of the convergence (`DatasetConvergence.newerAppWinner`), shown only while the
+  hold persists, and an edit returns it to `Pending` like the blocked one. A transient failure of a
+  later attempt leaves the finding as it was; a convergence that builds, or another permanent failure,
+  ends it. The convergence trigger does not repeat the attempt on a foreground while the finding stands,
+  only on Back up now; a new process (an app update included) starts without the finding, shows
+  `ConvergenceBlocked` until its first attempt, and learns it again from that attempt. A **join** into
+  such a dataset ends on the association sheet "update Tallybook to join your data" instead of the
+  transition failure, with the building file deleted, no record written and the guest kept.
 
 ### Sync coordinator
 
@@ -596,7 +610,7 @@ no new backend or analytics ([stage-2/task19](stage-2/task19/task.md)).
 | Kill during compaction at any step | Resumes or abandons; no file deleted before the new base is verified | Compaction / failure injection |
 | Reconstructed base hash ≠ local hash | Pause "Couldn't verify the backup"; no delete; reported without content | Compaction / corrupted fixture |
 | Download of a file deleted by another device's cleanup | 404 → re-list; its content is in a listed base | Apply / simulation |
-| File with a newer format or unknown kind | Update required; no publish, compaction or delete | Listing analysis / fixtures |
+| File with a newer format, a newer schema or an unknown kind | Update required; no publish, compaction or delete of the dataset's own files. A lower dataset's files held by a convergence: held at once, status Update required, the loser keeps publishing; a join ends on the update sheet | Listing analysis / fixtures; `DatasetJoinUpdateRequiredTest`, `DatasetConvergenceUpdateRequiredTest` |
 | Another dataset's files or an unreadable file in the account | Choice required (exceptional); nothing deleted | Listing analysis / fixtures |
 | This device's backups disappeared without an erase marker (hidden data deleted) | Ask: back up again / not now / erase from this phone (second confirmation, never refused) (D3) | Listing analysis + D3 flow |
 | An erase marker names this device's dataset | The cycle ends `ErasedElsewhere` before the analysis; the device erases its own data, signs the account out and shows the notice; D3 is never reached | Cycle + reaction / fixtures + multi-device simulation |

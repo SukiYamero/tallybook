@@ -10,6 +10,9 @@ import com.kurobello.tallybook.core.model.dataset.DatasetId
 internal fun interface ConvergenceCheck {
   fun requested(winner: DatasetId)
 
+  /** Whether the dataset's files need a newer app than this one, so waiting cannot help. */
+  fun needsNewerApp(winner: DatasetId): Boolean = false
+
   companion object {
     val None = ConvergenceCheck {}
   }

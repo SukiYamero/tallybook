@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -12,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 @OptIn(ExperimentalCoroutinesApi::class)
 class DatasetConvergenceTriggerTest {
   private class Harness(scope: TestScope, private val result: Boolean? = true) {
+    val newerApp = MutableStateFlow<DatasetId?>(null)
     val foreground = AppForeground()
     val calls = mutableListOf<DatasetId>()
     var release: CompletableDeferred<Boolean?>? = null
@@ -23,6 +25,7 @@ class DatasetConvergenceTriggerTest {
             },
             foreground = foreground,
             scope = scope.backgroundScope,
+            newerApp = newerApp,
         )
   }
 
@@ -36,6 +39,71 @@ class DatasetConvergenceTriggerTest {
 
     harness.foreground.set(true)
     runCurrent()
+    assertEquals(listOf(LOWER_ID), harness.calls)
+  }
+
+  @Test
+  fun `the trigger tells the cycle which winner needs a newer app`() = runTest {
+    val harness = Harness(this).apply { newerApp.value = LOWER_ID }
+
+    assertEquals(true, harness.trigger.needsNewerApp(LOWER_ID))
+    assertEquals(false, harness.trigger.needsNewerApp(HIGHER_ID))
+  }
+
+  @Test
+  fun `a winner known to need a newer app is not tried again on a foreground`() = runTest {
+    val harness = Harness(this, result = false)
+    harness.foreground.set(true)
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    assertEquals(listOf(LOWER_ID), harness.calls)
+    harness.newerApp.value = LOWER_ID
+
+    repeat(3) {
+      harness.foreground.set(false)
+      runCurrent()
+      harness.foreground.set(true)
+      runCurrent()
+      harness.trigger.requested(LOWER_ID)
+      runCurrent()
+    }
+
+    assertEquals(listOf(LOWER_ID), harness.calls, "Nothing changes what the app can read")
+  }
+
+  @Test
+  fun `a winner known to need a newer app is tried again when the person backs up now`() = runTest {
+    val harness = Harness(this, result = false)
+    harness.newerApp.value = LOWER_ID
+    harness.foreground.set(true)
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    assertEquals(emptyList(), harness.calls)
+
+    harness.trigger.retryNow()
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    assertEquals(listOf(LOWER_ID), harness.calls)
+
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    assertEquals(listOf(LOWER_ID), harness.calls, "One explicit retry is one attempt")
+
+    harness.trigger.retryNow()
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    assertEquals(listOf(LOWER_ID, LOWER_ID), harness.calls)
+  }
+
+  @Test
+  fun `another winner is never held back by the one that needs a newer app`() = runTest {
+    val harness = Harness(this, result = false)
+    harness.newerApp.value = MIDDLE_ID
+    harness.foreground.set(true)
+
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+
     assertEquals(listOf(LOWER_ID), harness.calls)
   }
 
