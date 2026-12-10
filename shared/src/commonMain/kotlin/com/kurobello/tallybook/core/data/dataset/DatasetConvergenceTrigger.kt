@@ -56,14 +56,18 @@ internal class DatasetConvergenceTrigger(
     while (true) {
       pending.filterNotNull().first()
       foreground.isForeground.first { it }
-      val winner = pending.getAndUpdate { null } ?: continue
-      // Files that need a newer app stay unreadable until the app is updated, which restarts the
-      // process: only a person's Back up now tries again before that.
-      if (newerApp.value == winner && retries.value == attemptedAt) continue
-      attemptedAt = retries.value
-      if (converge(winner).await() != true) awaitRetryWindow()
+      val winner = pending.getAndUpdate { null }
+      if (winner != null && !isFutile(winner)) {
+        attemptedAt = retries.value
+        if (converge(winner).await() != true) awaitRetryWindow()
+      }
     }
   }
+
+  // Files that need a newer app stay unreadable until the app is updated, which restarts the
+  // process: only a person's Back up now tries again before that.
+  private fun isFutile(winner: DatasetId): Boolean =
+      newerApp.value == winner && retries.value == attemptedAt
 
   private suspend fun awaitRetryWindow() {
     val asked = retries.value

@@ -135,14 +135,14 @@ internal class SyncMemory(private val clock: Clock) {
    * convergence, which keeps publishing, so it is shown as out of date like the blocked one.
    */
   fun markPending(persistedPause: SyncPause?) {
-    val shown = status.value
-    if (
-        shown is SyncStatus.UpToDate ||
-            shown == SyncStatus.ConvergenceBlocked ||
-            (shown == SyncStatus.UpdateRequired && persistedPause == null)
-    ) {
-      status.value = SyncStatus.Pending
-    }
+    val outOfDate =
+        when (status.value) {
+          is SyncStatus.UpToDate,
+          SyncStatus.ConvergenceBlocked -> true
+          SyncStatus.UpdateRequired -> persistedPause == null
+          else -> false
+        }
+    if (outOfDate) status.value = SyncStatus.Pending
   }
 
   fun markOffline() = record(SyncStatus.Offline)
