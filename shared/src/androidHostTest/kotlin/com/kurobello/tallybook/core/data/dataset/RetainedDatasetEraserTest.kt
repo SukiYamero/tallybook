@@ -359,17 +359,20 @@ class RetainedDatasetEraserTest {
   }
 
   @Test
-  fun `releasing a moved guest copy clears the guest's exports and a claim-free guest keeps them`() =
-      runTest {
-        bed.writeDatabase(A_DATASET)
-        val world = world(RetainedState(listOf(RetainedRecord(A_DATASET, GuestClaim.Moved))))
-        seedGuest(world)
+  fun `releasing a moved guest copy clears the guest's exports only when asked`() = runTest {
+    bed.writeDatabase(A_DATASET)
+    val world = world(RetainedState(listOf(RetainedRecord(A_DATASET, GuestClaim.Moved))))
+    seedGuest(world)
 
-        world.eraser.eraseGuestCopy(SUBJECT_A)
-        world.eraser.eraseGuestCopy(SUBJECT_A)
+    world.eraser.eraseGuestCopy(SUBJECT_A)
+    assertEquals(emptyList(), world.artifacts.clearedOwners)
 
-        assertEquals(listOf<ExportOwner>(ExportOwner.Guest), world.artifacts.clearedOwners)
-      }
+    world.fixture.retained.set(RetainedState(listOf(RetainedRecord(A_DATASET, GuestClaim.Moved))))
+    world.eraser.eraseGuestCopy(SUBJECT_A, clearExports = true)
+    world.eraser.eraseGuestCopy(SUBJECT_A, clearExports = true)
+
+    assertEquals(listOf<ExportOwner>(ExportOwner.Guest), world.artifacts.clearedOwners)
+  }
 
   @Test
   fun `the open dataset of the account is closed before its file is deleted`() = runTest {

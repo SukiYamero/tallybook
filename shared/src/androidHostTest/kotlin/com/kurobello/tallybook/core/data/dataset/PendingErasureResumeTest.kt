@@ -631,6 +631,28 @@ class PendingErasureResumeTest {
         assertNotNull(bed.recordOf(ACCOUNT_A)?.googleErasePending)
       }
 
+  @Test
+  fun `a resumed erase whose moved copy cannot be deleted opens no guest and the next run finishes`() =
+      runTest {
+        val drive = newFakeDrive().also { it.seedAccountFiles() }
+        val bed = bed(drive, claim = GuestClaim.Moved, marked = true, start = false)
+        bed.faults.failing = { it == Dataset.Guest }
+
+        assertNull(bed.erase())
+
+        assertNull(bed.fixture.openDataset(), "the moved copy opened as a guest")
+        assertEquals(GuestClaim.Moved, bed.recordOf(ACCOUNT_A)?.guestClaim)
+        assertTrue(drive.audit.none { it is DriveEvent.Deleted })
+
+        bed.faults.failing = { false }
+        assertEquals(ErasureOutcome.Erased, bed.erase())
+
+        bed.assertErased(drive)
+        assertEquals(Dataset.Guest, bed.fixture.openDataset())
+        assertEquals(emptyList(), bed.rowsOf(Dataset.Guest))
+        assertNull(bed.fixture.retained.current.claimed)
+      }
+
   // ---- the guest copy ----------------------------------------------------------------------
 
   @Test
