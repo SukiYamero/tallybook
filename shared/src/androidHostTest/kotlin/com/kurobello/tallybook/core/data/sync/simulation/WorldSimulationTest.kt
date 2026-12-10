@@ -53,6 +53,12 @@ class WorldSimulationTest {
     assertTrue(facts.any { it.foreignBaseApplied }, "No seed applied a foreign base")
     assertTrue(facts.any { it.staleConfirms > 0 }, "No seed confirmed a stale occurrence")
     assertTrue(facts.any { it.skewBeyondTolerance }, "No seed ran a clock beyond 10 minutes")
+    assertTrue(facts.any { it.erasures > 0 }, "No seed erased an account")
+    assertTrue(facts.any { it.erasuresKilled > 0 }, "No erasure was interrupted by a death")
+    assertTrue(facts.any { it.reactions > 0 }, "No device reacted to another device's erase")
+    assertTrue(facts.any { it.freshStarts > 0 }, "No device signed in again after an erase")
+    assertTrue(facts.any { it.acknowledged > 0 }, "No notice was acknowledged")
+    assertTrue(facts.any { it.offlineAcrossErase > 0 }, "No device was offline across an erase")
     val raced = sweep.mapNotNull { it.scenario.setup.race?.lowerOn }.toSet()
     assertEquals(setOf(0, 1), raced, "A race was not played in each direction")
   }
@@ -215,6 +221,11 @@ class WorldSimulationTest {
             "RepairProbe",
             "StaleConfirmProbe",
             "Join",
+            "EraseAccount",
+            "FreshStart",
+            "GoOffline",
+            "GoOnline",
+            "AcknowledgeNotice",
         )
 
     val sweep: List<WorldPlaythrough> by lazy {

@@ -17,8 +17,10 @@ import kotlinx.coroutines.CancellationException
 private const val BYTES_RULE_OFF = 1L shl 20
 private const val GUEST_MINOR = 1_000L
 private const val MAX_JOIN_ATTEMPTS = 3
+private const val MAX_ERASE_RUNS = 3
 private val SKEW_TOLERANCE = 10.minutes
 private val HOLD_LIMIT = 90.seconds
+private val RESUME_WAIT = 2.minutes
 
 /** What a world did that the coverage guards look for. */
 internal class WorldFacts {
@@ -35,11 +37,46 @@ internal class WorldFacts {
   /** Confirms of an occurrence behind one another device had already confirmed. */
   var staleConfirms = 0
 
+  /** Account erasures that finished and how many a process death interrupted. */
+  var erasures = 0
+  var erasuresKilled = 0
+
+  /** Devices that erased their data because another device did, and devices signed in again. */
+  var reactions = 0
+  var freshStarts = 0
+  var acknowledged = 0
+  var offlineAcrossErase = 0
+
   fun summary(): String =
       "kinds=${kinds.size} repairs=$repairs kills=$kills watched=$watchedChanges " +
           "skewBeyond10=$skewBeyondTolerance compacted=$devicesThatCompacted " +
-          "foreignBase=$foreignBaseApplied staleConfirms=$staleConfirms"
+          "foreignBase=$foreignBaseApplied staleConfirms=$staleConfirms erasures=$erasures " +
+          "erasuresKilled=$erasuresKilled reactions=$reactions freshStarts=$freshStarts " +
+          "acknowledged=$acknowledged"
 }
+
+/** The steps that touch the open dataset: they have nothing to act on once the device left it. */
+private val WorldStep.needsGoogleDataset: Boolean
+  get() =
+      when (this) {
+        is WorldStep.Wait,
+        is WorldStep.Offline,
+        is WorldStep.ClockOffset,
+        is WorldStep.ProcessDeath,
+        is WorldStep.ArmKill,
+        is WorldStep.FailNext,
+        is WorldStep.Chaos,
+        is WorldStep.Lag,
+        is WorldStep.DriveFull,
+        is WorldStep.Thresholds,
+        is WorldStep.Join,
+        is WorldStep.EraseAccount,
+        is WorldStep.FreshStart,
+        is WorldStep.GoOffline,
+        is WorldStep.GoOnline,
+        is WorldStep.AcknowledgeNotice -> false
+        else -> true
+      }
 
 /** The compaction a held device is in the middle of: its base and where Drive's audit stood. */
 private class HeldCompaction(val baseId: String, val fromSeq: Int)
@@ -54,6 +91,9 @@ internal class WorldRunner(private val scenario: WorldScenario, private val worl
   val invariants = WorldInvariants(world, writes)
   val facts = WorldFacts()
   private val actions = WorldActions(world, writes)
+
+  // Reading a device's store lets the scheduler run, so only a world that erases pays for it.
+  private val watchesGuests = scenario.steps.any { it is WorldStep.EraseAccount }
   private val probes = WorldProbes(world, actions, writes)
   private val crumbsLogged = IntArray(world.devices.size)
   private val eventsLogged = IntArray(world.devices.size)
@@ -109,6 +149,9 @@ internal class WorldRunner(private val scenario: WorldScenario, private val worl
 
   private suspend fun execute(step: WorldStep) {
     val device = world[step.device]
+    if (step.needsGoogleDataset && device.leftAccount && !device.isGoogleOpen) {
+      return world.log.add("  skipped: device ${device.index} left the account")
+    }
     when (step) {
       is WorldStep.Add -> actions.add(device, step)
       is WorldStep.Edit -> actions.edit(device, step)
@@ -152,7 +195,62 @@ internal class WorldRunner(private val scenario: WorldScenario, private val worl
       is WorldStep.RepairProbe -> repairProbe(step)
       is WorldStep.StaleConfirmProbe -> staleConfirmProbe(step)
       is WorldStep.Join -> join(step)
+      is WorldStep.EraseAccount -> eraseAccount(step)
+      is WorldStep.FreshStart -> freshStart(device)
+      is WorldStep.GoOffline -> device.setNetwork(false)
+      is WorldStep.GoOnline -> device.setNetwork(true)
+      is WorldStep.AcknowledgeNotice -> acknowledgeNotice(device)
     }
+  }
+
+  /**
+   * The person confirms Borrar on a settled world (the fresh authentication needs the network) and
+   * the erasure runs: a process death inside it is finished by the phone's own resumer after the
+   * restart, and an erasure that ends incomplete is run again by the person. Afterwards the device
+   * is signed out over its guest, and the other devices find the marker at their next listing. A
+   * device that was offline across it stays offline until a step brings it back.
+   */
+  private suspend fun eraseAccount(step: WorldStep.EraseAccount) {
+    val device = world[step.device]
+    if (!(device.isBooted && device.isGoogleOpen)) {
+      return world.log.add("  skipped: device ${device.index} holds nothing to erase")
+    }
+    val offline = world.devices.filter { it.isBooted && !it.network.available.value }
+    world.settleToIdle("before device ${device.index} erases") { writes.recordAll(world) }
+    offline.forEach { it.setNetwork(false) }
+    facts.offlineAcrossErase += offline.size
+    val outcome = device.erase(afterReauthentication = { step.kill?.arm(device) })
+    if (outcome == null) facts.erasuresKilled++
+    device.disarm()
+    var runs = 0
+    while (device.retainedRecord()?.googleErasePending != null) {
+      check(runs++ < MAX_ERASE_RUNS) { "The erasure of device ${device.index} never finished" }
+      device.advance(RESUME_WAIT)
+      if (device.retainedRecord()?.googleErasePending != null) device.erase()
+    }
+    facts.erasures++
+  }
+
+  /**
+   * The person signs the device in again with the account after it left it: from a settled world,
+   * it joins the dataset Drive holds or, when Drive holds only markers, starts a new one.
+   */
+  private suspend fun freshStart(device: SimDevice) {
+    if (!device.isBooted || device.isGoogleOpen) return world.log.add("  skipped: not signed out")
+    world.settleToIdle("before device ${device.index} starts fresh") { writes.recordAll(world) }
+    if (device.retainedRecord() != null || device.isGoogleOpen) {
+      return world.log.add("  skipped: device ${device.index} still holds the account")
+    }
+    if (device.startOver() is StartedOver.Created) writes.newEpoch()
+    facts.freshStarts++
+  }
+
+  private suspend fun acknowledgeNotice(device: SimDevice) {
+    if (!device.isBooted || device.erasedElsewhereNotice() == null) {
+      return world.log.add("  skipped: nothing to acknowledge")
+    }
+    device.acknowledgeNotice()
+    facts.acknowledged++
   }
 
   /**
@@ -161,15 +259,30 @@ internal class WorldRunner(private val scenario: WorldScenario, private val worl
    * did not happen.
    */
   private suspend fun repairProbe(step: WorldStep.RepairProbe) {
+    if (!takesPart(step.device, step.other)) return skipForErasure(step)
     if (play { probes.run(step) }) facts.repairs += step.repair
     checkSettled(Invariant.Repairs, Invariant.Convergence)
   }
 
   /** Like a repair probe, the stale confirm must already be reconciled where it settles. */
   private suspend fun staleConfirmProbe(step: WorldStep.StaleConfirmProbe) {
+    if (!takesPart(step.device, step.other)) return skipForErasure(step)
     if (play { probes.staleConfirm(step) }) facts.staleConfirms++
     checkSettled(Invariant.Occurrences, Invariant.Convergence)
   }
+
+  /**
+   * Whether the composite steps may play between [devices]: each is covered by the shared checks,
+   * and, once an account was erased, Drive holds a dataset again for them to share.
+   */
+  private fun takesPart(vararg devices: Int): Boolean {
+    if (!world.erased) return true
+    val participating = world.participants().map { it.index }
+    return devices.all { it in participating } && world.driveHoldsBase()
+  }
+
+  private fun skipForErasure(step: WorldStep) =
+      world.log.add("  skipped: ${step.kind} needs devices an erasure left out")
 
   private suspend fun play(probe: suspend () -> Boolean): Boolean {
     val hit =
@@ -245,6 +358,7 @@ internal class WorldRunner(private val scenario: WorldScenario, private val worl
    * is in no manifest the compaction holds, so it must survive that compaction's cleanup.
    */
   private suspend fun interleave(step: WorldStep.Interleave) {
+    if (!takesPart(step.device, step.other)) return skipForErasure(step)
     val holder = world[step.device]
     val other = world[step.other]
     val thresholds = holder.tuning.thresholds
@@ -312,7 +426,7 @@ internal class WorldRunner(private val scenario: WorldScenario, private val worl
         }
   }
 
-  private fun afterStep() {
+  private suspend fun afterStep() {
     writes.recordAll(world)
     world.checkNoFailures()
     world.devices.forEach { device ->
@@ -332,6 +446,10 @@ internal class WorldRunner(private val scenario: WorldScenario, private val worl
       if (pause != lastPause[device.index]) device.log.add("  pause: $pause")
       lastPause[device.index] = pause
       noteForeignBases(device)
+    }
+    if (watchesGuests) {
+      world.devices.forEach { invariants.guest.observe(it) }
+      world.restartKilled()
     }
   }
 
@@ -355,12 +473,13 @@ internal class WorldRunner(private val scenario: WorldScenario, private val worl
 
   private fun collect() {
     world.devices.forEach {
+      facts.reactions += it.erasureWindows.count { window -> window.kind == ErasureKind.Reaction }
       facts.kills += it.kills
       if (it.telemetry.crumbs.any { crumb -> crumb.message().contains("compaction.verified") }) {
         facts.devicesThatCompacted++
       }
     }
-    world.devices.forEach { device ->
+    world.participants().forEach { device ->
       val status = device.inSession<SyncCoordinator>().status.value
       if (status !is SyncStatus.UpToDate && status !is SyncStatus.SomeFilesUnreadable) {
         fail("Device ${device.index} ended $status")

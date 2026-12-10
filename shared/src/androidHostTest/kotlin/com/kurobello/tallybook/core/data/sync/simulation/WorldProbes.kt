@@ -53,7 +53,7 @@ internal class WorldProbes(
   suspend fun restore() {
     world.restartKilled()
     settle("after the probe")
-    val device = world.devices.first { it.isBooted && it.isGoogleOpen }
+    val device = world.participants().firstOrNull() ?: return
     if (actions.liveCuentas(device).any { it.id == DEFAULT_CASH && it.archivada != 0L }) {
       actions.archiveCuentaById(device, DEFAULT_CASH, archived = false)
       settle("the default cash is active again")

@@ -8,6 +8,7 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.CanonicalContent
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
+import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -67,6 +68,10 @@ internal class SimWorld(
               SimDatasetIds(*datasetIds.getOrElse(index) { emptyList() }.toTypedArray()),
           )
         }
+  }
+
+  init {
+    devices.forEach { it.deviceModel.name = SIM_DEVICE_NAMES[it.index] }
   }
 
   private val failedJobs = mutableListOf<Throwable>()
@@ -223,21 +228,47 @@ internal class SimWorld(
   }
 
   fun isIdle(): Boolean =
-      devices.filter { it.isBooted }.all { it.isGoogleOpen && it.isIdle(requireBase = false) }
-
-  /** The canonical hash of each booted device's own rows, outbox empty. */
-  suspend fun localHashes(): List<String> =
       devices
           .filter { it.isBooted }
-          .map { device ->
-            val hash = device.inSession<SyncLocalStore>().localHash()
-            val value =
-                (hash as? DataOutcome.Success)?.data ?: fail("Device ${device.index}: $hash")
-            if (value.outboxSize != 0) {
-              fail("Device ${device.index} still has ${value.outboxSize} unpublished rows")
-            }
-            value.hash
-          }
+          .all { isExempt(it) || (it.isGoogleOpen && it.isIdle(requireBase = false)) }
+
+  /**
+   * A device that stands outside the shared checks because it holds no Google dataset after it
+   * erased its account or reacted to another device's erase: it waits to be signed in again, and
+   * takes part again, in the new dataset epoch, as soon as a step does.
+   */
+  fun isExempt(device: SimDevice): Boolean =
+      device.isBooted &&
+          ((device.leftAccount && !device.isGoogleOpen) || device.index in pausedByDesign)
+
+  /** Some device erased the account or reacted to another device's erase in this world. */
+  val erased: Boolean
+    get() = devices.any { it.leftAccount }
+
+  /**
+   * Devices a scenario leaves in a pause on purpose (the D3 choice after backups vanished without a
+   * marker). They stand outside the shared checks, like a device that left the account.
+   */
+  val pausedByDesign = mutableSetOf<Int>()
+
+  /** Drive holds a base: a dataset that devices can share. */
+  fun driveHoldsBase(): Boolean = drive.propertiesById.values.any { it.kind == SyncFileKind.Base }
+
+  /** The booted devices with a Google dataset open that no erasure took out of the checks. */
+  fun participants(): List<SimDevice> = devices.filter {
+    it.isBooted && it.isGoogleOpen && !isExempt(it)
+  }
+
+  /** The canonical hash of each participating device's own rows, outbox empty. */
+  suspend fun localHashes(): List<String> =
+      participants().map { device ->
+        val hash = device.inSession<SyncLocalStore>().localHash()
+        val value = (hash as? DataOutcome.Success)?.data ?: fail("Device ${device.index}: $hash")
+        if (value.outboxSize != 0) {
+          fail("Device ${device.index} still has ${value.outboxSize} unpublished rows")
+        }
+        value.hash
+      }
 
   /** The canonical hash of the merge of every file Drive holds now. */
   fun driveHash(): String = CanonicalContent.hash(DriveReader(drive).mergedContent().asSequence())
@@ -287,13 +318,15 @@ internal class SimWorld(
 
   private fun openDevices(): List<SimDevice> = devices.filter { it.isBooted && it.isGoogleOpen }
 
-  private fun indices(): List<Int> = devices.map { it.index }
+  /** A device that no longer lists (it erased its account) never works its stale listings off. */
+  private fun indices(): List<Int> = openDevices().map { it.index }
 
   private fun digest(bytes: ByteArray): String =
       MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
   private companion object {
     const val GUEST_MINOR = 1_000L
+    val SIM_DEVICE_NAMES = listOf(SIM_DEVICE_NAME, "Sim Tablet", "Sim Laptop")
   }
 }
 

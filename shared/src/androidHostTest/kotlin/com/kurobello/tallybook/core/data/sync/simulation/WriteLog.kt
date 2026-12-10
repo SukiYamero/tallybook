@@ -54,7 +54,12 @@ internal class WriteLog {
    * and nobody restarted yet has nothing to read: its drivers answer with cancellation.
    */
   fun record(device: SimDevice) {
-    if (!device.isBooted || device.killed || !device.isGoogleOpen) return
+    if (!device.isBooted || device.killed) return
+    if (!device.isGoogleOpen) {
+      // What a device wrote into a dataset it left is no promise of the dataset that follows.
+      if (device.leftAccount) forget(device.index)
+      return
+    }
     val own =
         device.inSession<TallybookDatabase>().selectAllAggregates().filter {
           it.stamp.value.endsWith(device.identity.node)
@@ -63,6 +68,20 @@ internal class WriteLog {
   }
 
   fun recordAll(world: SimWorld) = world.devices.forEach(::record)
+
+  /** Forgets what [device] wrote: it left the dataset, whose rows another epoch does not keep. */
+  fun forget(device: Int) {
+    latest.keys.removeAll { it.first == device }
+  }
+
+  /**
+   * A new dataset epoch begins after an erase: nothing written or confirmed before it is a promise
+   * of the dataset a fresh start creates.
+   */
+  fun newEpoch() {
+    latest.clear()
+    confirmations.clear()
+  }
 
   /** Logs [aggregates] as writes of [device], whatever their stamps say. */
   fun log(device: Int, aggregates: Collection<SyncAggregate>) {

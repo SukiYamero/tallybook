@@ -192,6 +192,100 @@ internal sealed interface WorldStep {
   /** A device that takes the account's existing dataset; [kill] fires inside the join. */
   data class Join(override val device: Int, val guestMovimientos: Int, val kill: KillPlan?) :
       WorldStep
+
+  /**
+   * The person erases the account's data on [device] after the fresh authentication. A [kill] ends
+   * the process inside the erasure; the phone then resumes it by itself. The other devices are not
+   * told: they find the marker at their next listing and erase their own data for the account.
+   */
+  data class EraseAccount(override val device: Int, val kill: ErasureKill?) : WorldStep
+
+  /**
+   * The person signs [device] in again with the same account after it erased or reacted: it joins
+   * the dataset Drive offers, or starts a new one when Drive holds only markers.
+   */
+  data class FreshStart(override val device: Int) : WorldStep
+
+  /** The connection of [device] stays down until a [GoOnline] or the next settling. */
+  data class GoOffline(override val device: Int) : WorldStep
+
+  data class GoOnline(override val device: Int) : WorldStep
+
+  /** "Entendido" on the notice that [device]'s data was erased from another device. */
+  data class AcknowledgeNotice(override val device: Int) : WorldStep
+}
+
+/** Where an erasure falls in a world, who is offline across it and who signs in afterwards. */
+private class ErasePlan(
+    val eraseAt: Int,
+    private val random: Random,
+) {
+  private lateinit var erased: WorldStep.EraseAccount
+  private lateinit var watcher: WorldStep.AcknowledgeNotice
+  private val later = mutableMapOf<Int, MutableList<WorldStep>>()
+
+  /** The steps the plan puts at [index]; the erase itself comes at [eraseAt]. */
+  fun at(index: Int, joined: List<Int>): List<WorldStep> {
+    if (index == eraseAt) return erase(joined)
+    return later.remove(index).orEmpty()
+  }
+
+  private fun erase(joined: List<Int>): List<WorldStep> {
+    val device = joined[random.nextInt(joined.size)]
+    val kill =
+        when (random.nextInt(ERASE_KILL_CHOICES)) {
+          0 -> ErasureKill.AtStep(random.nextInt(1, LAST_ERASURE_STEP + 1))
+          1 -> ErasureKill.beforeDelete(random.nextInt(1, MAX_KILLED_DELETE + 1))
+          else -> null
+        }
+    erased = WorldStep.EraseAccount(device, kill)
+    val others = joined - device
+    val other = others[random.nextInt(others.size)]
+    watcher = WorldStep.AcknowledgeNotice(other)
+    val steps = mutableListOf<WorldStep>()
+    if (random.nextInt(OFFLINE_ONE_IN) == 0) {
+      steps += WorldStep.GoOffline(other)
+      later.getOrPut(eraseAt + 1 + random.nextInt(ONLINE_SPREAD)) { mutableListOf() } +=
+          WorldStep.GoOnline(other)
+    }
+    steps += erased
+    if (random.nextInt(FRESH_ONE_IN_THREE) != 0) {
+      later.getOrPut(eraseAt + 1 + random.nextInt(FRESH_SPREAD)) { mutableListOf() } +=
+          WorldStep.FreshStart(device)
+    }
+    val ackAt = eraseAt + 2 + random.nextInt(FRESH_SPREAD)
+    later.getOrPut(ackAt) { mutableListOf() } += watcher
+    if (random.nextBoolean()) {
+      later.getOrPut(ackAt + 1 + random.nextInt(FRESH_SPREAD)) { mutableListOf() } +=
+          WorldStep.FreshStart(other)
+    }
+    return steps
+  }
+
+  companion object {
+    private const val ERASE_KILL_CHOICES = 3
+    private const val LAST_ERASURE_STEP = 9
+    private const val MAX_KILLED_DELETE = 3
+    private const val TAIL = 14
+    private const val OFFLINE_ONE_IN = 3
+    private const val ONLINE_SPREAD = 4
+    private const val FRESH_ONE_IN_THREE = 3
+    private const val FRESH_SPREAD = 5
+    private const val SEEDS_PER_ERASE = 7L
+    private val ERASE_SEEDS = setOf(2L, 4L)
+    private const val ERASE_STREAM = 0xE7A5EL
+
+    /**
+     * Two seeds in seven carry an erasure. Its choices come from a stream of their own, so every
+     * other step of a seed stays what it was without it.
+     */
+    fun of(seed: Long, count: Int, lastJoin: Int): ErasePlan? {
+      if (Math.floorMod(seed, SEEDS_PER_ERASE) !in ERASE_SEEDS) return null
+      val random = Random(seed xor ERASE_STREAM)
+      val eraseAt = lastJoin + 1 + random.nextInt(maxOf(1, count - lastJoin - TAIL))
+      return ErasePlan(eraseAt, random)
+    }
+  }
 }
 
 /**
@@ -240,6 +334,7 @@ internal class WorldScenario(val seed: Long, val setup: WorldSetup, val steps: L
       val lockAt = lastJoin + 1 + random.nextInt(count - lastJoin - 1)
       val stale = staleProbeStream(seed)
       val staleAt = stale?.let { lastJoin + 1 + it.nextInt(count - lastJoin - 1) }
+      val erasePlan = ErasePlan.of(seed, count, lastJoin)
       val joined = mutableListOf(0)
       if (race != null) joined += 1
       val steps = mutableListOf<WorldStep>()
@@ -263,6 +358,7 @@ internal class WorldScenario(val seed: Long, val setup: WorldSetup, val steps: L
             }
         if (index == probeAt) steps += probe(seed, joined, random)
         if (stale != null && index == staleAt) steps += staleProbe(joined, stale)
+        if (erasePlan != null) steps += erasePlan.at(index, joined)
         if (index == lockAt) {
           steps +=
               WorldStep.RefuseCuentaChange(
