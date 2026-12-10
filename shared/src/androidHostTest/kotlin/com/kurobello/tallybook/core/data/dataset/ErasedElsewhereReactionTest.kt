@@ -1,5 +1,7 @@
 package com.kurobello.tallybook.core.data.dataset
 
+import com.kurobello.tallybook.AppStartupUiState
+import com.kurobello.tallybook.AppStartupViewModel
 import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
@@ -30,6 +32,8 @@ import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
+import com.kurobello.tallybook.feature.erasure.viewmodel.ErasedElsewhereNoticeViewModel
+import com.kurobello.tallybook.feature.erasure.viewmodel.NoticeUiState
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -45,6 +49,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -263,6 +268,37 @@ class ErasedElsewhereReactionTest {
     assertEquals(STEPS, bed.reached)
     assertTrue(bed.failureSignals.isEmpty())
   }
+
+  @Test
+  fun `the reaction lands on the welcome screen with the notice until it is acknowledged`() =
+      runTest {
+        val bed = bed(retainedOf(recordA()))
+        bed.files.writeDatabase(A_DATASET)
+        bed.start()
+        val startup =
+            AppStartupViewModel(
+                bed.fixture.controller,
+                bed.fixture.links,
+                backgroundScope,
+                signOutPending = bed.retained.signOutPending,
+            )
+        val notice = ErasedElsewhereNoticeViewModel(bed.retained, backgroundScope)
+        backgroundScope.launch { notice.uiState.collect {} }
+        runCurrent()
+        assertNull(notice.uiState.value)
+
+        bed.request(device = "Pixel 8")
+        runCurrent()
+
+        assertEquals(AppStartupUiState.Onboarding, startup.uiState.value)
+        assertEquals(NoticeUiState("Pixel 8"), notice.uiState.value)
+
+        notice.onUnderstood()
+        runCurrent()
+
+        assertNull(notice.uiState.value)
+        assertEquals(AppStartupUiState.Onboarding, startup.uiState.value)
+      }
 
   @Test
   fun `a moved guest copy goes with the account and the guest opens fresh`() = runTest {

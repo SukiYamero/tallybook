@@ -2,6 +2,7 @@ package com.kurobello.tallybook.feature.onboarding.viewmodel
 
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
+import com.kurobello.tallybook.core.data.dataset.FakeRetainedDatasetRepository
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
@@ -186,8 +187,118 @@ internal class OnboardingViewModelTest {
     assertEquals(OnboardingEffect.Finished, profile.effects.first())
   }
 
+  @Test
+  fun theEraseCompletedNoticeShowsOnTheSignInOfItsAccountBeforeDriveIsLinked() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val retained = FakeRetainedDatasetRepository()
+    retained.eraseCompletedNotices += TEST_GOOGLE_ACCOUNT.subject
+    val viewModel = viewModel(links, retained = retained)
+
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+
+    assertEquals(
+        OnboardingUiState.DriveAccess(TEST_GOOGLE_ACCOUNT, eraseNoticePending = true),
+        viewModel.uiState.value,
+    )
+    viewModel.onAllowDrive()
+    viewModel.onSkip()
+    viewModel.onBack()
+    runCurrent()
+    assertTrue(links.connectedAccounts.isEmpty(), "the notice comes before the association")
+    assertEquals(0, links.guestCalls)
+    assertTrue(viewModel.uiState.value is OnboardingUiState.DriveAccess)
+  }
+
+  @Test
+  fun anotherAccountNeverShowsOrConsumesTheNotice() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val retained = FakeRetainedDatasetRepository()
+    retained.eraseCompletedNotices += "subject-A"
+    links.signInResult = {
+      GoogleAccessResult.Success(GoogleAccount("subject-B", "b@example.com", "B"))
+    }
+    val viewModel = viewModel(links, retained = retained)
+
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+    viewModel.onAllowDrive()
+    runCurrent()
+
+    assertEquals(OnboardingEffect.Finished, viewModel.effects.first())
+    assertEquals(setOf("subject-A"), retained.eraseCompletedNotices)
+    assertEquals(0, retained.acknowledgeEraseCompletedCalls)
+  }
+
+  @Test
+  fun understoodConsumesOnlyThatAccountsNoticeOnceAndTheSignInContinues() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val retained = FakeRetainedDatasetRepository()
+    retained.eraseCompletedNotices += setOf(TEST_GOOGLE_ACCOUNT.subject, "subject-B")
+    val viewModel = viewModel(links, retained = retained)
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+
+    viewModel.onEraseNoticeUnderstood()
+    viewModel.onEraseNoticeUnderstood()
+    runCurrent()
+
+    assertEquals(1, retained.acknowledgeEraseCompletedCalls)
+    assertEquals(setOf("subject-B"), retained.eraseCompletedNotices)
+    assertEquals(OnboardingUiState.DriveAccess(TEST_GOOGLE_ACCOUNT), viewModel.uiState.value)
+    viewModel.onAllowDrive()
+    runCurrent()
+    assertEquals(listOf(TEST_GOOGLE_ACCOUNT), links.connectedAccounts)
+    assertEquals(OnboardingEffect.Finished, viewModel.effects.first())
+  }
+
+  @Test
+  fun aFailedAcknowledgeKeepsTheNoticeForAnotherTap() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val retained = FakeRetainedDatasetRepository()
+    retained.eraseCompletedNotices += TEST_GOOGLE_ACCOUNT.subject
+    val viewModel = viewModel(links, retained = retained)
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+
+    retained.failEraseNoticeAcknowledge = true
+    viewModel.onEraseNoticeUnderstood()
+    runCurrent()
+    assertEquals(
+        OnboardingUiState.DriveAccess(TEST_GOOGLE_ACCOUNT, eraseNoticePending = true),
+        viewModel.uiState.value,
+    )
+    assertEquals(setOf(TEST_GOOGLE_ACCOUNT.subject), retained.eraseCompletedNotices)
+
+    retained.failEraseNoticeAcknowledge = false
+    viewModel.onEraseNoticeUnderstood()
+    runCurrent()
+    assertEquals(2, retained.acknowledgeEraseCompletedCalls)
+    assertEquals(OnboardingUiState.DriveAccess(TEST_GOOGLE_ACCOUNT), viewModel.uiState.value)
+    assertTrue(retained.eraseCompletedNotices.isEmpty())
+  }
+
+  @Test
+  fun anUnreadableNoticeStoreStopsTheSignInWithoutSkippingTheNotice() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val retained = FakeRetainedDatasetRepository()
+    retained.eraseCompletedNotices += TEST_GOOGLE_ACCOUNT.subject
+    retained.failEraseNoticeRead = true
+    val viewModel = viewModel(links, retained = retained)
+
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+
+    assertEquals(
+        OnboardingUiState.Welcome(error = GoogleAccessError.LocalStorage),
+        viewModel.uiState.value,
+    )
+    assertEquals(setOf(TEST_GOOGLE_ACCOUNT.subject), retained.eraseCompletedNotices)
+  }
+
   private fun TestScope.viewModel(
       links: FakeAccountLinkRepository,
       entry: OnboardingEntry = OnboardingEntry.FirstLaunch,
-  ) = OnboardingViewModel(entry, links, backgroundScope)
+      retained: FakeRetainedDatasetRepository = FakeRetainedDatasetRepository(),
+  ) = OnboardingViewModel(entry, links, retained, backgroundScope)
 }

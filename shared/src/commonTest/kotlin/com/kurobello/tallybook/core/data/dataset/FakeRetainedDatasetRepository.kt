@@ -36,6 +36,11 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
       notice.value = DataOutcome.Success(value)
     }
 
+  /** Makes the notice read fail, as an unreadable store does. */
+  fun failNoticeRead() {
+    notice.value = DataOutcome.Failure(DataError.Local(IllegalStateException("read")))
+  }
+
   /** Counts the calls of [markErasedElsewhere], to tell a merged burst from separate writes. */
   var markErasedElsewhereCalls = 0
     private set
@@ -168,6 +173,26 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
   /** The subjects whose erase finished silently; the real store keeps them with the link. */
   val eraseCompletedNotices = mutableSetOf<String>()
 
+  var failEraseNoticeRead = false
+  var failEraseNoticeAcknowledge = false
+  var acknowledgeEraseCompletedCalls = 0
+
+  override suspend fun eraseCompletedNoticePending(subject: String): DataOutcome<Boolean> =
+      if (failEraseNoticeRead) {
+        DataOutcome.Failure(DataError.Local(IllegalStateException("read")))
+      } else {
+        DataOutcome.Success(subject in eraseCompletedNotices)
+      }
+
+  override suspend fun acknowledgeEraseCompleted(subject: String): DataOutcome<Unit> {
+    acknowledgeEraseCompletedCalls++
+    if (failEraseNoticeAcknowledge) {
+      return DataOutcome.Failure(DataError.Local(IllegalStateException("write")))
+    }
+    eraseCompletedNotices -= subject
+    return DataOutcome.Success(Unit)
+  }
+
   /** Stands in for the link edit the real store makes in the write that clears a silent erase. */
   var onSilentClear: (subject: String) -> Unit = {}
 
@@ -193,7 +218,14 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
         }
   }
 
+  var failAcknowledgeErasedElsewhere = false
+  var acknowledgeErasedElsewhereCalls = 0
+
   override suspend fun acknowledgeErasedElsewhere(): DataOutcome<Unit> {
+    acknowledgeErasedElsewhereCalls++
+    if (failAcknowledgeErasedElsewhere) {
+      return DataOutcome.Failure(DataError.Local(IllegalStateException("write")))
+    }
     pendingNotice = null
     return DataOutcome.Success(Unit)
   }

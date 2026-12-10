@@ -1,0 +1,7 @@
+<resources>
+    <string name="erased_elsewhere_title">Your data was erased</string>
+    <string name="erased_elsewhere_body">It was erased from your other device (%1$s).</string>
+    <string name="erased_elsewhere_body_unnamed">It was erased from another of your devices.</string>
+    <string name="erased_elsewhere_ok">Got it</string>
+    <string name="erase_completed_body">We finished erasing your data from this phone and your Drive.</string>
+</resources>
