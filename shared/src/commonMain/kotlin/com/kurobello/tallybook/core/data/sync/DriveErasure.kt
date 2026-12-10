@@ -361,17 +361,23 @@ internal class DriveErasure(
       val victim =
           listing.files.filterIsInstance<SyncFile.Recognized>().firstOrNull {
             it.kind == SyncFileKind.Change && it.datasetId in plan.deletableIds
-          } ?: return Pass.Got(Unit)
-      if (!onRoomFreed()) return ledger.halted(LOCAL_STORAGE_FAILURE, remaining = 0)
-      return when (val outcome = drive.deleteFiles(listOf(victim.fileId))) {
-        is FileDeletion.Done -> {
-          ledger.count(victim)
-          freedBeforeMarker += victim.fileId
-          Pass.Got(Unit)
-        }
-        is FileDeletion.Failed -> ledger.halted(outcome.status, remaining = 0)
+          }
+      return when {
+        victim == null -> Pass.Got(Unit)
+        !onRoomFreed() -> ledger.halted(LOCAL_STORAGE_FAILURE, remaining = 0)
+        else -> deleteForRoom(victim)
       }
     }
+
+    private suspend fun deleteForRoom(victim: SyncFile): Pass<Unit> =
+        when (val outcome = drive.deleteFiles(listOf(victim.fileId))) {
+          is FileDeletion.Done -> {
+            ledger.count(victim)
+            freedBeforeMarker += victim.fileId
+            Pass.Got(Unit)
+          }
+          is FileDeletion.Failed -> ledger.halted(outcome.status, remaining = 0)
+        }
 
     private suspend fun verify(): Pass<DriveErasureResult.Erased> {
       var lastFound = 0

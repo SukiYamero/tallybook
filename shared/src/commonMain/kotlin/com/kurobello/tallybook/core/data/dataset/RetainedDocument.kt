@@ -258,19 +258,17 @@ internal object RetainedDocument {
     val stored = erasePlan
     if (erasePending != (stored != null)) invalid("The erase marker and its plan do not match")
     return stored?.let { plan ->
-      val ids = plan.ids.map(::validDatasetId).toSet()
-      val earlier = plan.namedBefore.orEmpty()
-      val before = earlier.map(::validDatasetId).toSet()
+      val ids = plan.ids.map(::validDatasetId)
+      val earlier = plan.namedBefore.orEmpty().map(::validDatasetId)
       if (
           ids.isEmpty() ||
-              ids.size != plan.ids.size ||
-              before.size != earlier.size ||
+              (ids + earlier).let { it.toSet().size != it.size } ||
               plan.markerFileId.isBlank()
       ) {
         invalid("A retained erase plan is not valid")
       }
       try {
-        ErasePlan(ids, plan.markerFileId, before, plan.roomFreed == true)
+        ErasePlan(ids.toSet(), plan.markerFileId, earlier.toSet(), plan.roomFreed == true)
       } catch (_: IllegalArgumentException) {
         invalid("A retained erase plan is not valid")
       }
