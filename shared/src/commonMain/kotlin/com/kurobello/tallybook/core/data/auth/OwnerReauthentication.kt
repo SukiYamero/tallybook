@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.auth
 
+import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
@@ -31,10 +32,12 @@ class OwnerReauthentication(
             }
       }
 
+  // Silent first: the picker's own screen may still be closing, and a grant that already exists
+  // needs no second Google screen. Only missing consent falls back to the interactive call.
   private suspend fun authorizeAndVerify(
       account: GoogleAccount
   ): GoogleAccessResult<GoogleAccount> =
-      when (val authorization = client.authorizeDrive(account)) {
+      when (val authorization = driveGrant(account)) {
         is GoogleAccessResult.Failure -> authorization
         is GoogleAccessResult.Success ->
             when (val verification = verifier.verify(account, authorization.value)) {
@@ -42,4 +45,11 @@ class OwnerReauthentication(
               is GoogleAccessResult.Success -> GoogleAccessResult.Success(account)
             }
       }
+
+  private suspend fun driveGrant(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant> {
+    val silent = client.driveToken(account)
+    val needsConsent =
+        silent is GoogleAccessResult.Failure && silent.error == GoogleAccessError.ConsentRequired
+    return if (needsConsent) client.authorizeDrive(account) else silent
+  }
 }

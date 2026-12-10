@@ -26,16 +26,24 @@ import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadows.ShadowLog
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -88,6 +96,117 @@ class AndroidGoogleAccessClientTest {
     listOf(SUBJECT, EMAIL, DISPLAY_NAME, "example.com").forEach { assertFalse(log.contains(it)) }
   }
 
+  @Test
+  fun `a call started while the activity is paused waits and succeeds once it resumes`() =
+      runWaitTest { authorization, client, controller ->
+        controller.pause()
+        client.attach(controller.get()) {}
+
+        val call = async { client.authorizeDrive(account) }
+        settle()
+        assertFalse(call.isCompleted)
+        advanceTimeBy(RESUME_DELAY_MS)
+        controller.resume()
+        settle()
+
+        assertIs<GoogleAccessResult.Success<DriveAccessGrant>>(call.getCompleted())
+        assertEquals(1, authorization.authorizeCalls)
+      }
+
+  @Test
+  fun `an activity that never resumes within the bound ends as unavailable`() =
+      runWaitTest { authorization, client, controller ->
+        controller.pause()
+        client.attach(controller.get()) {}
+
+        val call = async { client.authorizeDrive(account) }
+        settle()
+        advanceTimeBy(RESUME_BOUND_MS + 1)
+        settle()
+
+        assertEquals(
+            GoogleAccessResult.Failure(GoogleAccessError.Unavailable),
+            call.getCompleted(),
+        )
+        assertEquals(0, authorization.authorizeCalls)
+      }
+
+  @Test
+  fun `cancelling the caller during the wait runs nothing and frees the lock`() =
+      runWaitTest { authorization, client, controller ->
+        controller.pause()
+        client.attach(controller.get()) {}
+
+        val call = async { client.authorizeDrive(account) }
+        settle()
+        call.cancel()
+        settle()
+        controller.resume()
+        val next = async { client.authorizeDrive(account) }
+        settle()
+
+        assertTrue(call.isCancelled)
+        assertIs<GoogleAccessResult.Success<DriveAccessGrant>>(next.getCompleted())
+        assertEquals(1, authorization.authorizeCalls)
+      }
+
+  @Test
+  fun `a resumed activity is used at once`() = runWaitTest { authorization, client, controller ->
+    client.attach(controller.get()) {}
+
+    val call = async { client.authorizeDrive(account) }
+    settle()
+
+    assertIs<GoogleAccessResult.Success<DriveAccessGrant>>(call.getCompleted())
+    assertEquals(1, authorization.authorizeCalls)
+  }
+
+  @Test
+  fun `a finishing activity does not wait`() = runWaitTest { authorization, client, controller ->
+    controller.pause()
+    controller.get().finish()
+    client.attach(controller.get()) {}
+
+    val call = async { client.authorizeDrive(account) }
+    settle()
+
+    assertEquals(GoogleAccessResult.Failure(GoogleAccessError.Unavailable), call.getCompleted())
+    assertEquals(0, authorization.authorizeCalls)
+  }
+
+  private fun runWaitTest(
+      body:
+          suspend TestScope.(
+              FakeAuthorization,
+              AndroidGoogleAccessClient,
+              ActivityController<ComponentActivity>,
+          ) -> Unit
+  ) = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    Dispatchers.setMain(dispatcher)
+    try {
+      val authorization = FakeAuthorization()
+      val client =
+          AndroidGoogleAccessClient(
+              context = ApplicationProvider.getApplicationContext<Application>(),
+              webClientId = "web$CLIENT_SUFFIX",
+              mainDispatcher = dispatcher,
+              authorization = authorization,
+          )
+      val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+      body(authorization, client, controller)
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  private fun TestScope.settle() {
+    repeat(SETTLE_PASSES) {
+      shadowOf(Looper.getMainLooper()).idle()
+      runCurrent()
+    }
+  }
+
   private fun TestScope.client(authorization: AuthorizationClient) =
       AndroidGoogleAccessClient(
           context = ApplicationProvider.getApplicationContext<Application>(),
@@ -124,7 +243,12 @@ class AndroidGoogleAccessClientTest {
               )
           )
   ) : AuthorizationClient {
-    override fun authorize(request: AuthorizationRequest): Task<AuthorizationResult> = outcome
+    var authorizeCalls = 0
+
+    override fun authorize(request: AuthorizationRequest): Task<AuthorizationResult> {
+      authorizeCalls++
+      return outcome
+    }
 
     override fun getAuthorizationResultFromIntent(data: Intent?): AuthorizationResult =
         throw UnsupportedOperationException()
@@ -144,5 +268,7 @@ class AndroidGoogleAccessClientTest {
     const val TOKEN = "token-secret"
     const val CLIENT_SUFFIX = ".apps.googleusercontent.com"
     const val SETTLE_PASSES = 5
+    const val RESUME_DELAY_MS = 200L
+    const val RESUME_BOUND_MS = 5_000L
   }
 }

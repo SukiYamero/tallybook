@@ -16,6 +16,8 @@ import androidx.credentials.exceptions.ClearCredentialException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleDestroyedException
+import androidx.lifecycle.withStateAtLeast
 import com.google.android.gms.auth.api.identity.AuthorizationClient
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
@@ -31,12 +33,16 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+private val RESUME_WAIT = 5.seconds
 
 private const val CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
 
@@ -147,10 +153,11 @@ internal class AndroidGoogleAccessClient(
   private suspend fun resolve(result: AuthorizationResult): AuthorizationResult {
     if (!result.hasResolution()) return result
     val intent = result.pendingIntent ?: throw NativeInvalidResponse()
+    val presentable = awaitPresentable { host }
+    val launch = host?.takeIf { it.activity === presentable && !signingOut }?.launch
     val pending = CompletableDeferred<Intent?>()
     pendingAuthorization = pending
     val request = IntentSenderRequest.Builder(intent.intentSender).build()
-    val launch = host?.takeIf { it.isPresentable() && !signingOut }?.launch
     if (!launchConsent(launch, request)) throw NativeUnavailable()
     val data =
         try {
@@ -167,15 +174,23 @@ internal class AndroidGoogleAccessClient(
   ): GoogleAccessResult<T> =
       withContext(mainDispatcher) {
         var apiStatus: Int? = null
-        val activity = host?.takeIf { it.isPresentable() }?.activity
         val result =
             when {
               signingOut -> GoogleAccessResult.Failure(GoogleAccessError.Busy)
-              activity == null -> GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
+              host.let { it == null || it.isEnding() } ->
+                  GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
               !operation.tryLock() -> GoogleAccessResult.Failure(GoogleAccessError.Busy)
               else ->
                   try {
-                    mapNativeFailures({ apiStatus = it }) { block(activity) }
+                    // Waits only after tryLock: two interactive calls cannot both wait and then
+                    // race
+                    // for the one lock, and a call that is Busy anyway never waits.
+                    val activity = awaitPresentable { host }
+                    if (activity == null || signingOut) {
+                      GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
+                    } else {
+                      mapNativeFailures({ apiStatus = it }) { block(activity) }
+                    }
                   } finally {
                     operation.unlock()
                   }
@@ -235,10 +250,29 @@ private data class Host(
     val activity: ComponentActivity,
     val launch: (IntentSenderRequest) -> Unit,
 ) {
+  fun isEnding(): Boolean = activity.isFinishing || activity.isDestroyed
+
   fun isPresentable(): Boolean =
-      !activity.isFinishing &&
-          !activity.isDestroyed &&
-          activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+      !isEnding() && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+}
+
+/**
+ * Just after a Google screen closes the activity is briefly not RESUMED, so an interactive call
+ * waits a bounded time for it instead of refusing. [currentHost] is read again afterwards because
+ * the activity may have been recreated meanwhile.
+ */
+private suspend fun awaitPresentable(currentHost: () -> Host?): ComponentActivity? {
+  val waiting = currentHost()?.takeUnless { it.isEnding() } ?: return null
+  if (!waiting.isPresentable()) {
+    withTimeoutOrNull(RESUME_WAIT) {
+      try {
+        waiting.activity.lifecycle.withStateAtLeast(Lifecycle.State.RESUMED) {}
+      } catch (_: LifecycleDestroyedException) {
+        // The activity is gone; the re-check below reports it.
+      }
+    }
+  }
+  return currentHost()?.takeIf { it.isPresentable() }?.activity
 }
 
 internal suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { continuation ->

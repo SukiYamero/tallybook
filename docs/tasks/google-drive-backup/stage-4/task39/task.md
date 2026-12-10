@@ -31,11 +31,16 @@ Two commits, in this order, so the device can show the failure before the fix.
 - It never logs an account, email, subject, token, display name or status message text. A numeric
   `ApiException.statusCode` is fine.
 - Info level so that devices with `log.tag=I` show it. Keep it in release, since it holds no personal data.
-- Note it in `docs/tasks/google-drive-backup/stage-4/task39/task.md` "As built", and check it against the
+- Note it in "As built", and check it against the
   telemetry rules in `docs/tasks/google-drive-backup/README.md`. If those rules forbid release logs, make it
   debug-only and say so.
 
-**Commit B, the fix:**
+**Commit B, the fix (approach revised by the parent after commit A was specified):**
+- `OwnerReauthentication.confirm()` keeps `signIn()` and the subject match unchanged, then gets the Drive grant
+  with the silent `driveToken(account)` and falls back to the interactive `authorizeDrive(account)` only when the
+  silent result is `ConsentRequired`. Other silent failures are returned as they are. `verifier.verify` is
+  unchanged. The race disappears for the common case because no Google screen is launched.
+- The bounded wait below stays as the fallback for the interactive paths that remain.
 - In `guarded {}` (interactive operations only, not `driveToken`'s silent path), when the host exists but is not
   yet RESUMED and not finishing or destroyed, suspend until it is RESUMED using the lifecycle's own suspending API
   (`withStateAtLeast(Lifecycle.State.RESUMED) {}` / `withResumed {}`) under
@@ -72,3 +77,16 @@ Commit A (log only):
   and reports, so the line stays in release builds.
 - The client's `CredentialManager` and `AuthorizationClient` are now constructor parameters (defaulting to the
   platform ones) so host tests can pass a fake.
+
+Commit B:
+- `OwnerReauthentication.driveGrant` asks `driveToken` first; only `ConsentRequired` leads to `authorizeDrive`.
+- `AndroidGoogleAccessClient.guarded` calls `awaitPresentable`: when the host exists, is not finishing or
+  destroyed and is not RESUMED, it suspends in `Lifecycle.withStateAtLeast(RESUMED)` under
+  `withTimeoutOrNull(5s)` and re-reads the host afterwards (the activity may have been recreated). A finishing or
+  destroyed host, a timeout, or a `LifecycleDestroyedException` ends as `Unavailable` with the commit-A log line.
+  `resolve()` uses the same wait before launching consent. `driveToken`'s silent path is untouched.
+- Lock order: the wait happens after `tryLock()`. A call that is `Busy` anyway never waits, and two interactive
+  calls cannot both wait and then race for the lock. The cost is that `signOut`, which takes the same lock,
+  can wait at most the 5 s bound behind a call that is still waiting for the activity.
+- The host test drives a real `ComponentActivity` through lifecycle states with Robolectric and a test
+  dispatcher installed as `Dispatchers.Main`, so the 5 s bound runs in virtual time.
