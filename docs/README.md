@@ -38,6 +38,10 @@ Choose the smallest meaningful validation scope before implementation:
 | Performance, pagination or a query/list sensitive to scale | An explicit bounded volume check with an agreed dataset and observable metrics |
 
 - Keep `detekt` and `ktfmtCheck` mandatory for Kotlin changes. Start with the affected module/tests.
+- A change to `commonTest` or `androidDeviceTest` also runs `./gradlew :shared:assembleAndroidDeviceTest`:
+  compiling device tests does not dex them, and a dex failure makes `installAndroidDeviceTest` reinstall a
+  stale APK silently (new tests then fail with `ClassNotFoundException`). Before running device tests,
+  assemble first and check that `shared/build/outputs/apk/androidTest/shared-androidTest.apk` is fresh.
   Run the full suite only for shared integration risk, a confirmed regression or a required repository
   gate. Do not repeat passing checks without a source change or unresolved concern that affects them.
 - Volume tests, including 10,000-row fixtures, are **not** a default requirement for small features.
