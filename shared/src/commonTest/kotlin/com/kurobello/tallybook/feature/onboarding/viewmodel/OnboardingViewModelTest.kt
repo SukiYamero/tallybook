@@ -8,16 +8,24 @@ import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
+import com.kurobello.tallybook.feature.onboarding.ui.googleAccessErrorStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import tallybook.shared.generated.resources.Res
+import tallybook.shared.generated.resources.sign_out_blocked_migration
+import tallybook.shared.generated.resources.sign_out_blocked_migration_pending
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class OnboardingViewModelTest {
@@ -296,9 +304,56 @@ internal class OnboardingViewModelTest {
     assertEquals(setOf(TEST_GOOGLE_ACCOUNT.subject), retained.eraseCompletedNotices)
   }
 
+  @Test
+  fun aSwitchRefusedByTheLockWhileOnlineShowsThePendingMessage() = runTest {
+    val error = refusedSwitchError(online = true)
+
+    assertEquals(GoogleAccessError.MigrationPending, error)
+    assertEquals(
+        Res.string.sign_out_blocked_migration_pending,
+        googleAccessErrorStrings.getValue(error),
+    )
+  }
+
+  @Test
+  fun aSwitchRefusedByTheLockWhileOfflineShowsTheOfflineMessage() = runTest {
+    val error = refusedSwitchError(online = false)
+
+    assertEquals(GoogleAccessError.MigrationPendingOffline, error)
+    assertEquals(Res.string.sign_out_blocked_migration, googleAccessErrorStrings.getValue(error))
+  }
+
+  @Test
+  fun theNetworkIsReadWhenTheSwitchIsRefused() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    links.connectResult = { GoogleAccessResult.Failure(GoogleAccessError.MigrationPending) }
+    val network = MutableStateFlow(true)
+    val viewModel = viewModel(links, online = network)
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+    network.value = false
+
+    viewModel.onAllowDrive()
+    runCurrent()
+
+    assertEquals(GoogleAccessError.MigrationPendingOffline, viewModel.uiState.value.error)
+  }
+
+  private suspend fun TestScope.refusedSwitchError(online: Boolean): GoogleAccessError {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    links.connectResult = { GoogleAccessResult.Failure(GoogleAccessError.MigrationPending) }
+    val viewModel = viewModel(links, online = flowOf(online))
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+    viewModel.onAllowDrive()
+    runCurrent()
+    return assertNotNull(viewModel.uiState.value.error)
+  }
+
   private fun TestScope.viewModel(
       links: FakeAccountLinkRepository,
       entry: OnboardingEntry = OnboardingEntry.FirstLaunch,
       retained: FakeRetainedDatasetRepository = FakeRetainedDatasetRepository(),
-  ) = OnboardingViewModel(entry, links, retained, backgroundScope)
+      online: Flow<Boolean> = flowOf(true),
+  ) = OnboardingViewModel(entry, links, retained, online, backgroundScope)
 }

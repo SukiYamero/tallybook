@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.data.dataset.SignOutRefusal
 import com.kurobello.tallybook.core.data.dataset.SignOutResult
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
@@ -291,14 +292,19 @@ internal class ProfileViewModel(
     coroutineScope.launch {
       // Read at the tap: the refusal explains what to do, and that depends on the phone right now.
       val isOnline = online.first()
-      when (signOut.signOut()) {
+      when (val result = signOut.signOut()) {
         SignOutResult.SignedOut -> Unit
-        is SignOutResult.Refused -> {
-          updateGoogleAccount { it.copy(isSigningOut = false) }
-          effectChannel.trySend(ProfileEffect.Feedback(signOutBlocked(isOnline)))
-          // An online phone may verify the first backup now, which lifts the refusal.
-          onBackUpNow()
-        }
+        is SignOutResult.Refused ->
+            when (result.reason) {
+              SignOutRefusal.MigrationPending -> {
+                updateGoogleAccount { it.copy(isSigningOut = false) }
+                effectChannel.trySend(ProfileEffect.Feedback(signOutBlocked(isOnline)))
+                // An online phone may verify the first backup now, which lifts the refusal.
+                onBackUpNow()
+              }
+              SignOutRefusal.StorageUnreadable ->
+                  updateGoogleAccount { it.copy(isSigningOut = false, signOutFailed = true) }
+            }
         null -> updateGoogleAccount { it.copy(isSigningOut = false, signOutFailed = true) }
       }
     }

@@ -285,5 +285,6 @@ internal fun GoogleAccessError.toStatus(): SyncStatus =
       GoogleAccessError.Cancelled,
       GoogleAccessError.Busy,
       GoogleAccessError.MigrationPending,
+      GoogleAccessError.MigrationPendingOffline,
       GoogleAccessError.CleanupPending -> SyncStatus.Failed("busy", retryable = true)
     }

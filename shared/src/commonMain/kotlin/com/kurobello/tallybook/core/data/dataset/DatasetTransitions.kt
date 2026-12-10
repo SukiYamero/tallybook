@@ -85,14 +85,15 @@ class DatasetTransitions(
    */
   fun signOut(): Deferred<SignOutResult?> = scope.async {
     runner.operations.withLock {
-      if (migrationPending()) {
-        return@withLock SignOutResult.Refused(SignOutRefusal.MigrationPending)
+      signOutRefusal()?.let {
+        return@withLock SignOutResult.Refused(it)
       }
       // The Failed screen's Retry runs this same block, so a claim that appeared since is
       // checked again and never signed out over.
       val signOut: suspend TransitionScope.() -> SignOutResult = {
-        if (migrationPending()) {
-          SignOutResult.Refused(SignOutRefusal.MigrationPending)
+        val refusal = signOutRefusal()
+        if (refusal != null) {
+          SignOutResult.Refused(refusal)
         } else {
           val outcome = accountLinks.signOut()
           if (outcome is DataOutcome.Failure) throw outcome.error
@@ -104,19 +105,22 @@ class DatasetTransitions(
     }
   }
 
-  // An unreadable link or store counts as held: a refusal loses nothing, a sign-out over an
+  // An unreadable link or store refuses too: a refusal loses nothing, a sign-out over an
   // unverified migration can.
-  private suspend fun migrationPending(): Boolean =
+  private suspend fun signOutRefusal(): SignOutRefusal? =
       when (val link = accountLinks.link.first()) {
-        is DataOutcome.Failure -> true
+        is DataOutcome.Failure -> SignOutRefusal.StorageUnreadable
         is DataOutcome.Success ->
-            (link.data as? AccountLink.Google)?.let { holdsClaim(it.account.subject) } ?: false
+            (link.data as? AccountLink.Google)?.let { claimRefusal(it.account.subject) }
       }
 
-  private suspend fun holdsClaim(subject: String): Boolean =
+  private suspend fun claimRefusal(subject: String): SignOutRefusal? =
       when (val store = sources.retained.state.first()) {
-        is DataOutcome.Failure -> true
-        is DataOutcome.Success -> store.data.recordOf(subject)?.guestClaim == GuestClaim.Moved
+        is DataOutcome.Failure -> SignOutRefusal.StorageUnreadable
+        is DataOutcome.Success ->
+            SignOutRefusal.MigrationPending.takeIf {
+              store.data.recordOf(subject)?.guestClaim == GuestClaim.Moved
+            }
       }
 
   /**
