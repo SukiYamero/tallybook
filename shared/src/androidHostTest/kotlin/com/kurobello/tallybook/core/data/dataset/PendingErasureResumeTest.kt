@@ -9,6 +9,7 @@ import com.kurobello.tallybook.core.data.dataset.ErasureCast.A_ROW
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.B_DATASET
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.B_ROW
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.GUEST_ROW
+import com.kurobello.tallybook.core.data.sync.DriveErasureReason
 import com.kurobello.tallybook.core.data.sync.createdMarkerIds
 import com.kurobello.tallybook.core.data.sync.dataFileIds
 import com.kurobello.tallybook.core.data.sync.simulation.DriveEvent
@@ -37,14 +38,19 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 
 private val SUBJECT = ACCOUNT_A.subject
+private const val QUIET_ROUNDS = 10
+private const val QUIET_PAUSE_MS = 10L
 
 /**
  * The erasure that finishes by itself: after a kill, after an offline wait, and after a failure,
@@ -109,6 +115,20 @@ class PendingErasureResumeTest {
           bed.resumer.failures.collect { seen += it }
         }
       }
+
+  // Lets the Drive fake's own threads answer, so a call that a bug would still make has come back.
+  private suspend fun TestScope.settleQuietly() {
+    repeat(QUIET_ROUNDS) {
+      runCurrent()
+      withContext(Dispatchers.Default) { delay(QUIET_PAUSE_MS) }
+    }
+  }
+
+  // Counts the runs, not the progress updates inside one.
+  private fun List<TransitionState>.workingRuns(): Int =
+      zipWithNext().count { (before, after) ->
+        before !is TransitionState.Working && after is TransitionState.Working
+      } + if (firstOrNull() is TransitionState.Working) 1 else 0
 
   private suspend fun FakeDrive.seedAccountFiles() {
     seedFile("base-1", SyncFileKind.Base)
@@ -458,6 +478,96 @@ class PendingErasureResumeTest {
     bed.settleUntil("the network event finished it") { bed.recordOf(ACCOUNT_A) == null }
 
     bed.assertErased(drive)
+  }
+
+  // ---- a first run that ends incomplete ----------------------------------------------------
+
+  @Test
+  fun `a first run that ends incomplete online resumes at once and ends on the welcome screen`() =
+      runTest {
+        val drive = newFakeDrive().also { it.seedAccountFiles() }
+        val bed = bed(drive)
+        val failures = failuresOf(bed)
+        val states = statesOf(bed)
+        bed.resumer.start()
+        drive.onCall(DriveOp.Delete, 2) {
+          drive.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
+        }
+
+        val outcome = bed.erase()
+
+        assertIs<ErasureOutcome.Incomplete>(outcome)
+        bed.settleUntil("the automatic resume ended") { bed.recordOf(ACCOUNT_A) == null }
+        bed.assertErased(drive)
+        assertEquals(2, states.workingRuns(), "the resume did not draw its own progress: $states")
+        assertEquals(DataOutcome.Success(AccountLink.Undecided), bed.fixture.links.state.value)
+        assertTrue(bed.ownerProofs.isEmpty())
+        assertTrue(failures.isEmpty())
+        assertIs<TransitionState.Idle>(bed.transitions.state.value)
+      }
+
+  @Test
+  fun `a resume that fails again after a first run is announced once and does not loop`() =
+      runTest {
+        val drive = newFakeDrive().also { it.seedAccountFiles() }
+        val bed = bed(drive)
+        val failures = failuresOf(bed)
+        val states = statesOf(bed)
+        bed.resumer.start()
+        drive.onCall(DriveOp.Delete, 2) {
+          repeat(2) {
+            drive.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
+          }
+        }
+
+        assertIs<ErasureOutcome.Incomplete>(bed.erase())
+        bed.settleUntil("the failed resume was announced") { failures.size == 1 }
+        settleQuietly()
+        val callsAfter = drive.calls.size
+
+        settleQuietly()
+
+        assertEquals(1, failures.size, "the failure was announced more than once")
+        assertEquals(callsAfter, drive.calls.size, "the resume kept calling Drive")
+        assertEquals(2, states.workingRuns(), "$states")
+        assertNotNull(bed.recordOf(ACCOUNT_A)?.googleErasePending)
+
+        bed.fixture.foreground.set(false)
+        runCurrent()
+        bed.fixture.foreground.set(true)
+        bed.settleUntil("the next foreground finished it") { bed.recordOf(ACCOUNT_A) == null }
+
+        bed.assertErased(drive)
+        assertEquals(1, failures.size)
+      }
+
+  @Test
+  fun `a first run that ends incomplete offline waits for the network`() = runTest {
+    val drive = newFakeDrive().also { it.seedAccountFiles() }
+    val bed = bed(drive)
+    val failures = failuresOf(bed)
+    val states = statesOf(bed)
+    bed.resumer.start()
+    drive.onCall(DriveOp.Delete, 2) {
+      drive.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.Network))
+      bed.network.available.value = false
+    }
+
+    val outcome = bed.erase()
+    settleQuietly()
+    val callsAfter = drive.calls.size
+
+    assertEquals(ErasureOutcome.Incomplete(DriveErasureReason.Offline), outcome)
+    assertEquals(callsAfter, drive.calls.size, "Drive was called while offline")
+    assertEquals(1, states.workingRuns(), "$states")
+    assertNotNull(bed.recordOf(ACCOUNT_A)?.googleErasePending)
+
+    bed.network.available.value = true
+    bed.settleUntil("the network finished the erase") { bed.recordOf(ACCOUNT_A) == null }
+
+    bed.assertErased(drive)
+    assertEquals(1, states.workingRuns(), "the silent completion drew progress: $states")
+    assertTrue(failures.isEmpty())
   }
 
   // ---- the guest copy ----------------------------------------------------------------------
