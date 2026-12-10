@@ -15,6 +15,8 @@ import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
+import com.kurobello.tallybook.core.data.dataset.SignOutRefusal
+import com.kurobello.tallybook.core.data.dataset.SignOutResult
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
@@ -72,6 +74,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
@@ -107,6 +110,167 @@ class ProfileViewModelTest {
     vm.onSignOut()
     runCurrent()
 
+    assertEquals(
+        ProfileAccount.Google(TEST_GOOGLE_ACCOUNT.email, signOutFailed = true),
+        vm.uiState.value.account,
+    )
+  }
+
+  @Test
+  fun aRefusedSignOutOffersTheOfflineMessageAndTheLinkStays() = runTest {
+    val refused = refusedSignOut()
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            accountLinks = refused.links,
+            online = flowOf(false),
+            signOut = refused.signOut,
+        )
+    runCurrent()
+    val effects = mutableListOf<ProfileEffect>()
+    backgroundScope.launch { vm.effects.collect { effects += it } }
+
+    vm.onSignOut()
+    runCurrent()
+
+    assertEquals(
+        listOf<ProfileEffect>(
+            ProfileEffect.Feedback(
+                ManagementOutcome(
+                    ManagementSubject.SignOut,
+                    ManagementFeedbackKind.SignOutBlockedOffline,
+                )
+            )
+        ),
+        effects,
+    )
+    assertEquals(ProfileAccount.Google(TEST_GOOGLE_ACCOUNT.email), vm.uiState.value.account)
+    assertEquals(0, refused.links.signOutCalls)
+    assertNull(vm.uiState.value.sheet)
+  }
+
+  @Test
+  fun aRefusedSignOutOnlineOffersTheOtherCauseMessage() = runTest {
+    val refused = refusedSignOut()
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            accountLinks = refused.links,
+            online = flowOf(true),
+            signOut = refused.signOut,
+        )
+    runCurrent()
+    val effects = mutableListOf<ProfileEffect>()
+    backgroundScope.launch { vm.effects.collect { effects += it } }
+
+    vm.onSignOut()
+    runCurrent()
+
+    assertEquals(
+        listOf<ProfileEffect>(
+            ProfileEffect.Feedback(
+                ManagementOutcome(
+                    ManagementSubject.SignOut,
+                    ManagementFeedbackKind.SignOutBlockedPending,
+                )
+            )
+        ),
+        effects,
+    )
+  }
+
+  @Test
+  fun theMessageFollowsTheNetworkAtTheTapOfEachAttempt() = runTest {
+    val refused = refusedSignOut()
+    val network = MutableStateFlow(false)
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            accountLinks = refused.links,
+            online = network,
+            signOut = refused.signOut,
+        )
+    runCurrent()
+    val kinds = mutableListOf<ManagementFeedbackKind>()
+    backgroundScope.launch {
+      vm.effects.collect { kinds += ((it as ProfileEffect.Feedback).outcome.kind) }
+    }
+
+    vm.onSignOut()
+    runCurrent()
+    network.value = true
+    vm.onSignOut()
+    runCurrent()
+
+    assertEquals(
+        listOf(
+            ManagementFeedbackKind.SignOutBlockedOffline,
+            ManagementFeedbackKind.SignOutBlockedPending,
+        ),
+        kinds,
+    )
+  }
+
+  @Test
+  fun aRefusedSignOutAsksForOneBackUpNowPerTapAndShowsNoFailure() = runTest {
+    val refused = refusedSignOut()
+    val source = FakeBackupSource(SyncStatus.Pending)
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            accountLinks = refused.links,
+            backupSource = source,
+            signOut = refused.signOut,
+        )
+    runCurrent()
+
+    vm.onSignOut()
+    runCurrent()
+    assertEquals(1, source.calls)
+    vm.onSignOut()
+    runCurrent()
+
+    assertEquals(2, source.calls)
+    assertEquals(2, refused.attempts)
+    assertEquals(ProfileAccount.Google(TEST_GOOGLE_ACCOUNT.email), vm.uiState.value.account)
+  }
+
+  @Test
+  fun aSignOutThatIsNotRefusedAsksForNoBackUp() = runTest {
+    val source = FakeBackupSource(SyncStatus.Pending)
+    val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            accountLinks = links,
+            backupSource = source,
+        )
+    runCurrent()
+
+    vm.onSignOut()
+    runCurrent()
+
+    assertEquals(0, source.calls)
+    assertEquals(1, links.signOutCalls)
+  }
+
+  @Test
+  fun aFailedSignOutTransitionShowsTheErrorAndNoLockMessage() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            accountLinks = links,
+            signOut = ProfileSignOut { null },
+        )
+    runCurrent()
+    val effects = mutableListOf<ProfileEffect>()
+    backgroundScope.launch { vm.effects.collect { effects += it } }
+
+    vm.onSignOut()
+    runCurrent()
+
+    assertEquals(emptyList(), effects)
     assertEquals(
         ProfileAccount.Google(TEST_GOOGLE_ACCOUNT.email, signOutFailed = true),
         vm.uiState.value.account,
@@ -1088,6 +1252,10 @@ private fun TestScope.profileViewModel(
     storeLink: StoreLink? = null,
     exportOwner: ExportOwner = ExportOwner.Guest,
     offersGuestErase: Boolean = false,
+    online: Flow<Boolean> = flowOf(true),
+    signOut: ProfileSignOut = ProfileSignOut {
+      if (accountLinks.signOut() is DataOutcome.Success) SignOutResult.SignedOut else null
+    },
 ): ProfileViewModel {
   val clock =
       object : Clock {
@@ -1120,6 +1288,8 @@ private fun TestScope.profileViewModel(
           ),
       appInfo = { "2.1.0" },
       accountLinks = accountLinks,
+      signOut = signOut,
+      online = online,
       computationDispatcher = StandardTestDispatcher(testScheduler),
       backupSource = backupSource,
       storeLink = storeLink,
@@ -1317,3 +1487,16 @@ private class FakeBackupSource(initial: SyncStatus = SyncStatus.Pending) : Profi
     gate?.await()
   }
 }
+
+private class RefusedSignOut {
+  val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+  var attempts = 0
+    private set
+
+  val signOut = ProfileSignOut {
+    attempts++
+    SignOutResult.Refused(SignOutRefusal.MigrationPending)
+  }
+}
+
+private fun refusedSignOut() = RefusedSignOut()

@@ -26,11 +26,17 @@ import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
+import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
+import com.kurobello.tallybook.core.data.dataset.AppForeground
+import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.FakeRetainedDatasetRepository
+import com.kurobello.tallybook.core.data.dataset.StartupSources
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.export.RepositoryExportSource
+import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.AppPreferences
@@ -57,6 +63,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -127,6 +134,24 @@ internal class ProfileViewModelGraphHostTest {
             }
             single<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)) { dispatcher }
             single<AccountLinkRepository> { FakeAccountLinkRepository() }
+            single<NetworkMonitor> {
+              object : NetworkMonitor {
+                override val available = flowOf(true)
+              }
+            }
+            single {
+              DatasetTransitions(
+                  datasets = ActiveDatasetController(getKoin(), dispatcher),
+                  accountLinks = get(),
+                  sources =
+                      StartupSources(
+                          FakeRetainedDatasetRepository(),
+                          guestUserData = { DataOutcome.Success(false) },
+                      ),
+                  foreground = AppForeground(),
+                  scope = CoroutineScope(dispatcher),
+              )
+            }
           },
       )
     }

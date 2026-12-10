@@ -3,8 +3,10 @@ package com.kurobello.tallybook.di
 import app.cash.sqldelight.db.SqlDriver
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.dataset.DatasetConvergenceTrigger
+import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.export.ExportOwner
+import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.sync.SyncCoordinator
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
@@ -29,6 +31,7 @@ import com.kurobello.tallybook.feature.profile.viewmodel.CoordinatorBackupSource
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileBackupSource
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileExportDependencies
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileProblemReportDependencies
+import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSignOut
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileViewModel
 import com.kurobello.tallybook.feature.recurrentes.viewmodel.RecurrentesRepositories
 import com.kurobello.tallybook.feature.recurrentes.viewmodel.RecurrentesViewModel
@@ -159,6 +162,11 @@ val datasetScopeModule = module {
               ),
           appInfo = get(),
           accountLinks = get(),
+          signOut =
+              get<DatasetTransitions>().let { transitions ->
+                ProfileSignOut { transitions.signOut().await() }
+              },
+          online = get<NetworkMonitor>().available,
           computationDispatcher = get<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)),
           backupSource = backupSourceOrNull(),
           storeLink = get(),

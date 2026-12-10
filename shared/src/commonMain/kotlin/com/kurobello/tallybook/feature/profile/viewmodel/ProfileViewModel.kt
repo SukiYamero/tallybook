@@ -10,6 +10,7 @@ import com.kurobello.tallybook.core.data.ProblemReportRepository
 import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.data.dataset.SignOutResult
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -79,6 +81,11 @@ internal interface ProfileActions : ProblemReportActions, BackupActions {
   fun onSignOut()
 }
 
+/** The app-level sign-out, narrow enough to fake; `null` is a sign-out transition that failed. */
+internal fun interface ProfileSignOut {
+  suspend fun signOut(): SignOutResult?
+}
+
 internal class ProfileExportDependencies(
     val owner: ExportOwner,
     val source: MovimientoExportSource,
@@ -103,6 +110,8 @@ internal class ProfileViewModel(
     private val problemReport: ProfileProblemReportDependencies,
     appInfo: AppInfo,
     private val accountLinks: AccountLinkRepository,
+    private val signOut: ProfileSignOut,
+    private val online: Flow<Boolean>,
     private val computationDispatcher: CoroutineDispatcher,
     private val backupSource: ProfileBackupSource? = null,
     private val storeLink: StoreLink? = null,
@@ -280,12 +289,25 @@ internal class ProfileViewModel(
     if (account.isSigningOut) return
     uiState.update { it.copy(account = account.copy(isSigningOut = true, signOutFailed = false)) }
     coroutineScope.launch {
-      if (accountLinks.signOut() is DataOutcome.Failure) {
-        uiState.update {
-          val current = it.account as? ProfileAccount.Google ?: return@update it
-          it.copy(account = current.copy(isSigningOut = false, signOutFailed = true))
+      // Read at the tap: the refusal explains what to do, and that depends on the phone right now.
+      val isOnline = online.first()
+      when (signOut.signOut()) {
+        SignOutResult.SignedOut -> Unit
+        is SignOutResult.Refused -> {
+          updateGoogleAccount { it.copy(isSigningOut = false) }
+          effectChannel.trySend(ProfileEffect.Feedback(signOutBlocked(isOnline)))
+          // An online phone may verify the first backup now, which lifts the refusal.
+          onBackUpNow()
         }
+        null -> updateGoogleAccount { it.copy(isSigningOut = false, signOutFailed = true) }
       }
+    }
+  }
+
+  private fun updateGoogleAccount(change: (ProfileAccount.Google) -> ProfileAccount.Google) {
+    uiState.update {
+      val current = it.account as? ProfileAccount.Google ?: return@update it
+      it.copy(account = change(current))
     }
   }
 
@@ -412,3 +434,10 @@ private fun DataOutcome<AccountLink>.toProfileAccount(googleAvailable: Boolean):
       AccountLink.Undecided,
       null -> ProfileAccount.Guest(canLink = googleAvailable)
     }
+
+private fun signOutBlocked(online: Boolean): ManagementOutcome =
+    ManagementOutcome(
+        ManagementSubject.SignOut,
+        if (online) ManagementFeedbackKind.SignOutBlockedPending
+        else ManagementFeedbackKind.SignOutBlockedOffline,
+    )

@@ -37,6 +37,8 @@
     <string name="profile_account_sign_out">Sign out</string>
     <string name="profile_account_signing_out">Signing out</string>
     <string name="profile_account_sign_out_error">Could not sign out. Try again.</string>
+    <string name="sign_out_blocked_migration">Connect to the internet to finish moving your data to your account. Then you can sign out.</string>
+    <string name="sign_out_blocked_migration_pending">We haven’t finished moving your data to your account yet. Check the backup in Profile; then you can sign out.</string>
     <string name="profile_account_google_local_body">%1$s · Your movements are stored on this device.</string>
     <string name="profile_account_entry_association">Move my data to the account</string>
     <string name="profile_backup_up_to_date_now">Backed up · just now</string>
