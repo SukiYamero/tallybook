@@ -8,7 +8,7 @@ import kotlin.test.assertEquals
 
 class LocaleResolutionTest {
   @Test
-  fun `resolveDeviceLocale normalizes supported and unsupported language tags`() {
+  fun resolveDeviceLocaleNormalizesSupportedAndUnsupportedLanguageTags() {
     val cases =
         listOf(
             "es-CO" to DeviceLocale(AppLocale.ES, "CO"),
@@ -30,7 +30,7 @@ class LocaleResolutionTest {
   }
 
   @Test
-  fun `monedaForRegion returns mapped moneda or COP fallback`() {
+  fun monedaForRegionReturnsMappedMonedaOrCOPFallback() {
     val cases =
         listOf(
             "CO" to Moneda.COP,
@@ -49,7 +49,7 @@ class LocaleResolutionTest {
   }
 
   @Test
-  fun `monedaForRegion follows the region instead of the app locale`() {
+  fun monedaForRegionFollowsTheRegionInsteadOfTheAppLocale() {
     val cases =
         listOf(
             "es-US" to Moneda.USD,

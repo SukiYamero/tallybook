@@ -48,12 +48,12 @@ class StartupSelectionTest {
   // ---- linked ------------------------------------------------------------------------------
 
   @Test
-  fun `a linked account with its own record opens it linked`() {
+  fun aLinkedAccountWithItsOwnRecordOpensItLinked() {
     assertEquals(openA(), select(googleA, store(recordOf(datasetA))))
   }
 
   @Test
-  fun `a linked account with its own record is offered the merge only with guest data`() {
+  fun aLinkedAccountWithItsOwnRecordIsOfferedTheMergeOnlyWithGuestData() {
     assertEquals(
         openA(offerMergeGuest = true),
         select(googleA, store(recordOf(datasetA)), guestHasUserData = true),
@@ -61,14 +61,14 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `a linked account opens its own record whatever other accounts hold`() {
+  fun aLinkedAccountOpensItsOwnRecordWhateverOtherAccountsHold() {
     val state = store(recordOf(datasetB), recordOf(datasetA))
 
     assertEquals(openA(), select(googleA, state))
   }
 
   @Test
-  fun `a linked account with a moved claim of its own is not offered the guest data again`() {
+  fun aLinkedAccountWithAMovedClaimOfItsOwnIsNotOfferedTheGuestDataAgain() {
     assertEquals(
         openA(offerMergeGuest = false),
         select(googleA, store(recordOf(datasetA, GuestClaim.Moved)), guestHasUserData = true),
@@ -76,7 +76,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `a linked account is offered the guest data once its claim is released`() {
+  fun aLinkedAccountIsOfferedTheGuestDataOnceItsClaimIsReleased() {
     assertEquals(
         openA(offerMergeGuest = true),
         select(googleA, store(recordOf(datasetA, GuestClaim.None)), guestHasUserData = true),
@@ -84,7 +84,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `a merge is allowed only while no claim is held`() {
+  fun aMergeIsAllowedOnlyWhileNoClaimIsHeld() {
     assertTrue(mergeAllowed(null))
     GuestClaim.entries
         .filter { it != GuestClaim.None }
@@ -92,7 +92,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `a claim of another account suppresses the merge offer`() {
+  fun aClaimOfAnotherAccountSuppressesTheMergeOffer() {
     GuestClaim.entries
         .filter { it != GuestClaim.None }
         .forEach { claim ->
@@ -103,7 +103,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `a linked account without its own record offers the association whatever else is stored`() {
+  fun aLinkedAccountWithoutItsOwnRecordOffersTheAssociationWhateverElseIsStored() {
     listOf(store(), store(recordOf(datasetB)), store(recordOf(datasetB))).forEach { state ->
       listOf(false, true).forEach { guestData ->
         assertEquals(
@@ -115,7 +115,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `a linked account whose file is gone reports that dataset`() {
+  fun aLinkedAccountWhoseFileIsGoneReportsThatDataset() {
     val state = store(recordOf(datasetA), recordOf(datasetB))
 
     assertEquals(
@@ -125,7 +125,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `another account's missing file does not block the linked account`() {
+  fun anotherAccountMissingFileDoesNotBlockTheLinkedAccount() {
     val state = store(recordOf(datasetA), recordOf(datasetB))
 
     assertEquals(openA(), select(googleA, state, fileExists = { it != datasetB }))
@@ -134,7 +134,7 @@ class StartupSelectionTest {
   // ---- signed out --------------------------------------------------------------------------
 
   @Test
-  fun `a signed-out link never opens a Google dataset whatever is stored`() {
+  fun aSignedOutLinkNeverOpensAGoogleDatasetWhateverIsStored() {
     val states =
         listOf(
             store(),
@@ -160,7 +160,7 @@ class StartupSelectionTest {
       RetainedRecord(dataset, GuestClaim.None, null, ErasePlan(setOf(dataset.id), "marker"))
 
   @Test
-  fun `a marked record of the linked account selects erase pending whatever else is stored`() {
+  fun aMarkedRecordOfTheLinkedAccountSelectsErasePendingWhateverElseIsStored() {
     val state = store(marked(datasetA), recordOf(datasetB))
 
     assertEquals(StartupSelection.ErasePending(datasetA), select(googleA, state, true))
@@ -171,7 +171,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `undecided never selects erase pending`() {
+  fun undecidedNeverSelectsErasePending() {
     assertEquals(
         StartupSelection.OpenGuest(offerAssociation = false),
         select(AccountLink.Undecided, store(marked(datasetA))),
@@ -179,7 +179,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `another account's marker never blocks the linked account`() {
+  fun anotherAccountMarkerNeverBlocksTheLinkedAccount() {
     val state = store(marked(datasetA), recordOf(datasetB))
     val linkedB = AccountLink.Google(GoogleAccount("subject-B", "b@example.com", null))
 
@@ -190,7 +190,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `another account's marker leaves the association offer of a linked account without a record`() {
+  fun anotherAccountMarkerLeavesTheAssociationOfferOfALinkedAccountWithoutARecord() {
     assertEquals(
         StartupSelection.OpenGuest(offerAssociation = true),
         select(googleB, store(marked(datasetA))),
@@ -198,7 +198,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `a record without the marker and without its file is unchanged`() {
+  fun aRecordWithoutTheMarkerAndWithoutItsFileIsUnchanged() {
     val state = store(recordOf(datasetA))
 
     assertEquals(
@@ -208,7 +208,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `an owed sign-out of the linked account opens the guest and offers nothing`() {
+  fun anOwedSignOutOfTheLinkedAccountOpensTheGuestAndOffersNothing() {
     assertEquals(
         StartupSelection.OpenGuest(offerAssociation = false),
         select(googleA, store(), signOutPending = "subject-A"),
@@ -216,7 +216,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `an owed sign-out of another account does not override the linked one`() {
+  fun anOwedSignOutOfAnotherAccountDoesNotOverrideTheLinkedOne() {
     assertEquals(
         StartupSelection.OpenGuest(offerAssociation = true),
         select(googleB, store(), signOutPending = "subject-A"),
@@ -228,7 +228,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `a pending sign-out read failure opens the guest with the error`() {
+  fun aPendingSignOutReadFailureOpensTheGuestWithTheError() {
     val error = DataError.Local(IllegalStateException())
 
     val selection =
@@ -247,7 +247,7 @@ class StartupSelectionTest {
   // ---- failures ----------------------------------------------------------------------------
 
   @Test
-  fun `a link read failure opens the guest with the error`() {
+  fun aLinkReadFailureOpensTheGuestWithTheError() {
     val error = DataError.Local(IllegalStateException())
     listOf(store(), store(recordOf(datasetA))).forEach { state ->
       val selection = selectStartup(DataOutcome.Failure(error), state, true, noSignOut) { true }
@@ -257,7 +257,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `a store read failure opens the guest with the store error for every link`() {
+  fun aStoreReadFailureOpensTheGuestWithTheStoreErrorForEveryLink() {
     val error = DataError.Local(IllegalStateException())
     listOf(AccountLink.Undecided, AccountLink.Guest, googleA).forEach { link ->
       listOf(false, true).forEach { guestData ->
@@ -272,7 +272,7 @@ class StartupSelectionTest {
   }
 
   @Test
-  fun `the link failure wins when both reads fail`() {
+  fun theLinkFailureWinsWhenBothReadsFail() {
     val linkError = DataError.Local(IllegalStateException())
     val storeError = DataError.Local(IllegalStateException())
 

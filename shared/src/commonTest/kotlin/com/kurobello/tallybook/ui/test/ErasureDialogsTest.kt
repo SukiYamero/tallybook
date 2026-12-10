@@ -1,6 +1,9 @@
 package com.kurobello.tallybook.ui.test
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
@@ -171,9 +174,16 @@ class ErasureDialogsTest {
 
   @Test
   fun whileAuthenticatingAndRunningBothActionsAreOffAndTheSpinnerShows() = runComposeUiTest {
+    val actions = RecordingErasureActions()
+    var shown by mutableStateOf<ErasureStep>(ErasureStep.Authenticating)
+    setContent {
+      TallybookTheme {
+        Labels()
+        ErasureDialogs(shown, actions, null, onMessageDismissed = {}, onMessageAction = {})
+      }
+    }
     listOf(ErasureStep.Authenticating, ErasureStep.Running).forEach { step ->
-      val actions = RecordingErasureActions()
-      showDialogs(step, actions)
+      runOnIdle { shown = step }
 
       onNode(isIndicator).assertExists()
       onNodeWithText(erase).assertIsNotEnabled().performClick()

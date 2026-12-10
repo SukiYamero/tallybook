@@ -49,7 +49,7 @@ private fun RequiresConnectionRow() {
   ) {
     Image(
         imageVector = Lucide.Info,
-        contentDescription = label,
+        contentDescription = null,
         modifier = Modifier.size(TallybookTheme.dimensions.iconSmall),
         colorFilter = ColorFilter.tint(TallybookTheme.colors.foreground.secondary),
     )
