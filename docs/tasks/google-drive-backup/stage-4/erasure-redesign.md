@@ -53,7 +53,7 @@ other text in these specs. es is the base; es-AR uses voseo; en and pt-BR carry 
 | Where | es |
 | --- | --- |
 | Profile entry | Borrar datos |
-| Profile row offline (info icon, not a button) | Requiere conexión a internet |
+| Profile row offline (info icon, not a button) | Para borrar tus datos se requiere conexión a internet |
 | Dialog 1 title | ¿Borrar tus datos de Drive y de este teléfono? |
 | Dialog 1 body | Vamos a eliminar tus movimientos, cuentas y categorías, y las copias de seguridad que guardamos. |
 | Dialog 1 buttons | Continuar / Cancelar |

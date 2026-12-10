@@ -1234,7 +1234,7 @@ Drive persistence; a second device linked to the same account merges the same da
   welcome screen; the old guest data never comes back.
 - **Erasing Google data.** "Borrar datos" in Profile, on a linked account whose dataset is on this phone,
   erases only that account's data. It needs the network: offline the row is not a button but an
-  information icon with "Requiere conexión a internet". It asks "¿Borrar tus datos de Drive y de este
+  information icon with "Para borrar tus datos se requiere conexión a internet". It asks "¿Borrar tus datos de Drive y de este
   teléfono?" — "Vamos a eliminar tus movimientos, cuentas y categorías, y las copias de seguridad que
   guardamos." — "Continuar" / "Cancelar", then "Esta acción no se puede deshacer. ¿Estás seguro?" —
   "Borrar" / "Cancelar", then a fresh sign-in with that account (a different account is refused and

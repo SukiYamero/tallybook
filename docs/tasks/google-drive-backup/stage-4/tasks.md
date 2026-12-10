@@ -183,7 +183,7 @@ them after the wave. Docs: only task30 edits `docs/business-logic.md`, the READM
      About phone, or the read-only `adb shell settings get global device_name`), and record what the fallback would
      show (`ro.product.manufacturer`, `ro.product.model`). The other device's notice must show exactly that name.
   2. **The row**: online, Profile shows the "Borrar datos" button; with airplane mode on it is the non-interactive info
-     icon with "Requiere conexión a internet" (not focusable as a button, TalkBack reads the text); back online it is a
+     icon with "Para borrar tus datos se requiere conexión a internet" (not focusable as a button, TalkBack reads the text); back online it is a
      button again. The guest erase works offline.
   3. **Erase on the Xiaomi (online)**: "Borrar datos" → dialog 1 → "Continuar" → dialog 2 → "Borrar" (busy) → the account
      chooser (a wrong account is refused and nothing changes) → progress → the welcome screen, with no other screen
@@ -253,6 +253,9 @@ the in-app deletion pathway that increment will reference.
 - **Step 0:** done. Both serials were confirmed. The tablet held only the legacy store, with no pending erase. App data was cleared on both.
 - **Upgrade step:** passed on the Xiaomi. A guest expense created on main `310f204e` (schema 13) survived the branch install: schema 14, same row id, `integrity_check` ok.
 - **Linking the tablet:** the join of the old Drive dataset failed with "We couldn't join your data". Its base was written by a schema-16 dev build. The join refused it safely (guest kept, no record) but offered a Retry that cannot succeed (task34). The debug wipe needs an open dataset (task35), and Drive's web "Manage apps" lists no Tallybook entry. The run resumes after wave I merges: reinstall both devices (keeping data), run "Wipe all Drive files", Retry on the tablet, link the Xiaomi, then exit steps 1–9.
+
+- **Wave I merged** (`7a80baed`) and installed on both devices with data kept. The tablet showed the new update-required sheet, the debug wipe deleted 2 files (0 Tallybook files left), and a cold restart created the fresh dataset `13bfa4f7`. The Xiaomi joined it with its guest expense, and the guest copy was erased after its first acknowledged upload. Exit step 1 is done (names "POCO F3" and "NP05J"). Step 2's offline row was checked.
+- **Copy change approved during the run:** the offline Profile row (`erasure_requires_connection`) now reads "Para borrar tus datos se requiere conexión a internet" (en: "An internet connection is required to erase your data"). The devices show the old text until the next install. The final device pass must show the new text.
 
 The original resume plan, kept for reference:
 

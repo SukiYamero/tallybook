@@ -111,7 +111,7 @@ class ErasureCopyHostTest {
       Locale.setDefault(Locale.forLanguageTag("es-CO"))
       assertEquals("Borrar datos", getString(Res.string.erasure_profile_action))
       assertEquals(
-          "Requiere conexión a internet",
+          "Para borrar tus datos se requiere conexión a internet",
           getString(Res.string.erasure_requires_connection),
       )
       assertEquals(

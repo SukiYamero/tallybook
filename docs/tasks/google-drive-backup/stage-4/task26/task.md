@@ -34,7 +34,7 @@ comes from string resources in four locales.
   | Key | es | en | pt-BR |
   | --- | --- | --- | --- |
   | `erasure_profile_action` | Borrar datos | Erase data | Apagar dados |
-  | `erasure_requires_connection` | Requiere conexión a internet | Requires an internet connection | Requer conexão com a internet |
+  | `erasure_requires_connection` | Para borrar tus datos se requiere conexión a internet | An internet connection is required to erase your data | Para apagar seus dados é preciso conexão com a internet |
   | `erasure_confirm_title` | ¿Borrar tus datos de Drive y de este teléfono? | Erase your data from Drive and this phone? | Apagar seus dados do Drive e deste telefone? |
   | `erasure_confirm_body` | Vamos a eliminar tus movimientos, cuentas y categorías, y las copias de seguridad que guardamos. | We’ll delete your movements, accounts and categories, and the backups we keep. | Vamos excluir seus movimentos, contas e categorias, e os backups que guardamos. |
   | `erasure_confirm_continue` | Continuar | Continue | Continuar |
