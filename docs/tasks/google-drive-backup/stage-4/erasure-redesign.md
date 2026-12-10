@@ -116,7 +116,9 @@ implementation: shorter ids pack more). Layout, byte counts and the property cou
 shipped; **any later layout change bumps it**, and an older reader then pauses with "Update required".
 
 **One marker, a hard cap.** More than 60 ids (or ids that do not pack into 20 properties) refuses the erase **before anything changes** with a typed
-`TooManyDatasets` refusal and the generic copy (`erasure_message_could_not_start`). The erase is online-only and checks this on the listing it already takes, so no
+`TooManyDatasets` refusal and the generic copy (`erasure_message_could_not_start`). Only ids no readable marker names yet count: the marker names the account's own ids plus
+the datasets of listed files that no marker names, so the markers an account accumulates never fill the cap over its life. The datasets an old marker names whose files
+are still listed are kept in the plan as `namedBefore`: they are strays, deleted by the erase and verified empty, but not named again. The erase is online-only and checks this on the listing it already takes, so no
 splitting and no commit marker exist.
 
 **The set is frozen.** The erasure covers the account's datasets as they existed when it started: the record's dataset and `convergedFrom`, plus every dataset id in
@@ -165,7 +167,7 @@ data into it. So the cycle checks the marker right after the listing, before `Li
 | Place | On a marker naming the OPEN dataset | For other ids |
 | --- | --- | --- |
 | `CycleChecks.listing`, after `list` and before the clock check and the analysis | records the reaction's intent (section 4), ends the cycle `SyncStatus.ErasedElsewhere` | strays hidden and swept |
-| the 404 re-list in `CycleApply`, the fresh listing in `CycleMaintenance`, `SyncCompactor`, `CompactionCleanup` | the same stop; one `CycleContext.listing(drive)` serves all five and **every site propagates `Step.Stop`** (`CompactionCleanup` and `CycleMaintenance` turn a stop into `null`/ignore it today) so the final status is `ErasedElsewhere` | the same |
+| the 404 re-list in `CycleApply`, `SyncCompactor`, `CompactionCleanup` (`CycleMaintenance` plans from the post-upload listing below and lists no more) | the same stop; one `CycleContext.listing(drive)` serves all of them and **every site propagates `Step.Stop`** (`CompactionCleanup` turns a stop into `null` today) so the final status is `ErasedElsewhere` | the same |
 | **one** re-list after an upload is acknowledged, in `CyclePublisher.upload` (compaction's base goes through `publishPrepared`, so it is covered once) | delete the file just uploaded, record the intent, stop | the same |
 | `CycleMode.MarkersOnly`, run on foreground for a dataset paused `TooLarge`/`CouldNotVerify` | the same stop | n/a |
 | `AssociationInspector`, `DatasetJoin`, `DatasetConvergence`, `PrivateDriveApply`, `DriveCopyReader` | n/a | marked ids are absent |
@@ -232,8 +234,9 @@ Checkpoints are named constants in `core/model/sync/ErasureSteps.kt`, never lite
 RecordCleared=8, SignedOut=9`. **The renumbering and every literal-step test site move in one task, task24, an explicit exception to the file ownership of tasks 25 and 28**, so the full host suite stays
 green after each wave.
 
-**Drive full (review I4).** On `StorageFull` at the marker create, one bounded pre-marker delete is allowed: one **change file of the account's own dataset** (never a base), then the create is retried
-once; a second failure is `Incomplete(DriveFull)` and the erase stays pending.
+**Drive full (review I4).** On `StorageFull` at the marker create, one bounded pre-marker delete is allowed **per erase, not per attempt**: one **change file of the account's own dataset** (never a base),
+then the create is retried once; a second failure is `Incomplete(DriveFull)` and the erase stays pending. The plan persists a `roomFreed` flag (`f` in the record's `p` object; a
+document without it reads as not freed), written in one edit before the delete is sent, so a resume that meets `StorageFull` again deletes nothing and ends `Incomplete(DriveFull)`.
 
 **Verification** is the rounds of today (two empty finds 5 s apart plus ID probes), where "empty" means no file of a frozen id and none that names no dataset, other than markers; the final listing must
 contain the readable marker naming every frozen id (rewritten once if it vanished, else `Incomplete(MarkerMissing)`). Deletion order: bases first (current, protection), changes, files that name no dataset

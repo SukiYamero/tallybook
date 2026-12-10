@@ -6,6 +6,7 @@ import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.ERASE_MARKER_KIND
+import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
@@ -17,6 +18,7 @@ private val SEED_BYTES = byteArrayOf(1, 2, 3)
 private const val FUTURE_FORMAT = 2
 
 internal val DATASET_NEW = checkNotNull(DatasetId.parse("dataset-new"))
+internal val DATASET_OLD = checkNotNull(DatasetId.parse("dataset-old"))
 
 internal fun newErasureDrive() = FakeDrive(Random(7)) { Instant.parse("2026-12-08T10:00:00Z") }
 
@@ -56,6 +58,14 @@ internal suspend fun FakeDrive.seedFutureMarker(id: String, dataset: DatasetId =
         "formatVersion" to FUTURE_FORMAT.toString(),
         "idCount" to "1",
         "i0" to dataset.value,
+    )
+
+/** A readable marker of an earlier erase that names [datasets]. */
+internal suspend fun FakeDrive.seedMarker(id: String, datasets: Set<DatasetId>) =
+    createEraseMarker(
+        ERASE_GRANT,
+        id,
+        EraseMarkerData(datasets, Instant.parse("2026-01-01T00:00:00Z"), device = null),
     )
 
 internal fun datasetOf(dataset: DatasetId) = "datasetId" to dataset.value

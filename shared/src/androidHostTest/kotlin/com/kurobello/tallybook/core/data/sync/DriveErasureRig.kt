@@ -83,7 +83,8 @@ internal class ErasureRig(remote: SyncRemote, userInfoSubject: String = ERASE_OW
       extraIds: Set<String> = emptySet(),
       plan: ErasePlan = ERASE_PLAN,
       stamp: EraseStamp = ERASE_STAMP,
-  ): DriveErasureResult = erasure.erase(plan, extraIds, stamp) { progress += it }
+      onRoomFreed: suspend () -> Boolean = { true },
+  ): DriveErasureResult = erasure.erase(plan, extraIds, stamp, { progress += it }, onRoomFreed)
 
   companion object {
     val GAP = 5.seconds
