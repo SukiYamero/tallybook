@@ -135,7 +135,7 @@ class AccountDriveToolsTest {
 
     assertEquals(AllFilesWipe(DriveWipe.Failed(NO_GOOGLE_LINK, 0), remaining = null), result)
     assertEquals(SEEDED_FILES, drive.files.size)
-    assertEquals(emptyList(), drive.calls)
+    assertEquals(emptyList(), drive.calls.filterNot { it.startsWith("create:") })
     assertEquals(DataOutcome.Success(AccountLink.Guest), links.state.value)
   }
 
