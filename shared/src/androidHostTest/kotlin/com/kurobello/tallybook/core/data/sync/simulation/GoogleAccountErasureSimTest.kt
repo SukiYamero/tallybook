@@ -12,7 +12,6 @@ import com.kurobello.tallybook.core.data.dataset.LocalDataBed
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.StartupSelection
 import com.kurobello.tallybook.core.data.dataset.TransitionState
-import com.kurobello.tallybook.core.data.sync.dataFileIds
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
@@ -53,7 +52,7 @@ class GoogleAccountErasureSimTest {
 
         assertEquals(ErasureOutcome.Erased, outcome)
         assertEquals(false, openAtFirstDelete, "the owner's session was still open at the delete")
-        assertTrue(drive.dataFileIds.isEmpty(), "Tallybook files are left: ${drive.dataFileIds}")
+        drive.account(SIM_ACCOUNT.subject).assertDriveHoldsOnlyMarkers(setOf(owner.id))
         assertTrue(syncFilesSince(fromSeq).isEmpty(), "a sync file was created")
         assertFalse(bed.exists(owner))
         assertTrue(bed.copiesOf(SIM_ACCOUNT.subject).isEmpty())
@@ -67,6 +66,7 @@ class GoogleAccountErasureSimTest {
       runWorld(2) {
         associateFirst(Association.Move, guestMovimientos = 2)
         val a = devices.first()
+        val owner = checkNotNull(a.retainedDataset())
         a.insertMovimiento(7_000L, 6)
         val fromSeq = drive.audit.size
         val held = a.suspendAt(ErasureSteps.checkpoint(ErasureSteps.Persisted), 1)
@@ -88,7 +88,7 @@ class GoogleAccountErasureSimTest {
 
         assertEquals(listOf<ErasureOutcome?>(ErasureOutcome.Erased), outcomes)
         assertTrue(syncFilesSince(fromSeq).isEmpty(), "a sync file was created")
-        assertTrue(drive.dataFileIds.isEmpty())
+        drive.account(SIM_ACCOUNT.subject).assertDriveHoldsOnlyMarkers(setOf(owner.id))
         checkNoFailures()
       }
 

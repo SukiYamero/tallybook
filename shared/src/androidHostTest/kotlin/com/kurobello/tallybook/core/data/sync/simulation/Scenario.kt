@@ -82,6 +82,12 @@ internal sealed interface SimStep {
   data class DriveFull(val full: Boolean) : SimStep
 
   data class Thresholds(val changeCount: Int) : SimStep
+
+  /**
+   * The person erases the account's data (the world is made calm first, so the erase completes) and
+   * starts again with the same account on a new dataset.
+   */
+  data object EraseAndStartFresh : SimStep
 }
 
 internal class Scenario(val seed: Long, val setup: Setup, val steps: List<SimStep>) {
@@ -200,7 +206,8 @@ internal class Scenario(val seed: Long, val setup: Setup, val steps: List<SimSte
           in 90..91 -> SimStep.Chaos(if (random.nextBoolean()) 0.0 else 0.12)
           in 92..94 -> SimStep.Lag(random.nextInt(0, 4), random.nextInt(0, 4))
           95 -> SimStep.DriveFull(random.nextBoolean())
-          else -> SimStep.Thresholds(random.nextInt(2, 6))
+          in 96..98 -> SimStep.Thresholds(random.nextInt(2, 6))
+          else -> SimStep.EraseAndStartFresh
         }
   }
 }

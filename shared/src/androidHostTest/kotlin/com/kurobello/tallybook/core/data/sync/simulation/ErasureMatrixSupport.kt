@@ -1,17 +1,22 @@
 package com.kurobello.tallybook.core.data.sync.simulation
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import com.kurobello.tallybook.AppStartupUiState
 import com.kurobello.tallybook.AppStartupViewModel
+import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.ErasureGate
 import com.kurobello.tallybook.core.data.dataset.GuestUserDataSource
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
+import com.kurobello.tallybook.core.data.dataset.RetainedDocument
 import com.kurobello.tallybook.core.data.dataset.RetainedRecord
 import com.kurobello.tallybook.core.data.dataset.StartupSelection
 import com.kurobello.tallybook.core.data.dataset.TransitionState
-import com.kurobello.tallybook.core.data.sync.dataFileIds
+import com.kurobello.tallybook.core.data.sync.ErasePlan
+import com.kurobello.tallybook.core.data.sync.isMarker
 import com.kurobello.tallybook.core.data.sync.selectAllAggregates
 import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
@@ -20,8 +25,11 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.ACCESS_CHECK_KIND
 import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.MovimientoRow
+import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.di.ScopeQualifier
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -43,12 +51,69 @@ internal sealed interface ErasureKill {
     override fun toString() = "ErasureStep($step)"
   }
 
-  /** The process dies right before the [nth] delete the erasure sends to Drive takes effect. */
-  data class BeforeDriveDelete(val nth: Int) : ErasureKill {
-    override fun arm(device: SimDevice) = device.killBeforeDriveCall(DriveOp.Delete, nth)
+  /** The process dies right before the [nth] [op] the erasure sends to Drive takes effect. */
+  data class BeforeDriveCall(val op: DriveOp, val nth: Int) : ErasureKill {
+    override fun arm(device: SimDevice) = device.killBeforeDriveCall(op, nth)
 
-    override fun toString() = "delete #$nth"
+    override fun toString() = "$op #$nth"
   }
+
+  companion object {
+    /** The process dies right before the [nth] delete the erasure sends to Drive takes effect. */
+    fun beforeDelete(nth: Int): ErasureKill = BeforeDriveCall(DriveOp.Delete, nth)
+  }
+}
+
+/**
+ * Persists the local marker and the plan an erase of [account] leaves behind when it dies right
+ * after it: the plan names the record's datasets, and its marker is not on Drive yet.
+ */
+internal suspend fun SimDevice.markPending(
+    account: GoogleAccount,
+    markerId: String = PLAN_MARKER_ID,
+): ErasePlan {
+  val record = checkNotNull(retainedRecord(account))
+  val plan = ErasePlan(setOfNotNull(record.dataset.id, record.convergedFrom), markerId)
+  assertIs<DataOutcome.Success<*>>(
+      koin.get<RetainedDatasetRepository>().markGoogleErasePending(account.subject, plan)
+  )
+  return plan
+}
+
+internal const val PLAN_MARKER_ID = "marker-pending"
+
+/** Signs in and waits for the account's own dataset to open. */
+internal suspend fun SimDevice.signIn(account: GoogleAccount) {
+  linkAccount(account)
+  settleUntil("the dataset of ${account.email} opens") { isGoogleOpen }
+}
+
+/** The dataset of the files [SimPhone.seedDriveFile] leaves unless told otherwise. */
+internal val LEFTOVER_ID: DatasetId = checkNotNull(DatasetId.parse(LEFTOVER_DATASET))
+
+/**
+ * Leaves the account's record naming its own dataset and, as a finished convergence does, a former
+ * dataset ([formerId], a copy of it) whose file is still to be deleted. Returns the dataset and the
+ * former one. The record keeps the dataset Drive's files belong to, so the account can still back
+ * up afterwards.
+ */
+internal suspend fun SimPhone.datasetsAfterConvergence(
+    account: GoogleAccount,
+    formerId: String,
+): List<Dataset.Google> {
+  val record = checkNotNull(device.retainedRecord(account))
+  val own = record.dataset
+  val former = Dataset.Google(datasetId(formerId), account.subject)
+  files.databaseFile(own).copyTo(files.databaseFile(former))
+  val retained = device.koin.get<RetainedDatasetRepository>()
+  listOf(
+          retained.convergeTo(own, former),
+          retained.clearConvergedFrom(account.subject),
+          retained.convergeTo(former, own),
+      )
+      .forEach { assertIs<DataOutcome.Success<*>>(it) }
+  assertEquals(former.id, device.retainedRecord(account)?.convergedFrom)
+  return listOf(own, former)
 }
 
 /** The guest's gastos on disk, read through a private driver; the guest must not be open. */
@@ -89,10 +154,11 @@ internal fun SimDevice.assertErasePending(record: RetainedRecord) {
 }
 
 /**
- * The welcome screen over a clean guest: the link is cleared, nothing is owed, the selection offers
- * nothing and the app asks again how it is used.
+ * The welcome screen over a clean guest (or, with [guestHasData], over the guest the person kept):
+ * the link is cleared, nothing is owed, the selection offers nothing and the app asks again how it
+ * is used.
  */
-internal suspend fun SimDevice.assertWelcome() {
+internal suspend fun SimDevice.assertWelcome(guestHasData: Boolean = false) {
   assertEquals(
       DataOutcome.Success(AccountLink.Undecided),
       koin.get<AccountLinkRepository>().link.first(),
@@ -107,7 +173,7 @@ internal suspend fun SimDevice.assertWelcome() {
   )
   assertFalse(isGoogleOpen)
   assertEquals(Dataset.Guest, session.dataset)
-  assertEquals(DataOutcome.Success(false), koin.get<GuestUserDataSource>().hasUserData())
+  assertEquals(DataOutcome.Success(guestHasData), koin.get<GuestUserDataSource>().hasUserData())
   val startup =
       AppStartupViewModel(
           koin.get<ActiveDatasetController>(),
@@ -119,24 +185,132 @@ internal suspend fun SimDevice.assertWelcome() {
 }
 
 /**
- * What a finished erasure of [account] leaves: its Drive holds no Tallybook file at all, nothing of
- * it remains on the phone (recorded dataset, former dataset, protected copies, record and marker),
- * and the phone is on the welcome screen.
+ * The erasure oracle of a Drive folder: every file left is an erase marker, every marker is
+ * readable, and together they name every id of [expectedIds]. No base, change, access-check or
+ * unknown file remains, and a folder with no marker at all is as wrong as one with a stray.
  */
-internal suspend fun SimPhone.assertErased(account: GoogleAccount, record: RetainedRecord) {
-  val folder = drive.account(account.subject)
+internal fun FakeDrive.Account.assertDriveHoldsOnlyMarkers(
+    expectedIds: Set<DatasetId>,
+    allowedFiles: Set<String> = emptySet(),
+) {
+  val others = files(excludingMarkers = true).keys - allowedFiles
+  assertTrue(others.isEmpty(), "files other than erase markers are left on Drive: $others")
+  val markers = markers()
+  assertTrue(markers.isNotEmpty(), "Drive holds no erase marker")
+  val readable = markers.filterIsInstance<SyncFile.EraseMarker>()
+  assertEquals(markers.size, readable.size, "an erase marker is unreadable: $markers")
+  val named = readable.flatMapTo(HashSet()) { it.datasetIds }
+  assertTrue(named.containsAll(expectedIds), "the markers name $named, not all of $expectedIds")
+}
+
+/** The datasets an erasure of [record] covers when nothing else is on Drive. */
+internal fun plannedIds(record: RetainedRecord): Set<DatasetId> =
+    setOfNotNull(record.dataset.id, record.convergedFrom)
+
+/**
+ * The marker discipline of an erasure that ran against [this] folder from audit entry [from] on:
+ * the account's one marker was created and read back before the first delete of a data file, no
+ * delete ever targeted a marker, and the marker's ids and device are the plan's.
+ */
+internal fun FakeDrive.Account.assertMarkerFirst(
+    from: Int,
+    plan: ErasePlan,
+    deviceName: String = SIM_DEVICE_NAME,
+) {
+  val markerIds = markerIds()
+  assertEquals(listOf(plan.markerFileId), markerIds, "the folder holds other markers")
+  val deletedIds = audit.filterIsInstance<DriveEvent.Deleted>().map { it.id }
+  assertTrue(markerIds.none { it in deletedIds }, "a delete targeted the marker")
+  val since = audit.drop(from)
+  val checks =
+      audit
+          .filterIsInstance<DriveEvent.Created>()
+          .filter { it.tallybookKind == ACCESS_CHECK_KIND }
+          .mapTo(HashSet()) { it.id }
+  val history = calls.joinToString("\n")
+  val created = calls.indexOf("create:${plan.markerFileId}:raw")
+  assertTrue(created >= 0, "the marker was never created:\n$history")
+  val readBack = calls.drop(created + 1).indexOf("metadata:${plan.markerFileId}")
+  assertTrue(readBack >= 0, "the marker was never read back:\n$history")
+  val firstDelete = calls.indexOfFirst {
+    it.startsWith("delete:") && it.removePrefix("delete:") !in checks
+  }
   assertTrue(
-      folder.dataFileIds.isEmpty(),
-      "Tallybook files are left on Drive: ${folder.dataFileIds}",
+      firstDelete == -1 || firstDelete > created + 1 + readBack,
+      "a delete was sent before the marker was created and read back:\n$history",
   )
+  val marker = markers().single() as SyncFile.EraseMarker
+  assertEquals(plan.frozenIds, marker.datasetIds, "the marker names other ids than the plan")
+  assertEquals(deviceName, marker.device, "the marker carries another device name")
+  assertTrue(
+      since.none { it is DriveEvent.Created && it.isMarker && it.id != plan.markerFileId },
+      "a second marker was written",
+  )
+}
+
+/**
+ * What a finished erasure of [account] leaves: its Drive holds only erase markers (naming at least
+ * [expectedIds]), nothing of it remains on the phone (recorded dataset, former dataset, protected
+ * copies, record and marker), and the phone is on the welcome screen.
+ */
+internal suspend fun SimPhone.assertErased(
+    account: GoogleAccount,
+    record: RetainedRecord,
+    expectedIds: Set<DatasetId> = plannedIds(record),
+    guestHasData: Boolean = false,
+) {
+  assertAccountGone(account, record, expectedIds)
+  device.assertWelcome(guestHasData)
+}
+
+/**
+ * What an erasure that finished silently, while the person kept using the guest, leaves: the same
+ * as [assertErased] except the landing. The link is the guest link, nothing is owed, the open guest
+ * session is the one that was open ([guestEpoch]) with its rows, and the account's notice waits for
+ * its next sign-in.
+ */
+internal suspend fun SimPhone.assertErasedSilently(
+    account: GoogleAccount,
+    record: RetainedRecord,
+    guestEpoch: Long,
+    guestRows: Set<String>,
+    expectedIds: Set<DatasetId> = plannedIds(record),
+) {
+  assertAccountGone(account, record, expectedIds)
+  val d = device
+  assertEquals(AccountLink.Guest, d.linkNow())
+  assertNull(d.signOutOwed())
+  assertEquals(StartupSelection.OpenGuest(offerAssociation = false), d.selection())
+  assertFalse(d.isGoogleOpen)
+  assertEquals(Dataset.Guest, d.session.dataset)
+  assertEquals(guestEpoch, d.session.epoch, "the open guest session was closed or reopened")
+  assertEquals(guestRows, d.openGuestMovimientos(), "a guest row was lost or changed")
+  assertEquals(setOf(account.subject), d.erasedNotices(), "the notice of the erase is missing")
+}
+
+/** Drive, the phone's files and the record hold nothing of [account]. */
+internal suspend fun SimPhone.assertAccountGone(
+    account: GoogleAccount,
+    record: RetainedRecord,
+    expectedIds: Set<DatasetId>,
+    allowedFiles: Set<String> = emptySet(),
+) {
+  drive.account(account.subject).assertDriveHoldsOnlyMarkers(expectedIds, allowedFiles)
   assertFalse(files.exists(record.dataset), "the dataset file is left")
   record.convergedFrom?.let {
     assertFalse(files.exists(Dataset.Google(it, account.subject)), "the former dataset is left")
   }
   assertTrue(files.copiesOf(account.subject).isEmpty(), "a protected copy is left")
   assertNull(records().recordOf(account.subject))
-  device.assertWelcome()
 }
+
+/** The subjects whose silently completed erase left a notice for their next sign-in. */
+internal suspend fun SimDevice.erasedNotices(): Set<String> =
+    koin
+        .get<DataStore<Preferences>>(named(PreferencesFile.DEVICE))
+        .data
+        .first()[RetainedDocument.ERASE_COMPLETED_NOTICES_KEY]
+        .orEmpty()
 
 /** The gate of [subject] is open: nothing about an erasure still stops its sessions. */
 internal fun SimDevice.assertGateReleased(subject: String) {
