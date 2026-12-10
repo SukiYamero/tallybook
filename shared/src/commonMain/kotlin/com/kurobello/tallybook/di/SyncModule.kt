@@ -82,7 +82,13 @@ val syncScopeModule = module {
       )
     }
     scoped {
-      OwnerDrive(owner = googleOwner(get()), tokens = get(), remote = get(), telemetry = get())
+      OwnerDrive(
+          owner = googleOwner(get()),
+          tokens = get(),
+          remote = get(),
+          telemetry = get(),
+          markerReports = get(),
+      )
     }
     scoped {
       val session = get<SyncSession>()

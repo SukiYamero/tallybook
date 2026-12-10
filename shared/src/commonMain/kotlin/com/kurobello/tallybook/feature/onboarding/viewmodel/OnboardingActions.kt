@@ -12,4 +12,7 @@ internal interface OnboardingActions {
   fun onSkip()
 
   fun onBack()
+
+  /** Dismisses the notice that an erase of this account finished in the background. */
+  fun onEraseNoticeUnderstood()
 }

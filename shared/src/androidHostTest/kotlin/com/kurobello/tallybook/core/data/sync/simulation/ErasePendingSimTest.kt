@@ -13,7 +13,6 @@ import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
-import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -23,14 +22,17 @@ import kotlin.time.Duration.Companion.minutes
 
 /**
  * The zero-upload property of an unfinished Google erasure, through the real controller, startup,
- * coordinators and association entry points, with a fake Drive that records every create.
+ * coordinators and association entry points, with a fake Drive that records every create. The app's
+ * own resumer is off: what is under test is the block of the local marker, which holds for as long
+ * as the erase is unfinished, not the resumer that finishes it.
  */
 class ErasePendingSimTest {
   @Test
   fun `with the account marked nothing is uploaded and its dataset never opens again`() =
       runWorld(2) {
-        associateFirst(Association.Move, guestMovimientos = 2)
         val a = devices.first()
+        a.autoResume = false
+        associateFirst(Association.Move, guestMovimientos = 2)
         val subject = SIM_ACCOUNT.subject
         val datasetId = checkNotNull(a.retainedDataset()).id
         val repository = a.koin.get<RetainedDatasetRepository>()
@@ -94,7 +96,5 @@ class ErasePendingSimTest {
       }
 
   private fun SimWorld.syncFilesSince(seq: Int) =
-      drive.audit.drop(seq).filterIsInstance<DriveEvent.Created>().filter {
-        it.properties.kind == SyncFileKind.Base || it.properties.kind == SyncFileKind.Change
-      }
+      drive.audit.drop(seq).filterIsInstance<DriveEvent.Created>().filter { it.isSyncFile }
 }

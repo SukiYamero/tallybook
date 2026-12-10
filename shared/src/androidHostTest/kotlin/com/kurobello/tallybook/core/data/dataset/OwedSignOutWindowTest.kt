@@ -181,6 +181,7 @@ class OwedSignOutWindowTest {
     OnboardingViewModel(
             OnboardingEntry.FirstLaunch,
             restarted.fixture.links,
+            restarted.fixture.retained,
             backgroundScope,
         )
         .onSkip()

@@ -122,7 +122,10 @@ internal class OwnerDriveListingTest {
   private var token: GoogleAccessResult<DriveAccessGrant> =
       GoogleAccessResult.Success(DriveAccessGrant("token", GoogleScopes.driveAccess))
 
-  private fun drive(telemetry: SyncTelemetry = SyncTelemetry.None): OwnerDrive {
+  private fun drive(
+      telemetry: SyncTelemetry = SyncTelemetry.None,
+      gate: EraseMarkerReportGate = EraseMarkerReportGate(),
+  ): OwnerDrive {
     val userInfo =
         createGoogleHttpClient(
             MockEngine {
@@ -155,7 +158,14 @@ internal class OwnerDriveListingTest {
             FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT)),
             GoogleApiTransport(userInfo),
         )
-    return OwnerDrive(owner, tokens, remote, pause = {}, telemetry = telemetry)
+    return OwnerDrive(
+        owner,
+        tokens,
+        remote,
+        pause = {},
+        telemetry = telemetry,
+        markerReports = gate,
+    )
   }
 
   private fun DriveCall<Listing>.value(): Listing =
@@ -218,6 +228,44 @@ internal class OwnerDriveListingTest {
         report.tags(),
     )
     assertFalse("bad-1" in report.toString() + report.tags())
+  }
+
+  @Test
+  fun aCorruptMarkerIsReportedOncePerProcessAcrossListingsAndSessionReopens() = runTest {
+    val telemetry = ListingTelemetry()
+    val process = EraseMarkerReportGate()
+    remote.files = listOf(SyncFile.UnreadableMarker("bad-1", "invalid:idCount"))
+
+    val firstSession = drive(telemetry, process)
+    repeat(7) { firstSession.listing().value() }
+    val reopened = drive(telemetry, process)
+    repeat(3) { reopened.listing().value() }
+
+    assertEquals(1, telemetry.events.size)
+  }
+
+  @Test
+  fun aFreshProcessReportsTheCorruptMarkerAgain() = runTest {
+    val telemetry = ListingTelemetry()
+    remote.files = listOf(SyncFile.UnreadableMarker("bad-1", "invalid:idCount"))
+
+    repeat(2) { drive(telemetry, EraseMarkerReportGate()).listing().value() }
+
+    assertEquals(2, telemetry.events.size)
+  }
+
+  @Test
+  fun readableListingsDoNotSpendTheOncePerProcessReport() = runTest {
+    val telemetry = ListingTelemetry()
+    val process = EraseMarkerReportGate()
+    val session = drive(telemetry, process)
+
+    remote.files = listOf(recognized("erased-chg", ERASED))
+    session.listing().value()
+    remote.files = listOf(SyncFile.UnreadableMarker("bad-1", "invalid:idCount"))
+    session.listing().value()
+
+    assertEquals(1, telemetry.events.size)
   }
 
   @Test

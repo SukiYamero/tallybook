@@ -4,7 +4,6 @@ import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.LocalDataBed
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedState
-import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
 import com.kurobello.tallybook.core.data.export.LocalArtifacts
 import com.kurobello.tallybook.core.data.sync.SyncFileProperties
 import com.kurobello.tallybook.core.data.sync.SyncRemote
@@ -39,6 +38,9 @@ import kotlinx.coroutines.test.runTest
 
 private val PHONE_TIMEOUT = 3.minutes
 
+/** The dataset of the files [SimPhone.seedDriveFile] leaves unless told otherwise. */
+internal const val LEFTOVER_DATASET = "leftover-dataset"
+
 /**
  * One phone and the fake Drive its accounts share: a single [SimDevice] over the production graph,
  * where [SIM_ACCOUNT_A] and [SIM_ACCOUNT_B] each have their own `appDataFolder`. The multi-device
@@ -72,8 +74,8 @@ internal class SimPhone(val seed: Long, scheduler: TestCoroutineScheduler, direc
   suspend fun records(): RetainedState =
       (device.koin.get<RetainedDatasetRepository>().state.first() as DataOutcome.Success).data
 
-  val artifacts: FakeLocalArtifacts
-    get() = device.koin.get<LocalArtifacts>() as FakeLocalArtifacts
+  val artifacts: SimLocalArtifacts
+    get() = device.koin.get<LocalArtifacts>() as SimLocalArtifacts
 
   /** Lets time pass until [condition] holds; fails with the phone's log after [limit]. */
   suspend fun advanceUntil(what: String, limit: Duration = 10.minutes, condition: () -> Boolean) {
@@ -121,7 +123,12 @@ internal class SimPhone(val seed: Long, scheduler: TestCoroutineScheduler, direc
   }
 
   /** A file of this account's Drive that no device of the phone created, as a leftover is. */
-  suspend fun seedDriveFile(account: GoogleAccount, id: String, kind: SyncFileKind) {
+  suspend fun seedDriveFile(
+      account: GoogleAccount,
+      id: String,
+      kind: SyncFileKind,
+      dataset: String = LEFTOVER_DATASET,
+  ) {
     val grant = DriveAccessGrant("sim-token:${account.subject}:0", GoogleScopes.driveAccess)
     val remote: SyncRemote = device.view
     val created =
@@ -130,7 +137,7 @@ internal class SimPhone(val seed: Long, scheduler: TestCoroutineScheduler, direc
             id,
             SyncFileProperties(
                 kind = kind,
-                datasetId = checkNotNull(DatasetId.parse("leftover-dataset")),
+                datasetId = checkNotNull(DatasetId.parse(dataset)),
                 node = "other-node",
                 formatVersion = 1,
                 sha256 = "0".repeat(SHA256_HEX),

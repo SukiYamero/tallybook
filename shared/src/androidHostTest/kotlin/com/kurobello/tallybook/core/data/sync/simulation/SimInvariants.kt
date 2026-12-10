@@ -3,6 +3,8 @@ package com.kurobello.tallybook.core.data.sync.simulation
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncDecodeResult
 import com.kurobello.tallybook.core.data.sync.SyncExpectation
+import com.kurobello.tallybook.core.data.sync.isMarker
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.AggregateKey
 import com.kurobello.tallybook.core.model.sync.CanonicalContent
 import com.kurobello.tallybook.core.model.sync.CuentaRow
@@ -12,6 +14,7 @@ import com.kurobello.tallybook.core.model.sync.MovimientoEtiquetaRow
 import com.kurobello.tallybook.core.model.sync.MovimientoRow
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import com.kurobello.tallybook.core.model.sync.SyncEnvelope
+import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.model.sync.SyncMerge
 import kotlin.test.fail
@@ -89,7 +92,7 @@ internal class DriveReader(
   fun mergedContent(): List<SyncAggregate> {
     val merged = HashMap<AggregateKey, SyncAggregate>()
     for (event in drive.audit.filterIsInstance<DriveEvent.Created>()) {
-      if (!drive.hasFile(event.id)) continue
+      if (!event.isSyncFile || !drive.hasFile(event.id)) continue
       merged.putAll(SyncMerge.merge(merged, envelope(event).aggregates.asSequence()).aggregates)
     }
     return merged.values.sortedBy { it.key }
@@ -105,7 +108,7 @@ internal class SimInvariants(private val drive: FakeDrive, private val model: Si
   fun checkStampsNotAhead() {
     val created = drive.audit.filterIsInstance<DriveEvent.Created>()
     for (event in created.drop(stampsChecked)) {
-      if (event.corrupted) continue
+      if (event.corrupted || !event.isSyncFile) continue
       val limit = event.serverTime + STAMP_TOLERANCE
       for (aggregate in reader.envelope(event).aggregates) {
         val stamp = Instant.fromEpochMilliseconds(aggregate.stamp.epochMillis)
@@ -144,9 +147,14 @@ internal class SimInvariants(private val drive: FakeDrive, private val model: Si
     }
   }
 
-  /** 2: every delete hit a file of the manifest of a base that was created and verified first. */
+  /**
+   * 2: every delete hit a file of the manifest of a base that was created and verified first, or a
+   * file of a dataset an earlier erase marker names (an erase, or the sweep of a stray). No delete
+   * ever hit a marker.
+   */
   fun checkDeletesProven() {
     for (event in drive.audit.filterIsInstance<DriveEvent.Deleted>()) {
+      if (deletedByErasure(event)) continue
       val evidence = event.evidence ?: fail("Delete of ${event.id} left no evidence")
       val creation =
           drive.audit.filterIsInstance<DriveEvent.Created>().firstOrNull { it.id == event.id }
@@ -173,6 +181,28 @@ internal class SimInvariants(private val drive: FakeDrive, private val model: Si
         fail("${event.id} was deleted although $baseId only superseded it, as protection")
       }
     }
+  }
+
+  private fun deletedByErasure(event: DriveEvent.Deleted): Boolean {
+    val created = drive.audit.filterIsInstance<DriveEvent.Created>()
+    val file = created.firstOrNull { it.id == event.id } ?: return false
+    if (file.isMarker) fail("The erase marker ${file.id} was deleted")
+    if (!file.isSyncFile) return false
+    return created.any { it.seq < event.seq && file.properties.datasetId in it.erasedDatasets }
+  }
+
+  /**
+   * The marker oracle: one readable marker per erase is still on Drive, none was ever deleted, and
+   * no marker names [current], the dataset the device ends with.
+   */
+  fun checkMarkers(erases: Int, current: DatasetId) {
+    val folder = drive.account(SIM_ACCOUNT.subject)
+    val markers = folder.markers()
+    val readable = markers.filterIsInstance<SyncFile.EraseMarker>()
+    if (readable.size != markers.size) fail("An erase marker is unreadable: $markers")
+    if (markers.size != erases) fail("$erases erases left ${markers.size} markers on Drive")
+    val named = readable.flatMapTo(HashSet()) { it.datasetIds }
+    if (current in named) fail("An erase marker names the dataset the device ends with")
   }
 
   /** 3: Drive and the device hold exactly the live rows the scenario wrote and did not remove. */

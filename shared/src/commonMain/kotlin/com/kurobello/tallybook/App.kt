@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereReaction
 import com.kurobello.tallybook.core.data.dataset.PendingErasureResumer
 import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
 import com.kurobello.tallybook.core.model.AppLocale
@@ -34,8 +35,10 @@ import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import com.kurobello.tallybook.feature.association.ui.AssociationSheetHost
 import com.kurobello.tallybook.feature.association.ui.LocalAssociationOfferEntry
 import com.kurobello.tallybook.feature.association.viewmodel.AssociationViewModel
+import com.kurobello.tallybook.feature.erasure.ui.ErasedElsewhereNoticeHost
 import com.kurobello.tallybook.feature.erasure.ui.ErasureDialogHost
 import com.kurobello.tallybook.feature.erasure.ui.LocalErasureEntry
+import com.kurobello.tallybook.feature.erasure.viewmodel.ErasedElsewhereNoticeViewModel
 import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureViewModel
 import com.kurobello.tallybook.feature.guesterase.ui.GuestEraseDialogHost
 import com.kurobello.tallybook.feature.guesterase.ui.LocalGuestEraseEntry
@@ -112,11 +115,23 @@ fun App(
           WholeCopyChoiceSheetHost(wholeCopyChoice)
           GuestEraseDialogHost(guestErase)
           ErasureDialogHost(erasure)
+          ErasedElsewhereHost(onboarding = uiState == AppStartupUiState.Onboarding)
         }
         TallybookRotateNotice()
       }
     }
   }
+}
+
+@Composable
+private fun ErasedElsewhereHost(onboarding: Boolean) {
+  val reaction: ErasedElsewhereReaction = koinInject()
+  ErasedElsewhereNoticeHost(
+      viewModel = koinViewModel<ErasedElsewhereNoticeViewModel>(),
+      onboarding = onboarding,
+      failures = reaction.failures,
+      onRetry = reaction::retry,
+  )
 }
 
 private fun ThemeMode.isDark(systemDark: Boolean): Boolean =

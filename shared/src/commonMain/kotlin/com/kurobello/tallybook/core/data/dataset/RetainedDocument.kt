@@ -191,6 +191,19 @@ internal object RetainedDocument {
             )
       }
 
+  /** The subjects with a pending erase-completed notice; a value that is not a set is a failure. */
+  fun readEraseCompletedNotices(preferences: Preferences): DataOutcome<Set<String>> =
+      when (val value = preferences.asMap()[ERASE_COMPLETED_NOTICES_KEY]) {
+        null -> DataOutcome.Success(emptySet())
+        is Set<*> -> DataOutcome.Success(value.filterIsInstance<String>().toSet())
+        else ->
+            DataOutcome.Failure(
+                DataError.Local(
+                    InvalidRetainedStoreException("The erase-completed notices are not a set")
+                )
+            )
+      }
+
   /**
    * Applies [change] to the stored state and stores the result when it differs: the preferences
    * stay untouched for any failure, and a state that is invalid before or after the change is a

@@ -123,6 +123,12 @@ interface RetainedDatasetRepository {
    */
   val erasedElsewhereNotice: Flow<DataOutcome<ErasedElsewhereNotice?>>
 
+  /**
+   * Whether [subject]'s erase finished in the background and the person has not been told yet. A
+   * failed read is a failure, never `false`.
+   */
+  suspend fun eraseCompletedNoticePending(subject: String): DataOutcome<Boolean>
+
   /** The record of [subject], derived from [state]. */
   fun record(subject: String): Flow<DataOutcome<RetainedRecord?>>
 
@@ -206,6 +212,9 @@ interface RetainedDatasetRepository {
 
   /** Forgets the notice; succeeds when none is pending. */
   suspend fun acknowledgeErasedElsewhere(): DataOutcome<Unit>
+
+  /** Forgets only [subject]'s erase-completed notice; succeeds when it has none. */
+  suspend fun acknowledgeEraseCompleted(subject: String): DataOutcome<Unit>
 
   /** Forgets that a sign-out is owed; succeeds when none is. */
   suspend fun clearSignOutPending(): DataOutcome<Unit>

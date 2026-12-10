@@ -6,6 +6,7 @@ import com.kurobello.tallybook.core.data.sync.SyncRemote
 import com.kurobello.tallybook.core.data.sync.cycleDigestsOf
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.ERASE_MARKER_KIND
 import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
 import com.kurobello.tallybook.core.model.sync.SyncFile
@@ -82,6 +83,8 @@ internal sealed interface DriveEvent {
       val serverTime: Instant,
       override val device: Int = 0,
       private val rawKind: String? = null,
+      /** The datasets an erase marker names; empty for every other file. */
+      val erasedDatasets: Set<DatasetId> = emptySet(),
   ) : DriveEvent {
     /**
      * The `tallybookKind` Drive stored: for a raw file, the one it was created with, which no typed
@@ -155,13 +158,27 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
     val files: Map<String, ByteArray>
       get() = stored.mapValues { it.value.bytes }
 
+    /**
+     * The properties of the files a typed create wrote: an erase marker's are not a sync file's.
+     */
     val propertiesById: Map<String, SyncFileProperties>
-      get() = stored.mapValues { it.value.properties }
+      get() = (stored - markerIds().toSet()).mapValues { it.value.properties }
 
     fun hasFile(id: String): Boolean = id in stored
 
-    /** The kinds of the files this folder holds right now, in creation order. */
-    fun kinds(): List<SyncFileKind> = stored.values.map { it.properties.kind }
+    /** The kinds of the sync files this folder holds right now, in creation order. */
+    fun kinds(): List<SyncFileKind> = propertiesById.values.map { it.kind }
+
+    /** The ids of the files whose `tallybookKind` is the erase marker's, whatever their state. */
+    fun markerIds(): List<String> =
+        stored.filterValues { it.raw?.get(KIND_KEY) == ERASE_MARKER_KIND }.keys.toList()
+
+    /** The erase markers the folder holds, classified as a listing classifies them. */
+    fun markers(): List<SyncFile> = markerIds().map { classify(it, stored.getValue(it)) }
+
+    /** The files of the folder with or without the erase markers. */
+    fun files(excludingMarkers: Boolean): Map<String, ByteArray> =
+        if (excludingMarkers) files - markerIds().toSet() else files
 
     /** The sync files (kind `base` or `change`) created from audit entry [seq] on, in order. */
     fun syncFilesCreatedSince(seq: Int): List<DriveEvent.Created> =
@@ -530,6 +547,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
         properties: Map<String, String>,
         bytes: ByteArray,
         account: Account = primary,
+        erased: Set<DatasetId> = emptySet(),
     ): GoogleApiResult<Unit> {
       hooksBefore(DriveOp.Create)
       record(account, "create:$id:raw")
@@ -549,6 +567,7 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
               serverNow(),
               device,
               rawKind = properties[KIND_KEY],
+              erasedDatasets = erased,
           )
       return GoogleApiResult.Success(Unit, date())
     }
@@ -559,9 +578,15 @@ internal class FakeDrive(private val random: Random, private val serverNow: () -
         id: String,
         data: EraseMarkerData,
     ): GoogleApiResult<SyncFile.EraseMarker> =
-        createRaw(id, data.toDriveProperties(), MARKER_BODY, accountOf(grant)).map {
-          SyncFile.EraseMarker(id, data.datasetIds, data.erasedAt, sanitizeDeviceName(data.device))
-        }
+        createRaw(id, data.toDriveProperties(), MARKER_BODY, accountOf(grant), data.datasetIds)
+            .map {
+              SyncFile.EraseMarker(
+                  id,
+                  data.datasetIds,
+                  data.erasedAt,
+                  sanitizeDeviceName(data.device),
+              )
+            }
 
     override suspend fun metadata(
         grant: DriveAccessGrant,

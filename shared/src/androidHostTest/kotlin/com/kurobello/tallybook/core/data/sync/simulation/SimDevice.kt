@@ -26,11 +26,11 @@ import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.ErasePreflight
 import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.dataset.GoogleAccountErasure
+import com.kurobello.tallybook.core.data.dataset.PendingErasureResumer
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
 import com.kurobello.tallybook.core.data.dataset.RetainedRecord
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
-import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
 import com.kurobello.tallybook.core.data.export.LocalArtifacts
 import com.kurobello.tallybook.core.data.platform.DeviceModel
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
@@ -199,8 +199,21 @@ internal class SimDevice(
   private var accessChecks = 0
   val network = SimNetwork()
 
-  /** The name the device's erase marker carries; none until a test sets one. */
-  val deviceModel = SimDeviceModel()
+  /** The name the device's erase marker carries: a fake, never the name of a real device. */
+  val deviceModel = SimDeviceModel(SIM_DEVICE_NAME)
+
+  /**
+   * Whether a booted process starts [PendingErasureResumer], as the app does. A test that must
+   * observe the pending state of an unfinished erase before anything resumes it turns this off and
+   * calls [startResumer] itself.
+   */
+  var autoResume = true
+
+  /**
+   * Whether the network goes down at the instant a planned kill fires, so the next process boots
+   * with no connection: a phone that lost power and signal together.
+   */
+  var offlineAtDeath = false
   val failures = SimFailures()
   val telemetry = RecordingSyncTelemetry()
 
@@ -339,6 +352,7 @@ internal class SimDevice(
   private fun dieNow(where: String): Nothing {
     killed = true
     log.add("KILL at $where")
+    if (offlineAtDeath) setNetwork(false)
     snapshot = snapshotFiles()
     process?.drivers?.die()
     (koin.get<ActiveDatasetController>().active.value as? ActiveDataset.Open)
@@ -371,11 +385,18 @@ internal class SimDevice(
     view.deleteProbe = ::deleteEvidence
     koin.get<AppForeground>().set(true)
     koin.get<DatasetTransitions>().start()
+    if (autoResume) startResumer()
     settleUntil("a dataset opens") {
       koin.get<ActiveDatasetController>().active.value is ActiveDataset.Open
     }
     log.add("boot #$boots opened ${session.dataset.javaClass.simpleName}")
   }
+
+  /** The app's own finisher of an unfinished erase; idempotent, as the Activity composes it. */
+  fun startResumer() = resumer.start()
+
+  val resumer: PendingErasureResumer
+    get() = koin.get()
 
   /**
    * The process dies where it stands: what is on disk at this instant is what the next boot finds.
@@ -659,7 +680,7 @@ internal class SimDevice(
     single<ProtectedCopyStore> {
       AndroidProtectedCopyStore(files.resolve(ProtectedCopyName.DIRECTORY), dispatcher)
     }
-    single<LocalArtifacts> { FakeLocalArtifacts() }
+    single<LocalArtifacts> { SimLocalArtifacts(files.resolve("exports"), dispatcher) }
     single<CompactionTuning> { tuning }
     single<SyncTelemetry> { telemetry }
     single<DataFailureReporter> { failures }
@@ -670,6 +691,7 @@ internal class SimDevice(
             tokens = get(),
             remote = get(),
             pause = { wait -> delay(backoffBase(wait)) },
+            telemetry = get(),
         )
       }
     }
@@ -713,6 +735,9 @@ internal class SimDevice(
         listOf(1.seconds, 2.seconds, 4.seconds).last { it <= wait.coerceAtLeast(1.seconds) }
   }
 }
+
+/** The device name every simulated erase marker carries. */
+internal const val SIM_DEVICE_NAME = "Sim Phone"
 
 /** A device name a test sets; `null` is a device with no usable name. */
 internal class SimDeviceModel(var name: String? = null) : DeviceModel {
