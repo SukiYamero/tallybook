@@ -237,17 +237,67 @@ the in-app deletion pathway that increment will reference.
 
 **Boundary review.** Two independent reviewers covered the stage: one on the sync core, one on dataset state and the UI. They raised no critical findings. Every important and minor finding is fixed, with fail-first tests, in the merges `880e5313` and `c037bec2`.
 
-**Still to do.**
-- The device exit on the Xiaomi and the tablet (the steps above).
-- The device-only Compose UI tests under `commonTest/.../ui/test/`.
-- The review items that can only be confirmed on a phone:
-  - the welcome screen after a sign-in and sign-out in one process;
-  - TalkBack on "Estamos borrando…";
-  - no dialog left over during an auto-resume;
-  - network flicker;
-  - a refused guest copy.
+**Device evidence (2026-12-10).** Xiaomi `aaa9cea2` (POCO F3) and nubia tablet `PDNP05J000101067` (NP05J), both
+on physical hardware. The final build is `ee7d59aa` (code) / `fc72fb85` (docs). Evidence (screenshots, accessibility
+dumps, `TallybookSync` and `TallybookAuth` logs, DB copies) is in the session scratchpad `run/` folder.
+- **Upgrade:** a guest expense created on main `310f204e` (schema 13) survived the branch install, as schema 14 with
+  the same row id and `integrity_check` ok.
+- **Steps 1–9 passed:**
+  1. Names: "POCO F3" and "NP05J".
+  2. The offline row, showing the approved copy "An internet connection is required to erase your data".
+  3. The erase on the Xiaomi, including a connection drop between the dialogs. The phone kept nothing of the
+     account. Drive kept only the marker. The Google permissions page still lists Tallybook, as the user
+     confirmed.
+  4. Auto-resume after kills at steps 4, 5 and 7, plus the offline resume (silent finish in the guest, then the
+     completion notice on the next sign-in, which returned after a force-stop).
+  5. The guest copy and the lock:
+     - Sign-out is refused offline and online with the approved texts.
+     - An erase with an unverified claim deletes the guest copy first.
+     - Sign-out works once the first base verifies.
+  6. The tablet reacts with the notice naming the other device and survives a force-stop.
+  7. The offline return: the edit stays offline and is erased on return.
+  8. The required flow: a new dataset is created and joined, and edits flow both ways.
+  9. A corrupt marker causes no reaction and is reported once. The swapped erase includes the wrong-account
+     refusal on the tablet, and the Xiaomi reacts.
+- **Device-only Compose tests:** 25/25 on the Xiaomi (`ErasureDialogsTest` 9, `ErasedElsewhereNoticeHostTest` 8,
+  `GuestEraseDialogTest` 4, `TallybookBusyButtonTest` 3, `DatasetTransitionHostTest` 1). They had never run
+  before: a commonTest name with an apostrophe broke dexing, and `installAndroidDeviceTest` reinstalled a stale
+  APK (fixed in `ee7d59aa`; the check is now in AGENTS.md and docs/README.md).
+- **Phone-only review items:**
+  - The welcome screen after an in-process sign-out or erase (steps 3 and 5): confirmed.
+  - No dialog left over during an auto-resume (step 4's frames): confirmed.
+  - Network flicker (steps 2, 3 and 4): confirmed.
+  - A refused guest copy: confirmed. "Erase guest data" is hidden while a `Moved` claim is unverified.
+  - TalkBack on "Estamos borrando…": **not checked by hand on the phone, by the user's decision.** It is covered by
+    task38's host test (content hidden from accessibility behind blocking screens, working text a polite live
+    region) and by the device Compose tests.
+- **Not run:** "Sign out" during the offline wait of an interrupted erase (optional, "if cheap"). The user decided to
+  keep Profile as it is in that state. The iPhone stays deferred to the backlog.
+- **Tasks found and fixed during the run**, each with a fail-first test, an adversarial review and the combined
+  gate:
+  - [task34](task34/task.md): a dataset that needs a newer app ends on "update required".
+  - [task35](task35/task.md): the debug wipe of every Tallybook Drive file.
+  - [task36](task36/task.md): the connection is checked at the final Erase tap.
+  - [task37](task37/task.md): a dataset's SQLite lock file is deleted with it.
+  - [task38](task38/task.md): screen readers cannot reach the app behind a blocking screen.
+  - [task39](task39/task.md): owner re-auth takes the silent Drive grant, and interactive calls wait for the
+    activity (proven on the tablet with `TallybookAuth: op=authorizeDrive error=Unavailable state=STARTED`).
+  - The approved copy change for `erasure_requires_connection`.
+- **Host gate on the final code** (`ee7d59aa`): 4113 tests, 0 failures, 1 skipped. detekt, ktfmtCheck,
+  `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`, `:shared:compileTestKotlinIosSimulatorArm64` and
+  `:shared:assembleAndroidDeviceTest` pass. The 200-seed sims last ran on task34's tree; no sync or erasure code
+  changed after it except task39's re-auth (host-tested).
+- **Open follow-ups** (not blocking the exit):
+  - `SyncCoordinator` skips `guestErase.cycleCompleted()` while a convergence is held, so a pending guest erase
+    waits.
+  - Keyboard focus and Back under a blocking overlay (task38 covers screen readers only).
+  - Old orphan `.lck` files from before task37 are not swept.
+  - task37's `runCatching` could be narrowed to `IOException`.
+  - The tablet needs the final build installed when it is reconnected.
 
 ### Device run status
+
+The device run finished on 2026-12-10; see "Device evidence" above. The log below records how it got there.
 
 **2026-12-10 progress**
 - **Step 0:** done. Both serials were confirmed. The tablet held only the legacy store, with no pending erase. App data was cleared on both.
