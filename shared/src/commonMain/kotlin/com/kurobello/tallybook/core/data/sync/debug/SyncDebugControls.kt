@@ -35,10 +35,6 @@ internal val AssociationDelayableCheckpoints: List<SyncCheckpoint> =
 internal val ErasureDelayableCheckpoints: List<SyncCheckpoint> =
     ErasureSteps.All.map(ErasureSteps::checkpoint)
 
-/** Every checkpoint a delay can be armed at. */
-internal val DelayableCheckpoints: List<SyncCheckpoint> =
-    CycleDelayableCheckpoints + AssociationDelayableCheckpoints + ErasureDelayableCheckpoints
-
 /**
  * What a tester has changed in this process; nothing is persisted, so a kill or a restart restores
  * the production behavior.

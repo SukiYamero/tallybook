@@ -52,12 +52,6 @@ interface ProtectedCopyStore {
       subject: String,
       legacyDatasetIds: Set<DatasetId> = emptySet(),
   ): DataOutcome<Unit>
-
-  /** Whether [deleteFor] with the same arguments would delete anything. */
-  suspend fun hasAny(
-      subject: String,
-      legacyDatasetIds: Set<DatasetId> = emptySet(),
-  ): DataOutcome<Boolean>
 }
 
 /**

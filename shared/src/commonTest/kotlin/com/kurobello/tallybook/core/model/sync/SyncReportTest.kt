@@ -220,7 +220,6 @@ class SyncReportTest {
     assertEquals("marker_missing", SyncReasonCode.MARKER_MISSING.code)
     assertEquals("marker_invalid", SyncReasonCode.MARKER_INVALID.code)
     assertEquals("drive_full", SyncReasonCode.DRIVE_FULL.code)
-    assertEquals("target_erased", SyncReasonCode.TARGET_ERASED.code)
     assertEquals("markers", SyncCountKey.MARKERS.code)
 
     val tags =

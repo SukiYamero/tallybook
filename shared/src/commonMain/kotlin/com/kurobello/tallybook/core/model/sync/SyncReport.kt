@@ -48,7 +48,6 @@ enum class SyncReasonCode(val code: String) {
   MARKER_MISSING("marker_missing"),
   MARKER_INVALID("marker_invalid"),
   DRIVE_FULL("drive_full"),
-  TARGET_ERASED("target_erased"),
   UNKNOWN("unknown"),
 }
 
@@ -68,7 +67,6 @@ enum class SyncStep(val code: String) {
   ERASE_LIST("erase_list"),
   ERASE_DELETE("erase_delete"),
   ERASE_VERIFY("erase_verify"),
-  ERASE_LOCAL("erase_local"),
 }
 
 /** What a count measures; its tag key is `count.<code>`. */

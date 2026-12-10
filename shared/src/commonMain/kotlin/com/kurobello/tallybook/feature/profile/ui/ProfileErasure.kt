@@ -16,7 +16,6 @@ import com.composables.icons.lucide.Lucide
 import com.kurobello.tallybook.core.ui.component.TallybookText
 import com.kurobello.tallybook.core.ui.component.TallybookTextButton
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
-import com.kurobello.tallybook.feature.profile.viewmodel.ProfileAccount
 import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.erasure_profile_action
@@ -24,9 +23,6 @@ import tallybook.shared.generated.resources.erasure_requires_connection
 
 /** The Google erasure entry: an action while the network is up, an explanation while it is not. */
 @Immutable internal class EraseGoogleEntry(val available: Boolean, val onClick: () -> Unit)
-
-/** The erase entry belongs to the linked Google card; a guest or a loading card has none. */
-internal fun ProfileAccount.offersGoogleErase(): Boolean = this is ProfileAccount.Google
 
 @Composable
 internal fun GoogleEraseEntryRow(entry: EraseGoogleEntry) {
