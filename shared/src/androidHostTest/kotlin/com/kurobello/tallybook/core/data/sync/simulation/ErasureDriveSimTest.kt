@@ -352,12 +352,19 @@ class ErasureDriveSimTest {
         backUpUntilIdle()
 
         val reports = d.telemetry.events.filter { it.key == SyncEventKey.ERASE_MARKER_UNREADABLE }
-        assertTrue(reports.isNotEmpty(), "the corrupt marker was never reported")
-        assertTrue(reports.all { it.counts[SyncCountKey.MARKERS] == 1 })
+        assertEquals(1, reports.size, "the corrupt marker must be reported once per process")
+        assertEquals(1, reports.single().counts[SyncCountKey.MARKERS])
         assertEquals(null, d.pauseNow())
         val shown = d.telemetry.text()
         listOf(a.subject, a.email, SIM_DEVICE_NAME, "corrupt-marker", record.dataset.id.value)
             .forEach { assertFalse(it in shown, "$it appears in: $shown") }
+
+        d.restart()
+        d.insertMovimiento(5_000L, 5)
+        backUpUntilIdle()
+        val afterRestart =
+            d.telemetry.events.filter { it.key == SyncEventKey.ERASE_MARKER_UNREADABLE }
+        assertEquals(2, afterRestart.size, "a fresh process must report the marker again")
         checkNoFailures()
       }
 

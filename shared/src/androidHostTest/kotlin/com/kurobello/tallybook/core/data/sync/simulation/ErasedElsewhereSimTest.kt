@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.flow.first
 
-private const val DEVICE = "Pixel 8"
+private const val DEVICE = "Sim Tablet"
 
 // The checkpoints the reaction reaches: its session closed, its files deleted, its record cleared
 // and its sign-out done.
