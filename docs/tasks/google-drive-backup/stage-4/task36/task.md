@@ -22,12 +22,15 @@ changes.
 ## Behavior
 
 - `confirm()`: when `available.value` is false, it does not call `gateway.reauthenticate`, launches no work, and
-  emits `ErasureEffect.Refused(ErasureMessage.Offline)`. The step returns to `Idle`, closing the questions the same
-  way `eraseIfUnchanged`'s refusal does, so the snackbar is not hidden behind a dialog.
+  emits `ErasureEffect.Refused(ErasureMessage.Offline)`. The step stays `ConfirmFinal(owner)` (re-derived with
+  `forAccount(owner.value)`, as the sign-in failure path does), so the person can tap again once online.
 - Nothing else changes: no preflight write, no plan, no link change, no Drive call.
 - Online, `confirm()` behaves exactly as today.
 - `continueToFinal()` is unchanged. Only the destructive tap is gated.
 - No new strings.
+
+As built: the snackbar renders inside the dialog window (`ErasureDialogHost`'s `overlay = snackbar`), so it shows
+over dialog 2 and the step does not need to go to `Idle` for it to be visible. Each offline tap emits one refusal.
 
 ## Tests (failing first)
 

@@ -89,10 +89,10 @@ internal class ErasureViewModel(
 
   override fun confirm() {
     val current = step.value as? ErasureStep.ConfirmFinal ?: return
-    // Google's account chooser cannot succeed offline, and the connection can drop after the
-    // entry was offered.
+    // Google's account chooser cannot succeed offline, and the connection can drop after dialog 1
+    // opened.
     if (!available.value) {
-      step.value = ErasureStep.Idle
+      step.value = current.forAccount(owner.value)
       emit(ErasureEffect.Refused(ErasureMessage.Offline))
       return
     }

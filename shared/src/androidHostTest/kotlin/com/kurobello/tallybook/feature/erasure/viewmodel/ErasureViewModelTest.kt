@@ -202,7 +202,7 @@ class ErasureViewModelTest {
   }
 
   @Test
-  fun `a connection lost before the final tap refuses without authenticating and changes nothing`() =
+  fun `a connection lost before the final tap refuses without authenticating and keeps the question`() =
       runTest {
         val viewModel = viewModel()
         openFinal(viewModel)
@@ -212,7 +212,7 @@ class ErasureViewModelTest {
 
         viewModel.confirm()
 
-        assertEquals(ErasureStep.Idle, stepOf(viewModel))
+        assertEquals(ErasureStep.ConfirmFinal(A_DATASET), stepOf(viewModel))
         assertEquals(
             listOf<ErasureEffect>(ErasureEffect.Refused(ErasureMessage.Offline)),
             effects,
@@ -223,7 +223,7 @@ class ErasureViewModelTest {
       }
 
   @Test
-  fun `the final tap works again once the connection is back`() = runTest {
+  fun `the final tap works from the same question once the connection is back`() = runTest {
     val viewModel = viewModel()
     openFinal(viewModel)
     gateway.network.value = false
@@ -233,12 +233,51 @@ class ErasureViewModelTest {
     gateway.network.value = true
     runCurrent()
 
-    openFinal(viewModel)
     viewModel.confirm()
 
     assertEquals(ErasureStep.Idle, stepOf(viewModel))
     assertEquals(listOf(A_DATASET), gateway.reauthOwners)
     assertEquals(1, gateway.eraseCalls)
+    assertEquals(
+        listOf<ErasureEffect>(ErasureEffect.Refused(ErasureMessage.Offline)),
+        effects,
+    )
+  }
+
+  @Test
+  fun `an offline final tap repeated refuses each time and never authenticates or erases`() =
+      runTest {
+        val viewModel = viewModel()
+        openFinal(viewModel)
+        gateway.network.value = false
+        runCurrent()
+
+        viewModel.confirm()
+        viewModel.confirm()
+        runCurrent()
+
+        assertEquals(ErasureStep.ConfirmFinal(A_DATASET), viewModel.step.value)
+        assertEquals(
+            List<ErasureEffect>(2) { ErasureEffect.Refused(ErasureMessage.Offline) },
+            effects,
+        )
+        assertTrue(gateway.reauthOwners.isEmpty())
+        assertEquals(0, gateway.eraseCalls)
+      }
+
+  @Test
+  fun `a connection lost before continuing still opens the final question`() = runTest {
+    val viewModel = viewModel()
+    viewModel.start()
+    runCurrent()
+    gateway.network.value = false
+    runCurrent()
+
+    viewModel.continueToFinal()
+
+    assertEquals(ErasureStep.ConfirmFinal(A_DATASET), stepOf(viewModel))
+    assertTrue(effects.isEmpty())
+    assertTrue(gateway.reauthOwners.isEmpty())
   }
 
   @Test
