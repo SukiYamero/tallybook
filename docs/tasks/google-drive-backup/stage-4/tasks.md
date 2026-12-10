@@ -65,9 +65,12 @@ one that makes its behavior reachable. Nothing is reachable on iOS that task4 ha
 | [task33](task33/task.md) | Sign-out lock (logic and the two Profile messages) | task23, task26, task32 |
 | [task29](task29/task.md) | Multi-device world: the erase, the reaction, the required flow | task22, task23, task25, task28, task33 |
 | [task30](task30/task.md) | Documentation sync | all |
+| [task34](task34/task.md) | A dataset that needs a newer app ends on "update required", not a Retry (found on the device run) | — |
+| [task35](task35/task.md) | Debug "Wipe all Drive files" with no dataset open (found on the device run) | — |
 
 Waves: A = task19, task31, task4, task9 · B = task20, task21, task32 · C = task22, task23, task24 · D = task25 ·
-E = task26, task28 · F = task27, task33 · G = task29 · H = task30, then the dead-code sweep and the device exit.
+E = task26, task28 · F = task27, task33 · G = task29 · H = task30, then the dead-code sweep and the device exit ·
+I = task34, task35 (found at step 3 of the device run; the run resumes after they merge).
 Tasks 1–18 ran before the redesign in their own waves (task1; task2; task6; task3, task7, task13; task5, task8;
 task11, task14; task12, task15; task16, task17).
 
@@ -244,9 +247,14 @@ the in-app deletion pathway that increment will reference.
   - network flicker;
   - a refused guest copy.
 
-### Device run status (paused)
+### Device run status
 
-The run is paused before step 0. The user is connecting both devices next session.
+**2026-12-10 progress**
+- **Step 0:** done. Both serials were confirmed. The tablet held only the legacy store, with no pending erase. App data was cleared on both.
+- **Upgrade step:** passed on the Xiaomi. A guest expense created on main `310f204e` (schema 13) survived the branch install: schema 14, same row id, `integrity_check` ok.
+- **Linking the tablet:** the join of the old Drive dataset failed with "We couldn't join your data". Its base was written by a schema-16 dev build. The join refused it safely (guest kept, no record) but offered a Retry that cannot succeed (task34). The debug wipe needs an open dataset (task35), and Drive's web "Manage apps" lists no Tallybook entry. The run resumes after wave I merges: reinstall both devices (keeping data), run "Wipe all Drive files", Retry on the tablet, link the Xiaomi, then exit steps 1–9.
+
+The original resume plan, kept for reference:
 
 **Already done**
 - **Code:** the stage-4 code, reviews, checkpoint fixes and the increment-B cleanup are merged at `4808c58a`. On that tree, the host suite passes 4024 tests with 0 failures (sims at 200/200), and `verifySqlDelightMigration`, the iOS main and test compiles, and `compileAndroidDeviceTest` all pass.
