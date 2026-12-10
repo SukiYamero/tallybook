@@ -11,9 +11,7 @@ internal sealed interface ErasureProblem {
   /** The account the person chose is not the one that owns the data. */
   data object WrongAccount : ErasureProblem
 
-  /** Asking again can succeed, so the person stays on the final question. */
-  data class Retryable(val error: GoogleAccessError) : ErasureProblem
-
+  /** Authentication failed for [error]; the person stays on the final question and may retry. */
   data class Access(val error: GoogleAccessError) : ErasureProblem
 }
 
@@ -112,8 +110,6 @@ internal fun GoogleAccessError.toProblem(): ErasureProblem? =
     when (this) {
       GoogleAccessError.Cancelled -> null
       GoogleAccessError.IdentityMismatch -> ErasureProblem.WrongAccount
-      GoogleAccessError.CleanupPending,
-      GoogleAccessError.Network -> ErasureProblem.Retryable(this)
       else -> ErasureProblem.Access(this)
     }
 

@@ -28,7 +28,6 @@ internal fun ErasureEffect.text(): StringResource =
 internal fun ErasureProblem.text(): StringResource =
     when (this) {
       ErasureProblem.WrongAccount -> Res.string.erasure_problem_wrong_account
-      is ErasureProblem.Retryable -> error.text()
       is ErasureProblem.Access -> error.text()
     }
 

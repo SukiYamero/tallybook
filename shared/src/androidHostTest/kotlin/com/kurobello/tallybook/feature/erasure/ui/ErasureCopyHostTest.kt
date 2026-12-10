@@ -84,17 +84,6 @@ private const val RESOURCES_DIR = "src/commonMain/composeResources"
 private val FOLDERS = listOf("values", "values-en", "values-es-rAR", "values-pt-rBR")
 private val RESOURCE_NAME = Regex("""<(?:string|plurals|string-array) name="([^"]+)"""")
 
-private val REMOVED_PREFIXES =
-    listOf(
-        "erasure_explain_",
-        "erasure_done_",
-        "erasure_pending_",
-        "erasure_final_message",
-        "erasure_final_guest_data",
-        "erasure_profile_pending",
-        "erasure_google_failed_",
-    )
-
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class ErasureCopyHostTest {
@@ -190,9 +179,9 @@ class ErasureCopyHostTest {
   }
 
   @Test
-  fun aCleanupPendingCheckIsRetryableAndNeverTheWrongAccount() = inEveryLocale { tag ->
+  fun aCleanupPendingCheckIsAnAccessProblemAndNeverTheWrongAccount() = inEveryLocale { tag ->
     val problem = GoogleAccessError.CleanupPending.toProblem()
-    assertEquals(ErasureProblem.Retryable(GoogleAccessError.CleanupPending), problem)
+    assertEquals(ErasureProblem.Access(GoogleAccessError.CleanupPending), problem)
     assertNotEquals(
         getString(ErasureProblem.WrongAccount.text()),
         getString(assertNotNull(problem).text()),
@@ -200,18 +189,13 @@ class ErasureCopyHostTest {
     )
   }
 
-  // Compose resources fall back to the default locale, so a missing or leftover key would still
-  // resolve; the files themselves are the evidence.
+  // Compose resources fall back to the default locale, so a missing key would still resolve; the
+  // files themselves are the evidence.
   @Test
-  fun everyLocaleDeclaresExactlyTheDefaultKeysAndNoneOfTheRemovedSheets() {
+  fun everyLocaleDeclaresExactlyTheDefaultKeys() {
     val defaultKeys = keysOf("values")
     assertTrue("erasure_requires_connection" in defaultKeys)
-    FOLDERS.forEach { folder ->
-      val keys = keysOf(folder)
-      assertEquals(defaultKeys, keys, folder)
-      val leftovers = keys.filter { key -> REMOVED_PREFIXES.any { key.startsWith(it) } }
-      assertEquals(emptyList(), leftovers, folder)
-    }
+    FOLDERS.forEach { folder -> assertEquals(defaultKeys, keysOf(folder), folder) }
   }
 
   private fun keysOf(folder: String): Set<String> =

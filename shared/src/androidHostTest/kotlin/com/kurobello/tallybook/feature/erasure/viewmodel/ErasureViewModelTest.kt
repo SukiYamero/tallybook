@@ -256,7 +256,7 @@ class ErasureViewModelTest {
   }
 
   @Test
-  fun `an unfinished check or a network failure is retryable and never the wrong account`() =
+  fun `an unfinished check or a network failure keeps the final question and never reads as the wrong account`() =
       runTest {
         val viewModel = viewModel()
         openFinal(viewModel)
@@ -268,7 +268,7 @@ class ErasureViewModelTest {
 
           assertEquals(ErasureStep.ConfirmFinal(A_DATASET), stepOf(viewModel), "$error")
           assertEquals(
-              listOf<ErasureEffect>(ErasureEffect.Problem(ErasureProblem.Retryable(error))),
+              listOf<ErasureEffect>(ErasureEffect.Problem(ErasureProblem.Access(error))),
               effects,
               "$error",
           )
