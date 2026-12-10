@@ -199,6 +199,32 @@ class MigrationLockTest {
   }
 
   @Test
+  fun `the retry of a failed sign-out checks the lock again`() = runTest {
+    val world = world(unclaimed())
+    world.fixture.links.signOutResult = {
+      DataOutcome.Failure(DataError.Local(IllegalStateException("first attempt")))
+    }
+    world.transitions.start()
+    runCurrent()
+
+    assertNull(world.transitions.signOut().await())
+    val failed = assertIs<TransitionState.Failed>(world.transitions.state.value)
+    assertEquals(TransitionKind.SignOut, failed.kind)
+    assertEquals(1, world.fixture.links.signOutCalls)
+
+    // The claim appears while the failure screen is up; the next attempt would now succeed.
+    world.fixture.retained.set(claimed())
+    world.fixture.links.signOutResult = { DataOutcome.Success(Unit) }
+    failed.retry()
+    runCurrent()
+
+    assertEquals(1, world.fixture.links.signOutCalls)
+    assertEquals(DataOutcome.Success(TEST_GOOGLE_LINK), world.fixture.links.state.value)
+    assertEquals(claimed(), world.fixture.retained.current)
+    assertIs<TransitionState.Idle>(world.transitions.state.value)
+  }
+
+  @Test
   fun `a verified first base clears the claim and the next sign-out succeeds`() = runTest {
     val world = world(claimed(), guestRow = A_ROW)
     val storage =

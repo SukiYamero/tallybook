@@ -88,12 +88,19 @@ class DatasetTransitions(
       if (migrationPending()) {
         return@withLock SignOutResult.Refused(SignOutRefusal.MigrationPending)
       }
-      val signOut: suspend TransitionScope.() -> Unit = {
-        val outcome = accountLinks.signOut()
-        if (outcome is DataOutcome.Failure) throw outcome.error
-        owedSignOut.finish()
+      // The Failed screen's Retry runs this same block, so a claim that appeared since is
+      // checked again and never signed out over.
+      val signOut: suspend TransitionScope.() -> SignOutResult = {
+        if (migrationPending()) {
+          SignOutResult.Refused(SignOutRefusal.MigrationPending)
+        } else {
+          val outcome = accountLinks.signOut()
+          if (outcome is DataOutcome.Failure) throw outcome.error
+          owedSignOut.finish()
+          SignOutResult.SignedOut
+        }
       }
-      runner.run(TransitionKind.SignOut, signOut, signOut)?.let { SignOutResult.SignedOut }
+      runner.run(TransitionKind.SignOut, signOut, signOut)
     }
   }
 
