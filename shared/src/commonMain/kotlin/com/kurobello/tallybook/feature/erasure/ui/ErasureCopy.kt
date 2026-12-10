@@ -8,10 +8,10 @@ import com.kurobello.tallybook.feature.onboarding.ui.googleAccessErrorStrings
 import org.jetbrains.compose.resources.StringResource
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.erased_elsewhere_failed
-import tallybook.shared.generated.resources.erasure_explain_offline
 import tallybook.shared.generated.resources.erasure_message_could_not_start
 import tallybook.shared.generated.resources.erasure_no_retained
 import tallybook.shared.generated.resources.erasure_not_signed_in
+import tallybook.shared.generated.resources.erasure_offline
 import tallybook.shared.generated.resources.erasure_problem_cleanup_pending
 import tallybook.shared.generated.resources.erasure_problem_wrong_account
 
@@ -36,7 +36,7 @@ internal fun ErasureMessage.text(): StringResource =
     when (this) {
       ErasureMessage.CouldNotStart -> Res.string.erasure_message_could_not_start
       ErasureMessage.NoRetained -> Res.string.erasure_no_retained
-      ErasureMessage.Offline -> Res.string.erasure_explain_offline
+      ErasureMessage.Offline -> Res.string.erasure_offline
       ErasureMessage.NotSignedInAsOwner -> Res.string.erasure_not_signed_in
       is ErasureMessage.DriveAccess -> error.text()
     }

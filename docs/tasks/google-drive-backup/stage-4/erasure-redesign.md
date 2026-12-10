@@ -72,7 +72,7 @@ other text in these specs. es is the base; es-AR uses voseo; en and pt-BR carry 
 | `erasure_google_failed_title` / `_body` (the EraseGoogleAccount failure screen, its only Retry) | No pudimos terminar de borrar tus datos / Inténtalo de nuevo. |
 | `erased_elsewhere_failed` (snackbar when the reaction fails, with the existing retry label) | No pudimos terminar de borrar tus datos. Inténtalo de nuevo. |
 
-The existing refusal strings (`erasure_explain_offline` for a connection that dropped between the dialogs, `erasure_not_signed_in`, `erasure_no_retained`,
+The existing refusal strings (`erasure_offline` for a connection that dropped between the dialogs, `erasure_not_signed_in`, `erasure_no_retained`,
 `erasure_message_could_not_start`, the Google access error copy) are unchanged.
 
 ## What the merged code does today (the parts this redesign touches)
