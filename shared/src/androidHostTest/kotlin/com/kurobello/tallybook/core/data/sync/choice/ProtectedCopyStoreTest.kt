@@ -156,33 +156,6 @@ class ProtectedCopyStoreTest {
       }
 
   @Test
-  fun `a pre-tag copy is attributed by dataset id only and is kept otherwise`() =
-      withStore { parent, store ->
-        val directory = parent.resolve("protected-copies").apply { mkdirs() }
-        val named =
-            directory.resolve("0a1b2c3d-4e5f-20260304T050607.tallybook.gz").apply { writeText("x") }
-        val foreign =
-            directory.resolve("9f8e7d6c-5b4a-20260304T050607.tallybook.gz").apply { writeText("x") }
-
-        assertEquals(
-            listOf<ProtectedCopy>(
-                ProtectedCopy.PreTag(OWNER.id, AT),
-                ProtectedCopy.PreTag(checkNotNull(DatasetId.parse("9f8e7d6c-5b4a")), AT),
-            ),
-            assertIs<DataOutcome.Success<List<ProtectedCopy>>>(store.list()).data.sortedBy {
-              (it as ProtectedCopy.PreTag).datasetId
-            },
-        )
-        store.deleteFor("subject-A")
-        assertTrue(named.exists() && foreign.exists())
-
-        store.deleteFor("subject-A", setOf(OWNER.id))
-
-        assertFalse(named.exists())
-        assertTrue(foreign.exists())
-      }
-
-  @Test
   fun `an unfinished write of the subject's copy goes with it and another account's stays`() =
       withStore { parent, store ->
         val directory = parent.resolve("protected-copies").apply { mkdirs() }

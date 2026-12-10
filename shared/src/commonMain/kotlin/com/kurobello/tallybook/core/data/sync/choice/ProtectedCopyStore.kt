@@ -16,12 +16,6 @@ sealed interface ProtectedCopy {
   data class Owned(val ownerTag: String, val datasetId: DatasetId, val timestamp: Instant) :
       ProtectedCopy
 
-  /**
-   * A copy named `<datasetId>-<timestamp>`, as a development build wrote it before the tag existed.
-   * It is attributed to an account only through a record that names [datasetId].
-   */
-  data class PreTag(val datasetId: DatasetId, val timestamp: Instant) : ProtectedCopy
-
   /** A file whose name this app did not write: it is listed, and nothing deletes it by name. */
   data object Unrecognized : ProtectedCopy
 }
@@ -44,14 +38,10 @@ interface ProtectedCopyStore {
 
   /**
    * Deletes every copy tagged with [subject]'s tag, whatever its dataset ID, and the unfinished
-   * write of one. A [ProtectedCopy.PreTag] copy goes only when its dataset ID is in
-   * [legacyDatasetIds], the IDs that a record or a proven orphan of [subject] names; any other file
-   * stays. A failure is returned after every deletable file was tried, so a retry finishes it.
+   * write of one; any other file stays. A failure is returned after every deletable file was tried,
+   * so a retry finishes it.
    */
-  suspend fun deleteFor(
-      subject: String,
-      legacyDatasetIds: Set<DatasetId> = emptySet(),
-  ): DataOutcome<Unit>
+  suspend fun deleteFor(subject: String): DataOutcome<Unit>
 }
 
 /**
@@ -66,7 +56,6 @@ internal object ProtectedCopyName {
   private const val YEAR_WIDTH = 4
   private const val TEMP_SUFFIX = ".tmp"
   private val FORMAT = Regex("""^([0-9a-f]{16})-(.+)-(\d{8})T(\d{6})\.tallybook\.gz$""")
-  private val PRE_TAG_FORMAT = Regex("""^(.+)-(\d{8})T(\d{6})\.tallybook\.gz$""")
 
   fun ownerTag(subject: String): String = OwnerTag.of(subject)
 
@@ -86,28 +75,14 @@ internal object ProtectedCopyName {
     else ProtectedCopy.Owned(fields[1], id, timestamp)
   }
 
-  /** A name written before the owner tag existed; `null` for any other. */
-  fun parsePreTag(name: String): ProtectedCopy.PreTag? {
-    val fields = PRE_TAG_FORMAT.matchEntire(name)?.groupValues ?: return null
-    val id = DatasetId.parse(fields[1])
-    val timestamp = instantOf(date = fields[2], clock = fields[3])
-    return if (id == null || timestamp == null) null else ProtectedCopy.PreTag(id, timestamp)
-  }
-
-  fun classify(name: String): ProtectedCopy =
-      parse(name) ?: parsePreTag(name) ?: ProtectedCopy.Unrecognized
+  fun classify(name: String): ProtectedCopy = parse(name) ?: ProtectedCopy.Unrecognized
 
   /**
-   * Whether the file [name] belongs to the account whose tag is [tag]: a copy it tagged, a pre-tag
-   * copy of one of [legacyDatasetIds], or the unfinished write of either (the store writes
+   * Whether the file [name] is a copy tagged [tag] or its unfinished write (the store writes
    * `<name>.tmp` and renames it).
    */
-  fun isOwnedBy(name: String, tag: String, legacyDatasetIds: Set<DatasetId>): Boolean =
-      when (val copy = classify(name.removeSuffix(TEMP_SUFFIX))) {
-        is ProtectedCopy.Owned -> copy.ownerTag == tag
-        is ProtectedCopy.PreTag -> copy.datasetId in legacyDatasetIds
-        ProtectedCopy.Unrecognized -> false
-      }
+  fun isOwnedBy(name: String, tag: String): Boolean =
+      (classify(name.removeSuffix(TEMP_SUFFIX)) as? ProtectedCopy.Owned)?.ownerTag == tag
 
   // An impossible date such as month 13 is a name this app did not write.
   private fun instantOf(date: String, clock: String): Instant? =
