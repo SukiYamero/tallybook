@@ -95,16 +95,21 @@ private class FakeBackend : SyncToolsBackend {
   }
 }
 
+private const val ACCOUNT_A = "subject-a"
+private const val ACCOUNT_B = "subject-b"
+
 private class FakeAccountDrive(linked: Boolean) : AccountDriveTools {
-  val linked = MutableStateFlow(linked)
+  val subject = MutableStateFlow(ACCOUNT_A.takeIf { linked })
   var result = AllFilesWipe(DriveWipe.Deleted(0), remaining = 0)
   var gate: CompletableDeferred<Unit>? = null
   var wipes = 0
+  val wipedFor = mutableListOf<String>()
 
-  override val googleLinked: Flow<Boolean> = this.linked
+  override val googleSubject: Flow<String?> = subject
 
-  override suspend fun wipeEveryFile(): AllFilesWipe {
+  override suspend fun wipeEveryFile(expectedSubject: String): AllFilesWipe {
     wipes++
+    wipedFor += expectedSubject
     gate?.await()
     return result
   }
@@ -754,13 +759,67 @@ internal class SyncToolsViewModelTest {
     runCurrent()
     viewModel.onWipeAllDriveFiles()
 
-    account.linked.value = false
+    account.subject.value = null
     runCurrent()
     viewModel.onWipeAllDriveFiles()
     runCurrent()
 
     assertEquals(0, account.wipes)
     assertNull(viewModel.uiState.value.running)
+  }
+
+  @Test
+  fun theWipeRunsForTheAccountItWasArmedOn() = runTest {
+    val account = FakeAccountDrive(linked = true)
+    val viewModel = viewModel(backend = null, accountDrive = account)
+    runCurrent()
+
+    viewModel.onWipeAllDriveFiles()
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertEquals(listOf(ACCOUNT_A), account.wipedFor)
+  }
+
+  @Test
+  fun anotherAccountLinkedWhileArmedDisarmsTheWipe() = runTest {
+    val account = FakeAccountDrive(linked = true)
+    val viewModel = viewModel(backend = null, accountDrive = account)
+    runCurrent()
+    viewModel.onWipeAllDriveFiles()
+    assertTrue(viewModel.uiState.value.wipeAllArmed)
+
+    account.subject.value = ACCOUNT_B
+    runCurrent()
+    assertFalse(viewModel.uiState.value.wipeAllArmed)
+    assertTrue(viewModel.uiState.value.canWipeAll)
+
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+    assertEquals(0, account.wipes)
+    assertTrue(viewModel.uiState.value.wipeAllArmed)
+
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+    assertEquals(listOf(ACCOUNT_B), account.wipedFor)
+  }
+
+  @Test
+  fun theLinkGoingOffAndBackOnWhileArmedDisarmsTheWipe() = runTest {
+    val account = FakeAccountDrive(linked = true)
+    val viewModel = viewModel(backend = null, accountDrive = account)
+    runCurrent()
+    viewModel.onWipeAllDriveFiles()
+
+    account.subject.value = null
+    runCurrent()
+    account.subject.value = ACCOUNT_A
+    runCurrent()
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertEquals(0, account.wipes)
+    assertTrue(viewModel.uiState.value.wipeAllArmed)
   }
 
   @Test

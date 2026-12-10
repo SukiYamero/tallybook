@@ -51,7 +51,8 @@ internal data class PoisonUploadResult(val kind: PoisonKind?, val result: Poison
 
 internal data class SyncToolsUiState(
     val hasGoogleDataset: Boolean = false,
-    val googleLinked: Boolean = false,
+    val googleSubject: String? = null,
+    val armedSubject: String? = null,
     val statusCode: String? = null,
     val local: LocalSyncSnapshot? = null,
     val drive: DriveReading? = null,
@@ -94,7 +95,9 @@ internal data class SyncToolsUiState(
   val canRefresh: Boolean
     get() = hasGoogleDataset && !refreshing
 
-  /** The wipe of the whole folder needs the link, not an open dataset. */
+  val googleLinked: Boolean
+    get() = googleSubject != null
+
   val canWipeAll: Boolean
     get() = googleLinked && running == null
 }
@@ -111,9 +114,10 @@ internal interface SyncToolsActions {
   fun onDeleteDriveFiles()
 
   /**
-   * Deletes every file of the linked account's Drive folder, whatever dataset it belongs to. The
-   * first call arms it and the next one runs it; any other action disarms. It needs a Google link
-   * but no open dataset, and it changes nothing on the phone.
+   * Deletes every Tallybook file of the linked account's Drive folder, whatever dataset it belongs
+   * to. The first call arms it for the account then linked and the next one runs it; any other
+   * action, and any change of the linked account, disarms. It needs a Google link but no open
+   * dataset.
    */
   fun onWipeAllDriveFiles()
 
@@ -180,8 +184,10 @@ internal class SyncToolsViewModel(
         .onEach { overrides -> uiState.update { it.copy(overrides = overrides) } }
         .launchIn(coroutineScope)
     accountDrive
-        ?.googleLinked
-        ?.onEach { linked -> uiState.update { it.copy(googleLinked = linked) } }
+        ?.googleSubject
+        ?.onEach { subject ->
+          uiState.update { it.copy(googleSubject = subject).disarmedIfAccountMoved() }
+        }
         ?.launchIn(coroutineScope)
     backend
         ?.status
@@ -242,10 +248,12 @@ internal class SyncToolsViewModel(
   override fun onWipeAllDriveFiles() {
     val tools = accountDrive
     if (tools == null || !uiState.value.canWipeAll) return
-    if (uiState.value.wipeAllArmed) {
-      wipeAll(tools)
+    val state = uiState.value
+    val armedFor = state.armedSubject
+    if (state.wipeAllArmed && armedFor != null) {
+      wipeAll(tools, armedFor)
     } else {
-      uiState.update { it.copy(armed = SyncToolsArm.WipeAll) }
+      uiState.update { it.copy(armed = SyncToolsArm.WipeAll, armedSubject = it.googleSubject) }
     }
   }
 
@@ -330,13 +338,13 @@ internal class SyncToolsViewModel(
     }
   }
 
-  private fun wipeAll(tools: AccountDriveTools) {
+  private fun wipeAll(tools: AccountDriveTools, subject: String) {
     uiState.update { it.copy(running = SyncToolsRun.WipeAll, armed = null) }
     log.line("sync:debug:wipe_all.start")
     coroutineScope.launch {
       var result: AllFilesWipe? = null
       try {
-        result = tools.wipeEveryFile()
+        result = tools.wipeEveryFile(subject)
       } finally {
         log.line("sync:debug:wipe_all.end:${result.logCode()}")
         uiState.update { it.copy(running = null, lastWipeAll = result) }
@@ -416,6 +424,10 @@ private fun DriveWipe?.logCode(): String =
       is DriveWipe.Deleted -> count.toString()
       is DriveWipe.Failed -> "failed:$outcome:$deleted"
     }
+
+/** A wipe armed for one account must not stay armed once the link has been anything else. */
+private fun SyncToolsUiState.disarmedIfAccountMoved(): SyncToolsUiState =
+    if (wipeAllArmed && armedSubject != googleSubject) copy(armed = null) else this
 
 private fun AllFilesWipe?.logCode(): String =
     this?.let { "${deletion.logCode()}:left:${remaining ?: "unknown"}" } ?: "cancelled"

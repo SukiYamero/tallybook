@@ -8,10 +8,14 @@ import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.data.sync.CycleContext
+import com.kurobello.tallybook.core.data.sync.Listing
+import com.kurobello.tallybook.core.data.sync.SyncFileProperties
+import com.kurobello.tallybook.core.data.sync.SyncRemote
 import com.kurobello.tallybook.core.data.sync.debug.AccountDriveTools
 import com.kurobello.tallybook.core.data.sync.debug.DebugCompactionTuning
 import com.kurobello.tallybook.core.data.sync.debug.DebugSyncCheckpoints
 import com.kurobello.tallybook.core.data.sync.debug.DeviceAccountStoreReset
+import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
 import com.kurobello.tallybook.core.data.sync.debug.LinkedAccountDriveTools
 import com.kurobello.tallybook.core.data.sync.debug.LocalReadout
 import com.kurobello.tallybook.core.data.sync.debug.LoggingSyncTelemetry
@@ -20,11 +24,16 @@ import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
+import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.EraseMarkerData
 import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
+import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
+import com.kurobello.tallybook.core.network.google.GoogleApiError
+import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsViewModel
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -40,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
@@ -120,48 +130,64 @@ class SyncToolsBindingsTest {
   @Test
   fun `a Google link with only the guest open enables the whole folder wipe and no dataset action`() {
     val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    val main = StandardTestDispatcher()
     withApplication(
         developmentToolsEnabled = true,
         overrides = listOf(module { single<AccountLinkRepository> { links } }),
+        main = main,
     ) { application ->
-      val main = StandardTestDispatcher()
-      Dispatchers.setMain(main)
-      try {
-        val guest = application.open(Dataset.Guest)
-        val screen = guest.scope.get<SyncToolsViewModel>()
-        main.scheduler.runCurrent()
+      val screen = application.open(Dataset.Guest).scope.get<SyncToolsViewModel>()
+      main.scheduler.runCurrent()
 
-        val state = screen.uiState.value
-        assertTrue(state.googleLinked)
-        assertTrue(state.canWipeAll)
-        assertFalse(state.hasGoogleDataset)
-        assertFalse(state.canRun)
-        assertFalse(state.canRefresh)
-      } finally {
-        Dispatchers.resetMain()
-      }
+      val state = screen.uiState.value
+      assertTrue(state.googleLinked)
+      assertTrue(state.canWipeAll)
+      assertFalse(state.hasGoogleDataset)
+      assertFalse(state.canRun)
+      assertFalse(state.canRefresh)
+    }
+  }
+
+  @Test
+  fun `the whole folder wipe resolves its Drive bindings from the debug graph`() {
+    val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    val remote = UnusedRemote()
+    withApplication(
+        developmentToolsEnabled = true,
+        overrides =
+            listOf(
+                module {
+                  single<AccountLinkRepository> { links }
+                  single<SyncRemote> { remote }
+                }
+            ),
+    ) { application ->
+      val tools = application.koin.get<AccountDriveTools>()
+
+      // The unsupported access client yields no token, so the call stops before any remote call;
+      // a binding the lambda needs and the graph lacks would throw here instead.
+      val result = runBlocking { tools.wipeEveryFile(TEST_GOOGLE_ACCOUNT.subject) }
+
+      assertIs<DriveWipe.Failed>(result.deletion)
+      assertEquals(0, remote.calls)
     }
   }
 
   @OptIn(ExperimentalCoroutinesApi::class)
   @Test
   fun `a guest link keeps the whole folder wipe off`() {
+    val main = StandardTestDispatcher()
     withApplication(
         developmentToolsEnabled = true,
         overrides =
             listOf(module { single<AccountLinkRepository> { FakeAccountLinkRepository() } }),
+        main = main,
     ) { application ->
-      val main = StandardTestDispatcher()
-      Dispatchers.setMain(main)
-      try {
-        val screen = application.open(Dataset.Guest).scope.get<SyncToolsViewModel>()
-        main.scheduler.runCurrent()
+      val screen = application.open(Dataset.Guest).scope.get<SyncToolsViewModel>()
+      main.scheduler.runCurrent()
 
-        assertFalse(screen.uiState.value.googleLinked)
-        assertFalse(screen.uiState.value.canWipeAll)
-      } finally {
-        Dispatchers.resetMain()
-      }
+      assertFalse(screen.uiState.value.googleLinked)
+      assertFalse(screen.uiState.value.canWipeAll)
     }
   }
 
@@ -216,19 +242,66 @@ class SyncToolsBindingsTest {
   }
 }
 
+private class UnusedRemote : SyncRemote {
+  var calls = 0
+
+  override suspend fun list(grant: DriveAccessGrant): GoogleApiResult<Listing> = unused()
+
+  override suspend fun generateIds(
+      grant: DriveAccessGrant,
+      count: Int,
+  ): GoogleApiResult<List<String>> = unused()
+
+  override suspend fun create(
+      grant: DriveAccessGrant,
+      id: String,
+      properties: SyncFileProperties,
+      bytes: ByteArray,
+  ): GoogleApiResult<SyncFile.Recognized> = unused()
+
+  override suspend fun createEraseMarker(
+      grant: DriveAccessGrant,
+      id: String,
+      data: EraseMarkerData,
+  ): GoogleApiResult<SyncFile.EraseMarker> = unused()
+
+  override suspend fun metadata(grant: DriveAccessGrant, id: String): GoogleApiResult<SyncFile?> =
+      unused()
+
+  override suspend fun download(
+      grant: DriveAccessGrant,
+      id: String,
+      maxBytes: Long,
+  ): GoogleApiResult<ByteArray> = unused()
+
+  override suspend fun delete(grant: DriveAccessGrant, id: String): GoogleApiResult<Unit> = unused()
+
+  private fun <T> unused(): GoogleApiResult<T> {
+    calls++
+    return GoogleApiResult.Failure(GoogleApiError.Network)
+  }
+}
+
 private fun KoinApplication.open(dataset: Dataset): DatasetSession =
     when (val outcome = runBlocking { koin.get<ActiveDatasetController>().open(dataset) }) {
       is DataOutcome.Success -> outcome.data
       is DataOutcome.Failure -> throw AssertionError("Opening $dataset failed", outcome.error)
     }
 
+/**
+ * A [main] dispatcher stays installed until the data stores close: a screen that collected from
+ * them is cancelled by that close, and cancelling needs a Main dispatcher.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
 private fun withApplication(
     developmentToolsEnabled: Boolean,
     overrides: List<Module> = emptyList(),
+    main: TestDispatcher? = null,
     block: (KoinApplication) -> Unit,
 ) {
   val directory = createTempDirectory("tallybook-sync-tools-")
   val application = datasetApplication(directory, developmentToolsEnabled, overrides)
+  main?.let(Dispatchers::setMain)
   try {
     block(application)
   } finally {
@@ -236,5 +309,6 @@ private fun withApplication(
     application.koin.get<PreferencesDataStoreFactory>().close()
     application.close()
     directory.toFile().deleteRecursively()
+    if (main != null) Dispatchers.resetMain()
   }
 }

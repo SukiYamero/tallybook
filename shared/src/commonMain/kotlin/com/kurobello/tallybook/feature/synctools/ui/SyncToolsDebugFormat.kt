@@ -18,7 +18,7 @@ internal fun wipeAllLabel(uiState: SyncToolsUiState): String =
     }
 
 internal fun wipeAllResult(wipe: AllFilesWipe): String {
-  val left = wipe.remaining?.let { "$it left in Drive" } ?: "Drive could not be read again"
+  val left = wipe.remaining?.let { "$it Tallybook files left" } ?: "Drive could not be read again"
   return when (val deletion = wipe.deletion) {
     is DriveWipe.Deleted -> "Last wipe: ${deletion.count} files deleted, $left"
     is DriveWipe.Failed ->
@@ -88,4 +88,5 @@ internal const val POISON_NOTE =
 internal const val WIPE_ALL_NOTE =
     "Deletes every Tallybook file in the linked Google account's hidden Drive folder: all " +
         "datasets, erase markers, unreadable files and the access check file. It needs a Google " +
-        "link, with or without an open dataset, and nothing on this phone changes."
+        "link, with or without an open dataset, and nothing on this phone changes. It does not " +
+        "go through the sync coordinator, so an open dataset's sync can upload again meanwhile."

@@ -2,6 +2,7 @@ package com.kurobello.tallybook.di
 
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.PreferencesFile
+import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
@@ -45,6 +46,7 @@ internal val syncDebugModule = module {
   single<AccountDriveTools> {
     LinkedAccountDriveTools(
         links = get(),
+        signOutPending = get<RetainedDatasetRepository>().signOutPending,
         // Resolved per call: iOS has no Drive remote and never reaches a Google link.
         driveFor = { owner ->
           OwnerDrive(

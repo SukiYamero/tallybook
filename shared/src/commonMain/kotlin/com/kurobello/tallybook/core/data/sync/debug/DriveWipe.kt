@@ -20,8 +20,9 @@ internal sealed interface DriveWipe {
 }
 
 /**
- * What wiping every file of the account's folder came to. [remaining] is how many files a second
- * listing still showed (expected 0), `null` when no listing could be read to count them.
+ * What wiping every Tallybook file of the account's folder came to. [remaining] is how many
+ * Tallybook files a second listing still showed (expected 0), `null` when no listing could be read
+ * to count them.
  */
 internal data class AllFilesWipe(val deletion: DriveWipe, val remaining: Int?)
 
@@ -38,9 +39,9 @@ internal suspend fun OwnerDrive.deleteDatasetFiles(): DriveWipe =
     }
 
 /**
- * Deletes every file the account's folder lists, whatever dataset or kind it is, stopping at the
- * first failure, then lists again to count what is left. Only the account's own grant reaches the
- * folder, and nothing local is read or written.
+ * Deletes every Tallybook file the account's folder lists, whatever dataset or kind it is, stopping
+ * at the first failure, then lists again to count what is left. A listing drops files without a
+ * `tallybookKind`, so a file another app left there is never deleted.
  */
 internal suspend fun OwnerDrive.deleteEveryFile(): AllFilesWipe =
     when (val read = readRawListing()) {

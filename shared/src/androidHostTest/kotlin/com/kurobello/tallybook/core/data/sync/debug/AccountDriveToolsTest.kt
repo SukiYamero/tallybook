@@ -18,11 +18,14 @@ import com.kurobello.tallybook.core.data.sync.seedUnknownKind
 import com.kurobello.tallybook.core.data.sync.seedUnreadable
 import com.kurobello.tallybook.core.data.sync.simulation.DriveFault
 import com.kurobello.tallybook.core.data.sync.simulation.DriveOp
+import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
+import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.network.google.GoogleApiError
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -34,7 +37,9 @@ class AccountDriveToolsTest {
   private val drive = newErasureDrive()
   private val rig = ErasureRig(drive)
   private val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
-  private val tools = LinkedAccountDriveTools(links) { rig.ownerDrive }
+  private val owed = MutableStateFlow<DataOutcome<String?>>(DataOutcome.Success(null))
+  private val subject = TEST_GOOGLE_ACCOUNT.subject
+  private val tools = LinkedAccountDriveTools(links, owed) { rig.ownerDrive }
 
   private suspend fun seedEverything() {
     drive.seedBase("a-base", DATASET_A)
@@ -53,7 +58,7 @@ class AccountDriveToolsTest {
     seedEverything()
     assertEquals(SEEDED_FILES, drive.files.size)
 
-    val result = tools.wipeEveryFile()
+    val result = tools.wipeEveryFile(subject)
 
     assertEquals(AllFilesWipe(DriveWipe.Deleted(SEEDED_FILES), remaining = 0), result)
     assertEquals(emptySet(), drive.files.keys)
@@ -61,7 +66,7 @@ class AccountDriveToolsTest {
 
   @Test
   fun `an empty folder wipes to zero`() = runTest {
-    assertEquals(AllFilesWipe(DriveWipe.Deleted(0), remaining = 0), tools.wipeEveryFile())
+    assertEquals(AllFilesWipe(DriveWipe.Deleted(0), remaining = 0), tools.wipeEveryFile(subject))
   }
 
   @Test
@@ -71,7 +76,7 @@ class AccountDriveToolsTest {
       drive.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
     }
 
-    val result = tools.wipeEveryFile()
+    val result = tools.wipeEveryFile(subject)
 
     assertEquals(
         AllFilesWipe(DriveWipe.Failed("failed", deleted = 2), remaining = SEEDED_FILES - 2),
@@ -86,7 +91,7 @@ class AccountDriveToolsTest {
     seedEverything()
     drive.failNext(DriveOp.List, DriveFault.Fail(GoogleApiError.Network))
 
-    val result = tools.wipeEveryFile()
+    val result = tools.wipeEveryFile(subject)
 
     assertEquals(AllFilesWipe(DriveWipe.Failed("offline", deleted = 0), remaining = null), result)
     assertEquals(SEEDED_FILES, drive.files.size)
@@ -99,7 +104,7 @@ class AccountDriveToolsTest {
       drive.failNext(DriveOp.List, DriveFault.Fail(GoogleApiError.Network))
     }
 
-    val result = tools.wipeEveryFile()
+    val result = tools.wipeEveryFile(subject)
 
     assertEquals(AllFilesWipe(DriveWipe.Deleted(SEEDED_FILES), remaining = null), result)
     assertEquals(emptySet(), drive.files.keys)
@@ -110,7 +115,7 @@ class AccountDriveToolsTest {
     seedEverything()
     drive.onCall(DriveOp.List, nth = 2) { drive.seedChange("late", DATASET_A) }
 
-    val result = tools.wipeEveryFile()
+    val result = tools.wipeEveryFile(subject)
 
     assertEquals(AllFilesWipe(DriveWipe.Deleted(SEEDED_FILES), remaining = 1), result)
   }
@@ -120,7 +125,8 @@ class AccountDriveToolsTest {
     seedEverything()
     val otherAccountRig = ErasureRig(drive, userInfoSubject = "someone-else")
 
-    val result = LinkedAccountDriveTools(links) { otherAccountRig.ownerDrive }.wipeEveryFile()
+    val result =
+        LinkedAccountDriveTools(links, owed) { otherAccountRig.ownerDrive }.wipeEveryFile(subject)
 
     assertEquals(AllFilesWipe(DriveWipe.Failed("failed", deleted = 0), remaining = null), result)
     assertEquals(SEEDED_FILES, drive.files.size)
@@ -129,43 +135,72 @@ class AccountDriveToolsTest {
   @Test
   fun `a guest link reaches no Drive and leaves the link as it was`() = runTest {
     seedEverything()
+    val seeding = drive.calls.toList()
     links.state.value = DataOutcome.Success(AccountLink.Guest)
 
-    val result = tools.wipeEveryFile()
+    val result = tools.wipeEveryFile(subject)
 
     assertEquals(AllFilesWipe(DriveWipe.Failed(NO_GOOGLE_LINK, 0), remaining = null), result)
     assertEquals(SEEDED_FILES, drive.files.size)
-    assertEquals(emptyList(), drive.calls.filterNot { it.startsWith("create:") })
+    assertEquals(seeding, drive.calls)
     assertEquals(DataOutcome.Success(AccountLink.Guest), links.state.value)
   }
 
   @Test
-  fun `the wipe changes nothing on the phone`() = runTest {
+  fun `a wipe armed for one account never runs against another`() = runTest {
     seedEverything()
-    val before = links.state.value
+    val seeding = drive.calls.toList()
+    links.state.value = DataOutcome.Success(AccountLink.Google(OTHER_ACCOUNT))
 
-    tools.wipeEveryFile()
+    val result = tools.wipeEveryFile(subject)
 
-    assertEquals(before, links.state.value)
-    assertEquals(0, links.signOutCalls)
-    assertEquals(0, links.guestCalls)
-    assertEquals(0, links.clearCredentialsCalls)
-    assertEquals(0, links.connectedAccounts.size)
+    assertEquals(AllFilesWipe(DriveWipe.Failed(ACCOUNT_CHANGED, 0), remaining = null), result)
+    assertEquals(SEEDED_FILES, drive.files.size)
+    assertEquals(seeding, drive.calls)
   }
 
   @Test
-  fun `the link flag follows the stored link`() = runTest {
-    val seen = mutableListOf<Boolean>()
+  fun `an owed sign-out never lets the wipe run`() = runTest {
+    seedEverything()
+    val seeding = drive.calls.toList()
+    owed.value = DataOutcome.Success(subject)
+
+    val result = tools.wipeEveryFile(subject)
+
+    assertEquals(AllFilesWipe(DriveWipe.Failed(NO_GOOGLE_LINK, 0), remaining = null), result)
+    assertEquals(SEEDED_FILES, drive.files.size)
+    assertEquals(seeding, drive.calls)
+  }
+
+  @Test
+  fun `an owed sign-out that cannot be read never lets the wipe run`() = runTest {
+    seedEverything()
+    owed.value = DataOutcome.Failure(DataError.InvalidInput("unreadable"))
+
+    val result = tools.wipeEveryFile(subject)
+
+    assertEquals(AllFilesWipe(DriveWipe.Failed(NO_GOOGLE_LINK, 0), remaining = null), result)
+    assertEquals(SEEDED_FILES, drive.files.size)
+  }
+
+  @Test
+  fun `the subject flow follows the effective link`() = runTest {
+    val seen = mutableListOf<String?>()
     val job =
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-          tools.googleLinked.toList(seen)
+          tools.googleSubject.toList(seen)
         }
 
     links.state.value = DataOutcome.Success(AccountLink.Guest)
     links.state.value = DataOutcome.Success(AccountLink.Undecided)
     links.state.value = DataOutcome.Success(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    owed.value = DataOutcome.Success(subject)
+    owed.value = DataOutcome.Success(null)
+    links.state.value = DataOutcome.Success(AccountLink.Google(OTHER_ACCOUNT))
 
-    assertEquals(listOf(true, false, true), seen)
+    assertEquals(listOf(subject, null, subject, null, subject, OTHER_ACCOUNT.subject), seen)
     job.cancel()
   }
 }
+
+private val OTHER_ACCOUNT = GoogleAccount("subject-B", "b@example.com", "B")
