@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -104,9 +105,11 @@ internal constructor(
   /**
    * The person's tap on the failure: runs the erase again with the one interactive
    * re-authentication fallback, in the foreground transition so the working text shows meanwhile.
+   * It does nothing when the linked account has no erase pending any more: it completed after the
+   * failure was announced, and a retry would only announce a failure of work that is done.
    */
   fun retry() {
-    scope.launch { resume(interactiveFallback = true) }
+    scope.launch { if (pendingForLinked().first()) resume(interactiveFallback = true) }
   }
 
   private suspend fun observe() {

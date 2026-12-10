@@ -436,6 +436,42 @@ class PendingErasureResumeTest {
   }
 
   @Test
+  fun `a retry after the erase already completed does nothing and announces nothing`() = runTest {
+    val drive = newFakeDrive().also { it.seedAccountFiles() }
+    val bed = bed(drive, marked = true)
+    val failures = failuresOf(bed)
+    bed.resumer.start()
+    bed.settleUntil("the erase completed") { bed.recordOf(ACCOUNT_A) == null }
+    bed.settleUntil("the welcome screen") {
+      bed.fixture.links.state.value == DataOutcome.Success(AccountLink.Undecided)
+    }
+    val states = statesOf(bed)
+    val deletes = drive.audit.count { it is DriveEvent.Deleted }
+
+    bed.resumer.retry()
+    settleQuietly()
+
+    assertTrue(failures.isEmpty(), "the retry announced a failure again")
+    assertEquals(0, states.workingRuns(), "the retry started a transition")
+    assertEquals(deletes, drive.audit.count { it is DriveEvent.Deleted })
+    assertTrue(bed.ownerProofs.isEmpty())
+  }
+
+  @Test
+  fun `a retry while another account is linked has nothing pending for it`() = runTest {
+    val drive = newFakeDrive().also { it.seedAccountFiles() }
+    val bed = bed(drive, marked = true, linkedAs = AccountLink.Google(ACCOUNT_B))
+    val failures = failuresOf(bed)
+
+    bed.resumer.retry()
+    settleQuietly()
+
+    assertTrue(failures.isEmpty())
+    assertNotNull(bed.recordOf(ACCOUNT_A)?.googleErasePending)
+    assertTrue(drive.audit.none { it is DriveEvent.Deleted })
+  }
+
+  @Test
   fun `the wrong account at the retry is refused and nothing changes`() = runTest {
     val drive = newFakeDrive().also { it.seedAccountFiles() }
     val bed = bed(drive, marked = true)
