@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -79,7 +80,16 @@ internal fun DatasetTransitionHost(
     content: @Composable () -> Unit,
 ) {
   Box(modifier = Modifier.fillMaxSize()) {
-    content()
+    // Hidden, not removed: the session shell underneath keeps its state. `pointerInput` does not
+    // stop
+    // an accessibility click, so the blocked content must also leave the semantics tree.
+    Box(
+        modifier =
+            Modifier.fillMaxSize()
+                .then(if (state.showsBlockingScreen) HIDDEN_FROM_ACCESSIBILITY else Modifier)
+    ) {
+      content()
+    }
     when (state) {
       is TransitionState.Working ->
           if (!state.kind.ownsItsProgress) {
@@ -115,6 +125,16 @@ internal fun DatasetTransitionHost(
     }
   }
 }
+
+private val HIDDEN_FROM_ACCESSIBILITY = Modifier.clearAndSetSemantics {}
+
+private val TransitionState.showsBlockingScreen: Boolean
+  get() =
+      when (this) {
+        is TransitionState.Working -> !kind.ownsItsProgress
+        is TransitionState.Failed -> failedTitle(kind) != null && failedBody(kind) != null
+        is TransitionState.Idle -> false
+      }
 
 // Startup and the account check show only the loading frame.
 internal fun workingMessage(kind: TransitionKind): StringResource? =
