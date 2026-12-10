@@ -94,7 +94,10 @@ class ErasureCrashMatrixTest {
     artifacts.writeExport(exportA, "a rows")
     artifacts.writeExport(ExportOwner.Account(SIM_ACCOUNT_B.subject), "b rows")
     artifacts.writeExport(ExportOwner.Guest, "guest rows")
-    val othersExports = artifacts.snapshot().filterKeys { !it.startsWith(exportA.key) }
+    val othersExports =
+        artifacts.snapshot().filterKeys {
+          !it.startsWith(exportA.key) && !it.startsWith(ExportOwner.Guest.key)
+        }
     val auditBefore = driveA.audit.size
     val driveBBefore = driveB.audit.size
 
@@ -132,7 +135,12 @@ class ErasureCrashMatrixTest {
     assertEquals(emptySet(), d.openGuestMovimientos(), "$kill: the flagged guest copy is left")
     assertNull(records().claimed, "$kill: the claim outlived the record")
     assertEquals(emptyList(), artifacts.filesOf(exportA), "$kill: the account's export is left")
-    assertSameFiles(othersExports, artifacts.snapshot(), "$kill: an export of B or of the guest")
+    assertEquals(
+        emptyList(),
+        artifacts.filesOf(ExportOwner.Guest),
+        "$kill: the export of the moved copy is left",
+    )
+    assertSameFiles(othersExports, artifacts.snapshot(), "$kill: an export of B")
     checkNoFailures()
   }
 

@@ -146,9 +146,7 @@ internal class DatasetRecovery(
       val state = (retained.state.first() as? DataOutcome.Success)?.data ?: return
       state.records
           .filter { it.eraseLocked && it.guestClaim == GuestClaim.Moved }
-          .forEach {
-            provide().eraseGuestCopy(it.dataset.subject, clearExports = it.erasedElsewhere != null)
-          }
+          .forEach { provide().eraseGuestCopy(it.dataset.subject) }
     } catch (error: CancellationException) {
       throw error
     } catch (error: Exception) {
