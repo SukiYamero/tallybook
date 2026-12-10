@@ -8,14 +8,38 @@ import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+/**
+ * The guest erase refused because a record holds the [GuestClaim.Moved] claim: that guest copy is
+ * the account's data, and possibly its only copy until the first base is verified. Nothing was
+ * deleted.
+ */
+internal class GuestEraseRefusedException :
+    IllegalStateException("The guest holds the data of an account that is not backed up yet")
+
+/**
+ * Whether the guest data may be erased on its own: not while a record holds the claim, and never on
+ * a guess when the store cannot be read.
+ */
+internal fun RetainedDatasetRepository.guestEraseOffered(): Flow<Boolean> =
+    state
+        .map { outcome -> outcome is DataOutcome.Success && outcome.data.claimed == null }
+        .distinctUntilChanged()
 
 /**
  * What a guest erase deletes and the end it leads to, in an order where every step is safe to
- * repeat: the guest database with its sidecars, the claim its copy was waiting on, the CSV export,
- * and the account link, so the app starts again from the welcome screen like a first launch. Every
- * retained Google dataset and record stays. The owed flag goes last, so an interrupted run is
- * finished by the next start ([OwedGuestErase]).
+ * repeat: the guest database with its sidecars, the CSV export, and the account link, so the app
+ * starts again from the welcome screen like a first launch. Every retained Google dataset and
+ * record stays. The owed flag goes last, so an interrupted run is finished by the next start
+ * ([OwedGuestErase]).
+ *
+ * A record that holds a [GuestClaim.Moved] claim makes the guest the account's data, so the wipe
+ * refuses before it deletes anything: the entry is not offered then, and this is the defence for a
+ * caller that reaches it anyway.
  *
  * The link goes through the same path as a sign-out, which also clears the platform credential
  * state; it needs no network and touches no Drive.
@@ -27,12 +51,18 @@ internal class GuestDataWipe(
     private val artifacts: () -> LocalArtifacts,
     private val accountLinks: AccountLinkRepository,
 ) {
-  /** Throws the first failure and leaves the flag owed. The guest session must not be open. */
+  /** Throws [GuestEraseRefusedException] when a record holds the guest claim. */
+  suspend fun checkAllowed() {
+    if (retained.state.first().orThrow().claimed != null) throw GuestEraseRefusedException()
+  }
+
+  /**
+   * Throws the first failure and leaves the flag owed, or [GuestEraseRefusedException] with nothing
+   * deleted. The guest session must not be open.
+   */
   suspend fun run() {
+    checkAllowed()
     storage.delete(Dataset.Guest)
-    retained.state.first().orThrow().claimed?.let {
-      retained.clearGuestPendingErase(it.dataset.subject).orThrow()
-    }
     artifacts().clearExports(ExportOwner.Guest)
     accountLinks.signOut().orThrow()
     retained.setGuestEraseOwed(false).orThrow()
@@ -58,6 +88,10 @@ internal class OwedGuestErase(
       if (owed) wipe.run()
     } catch (error: CancellationException) {
       throw error
+    } catch (_: GuestEraseRefusedException) {
+      // The claim outranks an erase that was owed before it: forgetting it keeps the guest data
+      // from being erased by a later start once the claim clears.
+      retained.setGuestEraseOwed(false)
     } catch (error: Exception) {
       failures.onFailure(DataOperation.DATASET_ERASE_GUEST, error)
     }

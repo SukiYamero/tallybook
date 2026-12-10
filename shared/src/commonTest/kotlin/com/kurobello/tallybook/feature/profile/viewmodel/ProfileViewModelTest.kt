@@ -1212,12 +1212,28 @@ class ProfileViewModelTest {
         profileViewModel(
             FakePreferences(AppPreferences()),
             accountLinks = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT)),
-            offersGuestErase = true,
+            guestEraseOffered = flowOf(true),
         )
     runCurrent()
 
     assertFalse(googleSession.uiState.value.guestErase.isOffered)
     assertTrue(guestSession.uiState.value.guestErase.isOffered)
+  }
+
+  @Test
+  fun guestEraseFollowsWhetherTheGuestHoldsAnAccountsData() = runTest {
+    val offered = MutableStateFlow(true)
+    val vm = profileViewModel(FakePreferences(AppPreferences()), guestEraseOffered = offered)
+    runCurrent()
+    assertTrue(vm.uiState.value.guestErase.isOffered)
+
+    offered.value = false
+    runCurrent()
+    assertFalse(vm.uiState.value.guestErase.isOffered)
+
+    offered.value = true
+    runCurrent()
+    assertTrue(vm.uiState.value.guestErase.isOffered)
   }
 
   @Test
@@ -1308,7 +1324,7 @@ private fun TestScope.profileViewModel(
     backupSource: ProfileBackupSource? = null,
     storeLink: StoreLink? = null,
     exportOwner: ExportOwner = ExportOwner.Guest,
-    offersGuestErase: Boolean = false,
+    guestEraseOffered: Flow<Boolean> = flowOf(false),
     network: NetworkMonitor = FakeNetworkMonitor(true),
     signOut: ProfileSignOut = ProfileSignOut {
       if (accountLinks.signOut() is DataOutcome.Success) SignOutResult.SignedOut else null
@@ -1350,7 +1366,7 @@ private fun TestScope.profileViewModel(
       computationDispatcher = StandardTestDispatcher(testScheduler),
       backupSource = backupSource,
       storeLink = storeLink,
-      offersGuestErase = offersGuestErase,
+      guestEraseOffered = guestEraseOffered,
       scope = backgroundScope,
   )
 }

@@ -42,6 +42,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
@@ -52,6 +53,7 @@ import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -94,26 +96,15 @@ private class ExportCache : LocalArtifacts {
   }
 }
 
-/**
- * The retained store with a hook before the guest claim is released, to take a snapshot or fail the
- * way a dead DataStore would.
- */
+/** The retained store with hooks on the owed flag, to take a snapshot at that instant. */
 private class HookedRetained(private val delegate: FakeRetainedDatasetRepository) :
     RetainedDatasetRepository by delegate {
-  var failClearGuest = false
-  var onClearGuest: (() -> Unit)? = null
   var onOwe: (() -> Unit)? = null
   var onUnowe: (() -> Unit)? = null
 
   override suspend fun setGuestEraseOwed(owed: Boolean): DataOutcome<Unit> {
     (if (owed) onOwe else onUnowe)?.invoke()
     return delegate.setGuestEraseOwed(owed)
-  }
-
-  override suspend fun clearGuestPendingErase(subject: String): DataOutcome<Unit> {
-    onClearGuest?.invoke()
-    return if (failClearGuest) DataOutcome.Failure(DataError.Local(IOException("DataStore")))
-    else delegate.clearGuestPendingErase(subject)
   }
 }
 
@@ -190,7 +181,7 @@ private class GuestPhone(
   private val guestData =
       DatabaseGuestUserDataSource(controller, factory, dispatcher, failures = noFailures)
   private val storage = AssociationStorage(controller, factory, GuestErasureNode, dispatcher)
-  private val wipe = GuestDataWipe(storage, retained, { exports }, links)
+  val wipe = GuestDataWipe(storage, retained, { exports }, links)
   val transitions =
       DatasetTransitions(
           datasets = controller,
@@ -357,7 +348,7 @@ class GuestErasureTest {
       runTest {
         bedWithGoogle(recordA, recordB)
         // A is linked without a record of its own, so the guest is the open session.
-        val phone = start(state(recordB.copy(guestClaim = GuestClaim.Moved)), link = googleLink())
+        val phone = start(state(recordB), link = googleLink())
         assertEquals(Dataset.Guest, phone.open)
         fillGuest(phone)
         val before = (phone.controller.active.value as ActiveDataset.Open).session
@@ -414,7 +405,7 @@ class GuestErasureTest {
   fun `an erase with a Google session open leaves its dataset and record and signs out`() =
       runTest {
         bedWithGoogle(recordA)
-        val phone = start(state(recordA.copy(guestClaim = GuestClaim.Moved)), link = googleLink())
+        val phone = start(state(recordA), link = googleLink())
         assertEquals(A_DATASET, phone.open)
         // Written by a previous guest session, closed since.
         phone.controller.open(Dataset.Guest)
@@ -426,7 +417,6 @@ class GuestErasureTest {
         assertNotNull(phone.erasure.erase().also { runCurrent() }.await())
 
         assertFalse(phone.exports.present)
-        assertEquals(GuestClaim.None, phone.fakeRetained.current.recordOf(SUBJECT_A)?.guestClaim)
         assertEquals(aBefore, phone.bed.snapshot(SUBJECT_A, listOf(A_DATASET)))
         assertEquals(DataOutcome.Success(AccountLink.Undecided), phone.links.state.value)
       }
@@ -443,23 +433,89 @@ class GuestErasureTest {
     assertIs<TransitionState.Idle>(phone.transitions.state.value)
   }
 
+  // The guest copy is the account's data, whoever holds the claim: the linked account or another.
+  private suspend fun TestScope.assertRefusedUnderClaimOf(
+      holder: RetainedRecord,
+      link: AccountLink,
+  ) {
+    bedWithGoogle(recordA, recordB)
+    val states = state(holder.copy(guestClaim = GuestClaim.Moved))
+    val phone = start(states, link = link)
+    if (phone.open != Dataset.Guest) phone.controller.open(Dataset.Guest)
+    fillGuest(phone)
+
+    assertNull(phone.erasure.erase().also { runCurrent() }.await())
+
+    assertIs<TransitionState.Idle>(phone.transitions.state.value)
+    assertEquals(Dataset.Guest, phone.open)
+    assertEquals(DataOutcome.Success(true), phone.hasUserData())
+    assertTrue(phone.exports.present)
+    assertTrue(phone.factory.delegate.deleted.isEmpty())
+    assertFalse(phone.fakeRetained.guestEraseIsOwed)
+    assertEquals(states, phone.fakeRetained.current)
+    assertEquals(DataOutcome.Success(link), phone.links.state.value)
+  }
+
   @Test
-  fun `a moved guest whose Google dataset has no base yet is erased and the later check is a no-op`() =
+  fun `the linked account holding the claim refuses the erase and changes nothing`() = runTest {
+    assertRefusedUnderClaimOf(recordA, googleLink())
+  }
+
+  @Test
+  fun `another record holding the claim refuses the erase and changes nothing`() = runTest {
+    assertRefusedUnderClaimOf(recordB, AccountLink.Guest)
+  }
+
+  @Test
+  fun `the wipe refuses under a claim and deletes nothing, and runs as before without one`() =
+      runTest {
+        val phone = start(state(recordA.copy(guestClaim = GuestClaim.Moved)))
+        phone.controller.close()
+        phone.exports.present = true
+
+        assertFailsWith<GuestEraseRefusedException> { phone.wipe.run() }
+
+        assertTrue(phone.factory.delegate.deleted.isEmpty())
+        assertTrue(phone.exports.present)
+        assertEquals(GuestClaim.Moved, phone.fakeRetained.current.recordOf(SUBJECT_A)?.guestClaim)
+
+        phone.fakeRetained.set(state(recordA))
+        phone.wipe.run()
+
+        assertEquals(listOf<Dataset>(Dataset.Guest), phone.factory.delegate.deleted)
+        assertFalse(phone.exports.present)
+      }
+
+  @Test
+  fun `an erase that was owed before a claim appeared is forgotten and the guest stays`() =
       runTest {
         bedWithGoogle(recordA)
-        val phone = start(state(recordA.copy(guestClaim = GuestClaim.Moved)))
-        fillGuest(phone)
-        assertTrue(phone.guestEraser.hasPendingErase())
+        val phone =
+            start(
+                state(recordA.copy(guestClaim = GuestClaim.Moved)),
+                link = googleLink(),
+                owed = true,
+            )
 
-        assertNotNull(phone.erasure.erase().also { runCurrent() }.await())
-        val deleted = phone.factory.delegate.deleted.size
-
-        assertFalse(phone.guestEraser.hasPendingErase())
-        phone.guestEraser.eraseIfBackedUp()
-        assertEquals(deleted, phone.factory.delegate.deleted.size)
-        assertEquals(Dataset.Guest, phone.open)
-        assertEquals(DataOutcome.Success(false), phone.hasUserData())
+        assertFalse(phone.fakeRetained.guestEraseIsOwed)
+        assertTrue(phone.factory.delegate.deleted.isEmpty())
+        assertEquals(DataOutcome.Success(googleLink()), phone.links.state.value)
+        assertEquals(GuestClaim.Moved, phone.fakeRetained.current.recordOf(SUBJECT_A)?.guestClaim)
       }
+
+  @Test
+  fun `the guest erase is offered only while no record holds the claim`() = runTest {
+    val phone = start()
+    val offered = { phone.fakeRetained.guestEraseOffered() }
+
+    assertTrue(offered().first())
+    phone.fakeRetained.set(state(recordA, recordB))
+    assertTrue(offered().first())
+    phone.fakeRetained.set(state(recordA, recordB.copy(guestClaim = GuestClaim.Moved)))
+    assertFalse(offered().first())
+    phone.fakeRetained.set(state(recordA.copy(guestClaim = GuestClaim.Moved), recordB))
+    assertFalse(offered().first())
+  }
 
   @Test
   fun `after the erase a new sign-in no longer sees guest data`() = runTest {
@@ -484,12 +540,9 @@ class GuestErasureTest {
   // ---- kills -------------------------------------------------------------------------------
 
   /** Runs the erase on a phone that is killed at the instant [kill] reports. */
-  private suspend fun TestScope.killedAt(
-      kill: (GuestPhone, () -> Unit) -> Unit,
-      claim: GuestClaim = GuestClaim.Moved,
-  ): KilledGuest {
+  private suspend fun TestScope.killedAt(kill: (GuestPhone, () -> Unit) -> Unit): KilledGuest {
     bedWithGoogle(recordA)
-    val phone = start(state(recordA.copy(guestClaim = claim)), link = googleLink())
+    val phone = start(state(recordA), link = googleLink())
     phone.controller.open(Dataset.Guest)
     fillGuest(phone)
     val killed = File(Files.createTempDirectory("guest-erasure-kill").toFile(), "files")
@@ -543,16 +596,8 @@ class GuestErasureTest {
       }
 
   @Test
-  fun `a kill after the delete restarts on the welcome screen with the claim released`() = runTest {
-    val killed = killedAt({ phone, take -> phone.retained.onClearGuest = take })
-    assertEquals(GuestClaim.Moved, killed.state.recordOf(SUBJECT_A)?.guestClaim)
-    restartedAfterOwedKill(killed)
-  }
-
-  @Test
-  fun `a kill after the claim is released restarts on the welcome screen`() = runTest {
+  fun `a kill after the exports are cleared restarts on the welcome screen`() = runTest {
     val killed = killedAt({ phone, take -> phone.exports.onCleared = take })
-    assertEquals(GuestClaim.None, killed.state.recordOf(SUBJECT_A)?.guestClaim)
     restartedAfterOwedKill(killed)
   }
 
@@ -583,46 +628,19 @@ class GuestErasureTest {
   // ---- failures and retry ------------------------------------------------------------------
 
   @Test
-  fun `a failing claim release reopens the guest, owes nothing and a new erase finishes`() =
+  fun `with the iOS delete semantics a new erase after the link clear failed deletes again`() =
       runTest {
-        bedWithGoogle(recordA)
-        val phone = start(state(recordA.copy(guestClaim = GuestClaim.Moved)), link = googleLink())
-        phone.controller.open(Dataset.Guest)
+        val phone = start(iosSemantics = true, link = googleLink())
         fillGuest(phone)
-        phone.retained.failClearGuest = true
-
-        assertNull(phone.erasure.erase().also { runCurrent() }.await())
-
-        assertIs<TransitionState.Idle>(phone.transitions.state.value)
-        assertFreshGuest(phone)
-        assertFalse(phone.fakeRetained.guestEraseIsOwed)
-        assertEquals(GuestClaim.Moved, phone.fakeRetained.current.recordOf(SUBJECT_A)?.guestClaim)
-        assertEquals(DataOutcome.Success(googleLink()), phone.links.state.value)
-
-        phone.retained.failClearGuest = false
-        assertNotNull(phone.erasure.erase().also { runCurrent() }.await())
-
-        assertFreshGuest(phone)
-        assertEquals(GuestClaim.None, phone.fakeRetained.current.recordOf(SUBJECT_A)?.guestClaim)
-        assertEquals(DataOutcome.Success(AccountLink.Undecided), phone.links.state.value)
-      }
-
-  @Test
-  fun `with the iOS delete semantics a new erase after the claim release failed deletes again`() =
-      runTest {
-        bedWithGoogle(recordA)
-        val phone = start(state(recordA.copy(guestClaim = GuestClaim.Moved)), iosSemantics = true)
-        fillGuest(phone)
-        phone.retained.failClearGuest = true
+        phone.links.signOutResult = { DataOutcome.Failure(DataError.Local(IOException("link"))) }
 
         assertNull(phone.erasure.erase().also { runCurrent() }.await())
         assertIs<TransitionState.Idle>(phone.transitions.state.value)
 
-        phone.retained.failClearGuest = false
+        phone.links.signOutResult = { DataOutcome.Success(Unit) }
         assertNotNull(phone.erasure.erase().also { runCurrent() }.await())
 
         assertFreshGuest(phone)
-        assertEquals(GuestClaim.None, phone.fakeRetained.current.recordOf(SUBJECT_A)?.guestClaim)
       }
 
   @Test

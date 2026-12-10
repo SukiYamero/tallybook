@@ -71,7 +71,8 @@ internal class ProfileGuestEraseGraphHostTest {
         )
         assertEquals(DataOutcome.Success(true), runBlocking { first.hasUserData() })
         val owner = TestOwner()
-        assertTrue(owner.profileViewModel(first.scope).uiState.value.guestErase.isOffered)
+        val profile = owner.profileViewModel(first.scope)
+        runBlocking { withTimeout(WAIT_MS) { profile.uiState.first { it.guestErase.isOffered } } }
         val erase = owner.guestEraseViewModel(application)
 
         erase.onOpenGuestErase()
@@ -99,6 +100,24 @@ internal class ProfileGuestEraseGraphHostTest {
     assertEquals(ProfileGuestErase(), vm.uiState.value.guestErase)
     owner.viewModelStore.clear()
   }
+
+  @Test
+  fun `a moved claim held by any record withdraws the entry from the guest session`() =
+      withApplication { application ->
+        val links = application.koin.get<AccountLinkRepository>()
+        runBlocking { links.continueAsGuest() }
+        val retained = application.koin.get<RetainedDatasetRepository>()
+        val other = Dataset.Google(DatasetId.random(), "subject-other")
+        val guest = application.open(Dataset.Guest)
+        val owner = TestOwner()
+        val profile = owner.profileViewModel(guest.scope)
+        runBlocking { withTimeout(WAIT_MS) { profile.uiState.first { it.guestErase.isOffered } } }
+
+        assertEquals(DataOutcome.Success(Unit), runBlocking { retained.retain(other, true) })
+
+        runBlocking { withTimeout(WAIT_MS) { profile.uiState.first { !it.guestErase.isOffered } } }
+        owner.viewModelStore.clear()
+      }
 
   private fun ViewModelStoreOwner.guestEraseViewModel(
       application: KoinApplication
