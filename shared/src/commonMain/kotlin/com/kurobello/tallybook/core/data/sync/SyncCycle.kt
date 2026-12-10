@@ -11,8 +11,9 @@ import kotlinx.coroutines.sync.withLock
 /** Which parts of a cycle run: the ON_STOP flush never compacts, a throttled check never writes. */
 enum class CycleMode {
   /**
-   * Lists and looks for an erase marker naming the dataset, and does nothing else: it settles, sets
-   * and clears no pause or state. Without a marker it ends with the status of the pause it found.
+   * Lists and looks for an erase marker naming the dataset, and does nothing else but the stray
+   * sweep every listing makes: it settles, sets and clears no pause or state. Without a marker it
+   * ends with the status of the pause it found.
    */
   MarkersOnly,
 
@@ -22,7 +23,10 @@ enum class CycleMode {
   /** The ON_STOP flush: list and publish only; it applies nothing. */
   PublishOnly,
 
-  /** Lists, analyzes and applies; it publishes nothing: nothing is captured, created or deleted. */
+  /**
+   * Lists, analyzes and applies; it captures and uploads nothing. Like every mode that lists, it
+   * still sweeps the strays of datasets an erase marker names.
+   */
   CheckOnly,
 }
 

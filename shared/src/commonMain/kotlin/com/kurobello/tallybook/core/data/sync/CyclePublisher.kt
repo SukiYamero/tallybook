@@ -184,18 +184,21 @@ internal fun manifestDigest(manifest: List<String>): String =
         .also { it.update(manifest.sorted().joinToString("\n").encodeToByteArray()) }
         .hex()
 
+/** What an acknowledged upload leaves: its stored [size] and the listing taken right after it. */
+internal class Uploaded(val size: Long, val listing: Listing)
+
 /**
  * One listing after an upload is acknowledged: an erase that landed between this cycle's first
  * listing and its create names the dataset now. The file just written [id] is then a stray, deleted
- * by ID in case a lagging listing does not show it yet. A failed listing does not undo the
- * acknowledged upload; the next cycle checks.
+ * by ID in case a lagging listing does not show it yet. A failed listing ends the cycle with its
+ * status; the upload stays acknowledged and the next cycle checks again.
  */
-private suspend fun CycleContext.checkErased(drive: OwnerDrive, id: String): Step<Unit> {
+private suspend fun CycleContext.checkErased(drive: OwnerDrive, id: String): Step<Listing> {
   val listed = listing(drive)
   if ((listed as? Step.Stop)?.status == SyncStatus.ErasedElsewhere) {
     drive.call { delete(it, id) }
   }
-  return listed.map {}
+  return listed
 }
 
 /**
@@ -209,14 +212,14 @@ internal class CyclePublisher(
     private val context: CycleContext,
 ) {
   /**
-   * The stored size of the file uploaded and acknowledged, `null` when nothing was published.
+   * The upload acknowledged, `null` when nothing was published.
    *
    * A stamp above [serverTime] plus the tolerance never leaves the device. The repair at the start
    * of the cycle restamps such rows, but a write that drew its stamp before the repair's clock
    * reset can commit after it; the cycle then ends as [SyncStatus.Pending] before anything is
    * staged and the next repair restamps the row, which is still unpublished.
    */
-  suspend fun publish(decision: ListingDecision, serverTime: Instant?): Step<Long?> {
+  suspend fun publish(decision: ListingDecision, serverTime: Instant?): Step<Uploaded?> {
     context.step = SyncStep.CAPTURE
     val prepared = preparer.prepare(decision)
     return if (
@@ -229,7 +232,7 @@ internal class CyclePublisher(
   }
 
   /** Uploads a file that is already prepared: the compaction's base takes the same path. */
-  suspend fun publishPrepared(prepared: Prepared): Step<Long?> =
+  suspend fun publishPrepared(prepared: Prepared): Step<Uploaded?> =
       when (prepared) {
         Prepared.NothingToPublish -> Step.Ok(null)
         Prepared.LocalFailure -> Step.Stop(SyncStatus.Failed("local_storage", retryable = true))
@@ -252,7 +255,7 @@ internal class CyclePublisher(
         is Prepared.Ready -> upload(prepared)
       }
 
-  private suspend fun upload(prepared: Prepared.Ready): Step<Long?> {
+  private suspend fun upload(prepared: Prepared.Ready): Step<Uploaded> {
     context.step = SyncStep.UPLOAD
     return generateId().andThen { id ->
       stage(id, prepared)
@@ -263,7 +266,7 @@ internal class CyclePublisher(
             context.step = SyncStep.VERIFY
             verify(id, prepared, created)
           }
-          .andThen { uploaded -> context.checkErased(drive, id).map { uploaded } }
+          .andThen { size -> context.checkErased(drive, id).map { Uploaded(size, it) } }
     }
   }
 
@@ -303,7 +306,7 @@ internal class CyclePublisher(
       id: String,
       prepared: Prepared.Ready,
       created: SyncFile.Recognized?,
-  ): Step<Long?> {
+  ): Step<Long> {
     val granted =
         drive.withFreshGrant(
             isUnauthorized = { it is VerifyResult.Failed && it.error.isUnauthorized() }
@@ -322,13 +325,13 @@ internal class CyclePublisher(
     }
   }
 
-  private suspend fun acknowledge(prepared: Prepared.Ready): Step<Long?> {
+  private suspend fun acknowledge(prepared: Prepared.Ready): Step<Long> {
     verifier.acknowledge()
     return Step.Ok(prepared.digests.size)
   }
 
   /** Lets the verifier's own reconcile delete the bad file and clear the stage. */
-  private suspend fun discard(reason: String): Step<Long?> {
+  private suspend fun discard(reason: String): Step<Nothing> {
     drive.withFreshGrant(
         isUnauthorized = { it is ReconcileResult.Pending && it.error.isUnauthorized() }
     ) {
