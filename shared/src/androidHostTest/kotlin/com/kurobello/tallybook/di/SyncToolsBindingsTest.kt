@@ -1,19 +1,25 @@
 package com.kurobello.tallybook.di
 
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
+import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.data.sync.CycleContext
+import com.kurobello.tallybook.core.data.sync.debug.AccountDriveTools
 import com.kurobello.tallybook.core.data.sync.debug.DebugCompactionTuning
 import com.kurobello.tallybook.core.data.sync.debug.DebugSyncCheckpoints
 import com.kurobello.tallybook.core.data.sync.debug.DeviceAccountStoreReset
+import com.kurobello.tallybook.core.data.sync.debug.LinkedAccountDriveTools
 import com.kurobello.tallybook.core.data.sync.debug.LocalReadout
 import com.kurobello.tallybook.core.data.sync.debug.LoggingSyncTelemetry
 import com.kurobello.tallybook.core.data.sync.debug.PoisonFiles
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugControls
 import com.kurobello.tallybook.core.data.sync.debug.SyncDebugLog
 import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.ErasureSteps
@@ -38,6 +44,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.koin.core.KoinApplication
+import org.koin.core.module.Module
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 
@@ -58,6 +65,7 @@ class SyncToolsBindingsTest {
         val koin = application.koin
         assertNull(koin.getOrNull<SyncDebugControls>())
         assertNull(koin.getOrNull<SyncDebugLog>())
+        assertNull(koin.getOrNull<AccountDriveTools>())
 
         val session = application.open(Dataset.Google(DatasetId.random(), "subject-1"))
 
@@ -83,6 +91,7 @@ class SyncToolsBindingsTest {
         assertIs<DebugCompactionTuning>(koin.get<CompactionTuning>())
         assertIs<LoggingSyncTelemetry>(koin.get<SyncTelemetry>())
         assertNotNull(koin.getOrNull<SyncDebugControls>())
+        assertIs<LinkedAccountDriveTools>(koin.get<AccountDriveTools>())
 
         val session = application.open(Dataset.Google(DatasetId.random(), "subject-1"))
 
@@ -106,6 +115,55 @@ class SyncToolsBindingsTest {
           Dispatchers.resetMain()
         }
       }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun `a Google link with only the guest open enables the whole folder wipe and no dataset action`() {
+    val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    withApplication(
+        developmentToolsEnabled = true,
+        overrides = listOf(module { single<AccountLinkRepository> { links } }),
+    ) { application ->
+      val main = StandardTestDispatcher()
+      Dispatchers.setMain(main)
+      try {
+        val guest = application.open(Dataset.Guest)
+        val screen = guest.scope.get<SyncToolsViewModel>()
+        main.scheduler.runCurrent()
+
+        val state = screen.uiState.value
+        assertTrue(state.googleLinked)
+        assertTrue(state.canWipeAll)
+        assertFalse(state.hasGoogleDataset)
+        assertFalse(state.canRun)
+        assertFalse(state.canRefresh)
+      } finally {
+        Dispatchers.resetMain()
+      }
+    }
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun `a guest link keeps the whole folder wipe off`() {
+    withApplication(
+        developmentToolsEnabled = true,
+        overrides =
+            listOf(module { single<AccountLinkRepository> { FakeAccountLinkRepository() } }),
+    ) { application ->
+      val main = StandardTestDispatcher()
+      Dispatchers.setMain(main)
+      try {
+        val screen = application.open(Dataset.Guest).scope.get<SyncToolsViewModel>()
+        main.scheduler.runCurrent()
+
+        assertFalse(screen.uiState.value.googleLinked)
+        assertFalse(screen.uiState.value.canWipeAll)
+      } finally {
+        Dispatchers.resetMain()
+      }
+    }
+  }
 
   @OptIn(ExperimentalCoroutinesApi::class)
   @Test
@@ -164,9 +222,13 @@ private fun KoinApplication.open(dataset: Dataset): DatasetSession =
       is DataOutcome.Failure -> throw AssertionError("Opening $dataset failed", outcome.error)
     }
 
-private fun withApplication(developmentToolsEnabled: Boolean, block: (KoinApplication) -> Unit) {
+private fun withApplication(
+    developmentToolsEnabled: Boolean,
+    overrides: List<Module> = emptyList(),
+    block: (KoinApplication) -> Unit,
+) {
   val directory = createTempDirectory("tallybook-sync-tools-")
-  val application = datasetApplication(directory, developmentToolsEnabled)
+  val application = datasetApplication(directory, developmentToolsEnabled, overrides)
   try {
     block(application)
   } finally {

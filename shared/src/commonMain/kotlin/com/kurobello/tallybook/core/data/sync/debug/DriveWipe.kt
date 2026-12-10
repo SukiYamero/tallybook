@@ -20,19 +20,52 @@ internal sealed interface DriveWipe {
 }
 
 /**
+ * What wiping every file of the account's folder came to. [remaining] is how many files a second
+ * listing still showed (expected 0), `null` when no listing could be read to count them.
+ */
+internal data class AllFilesWipe(val deletion: DriveWipe, val remaining: Int?)
+
+/**
  * Deletes every Tallybook file of the owner's dataset, then every erase marker of the account (the
  * only code that ever deletes one), stopping at the first failure. Files of other datasets, and
  * files whose dataset this app cannot read, are left alone. It lists raw because the hiding listing
  * would not show the markers.
  */
 internal suspend fun OwnerDrive.deleteDatasetFiles(): DriveWipe =
+    when (val read = readRawListing()) {
+      is RawListing.Failed -> DriveWipe.Failed(read.outcome, 0)
+      is RawListing.Listed -> deleteOwnFiles(read.listing)
+    }
+
+/**
+ * Deletes every file the account's folder lists, whatever dataset or kind it is, stopping at the
+ * first failure, then lists again to count what is left. Only the account's own grant reaches the
+ * folder, and nothing local is read or written.
+ */
+internal suspend fun OwnerDrive.deleteEveryFile(): AllFilesWipe =
+    when (val read = readRawListing()) {
+      is RawListing.Failed -> AllFilesWipe(DriveWipe.Failed(read.outcome, 0), remaining = null)
+      is RawListing.Listed -> {
+        val deletion = deleteFiles(read.listing.files.map { it.fileId }).toWipe()
+        val remaining = (readRawListing() as? RawListing.Listed)?.listing?.files?.size
+        AllFilesWipe(deletion, remaining)
+      }
+    }
+
+private sealed interface RawListing {
+  data class Listed(val listing: Listing) : RawListing
+
+  data class Failed(val outcome: String) : RawListing
+}
+
+private suspend fun OwnerDrive.readRawListing(): RawListing =
     when (val call = listingRaw()) {
-      is DriveCall.NoToken -> DriveWipe.Failed(call.error.toStatus().toOutcome().code, 0)
+      is DriveCall.NoToken -> RawListing.Failed(call.error.toStatus().toOutcome().code)
       is DriveCall.Completed ->
           when (val result = call.result) {
             is GoogleApiResult.Failure ->
-                DriveWipe.Failed(result.error.toStatus().toOutcome().code, 0)
-            is GoogleApiResult.Success -> deleteOwnFiles(result.value)
+                RawListing.Failed(result.error.toStatus().toOutcome().code)
+            is GoogleApiResult.Success -> RawListing.Listed(result.value)
           }
     }
 
@@ -43,11 +76,14 @@ private suspend fun OwnerDrive.deleteOwnFiles(listing: Listing): DriveWipe {
           .filter { it.datasetId == owner.id }
           .map { it.fileId }
   val markers = listing.files.filter { it.isEraseMarker() }.map { it.fileId }
-  return when (val result = deleteFiles(own + markers)) {
-    is FileDeletion.Done -> DriveWipe.Deleted(result.count)
-    is FileDeletion.Failed -> DriveWipe.Failed(result.status.toOutcome().code, result.deleted)
-  }
+  return deleteFiles(own + markers).toWipe()
 }
+
+private fun FileDeletion.toWipe(): DriveWipe =
+    when (this) {
+      is FileDeletion.Done -> DriveWipe.Deleted(count)
+      is FileDeletion.Failed -> DriveWipe.Failed(status.toOutcome().code, deleted)
+    }
 
 private fun SyncFile.isEraseMarker(): Boolean =
     this is SyncFile.EraseMarker ||

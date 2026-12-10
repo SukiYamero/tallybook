@@ -4,10 +4,13 @@ import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.dataset.datasetScopeQualifier
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
+import com.kurobello.tallybook.core.data.sync.OwnerDrive
+import com.kurobello.tallybook.core.data.sync.debug.AccountDriveTools
 import com.kurobello.tallybook.core.data.sync.debug.DebugCompactionTuning
 import com.kurobello.tallybook.core.data.sync.debug.DebugSyncCheckpoints
 import com.kurobello.tallybook.core.data.sync.debug.DeviceAccountStoreReset
 import com.kurobello.tallybook.core.data.sync.debug.GoogleSyncToolsBackend
+import com.kurobello.tallybook.core.data.sync.debug.LinkedAccountDriveTools
 import com.kurobello.tallybook.core.data.sync.debug.LocalReadout
 import com.kurobello.tallybook.core.data.sync.debug.LoggingSyncTelemetry
 import com.kurobello.tallybook.core.data.sync.debug.PoisonFiles
@@ -39,6 +42,21 @@ internal val syncDebugModule = module {
   single<SyncCheckpoints> { DebugSyncCheckpoints(controls = get(), log = get()) }
   single<CompactionTuning> { DebugCompactionTuning(controls = get()) }
   single { DeviceAccountStoreReset(deviceDataStore = get(named(PreferencesFile.DEVICE))) }
+  single<AccountDriveTools> {
+    LinkedAccountDriveTools(
+        links = get(),
+        // Resolved per call: iOS has no Drive remote and never reaches a Google link.
+        driveFor = { owner ->
+          OwnerDrive(
+              owner = owner,
+              tokens = get(),
+              remote = get(),
+              telemetry = get(),
+              markerReports = get(),
+          )
+        },
+    )
+  }
   scope(datasetScopeQualifier) {
     scoped {
       LocalReadout(
@@ -76,6 +94,7 @@ internal val syncDebugModule = module {
           controls = get(),
           log = get(),
           discardUnreadableAccountStore = get<DeviceAccountStoreReset>()::discardIfUnreadable,
+          accountDrive = get(),
       )
     }
   }
