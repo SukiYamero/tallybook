@@ -243,3 +243,27 @@ the in-app deletion pathway that increment will reference.
   - no dialog left over during an auto-resume;
   - network flicker;
   - a refused guest copy.
+
+### Device run status (paused)
+
+The run is paused before step 0. The user is connecting both devices next session.
+
+**Already done**
+- **Code:** the stage-4 code, reviews, checkpoint fixes and the increment-B cleanup are merged at `4808c58a`. On that tree, the host suite passes 4024 tests with 0 failures (sims at 200/200), and `verifySqlDelightMigration`, the iOS main and test compiles, and `compileAndroidDeviceTest` all pass.
+- **Approvals:** the user has authorized clearing the app data on both phones (both Google sign-ins are then redone by hand). The user has also authorized a one-time wipe of Tallybook's hidden appDataFolder in Drive on the test account, using the debug "Wipe Drive" tool after re-linking. That wipe is needed because the schema is now 14, and dev-build files at schema 15/16 would read as "update required".
+- **Xiaomi `aaa9cea2`:** checked read-only. It holds only a legacy single-record retained store and no pending erase.
+- **Tablet `PDNP05J000101067`:** not connected yet.
+- **Main build for the upgrade step:** built from main `310f204e` in the detached worktree `.claude/worktrees/main-upgrade-build`, at `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
+
+**Resume from here**
+1. **Step 0:** confirm both serials with `adb devices -l`. Read-only, check the tablet for a pending erase. Then clear the app data on both devices (`adb -s <serial> shell pm clear com.kurobello.tallybook`).
+2. **Upgrade step:** on one phone, install main's APK, create guest data, then install this branch's APK over it. Confirm the guest data survives the 13→14 migration.
+3. **Install and link:** install this branch on both devices. The user links the same Google account on each and grants Drive consent. Run "Wipe Drive" once, from one device. Then rebuild data and let both devices sync.
+4. **Exit steps 1–9 above.** Record evidence per step: screenshots in the scratchpad, inspector output, and DB checks.
+5. **Device-only Compose tests:** `ErasureDialogsTest`, `ErasedElsewhereNoticeHostTest`, `GuestEraseDialogTest`, `TallybookBusyButtonTest` and `DatasetTransitionHostTest`.
+6. **Phone-only review confirmations:**
+   - the welcome screen after an in-process sign-out;
+   - TalkBack on "Estamos borrando…";
+   - no dialog left over during an auto-resume;
+   - behaviour under network flicker;
+   - a refused guest copy.
