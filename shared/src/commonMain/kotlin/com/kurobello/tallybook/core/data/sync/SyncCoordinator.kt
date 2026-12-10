@@ -146,10 +146,24 @@ internal class SyncCoordinator(
     }
     if (!markersOnly) memory.show(SyncStatus.BackingUp)
     val result = runCycle(mode)
-    memory.record(result)
-    reporting.guarded { failureStreak.record(result) }
-    // Only asks: the check runs on the app scope, so the coordinator never closes or switches.
-    if (result.ranToEnd() && !markersOnly) guestErase.cycleCompleted()
+    if (markersOnly) {
+      recordMarkersOnly(result)
+    } else {
+      memory.record(result)
+      reporting.guarded { failureStreak.record(result) }
+      // Only asks: the check runs on the app scope, so the coordinator never closes or switches.
+      if (result.ranToEnd()) guestErase.cycleCompleted()
+    }
+  }
+
+  // A pause held until requested only looks for a marker: any other outcome of that look must not
+  // count as a failure of the dataset or replace the pause the person is shown.
+  private suspend fun recordMarkersOnly(result: SyncStatus) {
+    if (result == SyncStatus.ErasedElsewhere) {
+      memory.record(result)
+    } else {
+      reporting.guarded { memory.recordListing(result, stateStore.read()?.pause?.toStatus()) }
+    }
   }
 
   @Suppress("TooGenericExceptionCaught")
