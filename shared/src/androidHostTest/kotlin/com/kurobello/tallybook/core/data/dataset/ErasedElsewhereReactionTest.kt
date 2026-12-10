@@ -99,10 +99,11 @@ private class ReactionBed(
     reached += it
     atCheckpoint(it)
   }
+  val faults = FaultyDeletes(fixture.factory)
   private val storage =
       AssociationStorage(
           fixture.controller,
-          fixture.factory,
+          faults,
           ReactionNode,
           StandardTestDispatcher(test.testScheduler),
       )
@@ -138,6 +139,7 @@ private class ReactionBed(
           DataFailureReporter.None,
           owed,
           finisher,
+          guestCopyEraser = { eraser },
       )
   val transitions = fixture.transitions(test.backgroundScope, recovery, finisher)
   val reaction =
@@ -456,30 +458,220 @@ class ErasedElsewhereReactionTest {
       }
 
   @Test
-  fun `the claim of a record that carries the intent is kept and never erased by the guest check`() =
+  fun `the guest check never erases the claim of a record that carries the intent`() = runTest {
+    val locked =
+        recordA(claim = GuestClaim.Moved).copy(erasedElsewhere = ErasedElsewhereIntent(null))
+    val bed = bed(retainedOf(locked), AccountLink.Guest)
+    bed.files.writeDatabase(A_DATASET)
+    bed.seed(Dataset.Guest, GUEST_ROW)
+    val storage =
+        AssociationStorage(
+            bed.fixture.controller,
+            bed.fixture.factory,
+            ReactionNode,
+            StandardTestDispatcher(testScheduler),
+        )
+    val eraser =
+        GuestEraser(bed.retained, bed.fixture.controller, storage, DataFailureReporter.None)
+
+    assertFalse(eraser.hasPendingErase())
+  }
+
+  // ---- a moved guest copy never opens as a usable guest -------------------------------------
+
+  private fun TestScope.movedBed(
+      intent: Boolean = false,
+      link: AccountLink = TEST_GOOGLE_LINK,
+  ): ReactionBed {
+    val record =
+        recordA(claim = GuestClaim.Moved).let {
+          if (intent) it.copy(erasedElsewhere = ErasedElsewhereIntent("Pixel 8")) else it
+        }
+    val bed = bed(retainedOf(record), link)
+    bed.files.writeDatabase(A_DATASET)
+    bed.seed(A_DATASET, A_ROW)
+    bed.seed(Dataset.Guest, GUEST_ROW)
+    return bed
+  }
+
+  private fun ReactionBed.assertClaimFreeEmptyGuest(what: String) {
+    assertEquals(Dataset.Guest, fixture.openDataset(), what)
+    assertNull(retained.current.claimed, what)
+    assertEquals(emptyList(), rowsOf(Dataset.Guest), "$what: the guest holds the account's rows")
+  }
+
+  private fun ReactionBed.assertNoInteractiveGuest(what: String) {
+    assertNull(fixture.openDataset(), "$what: a dataset is open")
+    assertEquals(GuestClaim.Moved, retained.current.recordOf(A_DATASET.subject)?.guestClaim, what)
+  }
+
+  private fun TestScope.failureAfterTheClaimWasReleased(step: Int) {
+    val bed = movedBed().start()
+    bed.atCheckpoint = { if (it == ErasureSteps.checkpoint(step)) throw IOException("disk") }
+
+    bed.request()
+
+    bed.assertClaimFreeEmptyGuest("step $step")
+    assertTrue(bed.failureSignals.isNotEmpty(), "step $step")
+    assertTrue(bed.states.none { it is TransitionState.Failed }, "step $step")
+
+    bed.atCheckpoint = {}
+    bed.reaction.retry()
+    bed.settle()
+
+    assertNull(bed.retained.current.recordOf(A_DATASET.subject), "step $step")
+    assertNull(bed.retained.current.claimed, "step $step")
+    assertFalse(bed.files.exists(A_DATASET), "step $step")
+    assertEquals(Dataset.Guest, bed.fixture.openDataset(), "step $step")
+  }
+
+  @Test
+  fun `a failure once the session closed opens a claim-free guest`() = runTest {
+    failureAfterTheClaimWasReleased(ErasureSteps.SessionClosed)
+  }
+
+  @Test
+  fun `a failure after the files went opens a claim-free guest`() = runTest {
+    failureAfterTheClaimWasReleased(ErasureSteps.LocalFiles)
+  }
+
+  @Test
+  fun `a failure after the record was cleared opens a claim-free guest`() = runTest {
+    failureAfterTheClaimWasReleased(ErasureSteps.RecordCleared)
+  }
+
+  @Test
+  fun `a failing delete of the account's files opens a claim-free guest`() = runTest {
+    val bed = movedBed().start()
+    bed.faults.failing = { it == A_DATASET }
+
+    bed.request()
+
+    bed.assertClaimFreeEmptyGuest("the account's file could not be deleted")
+    assertTrue(bed.files.exists(A_DATASET))
+    assertEquals(ErasedElsewhereIntent("Pixel 8"), bed.intentOf(A_DATASET))
+  }
+
+  @Test
+  fun `a guest copy that cannot be deleted leaves no guest open and the retry finishes`() =
       runTest {
-        val locked =
-            recordA(claim = GuestClaim.Moved).copy(erasedElsewhere = ErasedElsewhereIntent(null))
-        val bed = bed(retainedOf(locked), AccountLink.Guest)
-        bed.files.writeDatabase(A_DATASET)
-        bed.seed(Dataset.Guest, GUEST_ROW)
-        val guestRows = bed.rowsOf(Dataset.Guest)
+        val bed = movedBed().start()
+        bed.faults.failing = { it == Dataset.Guest }
+
+        bed.request()
+
+        bed.assertNoInteractiveGuest("the guest copy could not be deleted")
+        assertTrue(bed.files.exists(A_DATASET))
+        assertEquals(1, bed.failureSignals.size)
+
+        bed.faults.failing = { false }
+        bed.reaction.retry()
+        bed.settle()
+
+        bed.assertClaimFreeEmptyGuest("the retry")
+        assertNull(bed.retained.current.recordOf(A_DATASET.subject))
+      }
+
+  @Test
+  fun `a claim that cannot be released leaves no guest open and the retry finishes`() = runTest {
+    val bed = movedBed().start()
+    bed.retained.failClaimRelease = true
+
+    bed.request()
+
+    bed.assertNoInteractiveGuest("the claim could not be released")
+    assertEquals(1, bed.failureSignals.size)
+
+    bed.retained.failClaimRelease = false
+    bed.reaction.retry()
+    bed.settle()
+
+    bed.assertClaimFreeEmptyGuest("the retry")
+    assertNull(bed.retained.current.recordOf(A_DATASET.subject))
+  }
+
+  @Test
+  fun `a start that fails after the claim was released opens a claim-free guest`() = runTest {
+    val bed = movedBed(intent = true)
+    bed.atCheckpoint = {
+      if (it == ErasureSteps.checkpoint(ErasureSteps.LocalFiles)) throw IOException("disk")
+    }
+
+    bed.start()
+
+    bed.assertClaimFreeEmptyGuest("startup")
+    assertEquals(ErasedElsewhereIntent("Pixel 8"), bed.intentOf(A_DATASET))
+  }
+
+  @Test
+  fun `a start whose guest copy cannot be deleted shows the retry screen and no guest`() = runTest {
+    val bed = movedBed(intent = true)
+    bed.faults.failing = { it == Dataset.Guest }
+
+    bed.transitions.start()
+    bed.settle()
+
+    val failed = assertIs<TransitionState.Failed>(bed.transitions.state.value)
+    assertEquals(TransitionKind.Startup, failed.kind)
+    bed.assertNoInteractiveGuest("startup")
+
+    bed.faults.failing = { false }
+    failed.retry()
+    bed.settle()
+
+    bed.assertClaimFreeEmptyGuest("the retry")
+    assertNull(bed.retained.current.recordOf(A_DATASET.subject))
+  }
+
+  @Test
+  fun `startup recovery deletes the moved guest copy of an intent whatever the link is`() =
+      runTest {
+        val bed = movedBed(intent = true, link = AccountLink.Guest)
 
         bed.start()
 
-        assertEquals(GuestClaim.Moved, bed.retained.current.recordOf(A_DATASET.subject)?.guestClaim)
-        assertEquals(guestRows, bed.rowsOf(Dataset.Guest))
-        val storage =
-            AssociationStorage(
-                bed.fixture.controller,
-                bed.fixture.factory,
-                ReactionNode,
-                StandardTestDispatcher(testScheduler),
-            )
-        val eraser =
-            GuestEraser(bed.retained, bed.fixture.controller, storage, DataFailureReporter.None)
-        assertFalse(eraser.hasPendingErase())
+        bed.assertClaimFreeEmptyGuest("signed out")
+        assertTrue(bed.files.exists(A_DATASET))
+        assertEquals(ErasedElsewhereIntent("Pixel 8"), bed.intentOf(A_DATASET))
       }
+
+  // ---- no signal for what is not due --------------------------------------------------------
+
+  @Test
+  fun `an unreadable store is nothing due and signals and reports nothing`() = runTest {
+    val bed = bed(retainedOf(recordA()))
+    bed.files.writeDatabase(A_DATASET)
+    bed.retained.failReads(DataError.Local(IOException("store")))
+
+    assertFalse(bed.finisher.finish(A_DATASET.subject))
+
+    assertTrue(bed.reports.failures.isEmpty())
+    assertTrue(bed.failureSignals.isEmpty())
+  }
+
+  @Test
+  fun `a start with an unreadable store reports and signals nothing`() = runTest {
+    val bed = bed(retainedOf(recordA()))
+    bed.files.writeDatabase(A_DATASET)
+    bed.retained.failReads(DataError.Local(IOException("store")))
+
+    bed.start()
+
+    assertIs<StartupSelection.GuestWithError>(bed.selection)
+    assertTrue(bed.reports.failures.isEmpty())
+    assertTrue(bed.failureSignals.isEmpty())
+  }
+
+  @Test
+  fun `a gate that another holder took first stays held when the write fails`() = runTest {
+    val bed = bed(retainedOf(recordA())).start()
+    bed.fixture.gate.hold(A_DATASET.subject)
+    bed.retained.failErasedElsewhereMarks = true
+
+    bed.request()
+
+    assertTrue(bed.fixture.gate.isHeld(A_DATASET.subject))
+  }
 
   @Test
   fun `the open policy refuses a record that carries the intent`() = runTest {

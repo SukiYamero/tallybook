@@ -49,8 +49,7 @@ internal constructor(
   // The gate is held before the write, not after: the write itself wakes the selection, which may
   // finish and release it before this call returns, and a gate held late would outlive its record.
   override fun requested(owner: Dataset.Google, namedIds: Set<DatasetId>, device: String?) {
-    val alreadyHeld = gate.isHeld(owner.subject)
-    gate.hold(owner.subject)
+    val acquired = gate.tryHold(owner.subject)
     pending.update { current ->
       val earlier = current[owner]
       current +
@@ -58,7 +57,7 @@ internal constructor(
               Request(
                   ids = earlier?.ids.orEmpty() + namedIds,
                   device = earlier?.device ?: device,
-                  ownsGate = earlier?.ownsGate ?: !alreadyHeld,
+                  ownsGate = earlier?.ownsGate ?: acquired,
               ))
     }
     wake.trySend(Unit)

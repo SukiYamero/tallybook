@@ -74,7 +74,7 @@ internal class RetainedDatasetEraser(
 
     owned.forEach { storage.delete(it) }
     protectedCopies.deleteFor(subject, owned.mapTo(mutableSetOf()) { it.id }).orThrow()
-    if (alsoGuestCopy) storage.delete(Dataset.Guest)
+    if (alsoGuestCopy) deleteGuestCopy()
     artifacts.clearExports(ExportOwner.Account(subject))
 
     afterFile()
@@ -100,13 +100,19 @@ internal class RetainedDatasetEraser(
     if (record?.guestClaim != GuestClaim.Moved) return
     val guestOpen = datasets.sessionDataset() == Dataset.Guest
     if (guestOpen) datasets.close()
-    storage.delete(Dataset.Guest)
+    deleteGuestCopy()
     retained.clearGuestPendingErase(subject).orThrow()
     if (guestOpen) {
       datasets
           .ensureOpen(Dataset.Guest)
           .fold(onSuccess = {}, onFailure = { throw OpenFailure(Dataset.Guest, it) })
     }
+  }
+
+  // An export of the guest made while it held the account's data came from that data.
+  private suspend fun deleteGuestCopy() {
+    storage.delete(Dataset.Guest)
+    artifacts.clearExports(ExportOwner.Guest)
   }
 
   private suspend fun ownedDatasets(

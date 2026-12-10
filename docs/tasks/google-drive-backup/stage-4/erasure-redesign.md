@@ -304,6 +304,8 @@ dataset file is gone deletes it too. The Profile erase does it early (5.2, step 
 | the erase's own sign-out | the guest copy was deleted at step 4 and the claim released |
 | a pending erase waiting offline (`ErasePending`) | recovery and step 4 already deleted the copy: the guest that opens is claim-free |
 | a transition's failure rollback (`TransitionRunner` reopens the guest) | the guest opens behind the blocking `Failed` screen, not interactive; Retry runs the transition again |
+| the reaction to an erase made elsewhere, at startup or later | A's session closes and the `Moved` copy is deleted and its claim released before any other delete, so every rollback after that opens a claim-free guest; startup recovery does the same for a record that carries the intent |
+| a `Moved` copy that cannot be deleted (reaction, erase step 4, startup recovery) | `ErasureOpenPolicy` refuses the guest while a record that an erase locks still holds the claim: nothing opens, startup shows its retry screen, the reaction its snackbar and the erase its resume |
 | welcome → "Continuar como invitado" | unreachable with a claim: sign-out was refused, and an erase released it |
 | sign-in as another account B | impossible: it needs the sign-out |
 
