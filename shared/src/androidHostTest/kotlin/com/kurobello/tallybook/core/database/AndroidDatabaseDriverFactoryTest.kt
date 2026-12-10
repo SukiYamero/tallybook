@@ -58,10 +58,57 @@ class AndroidDatabaseDriverFactoryTest {
   }
 
   @Test
+  fun `deleting a google dataset leaves no file named after it`() {
+    val other = Dataset.Google(DatasetId.parse("9f8e7d6c-5b4a")!!, "other")
+    factory.createDriver(google).use { materialize(it) }
+    factory.createDriver(other).use { materialize(it) }
+    factory.createDriver(Dataset.Guest).use { materialize(it) }
+    val otherFiles = filesNamed("9f8e7d6c-5b4a")
+    val guestFiles = filesNamed("tallybook.db")
+    assertTrue(filesNamed("0a1b2c3d-4e5f").any { it.name.endsWith(".lck") })
+
+    factory.deleteDatabase(google)
+
+    assertEquals(emptyList(), filesNamed("0a1b2c3d-4e5f"))
+    assertEquals(otherFiles, filesNamed("9f8e7d6c-5b4a"))
+    assertEquals(guestFiles, filesNamed("tallybook.db"))
+  }
+
+  @Test
+  fun `deleting the guest removes its lock file and leaves a google dataset`() {
+    factory.createDriver(Dataset.Guest).use { materialize(it) }
+    factory.createDriver(google).use { materialize(it) }
+    val googleFiles = filesNamed("0a1b2c3d-4e5f")
+    assertTrue(File(context.cacheDir, "tallybook.db.lck").exists())
+
+    factory.deleteDatabase(Dataset.Guest)
+
+    assertEquals(emptyList(), filesNamed("tallybook.db"))
+    assertEquals(googleFiles, filesNamed("0a1b2c3d-4e5f"))
+  }
+
+  @Test
+  fun `a lock file that cannot be removed does not fail the deletion`() {
+    factory.createDriver(google).use { materialize(it) }
+    val lock = filesNamed("0a1b2c3d-4e5f").single { it.name.endsWith(".lck") }
+    // A non-empty directory in the lock's place makes its delete fail.
+    assertTrue(lock.delete())
+    assertTrue(File(lock, "blocker").apply { parentFile!!.mkdirs() }.createNewFile())
+
+    factory.deleteDatabase(google)
+
+    assertFalse(File(context.noBackupFilesDir, "tallybook-0a1b2c3d-4e5f.db").exists())
+    assertTrue(lock.isDirectory)
+  }
+
+  @Test
   fun `deleting a missing dataset is a no-op`() {
     factory.deleteDatabase(google)
     factory.deleteDatabase(Dataset.Guest)
   }
+
+  private fun filesNamed(fragment: String): List<File> =
+      context.filesDir.parentFile!!.walkTopDown().filter { fragment in it.name }.sorted().toList()
 
   private fun materialize(driver: SqlDriver) {
     markerCount(driver)
