@@ -62,17 +62,17 @@ sealed interface AssociationInspection {
   }
 }
 
-private const val STEP_COPIED = 3
-private const val STEP_READY = 4
-private const val STEP_RETAINED = 5
-private const val STEP_OPENED = 6
+private const val OFFSET_COPIED = 2
+private const val OFFSET_READY = 3
+private const val OFFSET_RETAINED = 4
+private const val OFFSET_OPENED = 5
 
-private val CLOSED = AssociationStep(1)
-private val BUILDING = AssociationStep(2)
-private val COPIED = AssociationStep(STEP_COPIED)
-private val READY = AssociationStep(STEP_READY)
-private val RETAINED = AssociationStep(STEP_RETAINED)
-private val OPENED = AssociationStep(STEP_OPENED)
+private val CLOSED = AssociationStep(AssociationSteps.MOVE.first)
+private val BUILDING = AssociationStep(AssociationSteps.MOVE.first + 1)
+private val COPIED = AssociationStep(AssociationSteps.MOVE.first + OFFSET_COPIED)
+private val READY = AssociationStep(AssociationSteps.MOVE.first + OFFSET_READY)
+private val RETAINED = AssociationStep(AssociationSteps.MOVE.first + OFFSET_RETAINED)
+private val OPENED = AssociationStep(AssociationSteps.MOVE.first + OFFSET_OPENED)
 
 /**
  * Decision D2: linking a Google account with no Tallybook backup moves this device's data into a
