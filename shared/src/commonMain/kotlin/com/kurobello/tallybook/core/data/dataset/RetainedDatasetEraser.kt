@@ -93,8 +93,8 @@ internal class RetainedDatasetEraser(
    * the dataset, so an erase of the account must never leave it usable. It needs no network and
    * repeating it is safe: with the claim released it does nothing. The file goes first, so a kill
    * in between leaves a claim over a missing file, which the next run only clears. An open guest
-   * session is closed before the delete and opened again over a fresh file. The guest's exports
-   * go too only with [clearExports]: the erase of one's own account leaves them.
+   * session is closed before the delete and opened again over a fresh file. The guest's exports go
+   * too only with [clearExports]: the erase of one's own account leaves them.
    */
   suspend fun eraseGuestCopy(subject: String, clearExports: Boolean = false) {
     val record = retained.state.first().orThrow().recordOf(subject)
