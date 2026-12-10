@@ -270,9 +270,14 @@ class ErasureInterruptionTest {
         checkNoFailures()
       }
 
+  /**
+   * The resumer starts only once A is no longer linked: while A is linked it would finish A's erase
+   * by itself, and what is under test is a pending A that nobody is signed in as.
+   */
   @Test
   fun `an incomplete erasure leaves the process able to create another account's dataset`() =
       runPhone(seed = 12) {
+        device.autoResume = false
         openAccount(a, guestRows = 2)
         val d = device
         val record = checkNotNull(d.retainedRecord(a))
@@ -287,6 +292,7 @@ class ErasureInterruptionTest {
         )
         d.assertGateReleased(a.subject)
         d.signOut()
+        d.startResumer()
         val callsA = driveA.calls.size
 
         d.associate(moves = false, account = b)
@@ -306,6 +312,7 @@ class ErasureInterruptionTest {
   @Test
   fun `an incomplete erasure leaves the same process able to open B's dataset`() =
       runPhone(seed = 13) {
+        device.autoResume = false
         openAccount(a, guestRows = 2)
         val d = device
         d.signOut()
@@ -323,9 +330,10 @@ class ErasureInterruptionTest {
         )
         d.assertGateReleased(a.subject)
         val auditA = driveA.audit.size
-        val callsA = driveA.calls.size
 
         d.signOut()
+        d.startResumer()
+        val callsA = driveA.calls.size
         d.linkAccount(b)
         d.settleUntil("B opens") { d.isGoogleOpen }
         d.insertMovimiento(3_000L, 3)
@@ -337,6 +345,46 @@ class ErasureInterruptionTest {
         assertEquals(auditA, driveA.audit.size)
         assertEquals(callsA, driveA.calls.size, "the pending account's Drive was called")
         assertEquals(true, records().recordOf(a.subject)?.googleErasePending != null)
+        checkNoFailures()
+      }
+
+  @Test
+  fun `an incomplete first run resumes once by itself and a failed resume does not loop`() =
+      runPhone(seed = 14) {
+        openAccount(a, guestRows = 2)
+        val d = device
+        d.view.onCall(DriveOp.Delete, 1) {
+          d.view.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
+        }
+        assertEquals(
+            ErasureOutcome.Incomplete(DriveErasureReason.PermissionDenied),
+            d.erase(),
+        )
+        val callsFirstRun = driveA.calls.size
+        d.view.failNext(DriveOp.List, DriveFault.Fail(GoogleApiError.PermissionDenied))
+
+        d.advance(10.minutes)
+
+        assertEquals(
+            listOf("list"),
+            driveA.calls.drop(callsFirstRun),
+            "the resume is one refused listing through A's own token",
+        )
+        val callsAfterResume = driveA.calls.size
+        assertNotNull(records().recordOf(a.subject)?.googleErasePending)
+        d.assertGateReleased(a.subject)
+        d.advance(60.minutes)
+        assertEquals(callsAfterResume, driveA.calls.size, "a failed resume ran again by itself")
+
+        d.signOut()
+        d.associate(moves = false, account = b)
+        d.insertMovimiento(3_000L, 3)
+        backUpUntilIdle()
+        d.advance(10.minutes)
+
+        assertEquals(callsAfterResume, driveA.calls.size, "the pending account's Drive was called")
+        assertNotNull(records().recordOf(a.subject)?.googleErasePending)
+        assertTrue(driveB.files.isNotEmpty(), "the new account's dataset never reached its Drive")
         checkNoFailures()
       }
 
