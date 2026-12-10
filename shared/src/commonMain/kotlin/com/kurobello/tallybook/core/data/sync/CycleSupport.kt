@@ -22,6 +22,8 @@ import com.kurobello.tallybook.core.network.google.GoogleApiError
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import com.kurobello.tallybook.core.network.google.map
 import com.kurobello.tallybook.core.network.google.withDriveBackoff
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -66,6 +68,19 @@ internal interface CompactionHook {
   }
 }
 
+/**
+ * Lets a corrupt-marker report out once per process. An [OwnerDrive] lives only as long as its
+ * dataset session (and is rebuilt per call elsewhere), so the guard must be a process-wide
+ * singleton, never a field of the drive.
+ */
+@OptIn(ExperimentalAtomicApi::class)
+internal class EraseMarkerReportGate {
+  private val claimed = AtomicBoolean(false)
+
+  /** `true` for the first caller of the process, `false` for every later one. */
+  fun claim(): Boolean = claimed.compareAndSet(expectedValue = false, newValue = true)
+}
+
 /** The result of a call made with a verified grant. */
 internal sealed interface Granted<out T> {
   data class NoToken(val error: GoogleAccessError) : Granted<Nothing>
@@ -77,7 +92,7 @@ internal sealed interface Granted<out T> {
  * Drive calls for one dataset owner: every call carries a grant proven to belong to [owner], a
  * `401` invalidates it and retries once, and rate limits and server errors back off with jitter
  * ([pause] is injectable so tests need no real time). [telemetry] only hears about corrupt erase
- * markers.
+ * markers, once per process through [markerReports].
  */
 internal class OwnerDrive(
     val owner: Dataset.Google,
@@ -85,6 +100,7 @@ internal class OwnerDrive(
     val remote: SyncRemote,
     private val pause: suspend (Duration) -> Unit = { delay(it) },
     private val telemetry: SyncTelemetry = SyncTelemetry.None,
+    private val markerReports: EraseMarkerReportGate = EraseMarkerReportGate(),
 ) {
   suspend fun grant(): GoogleAccessResult<DriveAccessGrant> = tokens.forOwner(owner)
 
@@ -111,7 +127,7 @@ internal class OwnerDrive(
 
   private fun reportUnreadableMarkers(listing: Listing) {
     val unreadable = listing.erasure.unreadableMarkers.size
-    if (unreadable == 0) return
+    if (unreadable == 0 || !markerReports.claim()) return
     telemetry.event(
         SyncReport(
             SyncEventKey.ERASE_MARKER_UNREADABLE,

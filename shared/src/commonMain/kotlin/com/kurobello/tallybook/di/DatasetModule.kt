@@ -43,6 +43,7 @@ import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
 import com.kurobello.tallybook.core.data.dataset.StartupRecovery
 import com.kurobello.tallybook.core.data.dataset.StartupSources
 import com.kurobello.tallybook.core.data.sync.DriveErasure
+import com.kurobello.tallybook.core.data.sync.EraseMarkerReportGate
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
@@ -56,6 +57,7 @@ import org.koin.dsl.module
 
 val datasetModule = module {
   single { ErasureGate() }
+  single { EraseMarkerReportGate() }
   single {
     ActiveDatasetController(
         koin = getKoin(),
@@ -290,5 +292,11 @@ val datasetModule = module {
 
 // Resolved per call: iOS has no Drive remote and never reaches a Google owner.
 private fun Scope.ownerDrives(): (Dataset.Google) -> OwnerDrive = { owner ->
-  OwnerDrive(owner = owner, tokens = get(), remote = get(), telemetry = get())
+  OwnerDrive(
+      owner = owner,
+      tokens = get(),
+      remote = get(),
+      telemetry = get(),
+      markerReports = get(),
+  )
 }

@@ -173,7 +173,7 @@ class SyncCycleErasedElsewhereTest {
     assertEquals(SyncStatus.BackupsMissing, h.run(CycleMode.CheckOnly))
 
     val reports = h.telemetry.events.filter { it.key == SyncEventKey.ERASE_MARKER_UNREADABLE }
-    assertEquals(2, reports.size)
+    assertEquals(1, reports.size)
     assertEquals(SyncReasonCode.MARKER_INVALID, reports.first().reason)
     assertTrue(h.erasures.isEmpty())
   }

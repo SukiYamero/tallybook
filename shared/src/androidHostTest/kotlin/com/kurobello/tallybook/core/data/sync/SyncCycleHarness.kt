@@ -314,6 +314,7 @@ internal class CycleHarness(
   val client = FakeDriveClient()
   val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
   val telemetry = RecordingSyncTelemetry()
+  private val markerReports = EraseMarkerReportGate()
 
   /** What the cycle asked the erased-elsewhere sink for, in order. */
   val erasures = mutableListOf<ErasedElsewhereEvidence>()
@@ -397,7 +398,14 @@ internal class CycleHarness(
             },
         )
     val drive =
-        OwnerDrive(owner, tokens, remote, pause = { backoffPauses += it }, telemetry = telemetry)
+        OwnerDrive(
+            owner,
+            tokens,
+            remote,
+            pause = { backoffPauses += it },
+            telemetry = telemetry,
+            markerReports = markerReports,
+        )
     val verifier = UploadVerifier(remote, stateStore, telemetry, checkpoints, wall)
     val changeClock = HybridChangeClock(wall, OwnNode)
     changeClock.prepare { DataOutcome.Success(fixture.maxStamp()) }
