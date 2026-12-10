@@ -365,6 +365,17 @@ class GoogleAccountErasureTest {
       }
 
   @Test
+  fun `the preflight tells whether the erase marker is already persisted`() = runTest {
+    val bed = bed(retainedOf(recordA(marked = TEST_ERASE_PLAN)), newFakeDrive())
+
+    assertEquals(ErasePreflight.Ready(A_DATASET, marked = true), bed.erasure.preflight())
+
+    bed.fixture.retained.set(retainedOf(recordA()))
+
+    assertEquals(ErasePreflight.Ready(A_DATASET, marked = false), bed.erasure.preflight())
+  }
+
+  @Test
   fun `the preflight answers the other cases without reading the guest copy`() = runTest {
     // No dataset file: startup opens the guest with an error, and the dataset cannot be read.
     val bed = bed(retainedOf(recordA(claim = GuestClaim.Moved)), files = false)

@@ -108,9 +108,14 @@ internal class ErasureViewModel(
     step.value = ErasureStep.Running
     val outcome = gateway.erase().await()
     if (outcome == null) {
-      // A first run that failed shows no failure screen: the final question is asked again.
-      step.value = confirmed
-      emit(ErasureEffect.EraseFailed)
+      // A run that failed after the marker was written is finished by the app, which shows its own
+      // progress at once: asking the final question again would put an enabled button over it.
+      if ((gateway.preflight() as? ErasePreflight.Ready)?.marked == true) {
+        step.value = ErasureStep.Idle
+      } else {
+        step.value = confirmed
+        emit(ErasureEffect.EraseFailed)
+      }
     } else {
       step.value = ErasureStep.Idle
       outcome.effect()?.let(::emit)

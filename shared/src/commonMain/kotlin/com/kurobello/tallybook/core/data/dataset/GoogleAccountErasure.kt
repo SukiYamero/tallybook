@@ -38,7 +38,8 @@ sealed interface ErasePreflight {
   /** The retained store or the link could not be read. */
   data object LocalStorage : ErasePreflight
 
-  data class Ready(val owner: Dataset.Google) : ErasePreflight {
+  /** [marked]: the record already carries the erase marker, so an interrupted erase resumes. */
+  data class Ready(val owner: Dataset.Google, val marked: Boolean = false) : ErasePreflight {
     // The owner names the account's dataset, which no report or log may carry.
     override fun toString(): String = "Ready"
   }
@@ -158,7 +159,8 @@ internal constructor(
               ErasePreflight.NotSignedInAsOwner
             }
         is Target.Gone -> ErasePreflight.NoRetained
-        is Target.Found -> ErasePreflight.Ready(target.record.dataset)
+        is Target.Found ->
+            ErasePreflight.Ready(target.record.dataset, target.record.googleErasePending != null)
       }
 
   /**

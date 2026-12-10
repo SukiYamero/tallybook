@@ -364,6 +364,23 @@ class ErasureViewModelTest {
   }
 
   @Test
+  fun `a first run that failed after the marker was written closes the dialogs and says nothing`() =
+      runTest {
+        gateway.eraseResult = CompletableDeferred<ErasureOutcome?>().apply { complete(null) }
+        gateway.preflightResult = {
+          ErasePreflight.Ready(A_DATASET, marked = gateway.eraseCalls > 0)
+        }
+        val viewModel = viewModel()
+        openFinal(viewModel)
+
+        viewModel.confirm()
+
+        assertEquals(ErasureStep.Idle, stepOf(viewModel))
+        assertTrue(effects.isEmpty(), "$effects")
+        assertEquals(1, gateway.eraseCalls)
+      }
+
+  @Test
   fun `the failure of the automatic resume is announced and its retry runs the resume`() = runTest {
     val viewModel = viewModel()
 
