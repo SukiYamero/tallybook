@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
+import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
@@ -14,7 +15,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -23,7 +23,7 @@ internal class OnboardingViewModel(
     private val entry: OnboardingEntry,
     private val accountLinks: AccountLinkRepository,
     private val retained: RetainedDatasetRepository,
-    private val online: Flow<Boolean>,
+    private val network: NetworkMonitor,
     scope: CoroutineScope? = null,
 ) : ViewModel(), OnboardingActions {
 
@@ -91,7 +91,8 @@ internal class OnboardingViewModel(
         is GoogleAccessResult.Success -> finish()
         is GoogleAccessResult.Failure -> {
           // The refusal explains what to do, and that depends on the phone right now.
-          val offlineRefusal = result.error == GoogleAccessError.MigrationPending && !online.first()
+          val offlineRefusal =
+              result.error == GoogleAccessError.MigrationPending && !network.currentlyAvailable()
           uiState.value =
               state.copy(
                   error =

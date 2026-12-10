@@ -21,6 +21,8 @@ import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.RepositoryExportSource
+import com.kurobello.tallybook.core.data.platform.FakeNetworkMonitor
+import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.AppPreferences
 import com.kurobello.tallybook.core.model.AppPreferencesState
@@ -123,7 +125,7 @@ class ProfileViewModelTest {
         profileViewModel(
             FakePreferences(AppPreferences()),
             accountLinks = refused.links,
-            online = flowOf(false),
+            network = FakeNetworkMonitor(false),
             signOut = refused.signOut,
         )
     runCurrent()
@@ -156,7 +158,7 @@ class ProfileViewModelTest {
         profileViewModel(
             FakePreferences(AppPreferences()),
             accountLinks = refused.links,
-            online = flowOf(true),
+            network = FakeNetworkMonitor(true),
             signOut = refused.signOut,
         )
     runCurrent()
@@ -182,12 +184,12 @@ class ProfileViewModelTest {
   @Test
   fun theMessageFollowsTheNetworkAtTheTapOfEachAttempt() = runTest {
     val refused = refusedSignOut()
-    val network = MutableStateFlow(false)
+    val network = FakeNetworkMonitor(false)
     val vm =
         profileViewModel(
             FakePreferences(AppPreferences()),
             accountLinks = refused.links,
-            online = network,
+            network = network,
             signOut = refused.signOut,
         )
     runCurrent()
@@ -198,7 +200,7 @@ class ProfileViewModelTest {
 
     vm.onSignOut()
     runCurrent()
-    network.value = true
+    network.state.value = true
     vm.onSignOut()
     runCurrent()
 
@@ -209,6 +211,34 @@ class ProfileViewModelTest {
         ),
         kinds,
     )
+  }
+
+  @Test
+  fun aTransientFirstEmissionOfOfflineDoesNotChooseTheOfflineMessage() = runTest {
+    val refused = refusedSignOut()
+    val flickering =
+        object : NetworkMonitor {
+          override val available: Flow<Boolean> = flowOf(false, true)
+
+          override suspend fun currentlyAvailable(): Boolean = true
+        }
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            accountLinks = refused.links,
+            network = flickering,
+            signOut = refused.signOut,
+        )
+    runCurrent()
+    val kinds = mutableListOf<ManagementFeedbackKind>()
+    backgroundScope.launch {
+      vm.effects.collect { kinds += ((it as ProfileEffect.Feedback).outcome.kind) }
+    }
+
+    vm.onSignOut()
+    runCurrent()
+
+    assertEquals(listOf(ManagementFeedbackKind.SignOutBlockedPending), kinds)
   }
 
   @Test
@@ -285,7 +315,7 @@ class ProfileViewModelTest {
         profileViewModel(
             FakePreferences(AppPreferences()),
             accountLinks = links,
-            online = flowOf(false),
+            network = FakeNetworkMonitor(false),
             signOut = ProfileSignOut { SignOutResult.Refused(SignOutRefusal.StorageUnreadable) },
             backupSource = source,
         )
@@ -1279,7 +1309,7 @@ private fun TestScope.profileViewModel(
     storeLink: StoreLink? = null,
     exportOwner: ExportOwner = ExportOwner.Guest,
     offersGuestErase: Boolean = false,
-    online: Flow<Boolean> = flowOf(true),
+    network: NetworkMonitor = FakeNetworkMonitor(true),
     signOut: ProfileSignOut = ProfileSignOut {
       if (accountLinks.signOut() is DataOutcome.Success) SignOutResult.SignedOut else null
     },
@@ -1316,7 +1346,7 @@ private fun TestScope.profileViewModel(
       appInfo = { "2.1.0" },
       accountLinks = accountLinks,
       signOut = signOut,
-      online = online,
+      network = network,
       computationDispatcher = StandardTestDispatcher(testScheduler),
       backupSource = backupSource,
       storeLink = storeLink,

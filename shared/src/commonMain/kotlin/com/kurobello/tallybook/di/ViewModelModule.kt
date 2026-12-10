@@ -4,7 +4,6 @@ import com.kurobello.tallybook.AppDisplayViewModel
 import com.kurobello.tallybook.AppStartupViewModel
 import com.kurobello.tallybook.core.data.dataset.GuestErasure
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
-import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.feature.association.viewmodel.AssociationViewModel
 import com.kurobello.tallybook.feature.association.viewmodel.DatasetAssociationGateway
 import com.kurobello.tallybook.feature.erasure.viewmodel.ErasedElsewhereNoticeViewModel
@@ -34,7 +33,7 @@ internal val viewModelModule = module {
         entry = parameters.get(),
         accountLinks = get(),
         retained = get(),
-        online = get<NetworkMonitor>().available,
+        network = get(),
     )
   }
   viewModel {

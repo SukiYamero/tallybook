@@ -30,6 +30,8 @@ class AndroidNetworkMonitor internal constructor(private val source: NetworkEven
             awaitClose(unregister)
           }
           .distinctUntilChanged()
+
+  override suspend fun currentlyAvailable(): Boolean = source.activeNetwork()?.validated == true
 }
 
 private class ConnectivityNetworkEventSource(private val connectivityManager: ConnectivityManager) :

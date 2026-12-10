@@ -278,6 +278,7 @@ class PendingErasureResumeTest {
 
         bed.resumer.start()
         runCurrent()
+        bed.offlineSettled()
 
         assertEquals(callsBefore, drive.calls.size, "Drive was called while offline")
         assertEquals(Dataset.Guest, bed.fixture.openDataset())
@@ -343,6 +344,7 @@ class PendingErasureResumeTest {
         val states = statesOf(bed)
         bed.resumer.start()
         runCurrent()
+        bed.offlineSettled()
         drive.onCall(DriveOp.Delete, 1) {
           drive.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
         }
@@ -373,6 +375,7 @@ class PendingErasureResumeTest {
     val bed = bed(drive, marked = true, online = false)
     bed.resumer.start()
     runCurrent()
+    bed.offlineSettled()
     var killed = false
     bed.atCheckpoint = {
       if (it == ErasureSteps.checkpoint(ErasureSteps.LocalFiles) && !killed) {
@@ -397,6 +400,7 @@ class PendingErasureResumeTest {
             network = bed.network,
             foreground = bed.fixture.foreground,
             scope = backgroundScope,
+            clock = SchedulerClock(testScheduler),
         )
         .start()
     bed.settleUntil("the next start finished it") { bed.recordOf(ACCOUNT_A) == null }
@@ -555,6 +559,7 @@ class PendingErasureResumeTest {
 
     val outcome = bed.erase()
     settleQuietly()
+    bed.offlineSettled()
     val callsAfter = drive.calls.size
 
     assertEquals(ErasureOutcome.Incomplete(DriveErasureReason.Offline), outcome)
@@ -569,6 +574,62 @@ class PendingErasureResumeTest {
     assertEquals(1, states.workingRuns(), "the silent completion drew progress: $states")
     assertTrue(failures.isEmpty())
   }
+
+  @Test
+  fun `a network report of offline that lasts less than the settle window is not an offline wait`() =
+      runTest {
+        val drive = newFakeDrive().also { it.seedAccountFiles() }
+        val bed = bed(drive, marked = true, online = false)
+        val states = statesOf(bed)
+        bed.resumer.start()
+        runCurrent()
+
+        bed.network.available.value = true
+        bed.settleUntil("the resume ended") { bed.recordOf(ACCOUNT_A) == null }
+
+        bed.assertErased(drive)
+        assertTrue(
+            states.any {
+              it is TransitionState.Working && it.kind == TransitionKind.EraseGoogleAccount
+            },
+            "the reopen after a flicker must block and show its progress: $states",
+        )
+        assertEquals(DataOutcome.Success(AccountLink.Undecided), bed.fixture.links.state.value)
+      }
+
+  @Test
+  fun `a silent resume that fails for a reason other than the network makes the next attempt visible`() =
+      runTest {
+        val drive = newFakeDrive().also { it.seedAccountFiles() }
+        val bed = bed(drive, marked = true, online = false)
+        val failures = failuresOf(bed)
+        val states = statesOf(bed)
+        bed.resumer.start()
+        runCurrent()
+        bed.offlineSettled()
+        drive.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
+        bed.network.available.value = true
+        bed.settleUntil("the silent try failed") {
+          bed.telemetry.events.any { it.key == SyncEventKey.ERASE_INCOMPLETE }
+        }
+        runCurrent()
+        assertTrue(states.none { it is TransitionState.Working }, "$states")
+        assertTrue(failures.isEmpty())
+
+        drive.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
+        bed.fixture.foreground.set(false)
+        runCurrent()
+        bed.fixture.foreground.set(true)
+        bed.settleUntil("the visible try failed") { failures.size == 1 }
+
+        assertTrue(
+            states.any {
+              it is TransitionState.Working && it.kind == TransitionKind.EraseGoogleAccount
+            },
+            "the next attempt did not take the visible path: $states",
+        )
+        assertNotNull(bed.recordOf(ACCOUNT_A)?.googleErasePending)
+      }
 
   // ---- the guest copy ----------------------------------------------------------------------
 
