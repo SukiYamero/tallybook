@@ -6,6 +6,7 @@ import com.kurobello.tallybook.core.data.dataset.GuestErasure
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.feature.association.viewmodel.AssociationViewModel
 import com.kurobello.tallybook.feature.association.viewmodel.DatasetAssociationGateway
+import com.kurobello.tallybook.feature.erasure.viewmodel.ErasedElsewhereNoticeViewModel
 import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureViewModel
 import com.kurobello.tallybook.feature.erasure.viewmodel.SessionErasureGateway
 import com.kurobello.tallybook.feature.guesterase.viewmodel.GuestEraseViewModel
@@ -26,7 +27,10 @@ internal val viewModelModule = module {
     )
   }
   viewModel { GuestEraseViewModel(erase = get<GuestErasure>()::erase) }
-  viewModel { parameters -> OnboardingViewModel(entry = parameters.get(), accountLinks = get()) }
+  viewModel { ErasedElsewhereNoticeViewModel(retained = get()) }
+  viewModel { parameters ->
+    OnboardingViewModel(entry = parameters.get(), accountLinks = get(), retained = get())
+  }
   viewModel {
     AssociationViewModel(
         gateway = DatasetAssociationGateway(transitions = get(), association = get()),

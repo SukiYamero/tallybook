@@ -1,0 +1,7 @@
+<resources>
+    <string name="erased_elsewhere_title">Tus datos fueron borrados</string>
+    <string name="erased_elsewhere_body">Se borraron desde tu otro dispositivo (%1$s).</string>
+    <string name="erased_elsewhere_body_unnamed">Se borraron desde otro de tus dispositivos.</string>
+    <string name="erased_elsewhere_ok">Entendido</string>
+    <string name="erase_completed_body">Terminamos de borrar tus datos de este teléfono y de tu Drive.</string>
+</resources>

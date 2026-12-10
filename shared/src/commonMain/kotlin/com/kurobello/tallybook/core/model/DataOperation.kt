@@ -149,6 +149,14 @@ enum class DataOperation(
       "retainedDataset.acknowledgeErasedElsewhere",
       OperationKind.WRITE,
   ),
+  RETAINED_DATASET_ERASE_COMPLETED_NOTICE_READ(
+      "retainedDataset.eraseCompletedNoticeRead",
+      OperationKind.READ,
+  ),
+  RETAINED_DATASET_ACKNOWLEDGE_ERASE_COMPLETED(
+      "retainedDataset.acknowledgeEraseCompleted",
+      OperationKind.WRITE,
+  ),
   RETAINED_DATASET_CREDENTIAL_CLEAR_OWED_OBSERVE(
       "retainedDataset.credentialClearOwedObserve",
       OperationKind.READ,

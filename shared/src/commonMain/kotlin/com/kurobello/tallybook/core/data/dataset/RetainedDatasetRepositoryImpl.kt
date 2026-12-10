@@ -17,6 +17,7 @@ import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.map
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import okio.IOException
 
@@ -124,6 +125,16 @@ class RetainedDatasetRepositoryImpl(
             }
           }
 
+  override suspend fun eraseCompletedNoticePending(subject: String): DataOutcome<Boolean> =
+      try {
+        RetainedDocument.readEraseCompletedNotices(deviceDataStore.data.first()).map {
+          subject in it
+        }
+      } catch (error: IOException) {
+        failures.onFailure(DataOperation.RETAINED_DATASET_ERASE_COMPLETED_NOTICE_READ, error)
+        DataOutcome.Failure(DataError.Local(error))
+      }
+
   override fun record(subject: String): Flow<DataOutcome<RetainedRecord?>> =
       state.map { outcome -> outcome.map { it.recordOf(subject) } }.distinctUntilChanged()
 
@@ -216,6 +227,18 @@ class RetainedDatasetRepositoryImpl(
   override suspend fun acknowledgeErasedElsewhere(): DataOutcome<Unit> =
       writePreferences(DataOperation.RETAINED_DATASET_ACKNOWLEDGE_ERASED_ELSEWHERE) { preferences ->
         preferences.remove(RetainedDocument.ERASED_ELSEWHERE_NOTICE_KEY)
+        DataOutcome.Success(Unit)
+      }
+
+  override suspend fun acknowledgeEraseCompleted(subject: String): DataOutcome<Unit> =
+      writePreferences(DataOperation.RETAINED_DATASET_ACKNOWLEDGE_ERASE_COMPLETED) { preferences ->
+        val remaining =
+            preferences[RetainedDocument.ERASE_COMPLETED_NOTICES_KEY].orEmpty() - subject
+        if (remaining.isEmpty()) {
+          preferences.remove(RetainedDocument.ERASE_COMPLETED_NOTICES_KEY)
+        } else {
+          preferences[RetainedDocument.ERASE_COMPLETED_NOTICES_KEY] = remaining
+        }
         DataOutcome.Success(Unit)
       }
 

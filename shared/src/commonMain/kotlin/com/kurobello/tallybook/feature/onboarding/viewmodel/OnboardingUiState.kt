@@ -22,6 +22,8 @@ internal sealed interface OnboardingUiState {
       val account: GoogleAccount,
       override val isBusy: Boolean = false,
       override val error: GoogleAccessError? = null,
+      /** An earlier erase of this account finished in the background and was not told yet. */
+      val eraseNoticePending: Boolean = false,
   ) : OnboardingUiState
 }
 
