@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.feature.synctools.ui
 
+import com.kurobello.tallybook.core.data.sync.debug.AllFilesWipe
 import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
 import com.kurobello.tallybook.core.data.sync.debug.PoisonKind
 import com.kurobello.tallybook.core.data.sync.debug.PoisonUpload
@@ -8,6 +9,22 @@ import com.kurobello.tallybook.core.data.sync.debug.label
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsRun
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsUiState
+
+internal fun wipeAllLabel(uiState: SyncToolsUiState): String =
+    when {
+      uiState.running == SyncToolsRun.WipeAll -> "Deleting..."
+      uiState.wipeAllArmed -> "Tap again to delete every Tallybook file in this account's Drive"
+      else -> "Wipe all Drive files"
+    }
+
+internal fun wipeAllResult(wipe: AllFilesWipe): String {
+  val left = wipe.remaining?.let { "$it Tallybook files left" } ?: "Drive could not be read again"
+  return when (val deletion = wipe.deletion) {
+    is DriveWipe.Deleted -> "Last wipe: ${deletion.count} files deleted, $left"
+    is DriveWipe.Failed ->
+        "Last wipe failed: ${deletion.outcome} (${deletion.deleted} files deleted first), $left"
+  }
+}
 
 internal fun poisonDeleteLabel(uiState: SyncToolsUiState): String =
     when {
@@ -67,3 +84,9 @@ internal fun poisonDeleteResult(wipe: DriveWipe): String =
 internal const val POISON_NOTE =
     "Poison files stay on Drive, and every device that lists one reacts to it, until " +
         "\"Delete poison files\" runs. It removes only the files these uploads planted."
+
+internal const val WIPE_ALL_NOTE =
+    "Deletes every Tallybook file in the linked Google account's hidden Drive folder: all " +
+        "datasets, erase markers, unreadable files and the access check file. It needs a Google " +
+        "link, with or without an open dataset, and nothing on this phone changes. It does not " +
+        "go through the sync coordinator, so an open dataset's sync can upload again meanwhile."

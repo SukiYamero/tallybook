@@ -45,10 +45,18 @@ class DebugOnlyReferencesTest {
   }
 
   @Test
-  fun `the account store reset and the erasure holds are named only by debug code`() {
+  fun `the account store reset, the erasure holds and the whole folder wipe are named only by debug code`() {
     val allowed = listOf("/core/data/sync/debug/", "/feature/synctools/", "/di/SyncDebugModule.kt")
     val strays =
-        listOf("DeviceAccountStoreReset", "ErasureDelayableCheckpoints", "canResetAccountStore")
+        listOf(
+                "DeviceAccountStoreReset",
+                "ErasureDelayableCheckpoints",
+                "canResetAccountStore",
+                "AccountDriveTools",
+                "deleteEveryFile",
+                "AllFilesWipe",
+                "canWipeAll",
+            )
             .flatMap { name ->
               sourcesMentioning(name)
                   .map { "/" + it.invariantSeparatorsPath }

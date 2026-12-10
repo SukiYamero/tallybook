@@ -1,5 +1,7 @@
 package com.kurobello.tallybook.feature.synctools
 
+import com.kurobello.tallybook.core.data.sync.debug.AccountDriveTools
+import com.kurobello.tallybook.core.data.sync.debug.AllFilesWipe
 import com.kurobello.tallybook.core.data.sync.debug.DriveInspection
 import com.kurobello.tallybook.core.data.sync.debug.DriveReading
 import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
@@ -28,6 +30,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
@@ -89,6 +92,26 @@ private class FakeBackend : SyncToolsBackend {
     poisonDeletes++
     gate?.await()
     return poisonDeleteResult
+  }
+}
+
+private const val ACCOUNT_A = "subject-a"
+private const val ACCOUNT_B = "subject-b"
+
+private class FakeAccountDrive(linked: Boolean) : AccountDriveTools {
+  val subject = MutableStateFlow(ACCOUNT_A.takeIf { linked })
+  var result = AllFilesWipe(DriveWipe.Deleted(0), remaining = 0)
+  var gate: CompletableDeferred<Unit>? = null
+  var wipes = 0
+  val wipedFor = mutableListOf<String>()
+
+  override val googleSubject: Flow<String?> = subject
+
+  override suspend fun wipeEveryFile(expectedSubject: String): AllFilesWipe {
+    wipes++
+    wipedFor += expectedSubject
+    gate?.await()
+    return result
   }
 }
 
@@ -672,8 +695,285 @@ internal class SyncToolsViewModelTest {
     assertFalse(viewModel.uiState.value.resetAccountStoreArmed)
   }
 
+  @Test
+  fun withAGoogleLinkAndNoDatasetTheWipeOfTheWholeFolderArmsThenRuns() = runTest {
+    val account = FakeAccountDrive(linked = true).apply { result = wiped(deleted = 7, left = 0) }
+    val viewModel = viewModel(backend = null, accountDrive = account)
+    runCurrent()
+    assertFalse(viewModel.uiState.value.hasGoogleDataset)
+    assertFalse(viewModel.uiState.value.canRun)
+    assertTrue(viewModel.uiState.value.canWipeAll)
+
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+    assertTrue(viewModel.uiState.value.wipeAllArmed)
+    assertEquals(0, account.wipes)
+    assertTrue(log.lines.isEmpty())
+
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertEquals(1, account.wipes)
+    assertNull(viewModel.uiState.value.running)
+    assertFalse(viewModel.uiState.value.wipeAllArmed)
+    assertEquals(wiped(deleted = 7, left = 0), viewModel.uiState.value.lastWipeAll)
+    assertEquals(
+        listOf("sync:debug:wipe_all.start", "sync:debug:wipe_all.end:7:left:0"),
+        log.lines,
+    )
+  }
+
+  @Test
+  fun aGuestLinkKeepsTheWipeOfTheWholeFolderOff() = runTest {
+    val account = FakeAccountDrive(linked = false)
+    val viewModel = viewModel(backend = FakeBackend(), accountDrive = account)
+    runCurrent()
+
+    viewModel.onWipeAllDriveFiles()
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertFalse(viewModel.uiState.value.canWipeAll)
+    assertFalse(viewModel.uiState.value.wipeAllArmed)
+    assertEquals(0, account.wipes)
+    assertTrue(log.lines.isEmpty())
+  }
+
+  @Test
+  fun withoutTheAccountToolsThereIsNoWipeOfTheWholeFolder() = runTest {
+    val viewModel = viewModel(backend = null)
+    runCurrent()
+
+    viewModel.onWipeAllDriveFiles()
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertFalse(viewModel.uiState.value.canWipeAll)
+    assertTrue(log.lines.isEmpty())
+  }
+
+  @Test
+  fun theLinkLeavingWhileArmedStopsTheWipe() = runTest {
+    val account = FakeAccountDrive(linked = true)
+    val viewModel = viewModel(backend = null, accountDrive = account)
+    runCurrent()
+    viewModel.onWipeAllDriveFiles()
+
+    account.subject.value = null
+    runCurrent()
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertEquals(0, account.wipes)
+    assertNull(viewModel.uiState.value.running)
+  }
+
+  @Test
+  fun theWipeRunsForTheAccountItWasArmedOn() = runTest {
+    val account = FakeAccountDrive(linked = true)
+    val viewModel = viewModel(backend = null, accountDrive = account)
+    runCurrent()
+
+    viewModel.onWipeAllDriveFiles()
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertEquals(listOf(ACCOUNT_A), account.wipedFor)
+  }
+
+  @Test
+  fun anotherAccountLinkedWhileArmedDisarmsTheWipe() = runTest {
+    val account = FakeAccountDrive(linked = true)
+    val viewModel = viewModel(backend = null, accountDrive = account)
+    runCurrent()
+    viewModel.onWipeAllDriveFiles()
+    assertTrue(viewModel.uiState.value.wipeAllArmed)
+
+    account.subject.value = ACCOUNT_B
+    runCurrent()
+    assertFalse(viewModel.uiState.value.wipeAllArmed)
+    assertTrue(viewModel.uiState.value.canWipeAll)
+
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+    assertEquals(0, account.wipes)
+    assertTrue(viewModel.uiState.value.wipeAllArmed)
+
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+    assertEquals(listOf(ACCOUNT_B), account.wipedFor)
+  }
+
+  @Test
+  fun theLinkGoingOffAndBackOnWhileArmedDisarmsTheWipe() = runTest {
+    val account = FakeAccountDrive(linked = true)
+    val viewModel = viewModel(backend = null, accountDrive = account)
+    runCurrent()
+    viewModel.onWipeAllDriveFiles()
+
+    account.subject.value = null
+    runCurrent()
+    account.subject.value = ACCOUNT_A
+    runCurrent()
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertEquals(0, account.wipes)
+    assertTrue(viewModel.uiState.value.wipeAllArmed)
+  }
+
+  @Test
+  fun aSecondTapWhileTheWipeRunsStartsNothing() = runTest {
+    val account = FakeAccountDrive(linked = true).apply { gate = CompletableDeferred() }
+    val viewModel = viewModel(backend = null, accountDrive = account)
+    runCurrent()
+
+    viewModel.onWipeAllDriveFiles()
+    viewModel.onWipeAllDriveFiles()
+    viewModel.onWipeAllDriveFiles()
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertEquals(SyncToolsRun.WipeAll, viewModel.uiState.value.running)
+    assertEquals(1, account.wipes)
+    assertFalse(viewModel.uiState.value.canWipeAll)
+
+    account.gate?.complete(Unit)
+    runCurrent()
+    assertNull(viewModel.uiState.value.running)
+    assertTrue(viewModel.uiState.value.canWipeAll)
+  }
+
+  @Test
+  fun aFailedWipeOfTheWholeFolderKeepsTheCodeTheCountAndWhatIsLeft() = runTest {
+    val account =
+        FakeAccountDrive(linked = true).apply {
+          result = AllFilesWipe(DriveWipe.Failed("offline", deleted = 2), remaining = 5)
+        }
+    val viewModel = viewModel(backend = null, accountDrive = account)
+    runCurrent()
+
+    viewModel.onWipeAllDriveFiles()
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertEquals(account.result, viewModel.uiState.value.lastWipeAll)
+    assertEquals(
+        listOf("sync:debug:wipe_all.start", "sync:debug:wipe_all.end:failed:offline:2:left:5"),
+        log.lines,
+    )
+    assertTrue(viewModel.uiState.value.canWipeAll)
+  }
+
+  @Test
+  fun anUnreadableSecondListingIsLoggedAsUnknown() = runTest {
+    val account =
+        FakeAccountDrive(linked = true).apply {
+          result = AllFilesWipe(DriveWipe.Deleted(3), remaining = null)
+        }
+    val viewModel = viewModel(backend = null, accountDrive = account)
+    runCurrent()
+
+    viewModel.onWipeAllDriveFiles()
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertEquals("sync:debug:wipe_all.end:3:left:unknown", log.lines.last())
+  }
+
+  @Test
+  fun anyOtherActionDisarmsTheWipeOfTheWholeFolder() = runTest {
+    val actions: List<(SyncToolsViewModel) -> Unit> =
+        listOf(
+            { it.onRefresh() },
+            { it.onRunCycle() },
+            { it.onMarkerTargetChange("x") },
+            { it.onChangeThreshold(3) },
+            { it.onResetOverrides() },
+            { it.onDeleteDriveFiles() },
+            { it.onResetAccountStore() },
+        )
+    actions.forEach { other ->
+      val account = FakeAccountDrive(linked = true)
+      val viewModel = viewModel(FakeBackend(), accountDrive = account) { StoreReset.Readable }
+      runCurrent()
+      viewModel.onWipeAllDriveFiles()
+      assertTrue(viewModel.uiState.value.wipeAllArmed)
+
+      other(viewModel)
+      runCurrent()
+      assertFalse(viewModel.uiState.value.wipeAllArmed)
+
+      viewModel.onWipeAllDriveFiles()
+      runCurrent()
+      assertEquals(0, account.wipes)
+    }
+  }
+
+  @Test
+  fun theWholeFolderWipeAndTheDatasetWipeAreNeverArmedTogether() = runTest {
+    val viewModel =
+        viewModel(backend = FakeBackend(), accountDrive = FakeAccountDrive(linked = true))
+    runCurrent()
+
+    viewModel.onDeleteDriveFiles()
+    viewModel.onWipeAllDriveFiles()
+    assertTrue(viewModel.uiState.value.wipeAllArmed)
+    assertFalse(viewModel.uiState.value.wipeArmed)
+
+    viewModel.onDeleteDriveFiles()
+    assertTrue(viewModel.uiState.value.wipeArmed)
+    assertFalse(viewModel.uiState.value.wipeAllArmed)
+  }
+
+  @Test
+  fun withAGoogleDatasetTheWholeFolderWipeRefreshesTheReadingAfterwards() = runTest {
+    val backend = FakeBackend()
+    val account = FakeAccountDrive(linked = true)
+    val viewModel = viewModel(backend, accountDrive = account)
+    runCurrent()
+    val readsBefore = backend.reads
+
+    viewModel.onWipeAllDriveFiles()
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertEquals(1, account.wipes)
+    assertEquals(0, backend.wipes)
+    assertEquals(readsBefore + 1, backend.reads)
+  }
+
+  @Test
+  fun aRunOfTheDatasetBlocksTheWholeFolderWipe() = runTest {
+    val backend = FakeBackend().apply { gate = CompletableDeferred() }
+    val account = FakeAccountDrive(linked = true)
+    val viewModel = viewModel(backend, accountDrive = account)
+    runCurrent()
+    viewModel.onRunCycle()
+    runCurrent()
+
+    viewModel.onWipeAllDriveFiles()
+    viewModel.onWipeAllDriveFiles()
+    runCurrent()
+
+    assertFalse(viewModel.uiState.value.wipeAllArmed)
+    assertEquals(0, account.wipes)
+  }
+
+  private fun wiped(deleted: Int, left: Int) =
+      AllFilesWipe(DriveWipe.Deleted(deleted), remaining = left)
+
   private fun TestScope.viewModel(
       backend: SyncToolsBackend?,
+      accountDrive: AccountDriveTools? = null,
       discardAccountStore: (suspend () -> StoreReset)? = null,
-  ) = SyncToolsViewModel(backend, controls, log, backgroundScope, discardAccountStore)
+  ) =
+      SyncToolsViewModel(
+          backend,
+          controls,
+          log,
+          backgroundScope,
+          discardAccountStore,
+          accountDrive,
+      )
 }

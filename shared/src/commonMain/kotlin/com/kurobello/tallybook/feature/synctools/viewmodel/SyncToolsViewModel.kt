@@ -2,6 +2,8 @@ package com.kurobello.tallybook.feature.synctools.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kurobello.tallybook.core.data.sync.debug.AccountDriveTools
+import com.kurobello.tallybook.core.data.sync.debug.AllFilesWipe
 import com.kurobello.tallybook.core.data.sync.debug.DriveReading
 import com.kurobello.tallybook.core.data.sync.debug.DriveWipe
 import com.kurobello.tallybook.core.data.sync.debug.LocalSyncSnapshot
@@ -31,8 +33,17 @@ internal enum class SyncToolsRun {
   Cycle,
   Compaction,
   Wipe,
+  WipeAll,
   PoisonUpload,
   PoisonDelete,
+}
+
+/** The one deletion that has been tapped once and runs on the next tap. */
+internal enum class SyncToolsArm {
+  Wipe,
+  WipeAll,
+  PoisonDelete,
+  ResetAccountStore,
 }
 
 /** How the last poison upload ended; a [kind] of `null` is the valid erase marker. */
@@ -40,6 +51,8 @@ internal data class PoisonUploadResult(val kind: PoisonKind?, val result: Poison
 
 internal data class SyncToolsUiState(
     val hasGoogleDataset: Boolean = false,
+    val googleSubject: String? = null,
+    val armedSubject: String? = null,
     val statusCode: String? = null,
     val local: LocalSyncSnapshot? = null,
     val drive: DriveReading? = null,
@@ -47,16 +60,27 @@ internal data class SyncToolsUiState(
     val running: SyncToolsRun? = null,
     val refreshing: Boolean = false,
     val lastRunCode: String? = null,
-    val wipeArmed: Boolean = false,
+    val armed: SyncToolsArm? = null,
     val lastWipe: DriveWipe? = null,
-    val poisonDeleteArmed: Boolean = false,
+    val lastWipeAll: AllFilesWipe? = null,
     val markerTarget: String = "",
     val lastPoisonUpload: PoisonUploadResult? = null,
     val lastPoisonDelete: DriveWipe? = null,
     val canResetAccountStore: Boolean = false,
-    val resetAccountStoreArmed: Boolean = false,
     val lastAccountStoreReset: StoreReset? = null,
 ) {
+  val wipeArmed: Boolean
+    get() = armed == SyncToolsArm.Wipe
+
+  val wipeAllArmed: Boolean
+    get() = armed == SyncToolsArm.WipeAll
+
+  val poisonDeleteArmed: Boolean
+    get() = armed == SyncToolsArm.PoisonDelete
+
+  val resetAccountStoreArmed: Boolean
+    get() = armed == SyncToolsArm.ResetAccountStore
+
   /** The poison files the last Drive reading listed, which the delete action would remove. */
   val poisonFileCount: Int
     get() = (drive as? DriveReading.Inspected)?.inspection?.poisonFiles ?: 0
@@ -70,6 +94,12 @@ internal data class SyncToolsUiState(
 
   val canRefresh: Boolean
     get() = hasGoogleDataset && !refreshing
+
+  val googleLinked: Boolean
+    get() = googleSubject != null
+
+  val canWipeAll: Boolean
+    get() = googleLinked && running == null
 }
 
 @Suppress("TooManyFunctions")
@@ -82,6 +112,14 @@ internal interface SyncToolsActions {
 
   /** The first call arms the deletion and the next one runs it; any other action disarms. */
   fun onDeleteDriveFiles()
+
+  /**
+   * Deletes every Tallybook file of the linked account's Drive folder, whatever dataset it belongs
+   * to. The first call arms it for the account then linked and the next one runs it; any other
+   * action, and any change of the linked account, disarms. It needs a Google link but no open
+   * dataset.
+   */
+  fun onWipeAllDriveFiles()
 
   fun onUploadPoison(kind: PoisonKind)
 
@@ -118,6 +156,7 @@ internal interface SyncToolsActions {
 /**
  * The Sync tools screen of a debug build. [backend] is `null` while no Google dataset is open. Runs
  * go through the coordinator, so they queue behind any automatic cycle instead of racing it.
+ * [accountDrive] works on the linked account's Drive with or without an open dataset.
  */
 @Suppress("TooManyFunctions")
 internal class SyncToolsViewModel(
@@ -126,6 +165,7 @@ internal class SyncToolsViewModel(
     private val log: SyncDebugLog,
     scope: CoroutineScope? = null,
     private val discardUnreadableAccountStore: (suspend () -> StoreReset)? = null,
+    private val accountDrive: AccountDriveTools? = null,
 ) : ViewModel(), SyncToolsActions {
 
   private val coroutineScope = scope ?: viewModelScope
@@ -143,6 +183,12 @@ internal class SyncToolsViewModel(
     controls.overrides
         .onEach { overrides -> uiState.update { it.copy(overrides = overrides) } }
         .launchIn(coroutineScope)
+    accountDrive
+        ?.googleSubject
+        ?.onEach { subject ->
+          uiState.update { it.copy(googleSubject = subject).disarmedIfAccountMoved() }
+        }
+        ?.launchIn(coroutineScope)
     backend
         ?.status
         ?.onEach { status -> uiState.update { it.copy(statusCode = status.toOutcome().code) } }
@@ -195,9 +241,19 @@ internal class SyncToolsViewModel(
     if (uiState.value.wipeArmed) {
       wipe(source)
     } else {
-      uiState.update {
-        it.copy(wipeArmed = true, poisonDeleteArmed = false, resetAccountStoreArmed = false)
-      }
+      uiState.update { it.copy(armed = SyncToolsArm.Wipe) }
+    }
+  }
+
+  override fun onWipeAllDriveFiles() {
+    val tools = accountDrive
+    if (tools == null || !uiState.value.canWipeAll) return
+    val state = uiState.value
+    val armedFor = state.armedSubject
+    if (state.wipeAllArmed && armedFor != null) {
+      wipeAll(tools, armedFor)
+    } else {
+      uiState.update { it.copy(armed = SyncToolsArm.WipeAll, armedSubject = it.googleSubject) }
     }
   }
 
@@ -248,15 +304,12 @@ internal class SyncToolsViewModel(
     if (source == null || !state.canRun) return
     when {
       state.poisonDeleteArmed -> deletePoison(source)
-      state.poisonFileCount > 0 ->
-          uiState.update {
-            it.copy(poisonDeleteArmed = true, wipeArmed = false, resetAccountStoreArmed = false)
-          }
+      state.poisonFileCount > 0 -> uiState.update { it.copy(armed = SyncToolsArm.PoisonDelete) }
     }
   }
 
   private fun deletePoison(source: SyncToolsBackend) {
-    uiState.update { it.copy(running = SyncToolsRun.PoisonDelete, poisonDeleteArmed = false) }
+    uiState.update { it.copy(running = SyncToolsRun.PoisonDelete, armed = null) }
     log.line("sync:debug:poison.delete.start")
     coroutineScope.launch {
       var result: DriveWipe? = null
@@ -271,7 +324,7 @@ internal class SyncToolsViewModel(
   }
 
   private fun wipe(source: SyncToolsBackend) {
-    uiState.update { it.copy(running = SyncToolsRun.Wipe, wipeArmed = false) }
+    uiState.update { it.copy(running = SyncToolsRun.Wipe, armed = null) }
     log.line("sync:debug:wipe.start")
     coroutineScope.launch {
       var result: DriveWipe? = null
@@ -285,13 +338,28 @@ internal class SyncToolsViewModel(
     }
   }
 
+  private fun wipeAll(tools: AccountDriveTools, subject: String) {
+    uiState.update { it.copy(running = SyncToolsRun.WipeAll, armed = null) }
+    log.line("sync:debug:wipe_all.start")
+    coroutineScope.launch {
+      var result: AllFilesWipe? = null
+      try {
+        result = tools.wipeEveryFile(subject)
+      } finally {
+        log.line("sync:debug:wipe_all.end:${result.logCode()}")
+        uiState.update { it.copy(running = null, lastWipeAll = result) }
+      }
+      backend?.let { reload(it) }
+    }
+  }
+
   override fun onResetAccountStore() {
     val discard = discardUnreadableAccountStore ?: return
     if (!uiState.value.resetAccountStoreArmed) {
-      uiState.update { it.copy(resetAccountStoreArmed = true, wipeArmed = false) }
+      uiState.update { it.copy(armed = SyncToolsArm.ResetAccountStore) }
       return
     }
-    uiState.update { it.copy(resetAccountStoreArmed = false) }
+    uiState.update { it.copy(armed = null) }
     coroutineScope.launch {
       val result = discard()
       log.line("sync:debug:account_store.reset:${result.name.lowercase()}")
@@ -299,9 +367,7 @@ internal class SyncToolsViewModel(
     }
   }
 
-  private fun disarmDeletes() = uiState.update {
-    it.copy(wipeArmed = false, poisonDeleteArmed = false, resetAccountStoreArmed = false)
-  }
+  private fun disarmDeletes() = uiState.update { it.copy(armed = null) }
 
   /** A failed read is shown as a failure code; a developer screen must never take the app down. */
   @Suppress("TooGenericExceptionCaught")
@@ -358,6 +424,13 @@ private fun DriveWipe?.logCode(): String =
       is DriveWipe.Deleted -> count.toString()
       is DriveWipe.Failed -> "failed:$outcome:$deleted"
     }
+
+/** A wipe armed for one account must not stay armed once the link has been anything else. */
+private fun SyncToolsUiState.disarmedIfAccountMoved(): SyncToolsUiState =
+    if (wipeAllArmed && armedSubject != googleSubject) copy(armed = null) else this
+
+private fun AllFilesWipe?.logCode(): String =
+    this?.let { "${deletion.logCode()}:left:${remaining ?: "unknown"}" } ?: "cancelled"
 
 private const val LOCAL_FAILURE = "local_storage"
 private const val ERASE_MARKER_CODE = "erase_marker"
