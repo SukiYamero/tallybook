@@ -180,50 +180,64 @@ class ErasureAccountsTest {
 
   @Test
   fun `no report of an erasure carries an identifier, a device name, an email or a token`() =
-      runPhone(seed = 10) {
-        openAccount(a, guestRows = 2)
-        val d = device
-        d.accessCheck = AccessCheck.CreatesAndDeletes
-        seedDriveFile(a, "leftover-1", SyncFileKind.Change)
-        val record = checkNotNull(d.retainedRecord(a))
-        d.view.onCall(DriveOp.Delete, 2) {
-          d.view.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
-        }
-        val preflight = d.koin.get<GoogleAccountErasure>().preflight()
-        val incomplete = d.erase()
-        val plan = checkNotNull(records().recordOf(a.subject)?.googleErasePending)
-        val erased = d.erase()
+      runPhone(seed = 10) { reportsOfAnIncompleteErasure(finishedByResumer = false) }
 
-        assertEquals(ErasureOutcome.Incomplete(DriveErasureReason.PermissionDenied), incomplete)
-        assertEquals(ErasureOutcome.Erased, erased)
-        driveA.assertMarkerFirst(0, plan)
-        val shown =
-            listOf(
-                    preflight.toString(),
-                    incomplete.toString(),
-                    erased.toString(),
-                    plan.toString(),
-                    d.telemetry.text(),
-                )
-                .joinToString("\n")
-        val identifiers =
-            listOf(
-                a.subject,
-                a.email,
-                b.subject,
-                b.email,
-                "sim-token",
-                SIM_DEVICE_NAME,
-                record.dataset.id.value,
-                LEFTOVER_DATASET,
-            ) +
-                driveA.audit.filterIsInstance<DriveEvent.Created>().map { it.id } +
-                driveA.createdMarkerIds
-        identifiers.forEach { assertFalse(it in shown, "$it appears in: $shown") }
-        assertEquals(1, d.telemetry.events.count { it.key == SyncEventKey.ERASE_INCOMPLETE })
-        assertTrue(d.telemetry.crumbs.isNotEmpty())
-        checkNoFailures()
-      }
+  @Test
+  fun `no report of an erasure the resumer finishes carries an identifier, a name or a token`() =
+      runPhone(seed = 10) { reportsOfAnIncompleteErasure(finishedByResumer = true) }
+
+  private suspend fun SimPhone.reportsOfAnIncompleteErasure(finishedByResumer: Boolean) {
+    device.autoResume = finishedByResumer
+    openAccount(a, guestRows = 2)
+    val d = device
+    d.accessCheck = AccessCheck.CreatesAndDeletes
+    seedDriveFile(a, "leftover-1", SyncFileKind.Change)
+    val record = checkNotNull(d.retainedRecord(a))
+    d.view.onCall(DriveOp.Delete, 2) {
+      d.view.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
+    }
+    val preflight = d.koin.get<GoogleAccountErasure>().preflight()
+    val incomplete = d.erase()
+    val plan = checkNotNull(records().recordOf(a.subject)?.googleErasePending)
+    val erased =
+        if (finishedByResumer) {
+          d.advance(10.minutes)
+          ErasureOutcome.Erased
+        } else {
+          d.erase()
+        }
+
+    assertEquals(ErasureOutcome.Incomplete(DriveErasureReason.PermissionDenied), incomplete)
+    assertEquals(ErasureOutcome.Erased, erased)
+    assertNull(records().recordOf(a.subject), "the erasure did not finish")
+    driveA.assertMarkerFirst(0, plan)
+    val shown =
+        listOf(
+                preflight.toString(),
+                incomplete.toString(),
+                erased.toString(),
+                plan.toString(),
+                d.telemetry.text(),
+            )
+            .joinToString("\n")
+    val identifiers =
+        listOf(
+            a.subject,
+            a.email,
+            b.subject,
+            b.email,
+            "sim-token",
+            SIM_DEVICE_NAME,
+            record.dataset.id.value,
+            LEFTOVER_DATASET,
+        ) +
+            driveA.audit.filterIsInstance<DriveEvent.Created>().map { it.id } +
+            driveA.createdMarkerIds
+    identifiers.forEach { assertFalse(it in shown, "$it appears in: $shown") }
+    assertEquals(1, d.telemetry.events.count { it.key == SyncEventKey.ERASE_INCOMPLETE })
+    assertTrue(d.telemetry.crumbs.isNotEmpty())
+    checkNoFailures()
+  }
 
   private class Cast(
       val aDatasets: List<Dataset.Google>,
