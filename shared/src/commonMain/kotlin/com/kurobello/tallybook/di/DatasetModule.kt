@@ -285,6 +285,7 @@ val datasetModule = module {
         foreground = get(),
         scope = get(named(ScopeQualifier.APPLICATION)),
         reporter = get(),
+        clock = get(),
     )
   }
   single { GuestErasure(transitions = get(), datasets = get(), retained = get(), wipe = get()) }

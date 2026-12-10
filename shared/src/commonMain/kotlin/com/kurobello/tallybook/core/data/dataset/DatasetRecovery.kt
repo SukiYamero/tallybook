@@ -133,10 +133,11 @@ internal class DatasetRecovery(
   }
 
   /**
-   * Deletes the moved guest copy of every account whose own erase is pending, before anything is
-   * selected: a phone that stays offline then never opens that copy as a usable guest, which the
-   * erase would delete anyway. It needs no network, never throws, and leaves a claim that could not
-   * be released for the next start.
+   * Deletes the moved guest copy of every account whose erase is locked, its own pending erase or
+   * the intent of one made elsewhere, before anything is selected: a phone that stays offline then
+   * never opens that copy as a usable guest, which the erase would delete anyway. It needs no
+   * network and never throws. A claim that could not be released stays, and the guest is refused
+   * while it does (see [ErasureOpenPolicy]), so startup fails into its retry screen.
    */
   @Suppress("TooGenericExceptionCaught")
   private suspend fun eraseGuestCopiesOfPendingErasures() {
@@ -144,7 +145,7 @@ internal class DatasetRecovery(
     try {
       val state = (retained.state.first() as? DataOutcome.Success)?.data ?: return
       state.records
-          .filter { it.googleErasePending != null && it.guestClaim == GuestClaim.Moved }
+          .filter { it.eraseLocked && it.guestClaim == GuestClaim.Moved }
           .forEach { provide().eraseGuestCopy(it.dataset.subject) }
     } catch (error: CancellationException) {
       throw error

@@ -44,6 +44,18 @@ class AndroidNetworkMonitorTest {
   }
 
   @Test
+  fun `the current state is the platform's, with no callback registered`() = runTest {
+    val validated = FakeNetworkEventSource(active = ActiveNetwork(1, validated = true))
+    val unvalidated = FakeNetworkEventSource(active = ActiveNetwork(1, validated = false))
+    val none = FakeNetworkEventSource(active = null)
+
+    assertEquals(true, AndroidNetworkMonitor(validated).currentlyAvailable())
+    assertEquals(false, AndroidNetworkMonitor(unvalidated).currentlyAvailable())
+    assertEquals(false, AndroidNetworkMonitor(none).currentlyAvailable())
+    assertEquals(0, validated.registrations)
+  }
+
+  @Test
   fun `unregisters the callback when collection is cancelled`() = runTest {
     val source = FakeNetworkEventSource(active = null)
     val job =

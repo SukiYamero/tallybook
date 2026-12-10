@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.ACCOUNT_A
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.A_DATASET
 import com.kurobello.tallybook.core.data.dataset.ErasureCast.A_ROW
+import com.kurobello.tallybook.core.data.platform.FakeNetworkMonitor
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -30,7 +31,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -183,7 +183,7 @@ class OwedSignOutWindowTest {
             OnboardingEntry.FirstLaunch,
             restarted.fixture.links,
             restarted.fixture.retained,
-            flowOf(true),
+            FakeNetworkMonitor(),
             backgroundScope,
         )
         .onSkip()

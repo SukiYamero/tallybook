@@ -232,10 +232,3 @@ interface RetainedDatasetRepository {
   /** Records that a guest erase is owed (or, with `false`, that none is); idempotent. */
   suspend fun setGuestEraseOwed(owed: Boolean): DataOutcome<Unit>
 }
-
-/**
- * The record of [subject]; the only record when there is no subject to ask for. A subject without a
- * record never falls back to another account's.
- */
-internal fun RetainedState.recordFor(subject: String?): RetainedRecord? =
-    if (subject != null) recordOf(subject) else records.singleOrNull()

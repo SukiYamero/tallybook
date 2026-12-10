@@ -132,8 +132,13 @@ internal class FakeRetainedDatasetRepository(initial: RetainedRecord? = null) :
     it.claiming(subject, GuestClaim.Moved)
   }
 
-  override suspend fun clearGuestPendingErase(subject: String): DataOutcome<Unit> = edit {
-    it.releasingClaim(subject)
+  /** Fails [clearGuestPendingErase], as a store write that does not land. */
+  var failClaimRelease = false
+
+  override suspend fun clearGuestPendingErase(subject: String): DataOutcome<Unit> {
+    if (failClaimRelease)
+        return DataOutcome.Failure(DataError.Local(IllegalStateException("write")))
+    return edit { it.releasingClaim(subject) }
   }
 
   override suspend fun convergeTo(

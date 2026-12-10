@@ -3,6 +3,7 @@ package com.kurobello.tallybook.core.data.dataset
 import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.model.DataOperation
+import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.fold
@@ -62,47 +63,47 @@ internal constructor(
       }
 
   private suspend fun attempt(subject: String): Boolean {
-    val record = dueRecord(subject)
-    if (record != null) react(subject, record)
-    return record != null
+    val due = isDue(subject)
+    if (due) react(subject)
+    return due
   }
 
-  /** The record to erase: it still carries the intent and its account is the linked one. */
-  private suspend fun dueRecord(subject: String): RetainedRecord? {
-    val record = retained.state.first().orThrow().recordOf(subject)
-    if (record == null) {
-      // Nothing is left to lock: a gate held for a record that is gone would refuse the next
-      // dataset of the account.
-      gate.release(subject)
-      return null
-    }
-    val linked = accountLinks.link.first().orThrow().isAccount(subject)
-    return record.takeIf { it.erasedElsewhere != null && linked }
+  /**
+   * Whether the account's record still carries the intent and the account is the linked one. A
+   * store or link that cannot be read is nothing due and no failure: selection already shows that
+   * error, and the intent is read again at the next start or selection.
+   */
+  private suspend fun isDue(subject: String): Boolean {
+    val state = (retained.state.first() as? DataOutcome.Success)?.data ?: return false
+    val record = state.recordOf(subject)
+    // Nothing is left to lock: a gate held for a record that is gone would refuse the next dataset
+    // of the account.
+    if (record == null) gate.release(subject)
+    val link = (accountLinks.link.first() as? DataOutcome.Success)?.data
+    return record?.erasedElsewhere != null && link?.isAccount(subject) == true
   }
 
-  private suspend fun react(subject: String, record: RetainedRecord) {
-    // The persisted claim decides, never the guest file: a moved copy is the account's data, and
-    // a resume after the first delete must still remove it.
-    val alsoGuestCopy = record.guestClaim == GuestClaim.Moved
+  private suspend fun react(subject: String) {
+    val eraser = eraser()
     val open = datasets.sessionDataset()
-    if (open is Dataset.Google && open.subject == subject) {
-      datasets.close()
-      // The guest is not opened over a copy that is about to be deleted, which may be unreadable.
-      if (!alsoGuestCopy) {
-        datasets
-            .ensureOpen(Dataset.Guest)
-            .fold(onSuccess = {}, onFailure = { throw OpenFailure(Dataset.Guest, it) })
-      }
+    val closesOwnSession = open is Dataset.Google && open.subject == subject
+    if (closesOwnSession) datasets.close()
+    // The moved copy goes before anything that can fail, so a rollback that opens the guest finds
+    // no claim over it: the persisted claim decides, never the guest file, and a resume after the
+    // first delete still removes it.
+    eraser.eraseGuestCopy(subject)
+    if (closesOwnSession) {
+      datasets
+          .ensureOpen(Dataset.Guest)
+          .fold(onSuccess = {}, onFailure = { throw OpenFailure(Dataset.Guest, it) })
     }
     checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.SessionClosed))
-    eraser()
-        .eraseLocal(
-            subject = subject,
-            scope = LocalEraseScope.AllGoogleData,
-            authority = ClearAuthority.ErasedElsewhere,
-            alsoGuestCopy = alsoGuestCopy,
-            afterFile = { checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.LocalFiles)) },
-        )
+    eraser.eraseLocal(
+        subject = subject,
+        scope = LocalEraseScope.AllGoogleData,
+        authority = ClearAuthority.ErasedElsewhere,
+        afterFile = { checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.LocalFiles)) },
+    )
     checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.RecordCleared))
     owedSignOut.finish { checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.SignedOut)) }
   }

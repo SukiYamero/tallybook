@@ -160,8 +160,9 @@ internal class DatasetConvergence(
    * local file was deleted: finish that first, then judge the request against what is open.
    */
   private suspend fun resumeSwitch() {
+    // Only the open account's own record: with the guest open, any other account's would open.
     val open = (datasets.active.value as? ActiveDataset.Open)?.session?.dataset as? Dataset.Google
-    val record = retained.state.first().orThrow().recordFor(open?.subject) ?: return
+    val record = open?.let { retained.state.first().orThrow().recordOf(it.subject) } ?: return
     val formerId = record.convergedFrom ?: return
     // Opening a file that is gone would create a new, empty dataset under the retained ID.
     if (!storage.exists(record.dataset)) throw DataError.RetainedDatasetFileMissing(record.dataset)

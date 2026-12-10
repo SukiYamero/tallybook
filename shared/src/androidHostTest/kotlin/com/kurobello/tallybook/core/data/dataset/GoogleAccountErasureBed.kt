@@ -49,13 +49,17 @@ import io.ktor.http.headersOf
 import java.io.File
 import java.io.IOException
 import kotlin.random.Random
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withContext
 
@@ -75,6 +79,11 @@ internal object ErasureCast {
   val GUEST_ROW = movimientoAggregate("mov-guest", ownStamp(1))
   val A_ROW = movimientoAggregate("mov-a", ownStamp(2))
   val B_ROW = movimientoAggregate("mov-b", ownStamp(3))
+}
+
+/** Virtual time as a clock, so a wait is measured on the test scheduler. */
+internal class SchedulerClock(private val scheduler: TestCoroutineScheduler) : Clock {
+  override fun now(): Instant = Instant.fromEpochMilliseconds(scheduler.currentTime)
 }
 
 private val GRANT = DriveAccessGrant("seed", GoogleScopes.driveAccess)
@@ -144,7 +153,8 @@ internal class ErasureBed(
     atCheckpoint(it)
   }
   private val dispatcher: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler)
-  val storage = AssociationStorage(fixture.controller, fixture.factory, BedNode, dispatcher)
+  val faults = FaultyDeletes(fixture.factory)
+  val storage = AssociationStorage(fixture.controller, faults, BedNode, dispatcher)
   val driveClient = FakeDriveClient()
   private val tokens =
       VerifiedDriveTokens(
@@ -218,6 +228,7 @@ internal class ErasureBed(
           network = network,
           foreground = fixture.foreground,
           scope = test.backgroundScope,
+          clock = SchedulerClock(test.testScheduler),
       )
 
   init {
@@ -236,6 +247,12 @@ internal class ErasureBed(
 
   val selection: StartupSelection?
     get() = (transitions.state.value as? TransitionState.Idle)?.selection
+
+  /** Lets the network stay down long enough for the resumer to count the wait. */
+  fun offlineSettled() {
+    test.advanceTimeBy(OFFLINE_SETTLE + 1.milliseconds)
+    test.runCurrent()
+  }
 
   /** Starts the app: startup selection opens whatever the stores say. */
   fun start(): ErasureBed {

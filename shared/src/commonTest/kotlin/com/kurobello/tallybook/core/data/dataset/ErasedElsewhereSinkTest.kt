@@ -34,5 +34,6 @@ class ErasedElsewhereSinkTest {
     assertFalse("Pixel" in text, text)
     assertFalse("ds-named" in text, text)
     assertFalse("subject-123" in text, text)
+    assertFalse("ds-own" in text, text)
   }
 }

@@ -7,6 +7,10 @@ import com.kurobello.tallybook.core.data.sync.DriveErasureReason
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -18,6 +22,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
+/**
+ * How long the network must stay down while an erase is pending before the wait counts: the
+ * platform can report a short "unavailable" while it switches networks or registers a callback.
+ */
+internal val OFFLINE_SETTLE: Duration = 2.seconds
+
 // A fixed message: a report must carry neither an ID nor a name.
 private class PendingErasureFailedException :
     IllegalStateException("The pending Google erase could not be finished")
@@ -28,7 +38,10 @@ private data class Conditions(
     val online: Boolean,
     val foreground: Boolean,
     val firstRunActive: Boolean,
-)
+) {
+  val canResume: Boolean
+    get() = pending && online && foreground && !firstRunActive
+}
 
 // A resume that already ran stays spent until the network or the foreground changes.
 private fun Conditions.opensNewAttempt(before: Conditions?): Boolean =
@@ -48,8 +61,10 @@ private fun Conditions.opensNewAttempt(before: Conditions?): Boolean =
  * finishes in the background without a blocking screen and leaves the open guest session as it is:
  * the link becomes a guest link, and the notice of the completed erase waits for the account's next
  * sign-in. A failure that is not the network is signalled on [failures] only for the first kind,
- * for a snackbar that offers [retry]; the silent kind retries by itself at the next foreground with
- * the network.
+ * for a snackbar that offers [retry]; the silent kind ends the silence instead, so its next
+ * attempt, at the next foreground with the network, is the first kind and says so if it fails
+ * again. The wait counts only once the network stayed down for [OFFLINE_SETTLE]: the platform
+ * reports a short "unavailable" when an app is reopened or switches networks.
  */
 @Suppress("LongParameterList")
 class PendingErasureResumer
@@ -62,12 +77,14 @@ internal constructor(
     private val foreground: AppForeground,
     private val scope: CoroutineScope,
     private val reporter: DataFailureReporter = DataFailureReporter.None,
+    private val clock: Clock = Clock.System,
 ) {
   private val started = MutableStateFlow(false)
   private val failed = Channel<Unit>(Channel.CONFLATED)
 
   // Only touched by the single collector below.
   private var waitedOffline = false
+  private var offlineSince: Instant? = null
 
   // Whether a resume started since pending, the network or the foreground last changed: the end of
   // the person's own run reevaluates the conditions, and a failed resume must not retry by itself.
@@ -105,15 +122,30 @@ internal constructor(
           val before = previous
           previous = conditions
           if (conditions.opensNewAttempt(before)) attempted = false
-          when {
-            !conditions.pending -> waitedOffline = false
-            !conditions.online -> waitedOffline = true
-            conditions.foreground && !conditions.firstRunActive && !attempted -> {
-              attempted = true
-              if (waitedOffline) resumeSilently() else resume(interactiveFallback = false)
-            }
+          noteNetwork(conditions)
+          if (conditions.canResume && !attempted) {
+            attempted = true
+            if (waitedOffline) resumeSilently() else resume(interactiveFallback = false)
           }
         }
+  }
+
+  // The network is only observed down while the account is pending, and the wait counts once it
+  // ends having lasted [OFFLINE_SETTLE]: a shorter report is the platform switching networks, and
+  // the person is still looking at the app that was just reopened.
+  private fun noteNetwork(conditions: Conditions) {
+    when {
+      !conditions.pending -> {
+        waitedOffline = false
+        offlineSince = null
+      }
+      !conditions.online -> if (offlineSince == null) offlineSince = clock.now()
+      else -> {
+        val since = offlineSince
+        offlineSince = null
+        if (since != null && clock.now() - since >= OFFLINE_SETTLE) waitedOffline = true
+      }
+    }
   }
 
   // The person's own run holds the marker it just wrote before it finishes; resuming then would
@@ -158,21 +190,24 @@ internal constructor(
   private suspend fun resumeSilently() {
     try {
       val outcome = transitions.exclusively { erasure.resume({}, ErasureLanding.StayOnGuest) }
-      if (outcome is ErasureOutcome.Incomplete) settle(outcome.reason, signal = false)
+      when (outcome) {
+        is ErasureOutcome.Incomplete -> settle(outcome.reason, signal = false)
+        is ErasureOutcome.Refused -> waitedOffline = outcome.reason == ErasureRefusal.Offline
+        ErasureOutcome.Erased -> Unit
+      }
     } catch (error: CancellationException) {
       throw error
     } catch (_: Exception) {
+      waitedOffline = false
       reporter.onFailure(DataOperation.GOOGLE_ERASE_RESUME, PendingErasureFailedException())
     }
   }
 
   // A connection that dropped mid-run is not a failure: the network coming back resumes it, and
-  // that run is silent because the person kept using the guest meanwhile.
+  // that run is silent because the person kept using the guest meanwhile. Any other reason ends
+  // the silence: the next attempt is the visible one, whose failure offers the retry.
   private fun settle(reason: DriveErasureReason, signal: Boolean) {
-    if (reason == DriveErasureReason.Offline) {
-      waitedOffline = true
-    } else if (signal) {
-      failed.trySend(Unit)
-    }
+    waitedOffline = reason == DriveErasureReason.Offline
+    if (!waitedOffline && signal) failed.trySend(Unit)
   }
 }

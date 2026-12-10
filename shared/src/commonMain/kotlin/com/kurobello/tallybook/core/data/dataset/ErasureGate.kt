@@ -15,6 +15,15 @@ class ErasureGate {
 
   fun hold(subject: String) = held.update { it + subject }
 
+  /** Holds [subject] unless it is held, and tells which: the check and the hold are one step. */
+  fun tryHold(subject: String): Boolean {
+    while (true) {
+      val current = held.value
+      if (subject in current) return false
+      if (held.compareAndSet(current, current + subject)) return true
+    }
+  }
+
   /** Idempotent. */
   fun release(subject: String) = held.update { it - subject }
 

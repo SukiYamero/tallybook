@@ -54,7 +54,7 @@ internal fun OpenSessionShell(
     loading()
     return
   }
-  val owner = rememberSessionViewModelStoreOwner()
+  val owner = rememberScopedViewModelStoreOwner()
   CompositionLocalProvider(
       LocalViewModelStoreOwner provides owner,
       LocalDatasetScope provides session.scope,
@@ -62,8 +62,13 @@ internal fun OpenSessionShell(
   )
 }
 
+/**
+ * A store that lives exactly as long as the composition that remembers it, under the current owner
+ * as parent: its view models are new each time the composition is entered and cleared when it
+ * leaves.
+ */
 @Composable
-private fun rememberSessionViewModelStoreOwner(): ViewModelStoreOwner {
+internal fun rememberScopedViewModelStoreOwner(): ViewModelStoreOwner {
   val parent = requireNotNull(LocalViewModelStoreOwner.current)
   // Intent extras may contain newly copied Bundles on every read of the same Activity.
   val extras = remember(parent) { parent.defaultViewModelCreationExtras }

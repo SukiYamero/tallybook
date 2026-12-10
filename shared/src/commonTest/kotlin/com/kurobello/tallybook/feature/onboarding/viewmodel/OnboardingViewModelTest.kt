@@ -3,6 +3,8 @@ package com.kurobello.tallybook.feature.onboarding.viewmodel
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
 import com.kurobello.tallybook.core.data.dataset.FakeRetainedDatasetRepository
+import com.kurobello.tallybook.core.data.platform.FakeNetworkMonitor
+import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
@@ -17,7 +19,6 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
@@ -327,11 +328,11 @@ internal class OnboardingViewModelTest {
   fun theNetworkIsReadWhenTheSwitchIsRefused() = runTest {
     val links = FakeAccountLinkRepository(AccountLink.Undecided)
     links.connectResult = { GoogleAccessResult.Failure(GoogleAccessError.MigrationPending) }
-    val network = MutableStateFlow(true)
-    val viewModel = viewModel(links, online = network)
+    val network = FakeNetworkMonitor(true)
+    val viewModel = viewModel(links, network = network)
     viewModel.onContinueWithGoogle()
     runCurrent()
-    network.value = false
+    network.state.value = false
 
     viewModel.onAllowDrive()
     runCurrent()
@@ -339,10 +340,30 @@ internal class OnboardingViewModelTest {
     assertEquals(GoogleAccessError.MigrationPendingOffline, viewModel.uiState.value.error)
   }
 
+  @Test
+  fun aTransientFirstEmissionOfOfflineDoesNotChooseTheOfflineMessage() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    links.connectResult = { GoogleAccessResult.Failure(GoogleAccessError.MigrationPending) }
+    val flickering =
+        object : NetworkMonitor {
+          override val available: Flow<Boolean> = flowOf(false, true)
+
+          override suspend fun currentlyAvailable(): Boolean = true
+        }
+    val viewModel = viewModel(links, network = flickering)
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+
+    viewModel.onAllowDrive()
+    runCurrent()
+
+    assertEquals(GoogleAccessError.MigrationPending, viewModel.uiState.value.error)
+  }
+
   private suspend fun TestScope.refusedSwitchError(online: Boolean): GoogleAccessError {
     val links = FakeAccountLinkRepository(AccountLink.Undecided)
     links.connectResult = { GoogleAccessResult.Failure(GoogleAccessError.MigrationPending) }
-    val viewModel = viewModel(links, online = flowOf(online))
+    val viewModel = viewModel(links, network = FakeNetworkMonitor(online))
     viewModel.onContinueWithGoogle()
     runCurrent()
     viewModel.onAllowDrive()
@@ -354,6 +375,6 @@ internal class OnboardingViewModelTest {
       links: FakeAccountLinkRepository,
       entry: OnboardingEntry = OnboardingEntry.FirstLaunch,
       retained: FakeRetainedDatasetRepository = FakeRetainedDatasetRepository(),
-      online: Flow<Boolean> = flowOf(true),
-  ) = OnboardingViewModel(entry, links, retained, online, backgroundScope)
+      network: NetworkMonitor = FakeNetworkMonitor(true),
+  ) = OnboardingViewModel(entry, links, retained, network, backgroundScope)
 }

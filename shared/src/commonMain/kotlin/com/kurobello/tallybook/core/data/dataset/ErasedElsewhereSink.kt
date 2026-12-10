@@ -23,6 +23,6 @@ data class ErasedElsewhereEvidence(
     val namedIds: Set<DatasetId>,
     val device: String?,
 ) {
-  // The ids and the device name identify a person's data and must not reach logs.
-  override fun toString(): String = "ErasedElsewhereEvidence(owner=$owner, ids=${namedIds.size})"
+  // The owner, the ids and the device name identify a person's data and must not reach logs.
+  override fun toString(): String = "ErasedElsewhereEvidence(ids=${namedIds.size})"
 }

@@ -341,6 +341,37 @@ class RetainedDatasetEraserTest {
       }
 
   @Test
+  fun `erasing the guest copy with the account also clears the guest's exports`() = runTest {
+    val world = twoAccounts()
+    seedGuest(world)
+
+    world.eraser.eraseLocal(
+        SUBJECT_A,
+        LocalEraseScope.RetainedDataset,
+        ClearAuthority.LocalErase,
+        alsoGuestCopy = true,
+    )
+
+    assertEquals(
+        setOf<ExportOwner>(ExportOwner.Guest, ExportOwner.Account(SUBJECT_A)),
+        world.artifacts.clearedOwners.toSet(),
+    )
+  }
+
+  @Test
+  fun `releasing a moved guest copy clears the guest's exports once and a claim-free guest keeps them`() =
+      runTest {
+        bed.writeDatabase(A_DATASET)
+        val world = world(RetainedState(listOf(RetainedRecord(A_DATASET, GuestClaim.Moved))))
+        seedGuest(world)
+
+        world.eraser.eraseGuestCopy(SUBJECT_A)
+        world.eraser.eraseGuestCopy(SUBJECT_A)
+
+        assertEquals(listOf<ExportOwner>(ExportOwner.Guest), world.artifacts.clearedOwners)
+      }
+
+  @Test
   fun `the open dataset of the account is closed before its file is deleted`() = runTest {
     val world = twoAccounts()
     val session =

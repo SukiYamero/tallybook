@@ -17,6 +17,7 @@ import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.export.buildMovimientoCsv
+import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -41,7 +42,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -112,7 +112,7 @@ internal class ProfileViewModel(
     appInfo: AppInfo,
     private val accountLinks: AccountLinkRepository,
     private val signOut: ProfileSignOut,
-    private val online: Flow<Boolean>,
+    private val network: NetworkMonitor,
     private val computationDispatcher: CoroutineDispatcher,
     private val backupSource: ProfileBackupSource? = null,
     private val storeLink: StoreLink? = null,
@@ -291,7 +291,7 @@ internal class ProfileViewModel(
     uiState.update { it.copy(account = account.copy(isSigningOut = true, signOutFailed = false)) }
     coroutineScope.launch {
       // Read at the tap: the refusal explains what to do, and that depends on the phone right now.
-      val isOnline = online.first()
+      val isOnline = network.currentlyAvailable()
       when (val result = signOut.signOut()) {
         SignOutResult.SignedOut -> Unit
         is SignOutResult.Refused ->

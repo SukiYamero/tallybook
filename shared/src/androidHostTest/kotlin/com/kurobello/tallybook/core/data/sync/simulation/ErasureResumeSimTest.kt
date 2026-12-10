@@ -158,7 +158,7 @@ class ErasureResumeSimTest {
       }
 
   @Test
-  fun `a failure that is not the network shows nothing while in guest and retries at the foreground`() =
+  fun `a failure that is not the network shows nothing while in guest and retries visibly at the foreground`() =
       runPhone(seed = 23) {
         val wait = killedOffline(ErasureSteps.FirstDelete)
         val d = device
@@ -189,7 +189,9 @@ class ErasureResumeSimTest {
         d.koin.get<AppForeground>().set(true)
         d.advance(10.minutes)
 
-        assertErasedSilently(a, record, epoch, guestRows, plannedIds(record) + LEFTOVER_ID)
+        // The silence ended with the failure: this attempt shows its progress and lands on welcome.
+        assertErased(a, record, plannedIds(record) + LEFTOVER_ID, guestHasData = true)
+        assertEquals(guestRows, d.openGuestMovimientos(), "a guest edit was lost")
         assertTrue(failures.isEmpty())
         checkNoFailures()
       }
