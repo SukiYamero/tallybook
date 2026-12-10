@@ -90,3 +90,12 @@ Commit B:
   can wait at most the 5 s bound behind a call that is still waiting for the activity.
 - The host test drives a real `ComponentActivity` through lifecycle states with Robolectric and a test
   dispatcher installed as `Dispatchers.Main`, so the 5 s bound runs in virtual time.
+
+Review follow-ups:
+- `OwnerReauthentication` mirrors `VerifiedDriveTokens.checkOwner`: an `Unauthorized` verification invalidates
+  the grant (under `NonCancellable`), gets the grant again (silent first, same fallback) and verifies once more;
+  the second result is returned as it is.
+- `awaitPresentable` waits against one 5 s deadline in a loop that re-reads the host each pass: a null or ending
+  host is re-checked every 50 ms (a recreated activity attaches a replacement), a not-yet-RESUMED host is awaited
+  with `withStateAtLeast`, and `LifecycleDestroyedException` loops. The check before `tryLock` still answers
+  `Unavailable` at once to a call that starts with no host or an ending one.

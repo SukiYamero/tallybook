@@ -33,9 +33,11 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,6 +45,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val RESUME_WAIT = 5.seconds
+private val HOST_POLL = 50.milliseconds
 
 private const val CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
 
@@ -182,9 +185,8 @@ internal class AndroidGoogleAccessClient(
               !operation.tryLock() -> GoogleAccessResult.Failure(GoogleAccessError.Busy)
               else ->
                   try {
-                    // Waits only after tryLock: two interactive calls cannot both wait and then
-                    // race
-                    // for the one lock, and a call that is Busy anyway never waits.
+                    // After tryLock: a Busy call never waits, and two calls cannot both wait and
+                    // race.
                     val activity = awaitPresentable { host }
                     if (activity == null || signingOut) {
                       GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
@@ -257,23 +259,29 @@ private data class Host(
 }
 
 /**
- * Just after a Google screen closes the activity is briefly not RESUMED, so an interactive call
- * waits a bounded time for it instead of refusing. [currentHost] is read again afterwards because
- * the activity may have been recreated meanwhile.
+ * Just after a Google screen closes the activity is briefly not RESUMED, and a configuration change
+ * briefly leaves no usable host, so an interactive call waits for a resumed host against one
+ * deadline instead of refusing. [currentHost] is read afresh on every pass because the activity may
+ * have been recreated.
  */
-private suspend fun awaitPresentable(currentHost: () -> Host?): ComponentActivity? {
-  val waiting = currentHost()?.takeUnless { it.isEnding() } ?: return null
-  if (!waiting.isPresentable()) {
+private suspend fun awaitPresentable(currentHost: () -> Host?): ComponentActivity? =
     withTimeoutOrNull(RESUME_WAIT) {
-      try {
-        waiting.activity.lifecycle.withStateAtLeast(Lifecycle.State.RESUMED) {}
-      } catch (_: LifecycleDestroyedException) {
-        // The activity is gone; the re-check below reports it.
+      var presentable: ComponentActivity? = null
+      while (presentable == null) {
+        val waiting = currentHost()
+        when {
+          waiting == null || waiting.isEnding() -> delay(HOST_POLL)
+          waiting.isPresentable() -> presentable = waiting.activity
+          else ->
+              try {
+                waiting.activity.lifecycle.withStateAtLeast(Lifecycle.State.RESUMED) {}
+              } catch (_: LifecycleDestroyedException) {
+                // Destroyed while waiting: the next pass looks for its replacement.
+              }
+        }
       }
+      presentable
     }
-  }
-  return currentHost()?.takeIf { it.isPresentable() }?.activity
-}
 
 internal suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { continuation ->
   addOnSuccessListener { value -> if (continuation.isActive) continuation.resume(value) }
