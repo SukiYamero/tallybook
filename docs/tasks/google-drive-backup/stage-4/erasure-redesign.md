@@ -70,7 +70,7 @@ other text in these specs. es is the base; es-AR uses voseo; en and pt-BR carry 
 
 | Key (es) | Text |
 | --- | --- |
-| `erasure_google_failed_title` / `_body` (the EraseGoogleAccount failure screen, its only Retry) | No pudimos terminar de borrar tus datos / Inténtalo de nuevo. |
+| ~~`erasure_google_failed_title` / `_body`~~ (superseded: the EraseGoogleAccount failure screen does not exist and the keys are removed; `erased_elsewhere_failed` below is the one failure text) | ~~No pudimos terminar de borrar tus datos / Inténtalo de nuevo.~~ |
 | `erased_elsewhere_failed` (snackbar when the reaction fails, with the existing retry label) | No pudimos terminar de borrar tus datos. Inténtalo de nuevo. |
 
 The existing refusal strings (`erasure_offline` for a connection that dropped between the dialogs, `erasure_not_signed_in`, `erasure_no_retained`,
@@ -269,7 +269,7 @@ silent token, `forOwner`). The kind's working text is "Estamos borrando tus dato
 phone that stays offline never opens a `Moved` copy as a usable guest.
 
 - **Online**: the blocking progress screen with the text, then the welcome screen.
-- **Offline**: no blocking screen. The guest is open and usable behind a non-interactive status strip with the same text and, under it, the info icon and "Requiere conexión a internet"; the strip is drawn by
+- **Offline** (superseded by task25: the offline wait is silent and no strip is drawn; the text below is the original design): no blocking screen. The guest is open and usable behind a non-interactive status strip with the same text and, under it, the info icon and "Requiere conexión a internet"; the strip is drawn by
   `DatasetTransitionHost` for `ErasePending`. When the network returns the resumer runs the transition and the strip gives way to the blocking progress.
 - **A failure that is not the network** (consent revoked or stale, a 5xx beyond backoff) ends in the host's existing failure screen with its only button, Retry. That Retry is a **user tap**, so it may
   run the interactive fallback: `resume(interactiveFallback = true)` tries the silent token and, when consent is missing, runs `OwnerReauthentication` once. This is the one place the account picker can
@@ -277,7 +277,7 @@ phone that stays offline never opens a `Moved` copy as a usable guest.
 - A pending erase of an account that is **not** linked needs no UI and no action: it resumes when that account signs in (its sign-in is the selection that runs it); other accounts are unaffected.
 - Removed: the pending sheet, its buttons, `PendingErase`, `ErasureViewModel.pending`, `markedOwners`, `signInAsOwner`, Profile's pending status and the `erasure_pending_*` strings.
 
-**Does the waiting state offer "Continuar como invitado"? No, and nothing else needs to.** Reasons: (a) the existing `continueAsGuest` stores the guest link, which signs the person out of the account the
+**Does the waiting state offer "Continuar como invitado"? No, and nothing else needs to.** (Superseded in part: there is no waiting strip, so reason (c) below no longer describes a drawn state; the guest is still open and usable while offline.) Reasons: (a) the existing `continueAsGuest` stores the guest link, which signs the person out of the account the
 resume needs, so a literal button would orphan the erase; (b) a "dismiss" button is the removed "Ahora no" again; (c) the waiting state is not blocking, because `ErasePending` already opens the guest behind
 a strip, so a long offline period never traps the person: the guest is a normal working guest; (d) the one thing that would make that unsafe is a `Moved` copy, which the lock forbids using and which an
 account erasure always deletes, so step 4 deletes it first (at the start of the erase and in recovery) and the guest that opens is claim-free, so the lock is never violated and no data is lost: the dataset
@@ -394,7 +394,7 @@ the eraser, D3 and `GuestDataWipe` pass their owner. `FileProvider`'s `exports/`
 | [task23](task23/task.md) | Reaction: persisted intent, finisher, silent transition, notice, `OwedSignOut` typed | task19, task31, task32 |
 | [task24](task24/task.md) | `DriveErasure` rework + `ErasureSteps` + every literal-step test site | task19, task21 |
 | [task25](task25/task.md) | `GoogleAccountErasure` rework, persisted plan, guest-copy step, auto-resume | task20, task23, task24, task32 |
-| [task26](task26/task.md) | Erasure UI: info-icon row, two dialogs, waiting strip, no sheets, `TallybookNoticeDialog` | task25 |
+| [task26](task26/task.md) | Erasure UI: info-icon row, two dialogs, no sheets, `TallybookNoticeDialog` (the waiting strip was superseded) | task25 |
 | [task28](task28/task.md) | Single-device simulation matrix | task25 |
 | [task27](task27/task.md) | Welcome notice and the reaction's snackbar | task23, task26 |
 | [task33](task33/task.md) | Sign-out lock (logic and Profile message) | task23, task26, task32 |
@@ -417,13 +417,13 @@ Within a wave no two tasks edit the same file. Ownership:
 - `FakeDrive.kt`, `SimDevice.kt`, `WorldInvariants.kt`, `WorldScenario.kt`, `SimWorld.kt`: task28 then task29. `App.kt`: task26 then task27. `TallybookConfirmationDialog.kt`: task26 only. Docs: task30 only.
 
 **The `SyncRemote` fakes (13 files, assigned).** Task19 adds `createEraseMarker` to `SyncRemote`; every implementer gets the stub in task19 (one shared `unsupportedMarkerCreate()` in `commonTest`): `FakeDrive`, `SimPhone`, `SyncCycleHarness`,
-`DriveErasureRig`, `GoogleAccountErasureBed`, `SyncApplierTest`, `UploadVerifierTest`, `SyncFileFetcherTest`, `PoisonFilesTest`, `DriveWipeTest`, `AssociationCheckpointWiringTest`, `SignedOutStartupTest`, `GuestSessionBindingsTest`. They are
+`DriveErasureRig`, `GoogleAccountErasureBed`, `SyncApplierTest`, `UploadVerifierTest`, `SyncFileFetcherTest`, `PoisonFilesTest`, `DriveWipeTest`, `AssociationCheckpointWiringTest`, `NoGoogleCallsAtStartupTest`, `GuestSessionBindingsTest`. They are
 upgraded to real marker behavior by the task that needs them: `SyncCycleHarness` (task22), `PoisonFilesTest` and `DriveWipeTest` (task21), `DriveErasureRig` (task24), `GoogleAccountErasureBed` (task25), `FakeDrive` and `SimPhone` (task28, then
 task29). `SyncApplierTest`, `UploadVerifierTest`, `SyncFileFetcherTest` and the three DI tests keep the stub. Rigs that construct `OwnerDrive(` (`AssociationHarness`, `WholeCopyChoiceRig`, the rigs above) need no edit: the new parameter has a default.
 
 ## Test plan (each task lists its own, failing first)
 
-- Marker-first ordering; a crash at each of the nine checkpoints and at each delete; an interrupted erase auto-resuming online, and waiting offline with the strip then resuming when the network returns; another device reacting offline → online, including a kill
+- Marker-first ordering; a crash at each of the nine checkpoints and at each delete; an interrupted erase auto-resuming online, and waiting offline (silently; the strip was superseded) then resuming when the network returns; another device reacting offline → online, including a kill
   between the file delete and the clear; the publish race in both orders and its residual; an old marker against a new dataset and a join (both id orders); a corrupt marker; the guest rules (a `Moved` copy deleted by every erasure, unreadable included, early in
   the Profile erase, never otherwise touched); the notice persisted across a kill; the sign-out lock; the migration of `Diverged` and foreign claims; the Profile row online and offline; simulations at 200 seeds extended with multi-device erasure.
 - The required flow (section 9) with the tablet's guest asserted byte-identical.
@@ -473,7 +473,7 @@ The iPhone stays deferred to "iOS physical end-to-end"; every task still compile
 3. The marker check precedes the analysis; marked ids are hidden from every listing consumer (including `DatasetConvergence.lowerDataset`), by **dataset id for every file class**.
 4. Dedicated `UnreadableMarker`; a corrupt marker does not pause sync.
 5. **The reaction is intent-driven**, not a foreground-waiting consumer; recovery and selection share one finisher; "intent present + file missing" never becomes `RetainedDatasetFileMissing`.
-6. **The waiting screen has no "Continuar como invitado"** (5.3): a literal button would sign the person out of the account the resume needs, and a dismiss button is the removed "Ahora no". The strip is non-blocking, and the guest that opens is made safe by deleting a `Moved` copy first.
+6. **The waiting screen has no "Continuar como invitado"** (5.3): a literal button would sign the person out of the account the resume needs, and a dismiss button is the removed "Ahora no". The guest that opens is non-blocking (the strip itself was superseded) and is made safe by deleting a `Moved` copy first.
 7. **The `Moved` guest copy is deleted early in the Profile erase** (step 4, before the Drive marker), a small departure from "Drive first, then local": it is account data, needs no network, and doing it before a possible offline wait removes the only way the lock could be violated.
 8. **Auto-resume without re-authentication**; the account picker appears only on the failure screen's Retry (a user tap) when the silent token cannot be had, so a revoked consent never traps the person.
 9. "Never `Erased` with a stray left" is not achievable (section 8).
@@ -483,7 +483,7 @@ The iPhone stays deferred to "iOS physical end-to-end"; every task still compile
 ## Open points for the user
 
 1. **The lock's message when online but the first backup cannot verify** (Drive full, file too large, update required): the user's text says "Conéctate a internet"; a reason-specific text, or another way out than erasing, may be wanted.
-2. **The waiting strip's wording and look**: the approved lines are the message and "Requiere conexión a internet"; confirm they appear as a strip over a usable guest (decision of 5.3) rather than a blocking screen.
+2. ~~**The waiting strip's wording and look**:~~ superseded (no strip is drawn): the approved lines are the message and "Requiere conexión a internet"; confirm they appear as a strip over a usable guest (decision of 5.3) rather than a blocking screen.
 3. **Early guest-copy deletion (step 4)**: confirm that an erase deletes a `Moved` guest copy at its start (before Drive) instead of with the local files.
 4. **Copy**: approved (see "Copy status: all approved").
 

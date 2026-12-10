@@ -13,7 +13,7 @@ erase, a newer app or an unreadable base. Files that name a dataset keep that at
   `CreateMetadataDto`, `SyncRemote`, `ListingRules.kt` (`requiresNewerApp`, `isBase`), `ListingJoin.kt` (`joinTarget`), `SyncReport.kt`, `DataOperation.kt`, `DatasetId`.
 - Every exhaustive `when` over `SyncFile` breaks with the new variants (`markedDebugPoison`, `requiresNewerApp`, `unreadableChanges`, `DriveErasure`'s helpers, any the compiler finds); each is answered explicitly: a marker is never a base, a change or "a newer app".
 - Thirteen test sources implement `SyncRemote`: `FakeDrive`, `SimPhone`, `SyncCycleHarness`, `DriveErasureRig`, `GoogleAccountErasureBed`, `SyncApplierTest`, `UploadVerifierTest`, `SyncFileFetcherTest`, `PoisonFilesTest`, `DriveWipeTest`,
-  `AssociationCheckpointWiringTest`, `SignedOutStartupTest`, `GuestSessionBindingsTest`.
+  `AssociationCheckpointWiringTest`, `NoGoogleCallsAtStartupTest`, `GuestSessionBindingsTest`.
 
 ## Behavior
 
