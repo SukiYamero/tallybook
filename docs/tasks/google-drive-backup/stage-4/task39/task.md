@@ -1,0 +1,63 @@
+# Stage 4 / Task 39 — Interactive Google calls wait for the activity to resume
+
+Found on the device run (nubia tablet, 2026-12-10, step 9). Approved by the parent session (not user-visible).
+
+## Goal
+
+An interactive Google call that starts while the app's activity is briefly not RESUMED (just after a Google
+screen closed) waits for it to resume instead of failing with `Unavailable`. Interactive auth failures leave an
+Info-level log line with no personal data, so the cause can be seen on a device.
+
+## Context
+
+- `OwnerReauthentication.confirm()` calls `client.signIn()` and then, as soon as the subject matches,
+  `client.authorizeDrive()`.
+- `AndroidGoogleAccessClient.guarded {}` returns `GoogleAccessError.Unavailable` at once when
+  `host?.takeIf { it.isPresentable() }` is null, which includes "not RESUMED yet".
+- On the tablet (large-screen assisted sign-in: `GoogleSignInActivity`, then a translucent
+  `CredentialChooserActivity`), the credential arrived at .655 and MainActivity only reached RESUMED at .687.
+  Google logged no `AuthorizeOperation`: the app refused locally, and the erase showed
+  `google_access_error_unavailable`. On the phone, `AuthorizeOperation` follows sign-in by 125 ms and works.
+
+## Behavior
+
+Two commits, in this order, so the device can show the failure before the fix.
+
+**Commit A, the log (no behavior change):**
+- When an interactive `guarded {}` operation fails, log one `android.util.Log.i` line under a fixed tag (e.g.
+  `TallybookAuth`). It names the operation (`signIn`, `authorizeDrive`, `signOut` or the existing equivalents),
+  the `GoogleAccessError` category, and the host state at failure: the lifecycle state name, or `none`, plus
+  `finishing` and `destroyed` flags.
+- It never logs an account, email, subject, token, display name or status message text. A numeric
+  `ApiException.statusCode` is fine.
+- Info level so that devices with `log.tag=I` show it. Keep it in release, since it holds no personal data.
+- Note it in `docs/tasks/google-drive-backup/stage-4/task39/task.md` "As built", and check it against the
+  telemetry rules in `docs/tasks/google-drive-backup/README.md`. If those rules forbid release logs, make it
+  debug-only and say so.
+
+**Commit B, the fix:**
+- In `guarded {}` (interactive operations only, not `driveToken`'s silent path), when the host exists but is not
+  yet RESUMED and not finishing or destroyed, suspend until it is RESUMED using the lifecycle's own suspending API
+  (`withStateAtLeast(Lifecycle.State.RESUMED) {}` / `withResumed {}`) under
+  `withTimeoutOrNull(<about 5s>)`. Then run the block.
+- On timeout, finishing or destroyed: `Unavailable`, as today, with the commit-A log line.
+- The wait runs on the main dispatcher. It is cancellation-safe: if the caller is cancelled (the person backs
+  out), the wait ends with cancellation and nothing runs.
+- The `operation` lock: decide whether the wait happens before `tryLock()`, so a waiting call doesn't block
+  others needlessly, or after it, so two interactive calls can't both wait and then race. Prefer after `tryLock`,
+  and justify the choice in one comment line.
+- `resolve()`'s own presentability check for launching consent gets the same wait, if it can hit the same race.
+
+## Tests (failing first)
+
+- Robolectric (androidHostTest), with an activity driven through lifecycle states via `ActivityScenario` or
+  `ActivityController`:
+  - an `authorizeDrive` (fake `AuthorizationClient`) started while PAUSED, then RESUMED 200 ms later, succeeds
+    and calls the client once. It fails on the current code (returns `Unavailable`, client never called);
+  - never resumed within the bound: `Unavailable`, client never called;
+  - the caller cancelled during the wait: cancellation propagates, the client is never called, the lock is
+    released;
+  - already RESUMED: no wait, the behavior is unchanged.
+- The log line: a test captures it through Robolectric's `ShadowLog` and asserts its fields contain no email or
+  subject from the test account.
+- Existing `AndroidGoogleAccessClient` tests stay green with unweakened assertions.
