@@ -156,18 +156,6 @@ class ProtectedCopyStoreTest {
       }
 
   @Test
-  fun `hasAny tells whether the subject has a copy and is false without the folder`() =
-      withStore { _, store ->
-        assertEquals(false, assertIs<DataOutcome.Success<Boolean>>(store.hasAny("subject-A")).data)
-        assertIs<DataOutcome.Success<Unit>>(store.deleteFor("subject-A"))
-
-        store.save(OWNER, byteArrayOf(1), AT)
-
-        assertEquals(true, assertIs<DataOutcome.Success<Boolean>>(store.hasAny("subject-A")).data)
-        assertEquals(false, assertIs<DataOutcome.Success<Boolean>>(store.hasAny("subject-B")).data)
-      }
-
-  @Test
   fun `a pre-tag copy is attributed by dataset id only and is kept otherwise`() =
       withStore { parent, store ->
         val directory = parent.resolve("protected-copies").apply { mkdirs() }
@@ -185,14 +173,9 @@ class ProtectedCopyStoreTest {
               (it as ProtectedCopy.PreTag).datasetId
             },
         )
-        assertEquals(false, assertIs<DataOutcome.Success<Boolean>>(store.hasAny("subject-A")).data)
         store.deleteFor("subject-A")
         assertTrue(named.exists() && foreign.exists())
 
-        assertEquals(
-            true,
-            assertIs<DataOutcome.Success<Boolean>>(store.hasAny("subject-A", setOf(OWNER.id))).data,
-        )
         store.deleteFor("subject-A", setOf(OWNER.id))
 
         assertFalse(named.exists())

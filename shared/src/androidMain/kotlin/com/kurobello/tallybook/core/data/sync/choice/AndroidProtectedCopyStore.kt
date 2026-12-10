@@ -63,11 +63,6 @@ class AndroidProtectedCopyStore(
     if (kept > 0) throw IOException("Could not delete $kept protected copies")
   }
 
-  override suspend fun hasAny(
-      subject: String,
-      legacyDatasetIds: Set<DatasetId>,
-  ): DataOutcome<Boolean> = io { ownedBy(subject, legacyDatasetIds).isNotEmpty() }
-
   private fun ownedBy(subject: String, legacyDatasetIds: Set<DatasetId>): List<File> {
     if (!directory.exists()) return emptyList()
     val tag = ProtectedCopyName.ownerTag(subject)

@@ -21,9 +21,4 @@ class IosProtectedCopyStore : ProtectedCopyStore {
       subject: String,
       legacyDatasetIds: Set<DatasetId>,
   ): DataOutcome<Unit> = DataOutcome.Success(Unit)
-
-  override suspend fun hasAny(
-      subject: String,
-      legacyDatasetIds: Set<DatasetId>,
-  ): DataOutcome<Boolean> = DataOutcome.Success(false)
 }

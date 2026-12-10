@@ -26,6 +26,9 @@ internal class RecordingDebugLog : SyncDebugLog {
   }
 }
 
+private val AllCheckpoints: List<SyncCheckpoint> =
+    CycleDelayableCheckpoints + AssociationDelayableCheckpoints + ErasureDelayableCheckpoints
+
 internal class SyncDebugControlsTest {
   private val controls = SyncDebugControls()
   private val log = RecordingDebugLog()
@@ -80,7 +83,7 @@ internal class SyncDebugControlsTest {
     val pauses = mutableListOf<Duration>()
     val checkpoints = DebugSyncCheckpoints(controls, log) { pauses += it }
 
-    (DelayableCheckpoints + SyncCheckpoint.AssociationStep(2)).forEach { checkpoints.reached(it) }
+    (AllCheckpoints + SyncCheckpoint.AssociationStep(2)).forEach { checkpoints.reached(it) }
 
     assertEquals(emptyList(), pauses)
   }
@@ -161,20 +164,20 @@ internal class SyncDebugControlsTest {
   fun everyAssociationStepFromOneToThirtyCanBeDelayed() {
     assertEquals(
         (1..30).map(SyncCheckpoint::AssociationStep),
-        DelayableCheckpoints.filterIsInstance<SyncCheckpoint.AssociationStep>(),
+        AllCheckpoints.filterIsInstance<SyncCheckpoint.AssociationStep>(),
     )
     assertEquals(
         listOf("association_step_1", "association_step_30"),
         listOf(1, 30).map { SyncCheckpoint.AssociationStep(it).label() },
     )
-    assertTrue(DelayableCheckpoints.containsAll(CycleDelayableCheckpoints))
+    assertTrue(AllCheckpoints.containsAll(CycleDelayableCheckpoints))
   }
 
   @Test
   fun everyErasureStepFromOneToNineCanBeDelayedUnderItsOwnKey() {
     assertEquals(
         ErasureSteps.All.map(ErasureSteps::checkpoint),
-        DelayableCheckpoints.filterIsInstance<SyncCheckpoint.ErasureStep>(),
+        AllCheckpoints.filterIsInstance<SyncCheckpoint.ErasureStep>(),
     )
     assertEquals(
         listOf("erasure_step_1", "erasure_step_9"),

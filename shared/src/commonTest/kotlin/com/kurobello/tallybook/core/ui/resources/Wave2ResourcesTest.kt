@@ -15,7 +15,6 @@ class Wave2ResourcesTest {
             Res.string.ui_catalog_foundations,
             Res.string.ui_catalog_actions,
             Res.string.ui_catalog_data_display,
-            Res.string.ui_catalog_navigation,
             Res.string.ui_catalog_system,
             Res.string.ui_catalog_light,
             Res.string.ui_catalog_dark,
@@ -152,6 +151,6 @@ class Wave2ResourcesTest {
             Res.string.category_reembolso,
         )
 
-    assertEquals(140, resources.distinct().size)
+    assertEquals(139, resources.distinct().size)
   }
 }

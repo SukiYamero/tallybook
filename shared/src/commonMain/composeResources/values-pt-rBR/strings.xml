@@ -14,7 +14,6 @@
     <string name="ui_catalog_snackbar_reviewed">Amostra revisada</string>
     <string name="ui_catalog_snackbar_action">Revisar amostra</string>
     <string name="ui_catalog_snackbar_close">Fechar notificação</string>
-    <string name="ui_catalog_navigation">Navegação</string>
     <string name="ui_catalog_system">Sistema</string>
     <string name="ui_catalog_light">Claro</string>
     <string name="ui_catalog_dark">Escuro</string>
@@ -227,8 +226,6 @@
     <string name="search_filters_collapsed">Fechados</string>
     <string name="search_clear_query">Limpar busca</string>
     <string name="search_remove_filter">Remover filtro: %1$s</string>
-    <string name="search_searching">Buscando…</string>
-    <string name="search_updating">Atualizando resultados…</string>
     <string name="search_loading">Carregando…</string>
     <string name="search_no_data_title">Ainda não há movimentações</string>
     <string name="search_no_data_body">Adicione uma movimentação para encontrá-la aqui.</string>
@@ -261,9 +258,7 @@
         <item quantity="other">%1$d resultados</item>
     </plurals>
 
-    <string name="movimiento_detail_title">Detalhes da movimentação</string>
     <string name="movimiento_edit_title">Editar movimentação</string>
-    <string name="movimiento_edit">Editar</string>
     <string name="movimiento_delete">Excluir</string>
     <string name="movimiento_close">Fechar</string>
     <string name="movimiento_save_changes">Salvar alterações</string>
