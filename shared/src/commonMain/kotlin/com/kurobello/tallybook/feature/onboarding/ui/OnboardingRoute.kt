@@ -9,10 +9,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.kurobello.tallybook.core.ui.component.TallybookNoticeDialog
+import com.kurobello.tallybook.core.ui.dataset.rememberScopedViewModelStoreOwner
 import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingActions
 import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingEffect
 import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingEntry
@@ -32,7 +34,7 @@ internal fun OnboardingRoute(
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-  val viewModel: OnboardingViewModel = koinViewModel(key = entry.name) { parametersOf(entry) }
+  val viewModel = rememberOnboardingViewModel(entry)
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val currentOnFinished by rememberUpdatedState(onFinished)
@@ -53,6 +55,22 @@ internal fun OnboardingRoute(
       onBackCompleted = viewModel::onBack,
   )
   OnboardingContent(uiState = uiState, entry = entry, actions = viewModel, modifier = modifier)
+}
+
+/**
+ * The first launch gets a view model of its own each time the welcome screen appears: the Activity
+ * outlives a sign-in, and a view model that finished with it would come back with its buttons busy
+ * after a sign-out or an erase in the same process.
+ */
+@Composable
+internal fun rememberOnboardingViewModel(entry: OnboardingEntry): OnboardingViewModel {
+  val owner =
+      if (entry == OnboardingEntry.FirstLaunch) {
+        rememberScopedViewModelStoreOwner()
+      } else {
+        requireNotNull(LocalViewModelStoreOwner.current)
+      }
+  return koinViewModel(key = entry.name, viewModelStoreOwner = owner) { parametersOf(entry) }
 }
 
 @Composable
