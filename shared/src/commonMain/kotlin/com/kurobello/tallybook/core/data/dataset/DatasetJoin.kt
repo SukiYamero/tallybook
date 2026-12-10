@@ -138,7 +138,9 @@ internal class DatasetJoin(
   /**
    * Builds [owner]'s file. Files that need a newer app are not a failed transition, whose Retry
    * would fail the same way forever: the file is deleted and the guest reopened here, as the
-   * transition's rollback would, and [JoinFailure.UpdateRequired] ends the join quietly.
+   * transition's rollback would, and [JoinFailure.UpdateRequired] ends the join quietly. The runner
+   * never rolls this path back (the caller swallows the failure), so a cleanup that [join] later
+   * registers with `onFailure` must also be done here.
    */
   private suspend fun buildOrUndo(owner: Dataset.Google, withGuest: Boolean): Boolean =
       try {

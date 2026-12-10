@@ -1,5 +1,7 @@
 package com.kurobello.tallybook.core.data.sync
 
+import com.kurobello.tallybook.core.data.dataset.AppForeground
+import com.kurobello.tallybook.core.data.dataset.DatasetConvergenceTrigger
 import com.kurobello.tallybook.core.data.dataset.HIGHER_ID
 import com.kurobello.tallybook.core.data.dataset.JoinTestBed
 import com.kurobello.tallybook.core.data.dataset.LOWER_ID
@@ -11,8 +13,11 @@ import com.kurobello.tallybook.core.data.dataset.damage
 import com.kurobello.tallybook.core.data.dataset.fixedId
 import com.kurobello.tallybook.core.data.dataset.googleOf
 import com.kurobello.tallybook.core.data.dataset.loserRows
+import com.kurobello.tallybook.core.data.dataset.newerAppWriter
+import com.kurobello.tallybook.core.data.dataset.newerSchemaBase
 import com.kurobello.tallybook.core.data.dataset.publishBase
 import com.kurobello.tallybook.core.data.dataset.winnerDataset
+import com.kurobello.tallybook.core.data.dataset.winnerRows
 import com.kurobello.tallybook.core.data.dataset.winnerWriter
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.dataset.DatasetId
@@ -38,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 private val LOSER = googleOf(HIGHER_ID)
@@ -232,6 +238,47 @@ class SyncConvergenceHoldTest {
         assertTrue(manifestOf(h, merged).none { it in WINNER_FILES })
         assertDeletesProven(h)
         assertTrue(INTERIM_ROW.key in contentOf(h, merged).map { it.key })
+      }
+
+  @Test
+  fun `a new process shows the block until its convergence attempt learns that a newer app is needed`() =
+      runTest {
+        val remote = AuditedRemote()
+        newerAppWriter(remote, LOWER_ID, LOSER.subject).newerSchemaBase(WINNER_BASE, winnerRows())
+        val bed = bed("newer-app", remote)
+        bed.associate(loserRows())
+        bed.publishBase(LOSER_BASE)
+        assertEquals(false, bed.convergence.converge(LOWER_ID).await())
+        assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
+
+        val fresh = bed.restart().also(beds::add)
+        fresh.start()
+        assertEquals(null, fresh.convergence.newerAppWinner.value, "A process remembers nothing")
+        val foreground = AppForeground()
+        val trigger =
+            DatasetConvergenceTrigger(
+                converge = fresh.convergence::converge,
+                foreground = foreground,
+                scope = backgroundScope,
+                newerApp = fresh.convergence.newerAppWinner,
+            )
+        fresh.fixture.controller.close()
+        val before = fresh.openCycle().apply { convergenceCheck = trigger }
+        assertEquals(SyncStatus.ConvergenceBlocked, before.run())
+        before.fixture.close()
+        devices.remove(before)
+
+        fresh.fixture.controller.open(LOSER)
+        foreground.set(true)
+        runCurrent()
+        fresh.convergence.newerAppWinner.first { it == LOWER_ID }
+        fresh.fixture.controller.close()
+        val after = fresh.openCycle().apply { convergenceCheck = trigger }
+
+        assertEquals(SyncStatus.UpdateRequired, after.run())
+        assertEquals(listOf(LOWER_ID), before.convergenceRequests)
+        assertEquals(listOf(LOWER_ID), after.convergenceRequests)
+        assertNull(after.stateStore.read()?.pause, "Nothing is paused: it keeps publishing")
       }
 
   @Test

@@ -51,6 +51,63 @@ class DatasetConvergenceTriggerTest {
   }
 
   @Test
+  fun `a winner known to need a newer app is not tried again on a foreground`() = runTest {
+    val harness = Harness(this, result = false)
+    harness.foreground.set(true)
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    assertEquals(listOf(LOWER_ID), harness.calls)
+    harness.newerApp.value = LOWER_ID
+
+    repeat(3) {
+      harness.foreground.set(false)
+      runCurrent()
+      harness.foreground.set(true)
+      runCurrent()
+      harness.trigger.requested(LOWER_ID)
+      runCurrent()
+    }
+
+    assertEquals(listOf(LOWER_ID), harness.calls, "Nothing changes what the app can read")
+  }
+
+  @Test
+  fun `a winner known to need a newer app is tried again when the person backs up now`() = runTest {
+    val harness = Harness(this, result = false)
+    harness.newerApp.value = LOWER_ID
+    harness.foreground.set(true)
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    assertEquals(emptyList(), harness.calls)
+
+    harness.trigger.retryNow()
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    assertEquals(listOf(LOWER_ID), harness.calls)
+
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    assertEquals(listOf(LOWER_ID), harness.calls, "One explicit retry is one attempt")
+
+    harness.trigger.retryNow()
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    assertEquals(listOf(LOWER_ID, LOWER_ID), harness.calls)
+  }
+
+  @Test
+  fun `another winner is never held back by the one that needs a newer app`() = runTest {
+    val harness = Harness(this, result = false)
+    harness.newerApp.value = MIDDLE_ID
+    harness.foreground.set(true)
+
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+
+    assertEquals(listOf(LOWER_ID), harness.calls)
+  }
+
+  @Test
   fun `several requests coalesce to the lowest winner`() = runTest {
     val harness = Harness(this)
 

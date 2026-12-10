@@ -340,6 +340,9 @@ internal class CycleHarness(
   private lateinit var inspector: ListingInspector
   val convergenceRequests = mutableListOf<DatasetId>()
   var newerAppWinners: Set<DatasetId> = emptySet()
+
+  /** The real consumer of the requests, when a test wires one; the lists above still record. */
+  var convergenceCheck: ConvergenceCheck = ConvergenceCheck.None
   val failures = CycleFailures()
   var repairs: (TallybookDatabase, ChangeClock) -> Int = SyncRepairs::run
 
@@ -417,9 +420,11 @@ internal class CycleHarness(
             object : ConvergenceCheck {
               override fun requested(winner: DatasetId) {
                 convergenceRequests += winner
+                convergenceCheck.requested(winner)
               }
 
-              override fun needsNewerApp(winner: DatasetId) = winner in newerAppWinners
+              override fun needsNewerApp(winner: DatasetId) =
+                  winner in newerAppWinners || convergenceCheck.needsNewerApp(winner)
             },
         )
     val applier =

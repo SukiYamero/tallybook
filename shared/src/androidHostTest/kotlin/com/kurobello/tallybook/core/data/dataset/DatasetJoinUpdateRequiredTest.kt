@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.data.sync.ownStamp
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.SyncEventKey
 import java.io.File
 import java.nio.file.Files
@@ -94,6 +95,27 @@ class DatasetJoinUpdateRequiredTest {
     assertEquals(guest, bed.harness.guestRows())
     assertNull(bed.record)
   }
+
+  @Test
+  fun `while another account holds the guest claim the join leaves claims and guest alone`() =
+      runTest {
+        val bed = bed().apply { newerAppWriter(remote).newerSchemaDataset() }
+        val other = Dataset.Google(DatasetId.parse("dataset-b-0001")!!, "subject-B")
+        val claimed = RetainedRecord(other, guestClaim = GuestClaim.Moved)
+        bed.fixture.retained.set(RetainedState(listOf(claimed)))
+        val guest = bed.guest(GUEST_ROWS)
+        bed.start()
+        val signals = updateRequiredSignals(bed)
+
+        assertNotNull(bed.association.join(DRIVE_DATASET.id).await())
+
+        assertEquals(1, signals.size)
+        assertEquals(RetainedState(listOf(claimed)), bed.fixture.retained.current)
+        assertEquals(listOf<Dataset>(DRIVE_DATASET), bed.fixture.factory.deleted)
+        assertEquals(emptyList(), bed.googleFiles())
+        assertEquals(Dataset.Guest, bed.fixture.openDataset())
+        assertEquals(guest, bed.harness.guestRows())
+      }
 
   // Every other permanent failure of the apply stays a failure.
 

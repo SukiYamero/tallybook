@@ -131,8 +131,10 @@ internal class DatasetConvergence(
   private val erasedLoser = ErasedLoserReport(telemetry, erasedElsewhere)
 
   /**
-   * The winner whose files the last run stopped on because they need a newer app. In memory only:
-   * the convergence is asked for again on every cycle, so a new process learns it again.
+   * The winner whose files a run stopped on because they need a newer app; it stands until a run
+   * builds or reads other permanent news about them. In memory only: the trigger tries the
+   * convergence again once per foreground or Back up now, so a new process learns it again then,
+   * and an app update (a new process) is what ends it.
    */
   val newerAppWinner: StateFlow<DatasetId?>
     field = MutableStateFlow<DatasetId?>(null)
@@ -194,8 +196,8 @@ internal class DatasetConvergence(
   @Suppress("TooGenericExceptionCaught")
   private suspend fun buildOrHold(plan: Convergence, requested: DatasetId): Build =
       try {
-        newerAppWinner.value = null
         storage.withDatabase(plan.winner) { build(plan, it) }
+        newerAppWinner.value = null
         Build.Built
       } catch (error: CancellationException) {
         throw error
@@ -209,6 +211,9 @@ internal class DatasetConvergence(
         settleAfterFailure(plan, created = true)
         Build.Held
       } catch (error: Exception) {
+        // A failure of the network or Drive says nothing about the files, so what an earlier run
+        // learned about them stands.
+        if ((error as? PrivateApplyFailure)?.isPermanent == true) newerAppWinner.value = null
         if (!storage.recordBlock(plan, error)) throw error
         streak.failed(requested, error)
         settleAfterFailure(plan, created = true)
