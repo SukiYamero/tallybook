@@ -61,3 +61,14 @@ Two commits, in this order, so the device can show the failure before the fix.
 - The log line: a test captures it through Robolectric's `ShadowLog` and asserts its fields contain no email or
   subject from the test account.
 - Existing `AndroidGoogleAccessClient` tests stay green with unweakened assertions.
+
+## As built
+
+Commit A (log only):
+- `AndroidGoogleAccessClient.guarded` logs one `Log.i` line under tag `TallybookAuth` for every interactive
+  failure (`signIn`, `authorizeDrive`): `op=<name> error=<GoogleAccessError> state=<lifecycle state|none>
+  finishing=<bool> destroyed=<bool>` plus ` status=<n>` when Play services threw an `ApiException`. No account,
+  subject, email, display name, token or message text. The README's telemetry rule forbids exactly those in logs
+  and reports, so the line stays in release builds.
+- The client's `CredentialManager` and `AuthorizationClient` are now constructor parameters (defaulting to the
+  platform ones) so host tests can pass a fake.

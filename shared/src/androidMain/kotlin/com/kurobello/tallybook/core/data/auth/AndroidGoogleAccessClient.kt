@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -39,6 +40,8 @@ import kotlinx.coroutines.withContext
 
 private const val CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
 
+internal const val AUTH_LOG_TAG = "TallybookAuth"
+
 /**
  * Application-lifetime client: the native UI needs the live Activity, which [GoogleAccessHost]
  * attaches and detaches around each Activity instance. A consent screen still open across an
@@ -49,9 +52,9 @@ internal class AndroidGoogleAccessClient(
     context: Context,
     private val webClientId: String,
     private val mainDispatcher: CoroutineDispatcher,
+    private val credentials: CredentialManager = CredentialManager.create(context),
+    private val authorization: AuthorizationClient = Identity.getAuthorizationClient(context),
 ) : GoogleAccessClient {
-  private val credentials = CredentialManager.create(context)
-  private val authorization: AuthorizationClient = Identity.getAuthorizationClient(context)
   private val tokens = IssuedDriveTokens(authorization, mainDispatcher)
   private val operation = Mutex()
   private var host: Host? = null
@@ -75,37 +78,39 @@ internal class AndroidGoogleAccessClient(
     else pending.completeExceptionally(NativeCancellation())
   }
 
-  override suspend fun signIn(): GoogleAccessResult<GoogleAccount> = guarded { activity ->
-    if (!webClientId.endsWith(CLIENT_ID_SUFFIX)) {
-      return@guarded GoogleAccessResult.Failure(GoogleAccessError.ConfigurationMissing)
-    }
-    val option = GetSignInWithGoogleOption.Builder(webClientId).build()
-    val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-    val custom = credentials.getCredential(activity, request).credential as? CustomCredential
-    if (custom?.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-      return@guarded GoogleAccessResult.Failure(GoogleAccessError.InvalidResponse)
-    }
-    val google = GoogleIdTokenCredential.createFrom(custom.data)
-    val email = google.email
-    if (google.uniqueId.isBlank() || email.isNullOrBlank()) {
-      GoogleAccessResult.Failure(GoogleAccessError.InvalidResponse)
-    } else {
-      GoogleAccessResult.Success(GoogleAccount(google.uniqueId, email, google.displayName))
-    }
-  }
+  override suspend fun signIn(): GoogleAccessResult<GoogleAccount> =
+      guarded("signIn") { activity ->
+        if (!webClientId.endsWith(CLIENT_ID_SUFFIX)) {
+          return@guarded GoogleAccessResult.Failure(GoogleAccessError.ConfigurationMissing)
+        }
+        val option = GetSignInWithGoogleOption.Builder(webClientId).build()
+        val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+        val custom = credentials.getCredential(activity, request).credential as? CustomCredential
+        if (custom?.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+          return@guarded GoogleAccessResult.Failure(GoogleAccessError.InvalidResponse)
+        }
+        val google = GoogleIdTokenCredential.createFrom(custom.data)
+        val email = google.email
+        if (google.uniqueId.isBlank() || email.isNullOrBlank()) {
+          GoogleAccessResult.Failure(GoogleAccessError.InvalidResponse)
+        } else {
+          GoogleAccessResult.Success(GoogleAccount(google.uniqueId, email, google.displayName))
+        }
+      }
 
   override suspend fun authorizeDrive(
       account: GoogleAccount
-  ): GoogleAccessResult<DriveAccessGrant> = guarded {
-    val result = resolve(authorization.authorize(tokens.driveRequest(account)).await())
-    val token = result.accessToken
-    if (token.isNullOrBlank()) {
-      GoogleAccessResult.Failure(GoogleAccessError.Unauthorized)
-    } else {
-      tokens.record(token)
-      GoogleAccessResult.Success(DriveAccessGrant(token, result.grantedScopes.toSet()))
-    }
-  }
+  ): GoogleAccessResult<DriveAccessGrant> =
+      guarded("authorizeDrive") {
+        val result = resolve(authorization.authorize(tokens.driveRequest(account)).await())
+        val token = result.accessToken
+        if (token.isNullOrBlank()) {
+          GoogleAccessResult.Failure(GoogleAccessError.Unauthorized)
+        } else {
+          tokens.record(token)
+          GoogleAccessResult.Success(DriveAccessGrant(token, result.grantedScopes.toSet()))
+        }
+      }
 
   override suspend fun driveToken(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant> =
       withContext(mainDispatcher) {
@@ -157,36 +162,73 @@ internal class AndroidGoogleAccessClient(
   }
 
   private suspend fun <T> guarded(
-      block: suspend (ComponentActivity) -> GoogleAccessResult<T>
+      name: String,
+      block: suspend (ComponentActivity) -> GoogleAccessResult<T>,
   ): GoogleAccessResult<T> =
       withContext(mainDispatcher) {
-        if (signingOut) return@withContext GoogleAccessResult.Failure(GoogleAccessError.Busy)
-        val activity =
-            host?.takeIf { it.isPresentable() }?.activity
-                ?: return@withContext GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
-        if (!operation.tryLock()) {
-          return@withContext GoogleAccessResult.Failure(GoogleAccessError.Busy)
+        var apiStatus: Int? = null
+        val activity = host?.takeIf { it.isPresentable() }?.activity
+        val result =
+            when {
+              signingOut -> GoogleAccessResult.Failure(GoogleAccessError.Busy)
+              activity == null -> GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
+              !operation.tryLock() -> GoogleAccessResult.Failure(GoogleAccessError.Busy)
+              else ->
+                  try {
+                    mapNativeFailures({ apiStatus = it }) { block(activity) }
+                  } finally {
+                    operation.unlock()
+                  }
+            }
+        if (result is GoogleAccessResult.Failure) {
+          logInteractiveFailure(name, result.error, apiStatus, host)
         }
-        try {
-          block(activity)
-        } catch (_: NativeCancellation) {
-          GoogleAccessResult.Failure(GoogleAccessError.Cancelled)
-        } catch (_: NativeUnavailable) {
-          GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
-        } catch (_: NativeInvalidResponse) {
-          GoogleAccessResult.Failure(GoogleAccessError.InvalidResponse)
-        } catch (_: GetCredentialCancellationException) {
-          GoogleAccessResult.Failure(GoogleAccessError.Cancelled)
-        } catch (_: GetCredentialException) {
-          GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
-        } catch (_: GoogleIdTokenParsingException) {
-          GoogleAccessResult.Failure(GoogleAccessError.InvalidResponse)
-        } catch (error: ApiException) {
-          GoogleAccessResult.Failure(googleApiError(error.statusCode))
-        } finally {
-          operation.unlock()
-        }
+        result
       }
+}
+
+private inline fun <T> mapNativeFailures(
+    onApiStatus: (Int) -> Unit,
+    block: () -> GoogleAccessResult<T>,
+): GoogleAccessResult<T> =
+    try {
+      block()
+    } catch (_: NativeCancellation) {
+      GoogleAccessResult.Failure(GoogleAccessError.Cancelled)
+    } catch (_: NativeUnavailable) {
+      GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
+    } catch (_: NativeInvalidResponse) {
+      GoogleAccessResult.Failure(GoogleAccessError.InvalidResponse)
+    } catch (_: GetCredentialCancellationException) {
+      GoogleAccessResult.Failure(GoogleAccessError.Cancelled)
+    } catch (_: GetCredentialException) {
+      GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
+    } catch (_: GoogleIdTokenParsingException) {
+      GoogleAccessResult.Failure(GoogleAccessError.InvalidResponse)
+    } catch (error: ApiException) {
+      onApiStatus(error.statusCode)
+      GoogleAccessResult.Failure(googleApiError(error.statusCode))
+    }
+
+/**
+ * One Info line per failed interactive operation, so a device log shows why Google was never
+ * reached. It names only the operation, the error category, a numeric Play services status and the
+ * host lifecycle state: never an account, subject, token or message text.
+ */
+private fun logInteractiveFailure(
+    name: String,
+    error: GoogleAccessError,
+    apiStatus: Int?,
+    host: Host?,
+) {
+  val state = host?.activity?.lifecycle?.currentState?.name ?: "none"
+  val status = apiStatus?.let { " status=$it" }.orEmpty()
+  Log.i(
+      AUTH_LOG_TAG,
+      "op=$name error=$error state=$state" +
+          " finishing=${host?.activity?.isFinishing ?: false}" +
+          " destroyed=${host?.activity?.isDestroyed ?: false}$status",
+  )
 }
 
 private data class Host(
