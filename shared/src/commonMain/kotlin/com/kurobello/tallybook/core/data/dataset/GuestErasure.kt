@@ -5,11 +5,11 @@ import com.kurobello.tallybook.core.model.fold
 import kotlinx.coroutines.Deferred
 
 /**
- * "Borrar datos de invitado": deletes the guest database with its sidecars, the claim the guest
- * copy was waiting on and the CSV export, then clears the account link, so the app starts again
- * from the welcome screen like a first launch ([GuestDataWipe]). It needs no network, no account
- * and no Drive, so it runs offline after the person's confirmation. Every Google dataset and record
- * is untouched.
+ * "Borrar datos de invitado": deletes the guest database with its sidecars and the CSV export, then
+ * clears the account link, so the app starts again from the welcome screen like a first launch
+ * ([GuestDataWipe]). While a record holds the guest claim it fails before anything changes, as any
+ * failure does. It needs no network, no account and no Drive, so it runs offline after the person's
+ * confirmation. Every Google dataset and record is untouched.
  *
  * The erase is owed from its first step: a kill anywhere after that is finished by the next start
  * ([OwedGuestErase]), so the old data never comes back as if the erase had not happened. A failed
@@ -32,6 +32,7 @@ internal constructor(
    */
   fun erase(): Deferred<Unit?> =
       transitions.runTransition(TransitionKind.EraseGuest) {
+        wipe.checkAllowed()
         retained.setGuestEraseOwed(true).orThrow()
         onFailure { retained.setGuestEraseOwed(false) }
         if (datasets.sessionDataset() == Dataset.Guest) datasets.close()

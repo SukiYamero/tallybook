@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.dataset.ErasePreflight
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.dataset.Dataset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -12,8 +13,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -49,8 +52,18 @@ internal class ErasureViewModel(
           .distinctUntilChanged()
           .stateIn(coroutineScope, SharingStarted.Eagerly, initialValue = false)
 
+  // Null until the stores are read, so the entry is never offered on a guess.
+  private val owner: StateFlow<Dataset.Google?> =
+      gateway.owner.stateIn(coroutineScope, SharingStarted.Eagerly, initialValue = null)
+
+  override val offered: StateFlow<Boolean> =
+      owner.map { it != null }.stateIn(coroutineScope, SharingStarted.Eagerly, initialValue = false)
+
   init {
     coroutineScope.launch { gateway.resumeFailures.collect { emit(ErasureEffect.ResumeFailed) } }
+    // A link or session change (a reaction, a resume, a sign-in elsewhere) makes the questions of
+    // the account they were opened for meaningless; the running work is not theirs to close.
+    coroutineScope.launch { owner.collect { linked -> step.update { it.forAccount(linked) } } }
   }
 
   override fun start() {
@@ -80,7 +93,7 @@ internal class ErasureViewModel(
     work = coroutineScope.launch {
       when (val result = gateway.reauthenticate(current.owner)) {
         is GoogleAccessResult.Failure -> {
-          step.value = current
+          step.value = current.forAccount(owner.value)
           result.error.toProblem()?.let { emit(ErasureEffect.Problem(it)) }
         }
         is GoogleAccessResult.Success -> eraseIfUnchanged(current)
@@ -113,7 +126,7 @@ internal class ErasureViewModel(
       if ((gateway.preflight() as? ErasePreflight.Ready)?.marked == true) {
         step.value = ErasureStep.Idle
       } else {
-        step.value = confirmed
+        step.value = confirmed.forAccount(owner.value)
         emit(ErasureEffect.EraseFailed)
       }
     } else {

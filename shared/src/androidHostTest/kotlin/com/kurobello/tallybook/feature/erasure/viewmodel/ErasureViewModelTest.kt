@@ -64,6 +64,79 @@ class ErasureViewModelTest {
   }
 
   @Test
+  fun `the entry is offered only while the linked account has a record`() = runTest {
+    val viewModel = viewModel()
+    assertTrue(viewModel.offered.value)
+
+    gateway.linkedOwner.value = null
+    runCurrent()
+    assertFalse(viewModel.offered.value)
+
+    gateway.linkedOwner.value = B_DATASET
+    runCurrent()
+    assertTrue(viewModel.offered.value)
+  }
+
+  @Test
+  fun `a link that ends closes the first question with no message`() = runTest {
+    val viewModel = viewModel()
+    viewModel.start()
+    assertEquals(ErasureStep.ConfirmFirst(A_DATASET), stepOf(viewModel))
+
+    gateway.linkedOwner.value = null
+
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+    assertTrue(effects.isEmpty())
+  }
+
+  @Test
+  fun `another linked account closes the final question with no message`() = runTest {
+    val viewModel = viewModel()
+    openFinal(viewModel)
+    assertEquals(ErasureStep.ConfirmFinal(A_DATASET), stepOf(viewModel))
+
+    gateway.linkedOwner.value = B_DATASET
+
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+    assertTrue(effects.isEmpty())
+  }
+
+  @Test
+  fun `the same owner arriving again keeps the question and the work is never closed`() = runTest {
+    gateway.eraseResult = CompletableDeferred()
+    val viewModel = viewModel()
+    openFinal(viewModel)
+
+    gateway.linkedOwner.value = A_DATASET
+    assertEquals(ErasureStep.ConfirmFinal(A_DATASET), stepOf(viewModel))
+
+    viewModel.confirm()
+    assertEquals(ErasureStep.Running, stepOf(viewModel))
+    gateway.linkedOwner.value = null
+
+    assertEquals(ErasureStep.Running, stepOf(viewModel))
+    gateway.eraseResult.complete(ErasureOutcome.Erased)
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+  }
+
+  @Test
+  fun `an authentication that fails after the account changed does not bring the question back`() =
+      runTest {
+        val reauth = CompletableDeferred<GoogleAccessResult<GoogleAccount>>()
+        gateway.reauthResult = { reauth.await() }
+        val viewModel = viewModel()
+        openFinal(viewModel)
+        viewModel.confirm()
+        assertEquals(ErasureStep.Authenticating, stepOf(viewModel))
+
+        gateway.linkedOwner.value = null
+        runCurrent()
+        reauth.complete(GoogleAccessResult.Failure(GoogleAccessError.Network))
+
+        assertEquals(ErasureStep.Idle, stepOf(viewModel))
+      }
+
+  @Test
   fun `start asks the first question for the account of the preflight and erases nothing`() =
       runTest {
         val viewModel = viewModel()

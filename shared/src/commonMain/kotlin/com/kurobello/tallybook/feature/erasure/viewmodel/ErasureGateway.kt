@@ -17,6 +17,9 @@ internal interface ErasureGateway {
   /** Emits the platform's connectivity hint on collection, then every change. */
   val online: Flow<Boolean>
 
+  /** The linked account's dataset while this phone holds its record, `null` otherwise. */
+  val owner: Flow<Dataset.Google?>
+
   /** One signal per failure of the automatic resume that the person should hear about. */
   val resumeFailures: Flow<Unit>
 
@@ -40,6 +43,8 @@ internal class SessionErasureGateway(
     network: NetworkMonitor,
 ) : ErasureGateway {
   override val online: Flow<Boolean> = network.available
+
+  override val owner: Flow<Dataset.Google?> = erasure.owner
 
   override val resumeFailures: Flow<Unit> = resumer.failures
 

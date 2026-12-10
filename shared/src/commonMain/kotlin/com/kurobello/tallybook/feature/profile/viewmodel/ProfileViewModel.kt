@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -116,7 +117,7 @@ internal class ProfileViewModel(
     private val computationDispatcher: CoroutineDispatcher,
     private val backupSource: ProfileBackupSource? = null,
     private val storeLink: StoreLink? = null,
-    offersGuestErase: Boolean = false,
+    guestEraseOffered: Flow<Boolean> = flowOf(false),
     scope: CoroutineScope? = null,
 ) : ViewModel(), ProfileActions {
 
@@ -135,7 +136,6 @@ internal class ProfileViewModel(
                 appVersion = appInfo.versionName(),
                 canReportProblem = problemReport.canSend,
                 backup = ProfileBackup(canOpenStore = storeUri() != null),
-                guestErase = ProfileGuestErase(isOffered = offersGuestErase),
             )
         )
 
@@ -144,6 +144,11 @@ internal class ProfileViewModel(
       accountLinks.link.collect { link ->
         linkedAccount = ((link as? DataOutcome.Success)?.data as? AccountLink.Google)?.account
         uiState.update { it.copy(account = link.toProfileAccount(accountLinks.googleAvailable)) }
+      }
+    }
+    coroutineScope.launch {
+      guestEraseOffered.collect { offered ->
+        uiState.update { it.copy(guestErase = ProfileGuestErase(isOffered = offered)) }
       }
     }
     backupSource?.let { source ->

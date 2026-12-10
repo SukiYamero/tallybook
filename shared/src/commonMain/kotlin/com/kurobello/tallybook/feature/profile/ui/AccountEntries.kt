@@ -29,6 +29,7 @@ internal fun rememberAccountEntries(): AccountEntries {
   val offerAvailable by offer.offerAvailable.collectAsStateWithLifecycle()
   val choiceAvailable by choice.isAvailable.collectAsStateWithLifecycle()
   val eraseAvailable by erasure.available.collectAsStateWithLifecycle()
+  val eraseOffered by erasure.offered.collectAsStateWithLifecycle()
   return remember(
       missing,
       offer,
@@ -38,12 +39,13 @@ internal fun rememberAccountEntries(): AccountEntries {
       offerAvailable,
       choiceAvailable,
       eraseAvailable,
+      eraseOffered,
   ) {
     AccountEntries(
         backupsMissing = missing::onOpen.takeIf { missingAvailable },
         association = offer::onOpenOffer.takeIf { offerAvailable },
         choice = choice::onOpen.takeIf { choiceAvailable },
-        eraseGoogle = EraseGoogleEntry(eraseAvailable, erasure::start),
+        eraseGoogle = EraseGoogleEntry(eraseAvailable, erasure::start).takeIf { eraseOffered },
     )
   }
 }
