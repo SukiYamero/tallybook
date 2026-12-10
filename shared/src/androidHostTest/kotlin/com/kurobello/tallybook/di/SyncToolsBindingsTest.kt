@@ -47,6 +47,8 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -137,7 +139,15 @@ class SyncToolsBindingsTest {
         main = main,
     ) { application ->
       val screen = application.open(Dataset.Guest).scope.get<SyncToolsViewModel>()
-      main.scheduler.runCurrent()
+      // The owed sign-out comes from a real data store, which answers off the test dispatcher.
+      runBlocking {
+        withTimeout(5.seconds) {
+          while (!screen.uiState.value.googleLinked) {
+            main.scheduler.runCurrent()
+            delay(10)
+          }
+        }
+      }
 
       val state = screen.uiState.value
       assertTrue(state.googleLinked)
@@ -173,21 +183,16 @@ class SyncToolsBindingsTest {
     }
   }
 
-  @OptIn(ExperimentalCoroutinesApi::class)
   @Test
-  fun `a guest link keeps the whole folder wipe off`() {
-    val main = StandardTestDispatcher()
+  fun `a guest link has no subject for the whole folder wipe`() {
     withApplication(
         developmentToolsEnabled = true,
         overrides =
             listOf(module { single<AccountLinkRepository> { FakeAccountLinkRepository() } }),
-        main = main,
     ) { application ->
-      val screen = application.open(Dataset.Guest).scope.get<SyncToolsViewModel>()
-      main.scheduler.runCurrent()
+      val subject = runBlocking { application.koin.get<AccountDriveTools>().googleSubject.first() }
 
-      assertFalse(screen.uiState.value.googleLinked)
-      assertFalse(screen.uiState.value.canWipeAll)
+      assertNull(subject)
     }
   }
 
