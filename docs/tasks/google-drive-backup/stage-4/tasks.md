@@ -257,6 +257,8 @@ the in-app deletion pathway that increment will reference.
 - **Wave I merged** (`7a80baed`) and installed on both devices with data kept. The tablet showed the new update-required sheet, the debug wipe deleted 2 files (0 Tallybook files left), and a cold restart created the fresh dataset `13bfa4f7`. The Xiaomi joined it with its guest expense, and the guest copy was erased after its first acknowledged upload. Exit step 1 is done (names "POCO F3" and "NP05J"). Step 2's offline row was checked.
 - **Copy change approved during the run:** the offline Profile row (`erasure_requires_connection`) now reads "Para borrar tus datos se requiere conexión a internet" (en: "An internet connection is required to erase your data"). The devices show the old text until the next install. The final device pass must show the new text.
 
+- **User decision (2026-12-10):** during the offline wait of an interrupted Google erase, Profile stays as it is: the account row with "Sign out", no backup line, no erase entry. It is not changed to look like guest. The run still checks that "Sign out" in that state is safe.
+
 The original resume plan, kept for reference:
 
 **Already done**
