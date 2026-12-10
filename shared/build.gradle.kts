@@ -110,6 +110,8 @@ kotlin {
     }
     getByName("androidHostTest").dependencies {
       implementation(libs.robolectric)
+      implementation(libs.androidx.compose.ui.test.junit4)
+      implementation(libs.androidx.compose.ui.test.manifest)
       implementation(libs.sqldelight.sqliteDriver)
     }
   }
