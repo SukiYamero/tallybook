@@ -39,6 +39,24 @@ for minified builds (minification is off) and anything on iOS (see the backlog's
   count lives in the device store (`ProblemReportRepository`) and is recorded when the send is handed
   to the SDK.
 
+## Backup and erasure signals
+
+`ErrorReporting` is also the `SyncTelemetry` of the backup engine, with the same consent gate and per-process
+dedupe; the full list of sync events lives in the
+[Google + Drive spec](../tasks/google-drive-backup/README.md#observability). The erasure adds, as enums, reason
+codes and counts only (never row content, amounts, names, emails, subjects, tokens, dataset or file IDs, and never
+the name of the erasing device, which is shown to the person and kept out of every payload):
+
+- `sync.erase.markerUnreadable`: a listing holds an erase marker that cannot be read (reason `marker_invalid`, a
+  `count.markers`), at most once per process; the marker never erases and sync goes on.
+- `sync.erase.strayRemoved`: a sweep deleted files of a marked dataset (a file count).
+- `sync.erase.incomplete`: the Drive half of an erase did not finish; its reason codes include `marker_missing`
+  (the marker could not be read back) and `drive_full`, next to the existing ones.
+- Cycle outcome `erased_elsewhere` and breadcrumb `sync:erased.elsewhere`: a marker named this device's dataset and
+  the reaction was recorded.
+- Failures of the persisted reaction and of the silent resume are reported as storage operations
+  (`dataset.erasedElsewhere`, `dataset.googleEraseResume`) with fixed messages.
+
 ## Verification boundaries
 
 Host tests cover which failures are reported, the hold-until-resolved queue, once-per-session dedupe,

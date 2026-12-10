@@ -1,5 +1,7 @@
 # Stage 4 / Task 12 — Erasure crash and block matrix on the single-device simulation device
 
+> **Superseded or reworked:** The matrix was reworked by [task28](../task28/task.md) for the marker, the guest copy and auto-resume. See [erasure-redesign.md](../erasure-redesign.md).
+
 Blocks: task18. Blocked by: task11.
 
 ## Goal

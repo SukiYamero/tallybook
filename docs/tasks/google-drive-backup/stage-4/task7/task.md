@@ -1,8 +1,6 @@
 # Stage 4 / Task 7 — Guest claim: diverged state and explanation
 
-> **Superseded (user decision):** no other account is told why the guest data is not offered. The explanation sheet,
-> the Profile entry for it, `OfferTarget.ExplainClaim` and the `guestClaimedByAnother` flags were removed; the claim
-> suppression, the refusals and the Diverged state below stay.
+> **Superseded or reworked:** Superseded by [task32](../task32/task.md): the claim is `None | Moved` only; the Diverged state, its tests and the offer's claim flag were removed, and a stored `diverged` reads as `None`. See [erasure-redesign.md](../erasure-redesign.md#6-the-guest-a-migration-lock-decision-5).
 
 Blocks: task8. Blocked by: task2, task6.
 
@@ -47,7 +45,7 @@ own; every other account is told why the guest offer is not made. There is **no 
   entry's sheet: the entry (`LocalAssociationOfferEntry`) is available while the guest has user data and the linked
   account has no claim of its own to wait for, and when the guest is claimed by another account it opens the
   explanation instead of silently doing nothing.
-  Proposed es copy (en, es-AR, pt-BR adapted per [wording](../../../wording.md)), in `association_strings.xml`:
+  Proposed es copy (en, es-AR, pt-BR adapted per [wording](../../../../wording.md)), in `association_strings.xml`:
   - explanation: "Los datos del modo invitado de este teléfono ya pasaron a otra cuenta de Google que todavía no
     terminó de respaldarlos, así que no se ofrecen aquí. Inicia sesión con esa cuenta para terminar.";
   The sheet has **no action that moves or copies the guest data** (only "Entendido" / the sign-in hint): while A holds

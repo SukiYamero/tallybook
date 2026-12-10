@@ -92,6 +92,9 @@ task26 · H = task22 · I = task23, task24, task28 · J = task25 · K = task27.
   stamp already published within the tolerance, so a newer edit lost to an older published value —
   fixed: the repair resets to Google's time plus the tolerance (sound because rule 1 bounds every
   published stamp by it); 1500 seeds pass.
+- task20 (superseded in stage 4): the account-mismatch guard (`AnotherAccountRetained`) and the `Blocked`
+  startup screen were removed by decision; the retained store is one record per account and signing in as
+  another account never replaces or hides a dataset's data ([stage 4](../stage-4/tasks.md)).
 
 ## Boundary review (Sonnet, adversarial) — resolutions
 

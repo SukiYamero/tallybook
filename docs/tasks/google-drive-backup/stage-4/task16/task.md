@@ -1,5 +1,7 @@
 # Stage 4 / Task 16 — Erasure UI, Profile wiring, pending sheet
 
+> **Superseded or reworked:** Replaced by [task26](../task26/task.md) (and task27 for the notices): no explain sheet, completion sheet, permissions link or pending sheet was built. See [erasure-redesign.md](../erasure-redesign.md#51-entry).
+
 Blocks: task18. Blocked by: task14, task15.
 
 ## Goal
@@ -18,7 +20,7 @@ unfinished erasure and how to finish it.
 - **No other erase or removal entry exists.** Profile has no signed-out card (user decision: sign-out goes
   to the welcome screen) and shows no "remove account data from this phone" row; the replacement flow and the destructive
   local exit were dropped by user decision. The D3 sheet ("Borrar de este teléfono") remains the only local erase.
-- Copy proposals below are es base; en, es-AR, pt-BR adapted per [wording](../../../wording.md).
+- Copy proposals below are es base; en, es-AR, pt-BR adapted per [wording](../../../../wording.md).
 
 ## Behavior
 

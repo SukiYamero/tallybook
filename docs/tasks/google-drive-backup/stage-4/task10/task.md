@@ -1,5 +1,7 @@
 # Stage 4 / Task 10 — `DriveErasure`: delete and verify every Tallybook file; erasure telemetry and checkpoints
 
+> **Superseded or reworked:** Reworked by [task24](../task24/task.md): the Drive erase marker is written first, the dataset set is frozen and persisted, the checkpoints are the named `ErasureSteps`. See [erasure-redesign.md](../erasure-redesign.md#5-the-erasing-device-online-only-drive-marker-first).
+
 Blocks: task11. Blocked by: —.
 
 ## Goal

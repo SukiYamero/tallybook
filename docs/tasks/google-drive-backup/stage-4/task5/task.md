@@ -1,5 +1,7 @@
 # Stage 4 / Task 5 — `GuestErasure` (offline, confirmation only)
 
+> **Superseded or reworked:** Simplified by [task32](../task32/task.md): the claim is `None | Moved`, so no claim can exist when the guest is erased. See [erasure-redesign.md](../erasure-redesign.md).
+
 Blocks: task14. Blocked by: task3.
 
 ## Goal

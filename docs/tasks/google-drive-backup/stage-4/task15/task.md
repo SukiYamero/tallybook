@@ -1,5 +1,7 @@
 # Stage 4 / Task 15 — Erasure flow view model (no UI)
 
+> **Superseded or reworked:** Replaced by [task26](../task26/task.md): two dialogs, the offline info row and no explain, completion or pending state. See [erasure-redesign.md](../erasure-redesign.md#51-entry).
+
 Blocks: task16. Blocked by: task3, task9, task11.
 
 ## Goal

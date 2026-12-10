@@ -40,7 +40,8 @@ In B (staged, see [Stages](#stages)):
   triggers, verified acknowledgement, merge of other devices' files in one transaction.
 - Association (guest → Google, moving the data), joining an existing dataset from another device,
   the "backups disappeared" choice (D3), whole-copy choice only for exceptional states.
-- Several Google accounts per device, sign-out to the welcome screen, guest and Google erasure.
+- Several Google accounts per device, sign-out to the welcome screen, guest and Google erasure; a Drive erase
+  marker so the account's other devices erase their own data too.
 
 Out of B: a profile registry or switcher, the iOS runtime (iOS stays guest-only and must keep
 compiling), background scheduling (WorkManager), end-to-end encryption, Moneta data, per-year
@@ -56,8 +57,9 @@ The user decided D1–D4, P1 and P2 on 2026-12-08; the product rules are in
   manifest-only cleanup and a canonical-hash check (this README).
 - **D2** Linking moves this device's data into the Google dataset after confirmation; the guest
   dataset is emptied.
-- **D3** When this device's backups disappeared from Drive, ask: back up again, not now, or erase from
-  this phone (second confirmation). No cross-device erasure record.
+- **D3** When this device's backups disappeared from Drive and no erase marker names its dataset, ask:
+  back up again, not now, or erase from this phone (second confirmation; never refused). An erasure leaves
+  an erase marker ([Drive layout](#drive-layout)), so D3 is only for backups that vanish without one.
 - **D4** First slice = stages 1–2; stages re-cut for the merge model below.
 - **P1** In a Google dataset a cuenta's currency and type are locked once it exists ([Merge](#merge)).
 - **P2** Two datasets created by an association race converge into the lower `DatasetId`
@@ -78,10 +80,14 @@ The user decided D1–D4, P1 and P2 on 2026-12-08; the product rules are in
   `tallybook-<id>.db` opened through `SupportSQLiteOpenHelper.Configuration.noBackupDirectory(true)`
   on Android, so OS backup and device transfer never resurrect a Google dataset whose Drive state they
   cannot know. iOS opens only the guest dataset until its own increment.
-- Device DataStore (`PreferencesFile.DEVICE`) holds the single retained-Google-dataset record next to
-  the account link, plus the `guestPendingErase` flag written in the same edit. A failed read is a
-  failure, never "no record". One slot now; a profile registry replaces the slot later without
-  touching dataset internals.
+- Device DataStore (`PreferencesFile.DEVICE`) holds one retained record per Google account (the
+  dataset, `convergedFrom`, the guest claim `None | Moved`, the erase plan and the reaction's intent) in a
+  single versioned document, so one edit changes any of them atomically, next to the account link, the
+  sign-out and credential-clear flags and the persisted notices. A failed read, or a document that breaks
+  its invariants, is a failure, never "no record". There is no account switcher: the link selects the
+  record; a profile registry would sit above it. Protected copies carry the owner tag in their name
+  (`<ownerTag>-<datasetId>-<timestamp>.tallybook.gz`, 16 hex of SHA-256 of the subject), and CSV exports
+  live under a per-owner folder, so an erasure deletes only its own account's files.
 
 ### Dataset-scoped state lives in the dataset's database
 
@@ -127,9 +133,21 @@ The user decided D1–D4, P1 and P2 on 2026-12-08; the product rules are in
   setting, card or text exposes it, and only a sign-in of the same account opens it again. A failure
   after the guest session was closed reopens the guest, deletes a `building` dataset file and offers
   Retry.
-- A silent erase completion (the person stayed on the guest) records, in the write that clears the
-  record, that the platform credential clear is owed; startup recovery retries that local-only clear
-  until it succeeds or a new sign-in replaces the platform state.
+- A silent erase completion (the person stayed on the guest while the erase waited offline) makes the
+  link a guest link and records, in the write that clears the record, the notice for the account's next
+  sign-in and that the platform credential clear is owed; startup recovery retries that local-only clear
+  until it succeeds or a new sign-in replaces the platform state. The open guest session is never
+  closed or reopened.
+- Another device's erase is a persisted intent on the record (`ErasedElsewhere`), recorded by the sync
+  cycle and finished by one finisher shared by startup recovery and the transitions: close the session,
+  open the guest, erase locally, clear the record with the sign-out and the notice owed. A kill at any
+  step resumes it. The Google erase's `Moved` guest copy is deleted early in the erase, and by every
+  other erasure ([Business logic](../../business-logic.md#access-association-and-backup)).
+- The guest claim is `None | Moved`. While `Moved`, `DatasetTransitions.signOut` and
+  `AccountLinkRepositoryImpl.connectDrive` for another account refuse (`MigrationPending`), and no path
+  opens the guest as a usable one except the data-safe fallbacks (a missing dataset file, a transition's
+  failure behind its blocking screen). Startup recovery releases claims of records that are not the
+  linked account's.
 - `AppDisplayViewModel` keeps only display settings; seeded-category localization runs as a session
   effect keyed by locale and session.
 
@@ -275,6 +293,24 @@ files are applied.
   bases it supersedes). The base payload carries its manifest: the IDs of every file whose content it
   includes. Listing reads all of `appDataFolder` and filters on `tallybookKind` client-side (the
   key-only `has` query is rejected, stage-1/task13); it never touches other files, including Moneta's.
+- **Erase marker** (`tallybookKind=erase-marker`, `formatVersion` 1): one file per Google erase, created
+  through the same multipart path with a pre-generated ID (a retried create answers `Conflict`, already
+  there). Everything is in `appProperties`, which the listing already carries, so it costs no request:
+  `erasedAt` (Google's server time), `idCount` (1 to 60), the dataset IDs packed into `i0…i{k-1}`
+  (comma-separated, key plus value at most 124 bytes, at most 20 properties) and an optional `device`
+  (at most 40 characters and 100 UTF-8 bytes). The body is the fixed bytes `{}`. It is **never deleted**
+  by an erasure, a sweep or a compaction; only the debug "Wipe Drive" removes it. More than 60 datasets
+  refuse the erase before anything changes. A marker of a newer `formatVersion` pauses the device like any
+  unrecognized file (it might name this dataset); older builds read the kind as unknown and pause too, so
+  nothing uploads in a mixed fleet. An unreadable marker (`idCount` outside 1–60, chunks that do not add up,
+  an invalid, repeated or `guest` ID, a bad `erasedAt`) names no dataset: it never erases, never pauses
+  sync and is reported once per process.
+- A readable marker hides every file whose `datasetId` names a marked dataset, whatever its kind or
+  format, from every listing consumer (`OwnerDrive.listing()`; only the owner's drive wrapper, the
+  erasure and the debug tools call the raw list). So a marked dataset is never joined, offered, converged
+  into, compacted or counted as another dataset's files. Files of marked datasets that appear after the
+  erase ("strays") are swept by whichever device lists next: bases first, at most 20 deletes per cycle,
+  never a marker.
 - Current bases = bases no listed base supersedes; the protection base = a base superseded by a
   current one. Uncovered changes = change files not in any read manifest. A device has applied a file
   when it is in `sync_applied_file` (its own files are recorded at acknowledgement; a base's manifest
@@ -369,13 +405,21 @@ One cycle at a time for the open Google dataset; exact steps in
 3. List every Tallybook file (all pages) and classify:
    - a newer format or unknown kind → Update required;
    - another dataset's files → Choice required in stage 2; converged by decision P2 in stage 3;
-   - Backups missing (D3) only when this device has applied a base of this dataset (its own or
+   - Backups missing (D3) only when no readable marker names the dataset, this device has applied a base of this dataset (its own or
      another device's, recorded as the last known bases of its last successful listing), no base of
      this dataset is listed, every last known base answers 404 by ID, and the same holds on the next
      cycle too (listing lag cannot fake it twice);
    - clock check against the `Date` header, then the stamp repair if needed.
-   Right after the listing and before the analysis, future-stamp quarantines whose stamp is now within the
-   bound are released.
+   Right after the listing and before the clock check and the analysis, the **erase marker check** runs:
+   strays of marked datasets are swept, and a marker naming this device's dataset records the reaction's
+   intent and ends the cycle as `ErasedElsewhere` (the analysis could otherwise converge the erased data
+   into a lower dataset). Every re-list of a cycle (the 404 re-list of the apply, compaction's, cleanup's)
+   goes through the same check and propagates the stop, and so does **one** re-list after an upload is
+   acknowledged: a marker that landed in between deletes the file just uploaded and stops the cycle.
+   Future-stamp quarantines whose stamp is now within the bound are released after it.
+   A dataset paused as too large or unverifiable runs a `MarkersOnly` cycle on foreground (at most every 5
+   minutes): it lists, checks markers and nothing else, and otherwise returns the persisted pause
+   unchanged.
 4. Apply every unapplied file of this dataset (current bases first, then uncovered changes; never a
    protection base) in merge transactions as described under Merge (stage 3; an unreadable current base is
    quarantined and pauses with Choice required, an unreadable change is quarantined and skipped). A 404
@@ -481,13 +525,18 @@ no new backend or analytics ([stage-2/task19](stage-2/task19/task.md)).
 - Events (bugs or data-safety signals): content-hash mismatch, compaction aborted, merge invariant
   violation, upload verification failure, unreadable file (digest or decode), a newer-format file, a
   base first crossing 2 MiB and 4 MiB, the same non-retryable failure in three consecutive cycles,
-  Drive full.
+  Drive full, an incomplete erase, an unreadable erase marker (`sync.erase.markerUnreadable`, reason
+  `marker_invalid` and a `count.markers`, once per process) and stray files removed by a sweep
+  (`sync.erase.strayRemoved`, a file count). The erase's incomplete event adds the reasons `marker_missing`
+  and `drive_full`.
 - Breadcrumbs (travel with events, never sent alone): cycle start/end with the step reached,
-  compaction start/verified/cleanup counts, pause reasons.
+  compaction start/verified/cleanup counts, pause reasons, `sync:erased.elsewhere` when a marker names
+  this dataset (the cycle outcome is `erased_elsewhere`).
 - Payloads are built only from enums, buckets and small integers (reason codes, counts, size and
   duration buckets, `formatVersion`/`schemaVersion`); the types cannot hold row content, amounts,
   names, emails, subjects, tokens or Drive file IDs, and the Android scrub allow-lists the tag keys.
-  The report switch, the hold-until-consent queue and per-process dedupe apply.
+  The device name, subjects, dataset IDs and file IDs never enter a payload, and the `toString` of every
+  erasure type omits them. The report switch, the hold-until-consent queue and per-process dedupe apply.
 - No local sync log for "Report a problem": breadcrumbs already travel with events and with reports
   sent while reporting is on; a persisted log is a backlog item triggered by a sync problem report the
   breadcrumbs could not explain.
@@ -548,7 +597,13 @@ no new backend or analytics ([stage-2/task19](stage-2/task19/task.md)).
 | Download of a file deleted by another device's cleanup | 404 → re-list; its content is in a listed base | Apply / simulation |
 | File with a newer format or unknown kind | Update required; no publish, compaction or delete | Listing analysis / fixtures |
 | Another dataset's files or an unreadable file in the account | Choice required (exceptional); nothing deleted | Listing analysis / fixtures |
-| This device's backups disappeared (erased or hidden data deleted) | Ask: back up again / not now / erase from this phone (second confirmation) (D3) | Listing analysis + D3 flow |
+| This device's backups disappeared without an erase marker (hidden data deleted) | Ask: back up again / not now / erase from this phone (second confirmation, never refused) (D3) | Listing analysis + D3 flow |
+| An erase marker names this device's dataset | The cycle ends `ErasedElsewhere` before the analysis; the device erases its own data, signs the account out and shows the notice; D3 is never reached | Cycle + reaction / fixtures + multi-device simulation |
+| Another device uploads after the erase's last check (marker race) | The uploader's one re-list sees the marker and deletes its file; otherwise the stray is hidden and swept by the next device that lists; residual: killed or offline uploader and no later device | Publisher + sweeper / simulation; the residual is documented, not tested away |
+| Erase marker unreadable | Reported once per process, never erases, sync continues; fallback is D3 | Listing / fixtures |
+| An old marker, then the same account starts a new dataset or joins one | The marker names only the old IDs: no reaction, no offer of the new dataset as erased, either id order | Listing + association / multi-device simulation |
+| Moved guest copy while the account's first backup is unverified | Sign-out and another account's sign-in refused; every erasure of the account deletes the copy, unreadable included | Transitions + erasure / fixtures |
+| Erase interrupted at any of its nine checkpoints, online or offline | Resumes from the persisted plan with no second marker; offline it finishes silently on the guest | Erasure matrix + simulation |
 | Sign-out or sign-in as another account mid-cycle | Token `sub` checked against the owner; link and epoch re-checked before create | Publish / suspended fake |
 | Device record unreadable, or a dataset file no record names | Never treated as absent; only a file marked `association = building` is deleted automatically | Session + association / failure injection |
 | Listing fails / paginates | Failure is not empty; all pages are read | Drive client / MockEngine multi-page and 5xx |
@@ -573,15 +628,15 @@ no new backend or analytics ([stage-2/task19](stage-2/task19/task.md)).
 | [1 — Dataset boundary](stage-1/tasks.md) (13 tasks) | Moneda in SQL, dataset identity and per-dataset files, `DatasetSession` + `ActiveDatasetController`, session-scoped DI and shell, Drive contract probe on the device. Behavior unchanged for the user (guest dataset only). | Host tests prove isolation and clean switching; app behaves as today on the Xiaomi. | Sonnet boundary review, then the parent session's stage-diff review |
 | [2 — Backup engine on this device](stage-2/tasks.md) (28 tasks) | Row model, canonical hash, pure merge, codec with gzip, outbox, Drive client, tokens, network, listing analysis, clock guard, upload verification, publish cycle, compaction and cleanup, coordinator, telemetry, startup selection and dataset transitions, association (move) and its UI, recovery, D3 choice, debug sync tools, Profile status, single-device simulation. | Verified base + change files on the Xiaomi; compaction verified and cleaned; request counts asserted. | Sonnet boundary review, then the parent session's stage-diff review |
 | [3 — Multi-device sync](stage-3/tasks.md) (27 tasks) | Apply other devices' files (merge transaction, repairs, clock observe), deterministic occurrence IDs, duplicate tolerance, joining an existing dataset, dataset convergence, concurrent compaction, multi-device simulation, exceptional whole-copy choice, update-required hint. | Two Android devices converge, including concurrent edits and compaction. | Sonnet boundary review, then the parent session's stage-diff review |
-| [4 — Access and erasure](stage-4/tasks.md) | Several accounts per device, sign-out to the welcome screen, guest and Google erasure. | Sign-out, sign-in again and erasure verified on device. | Final independent Sonnet review, then the parent session's pre-merge review |
+| [4 — Access and erasure](stage-4/tasks.md) (33 tasks; [erasure redesign](stage-4/erasure-redesign.md)) | Several accounts per device, sign-out to the welcome screen, the migration lock, guest erasure, online-only Google erasure with a Drive erase marker, auto-resume, and other devices reacting to the marker. | Sign-out, sign-in again, erasure, resume and the other device's reaction verified on device. | Final independent Sonnet review, then the parent session's pre-merge review |
 
 First slice: stages 1–2 (D4). Stages 3–4 get per-task files (same granularity) before their execution
 starts.
 
 ### Size and estimate
 
-87 tasks: 13 + 28 + 27 + 19 (stage 3 grew from the
-planned 15 to 27, and stage 4 from 4 to 19, when the apply, join, convergence, simulation and erasure tasks were split to one boundary each).
+101 tasks: 13 + 28 + 27 + 33 (stage 3 grew from the
+planned 15 to 27, and stage 4 from 4 to 33, when the apply, join, convergence, simulation and erasure tasks were split to one boundary each and the erasure was redesigned around the Drive marker).
 Estimate as a range of active orchestration time (subagents working, checks, reviews, fixes, device
 steps), then calendar time:
 
@@ -624,7 +679,7 @@ and concurrent compaction are where the simulation and the device runs disagree 
   side of the contract only; Drive behavior is proved on the device.
 - Device (Xiaomi, confirmed before each install): stage 1 smoke of today's flows; stage 2 base and change files,
   offline edit then reconnect, kill during upload, compaction, revoked consent; stage 3 two devices
-  (Xiaomi + Android tablet) converging; stage 4 both setting modes and erasure. Google consent is done by the user by hand.
+  (Xiaomi + Android tablet) converging; stage 4 several accounts, the migration lock, erasure and the other device's reaction. Google consent is done by the user by hand.
   Testing OAuth grants expire after 7 days; a Permission required status after that is expected.
 - External-API gate (docs/README.md): resolved versions and primary contracts recorded in the task
   that first uses them (Drive v3, `AuthorizationClient`, Koin scopes, lifecycle ViewModel stores,
