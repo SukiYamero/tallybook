@@ -32,7 +32,19 @@ internal class AndroidDatabaseDriverFactory(private val context: Context) : Data
 
   override fun deleteDatabase(dataset: Dataset) {
     deleteDatabaseFiles(FileSystem.SYSTEM, databaseFile(dataset).toOkioPath())
+    // A zero-byte lock holds no data, so a failed delete must not fail the dataset's deletion.
+    runCatching { FileSystem.SYSTEM.delete(lockFile(dataset).toOkioPath(), mustExist = false) }
   }
+
+  /**
+   * androidx.sqlite's `ProcessLock` names the file `<cacheDir>/<name>.lck`, where `name` is the
+   * absolute path for the no-backup Google files and the bare file name for the guest.
+   */
+  private fun lockFile(dataset: Dataset): File =
+      when (dataset) {
+        Dataset.Guest -> File(context.cacheDir, "${databaseFileName(dataset)}.lck")
+        is Dataset.Google -> File(context.cacheDir, "${databaseFile(dataset).absolutePath}.lck")
+      }
 
   private fun databaseFile(dataset: Dataset): File =
       when (dataset) {
