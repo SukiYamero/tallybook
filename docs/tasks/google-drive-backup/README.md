@@ -148,8 +148,7 @@ The user decided D1–D4, P1 and P2 on 2026-12-08; the product rules are in
 - The guest claim is `None | Moved`. While `Moved`, `DatasetTransitions.signOut` and
   `AccountLinkRepositoryImpl.connectDrive` for another account refuse (`MigrationPending`), and no path
   opens the guest as a usable one except the data-safe fallbacks (a missing dataset file, a transition's
-  failure behind its blocking screen). Startup recovery releases claims of records that are not the
-  linked account's.
+  failure behind its blocking screen).
 - `AppDisplayViewModel` keeps only display settings; seeded-category localization runs as a session
   effect keyed by locale and session.
 

@@ -316,8 +316,9 @@ dataset file is gone deletes it too. The Profile erase does it early (5.2, step 
 **Must not trap the person.** Erasing A stays possible (it is online-only, but the lock never blocks it); its own sign-out is not the refused path (it clears the claim first). Back up now and "Volver a respaldar" keep
 working.
 
-**Migration of existing data.** Startup recovery, once per start, idempotently: a stored `Diverged` claim is read as `None` ("keep the guest, release the claim"; the stored enum keeps parsing `diverged`), and any
-claim held by a record that is **not** the linked account's (signed out or another account, allowed by earlier builds) is released the same way. No guest data is ever deleted by the migration.
+**Migration of existing data.** None (superseded). The first draft released a stored `Diverged` claim and any claim held by a record that is not the linked account's on every start; both only existed in
+development builds, so the step and the `diverged` parse alias were removed. A `Moved` claim exists only on the linked account's record: it is set for the linked account inside a transition, and every
+change of the link away from it is refused (sign-out, another account's sign-in) or lands in the edit that removes the record.
 
 **Impact on merged tasks:** task5 (`GuestErasure`: no claim can exist), task7 (the Diverged state, its tests, the offer claim flag), task8 (`GuestCopyState`, `RetainedFactsReader`, D3 refusal and strings, the guest-copy
 rule in `GoogleDataErasure`), the guest-erase merge-offer refresh (`DatasetTransitions.refreshMergeOffer`, `mergeOffered`), the stage-3 claim tests (grep `Diverged`, `markGuestDiverged`, `GuestCopyState`, `RetainedFacts`).
@@ -425,14 +426,14 @@ task29). `SyncApplierTest`, `UploadVerifierTest`, `SyncFileFetcherTest` and the 
 
 - Marker-first ordering; a crash at each of the nine checkpoints and at each delete; an interrupted erase auto-resuming online, and waiting offline (silently; the strip was superseded) then resuming when the network returns; another device reacting offline → online, including a kill
   between the file delete and the clear; the publish race in both orders and its residual; an old marker against a new dataset and a join (both id orders); a corrupt marker; the guest rules (a `Moved` copy deleted by every erasure, unreadable included, early in
-  the Profile erase, never otherwise touched); the notice persisted across a kill; the sign-out lock; the migration of `Diverged` and foreign claims; the Profile row online and offline; simulations at 200 seeds extended with multi-device erasure.
+  the Profile erase, never otherwise touched); the notice persisted across a kill; the sign-out lock; the Profile row online and offline; simulations at 200 seeds extended with multi-device erasure.
 - The required flow (section 9) with the tablet's guest asserted byte-identical.
 
 ## Dead-code sweep (exit step, after task26 and task30)
 
 Before the device exit, one sweep checks that nothing from the superseded decisions survives: the local-access setting,
 `DatasetAccess`, `last`, Diverged, the D3 refusals, `BusyLabel`, the claim sheet, and the explain, completion and pending
-sheets. Only absence tests and the `diverged` parse alias may remain.
+sheets. Only absence tests may remain (the `diverged` parse alias was removed with the development builds).
 
 1. Every string key in `composeResources` is referenced from code. Check this with a resource test that fails on an
    unreferenced key, or with a grep recorded in the report.

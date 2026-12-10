@@ -1181,9 +1181,7 @@ Drive persistence; a second device linked to the same account merges the same da
   account shows the first message. When the first backup verifies, the claim clears and the guest copy is deleted.
   The lock never blocks "Back up now" or an erasure of the account. No other account is offered the moved
   data. If the account's dataset file is gone, the guest copy is the only copy: it opens as the guest and
-  the claim goes with the record, losing nothing. Upgrading releases claims that earlier builds left for
-  an account that is not the linked one, or for a guest that had since gained data of its own; no guest
-  data is deleted by that.
+  the claim goes with the record, losing nothing.
 
 - Eligible connected sessions back up changes a few seconds after the last edit (at most once every
   few minutes), when the app leaves the foreground, when connectivity returns while it is open, on
