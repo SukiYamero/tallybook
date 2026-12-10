@@ -29,11 +29,17 @@ class ManagementFeedbackMessagesTest {
             ManagementFeedbackKind.Skipped,
             ManagementFeedbackKind.AlreadyConfirmed,
         )
+    val signOutKinds =
+        setOf(
+            ManagementFeedbackKind.SignOutBlockedOffline,
+            ManagementFeedbackKind.SignOutBlockedPending,
+        )
     val recordKinds =
         ManagementFeedbackKind.entries.toSet() -
             occurrenceKinds -
             ManagementFeedbackKind.BudgetNotice -
-            ManagementFeedbackKind.Sent
+            ManagementFeedbackKind.Sent -
+            signOutKinds
     assertEquals(
         recordKinds,
         managementFeedbackMessages.getValue(ManagementSubject.Movimiento).keys,
@@ -56,11 +62,19 @@ class ManagementFeedbackMessagesTest {
         setOf(ManagementFeedbackKind.Sent),
         managementFeedbackMessages.getValue(ManagementSubject.ProblemReport).keys,
     )
+    assertEquals(
+        signOutKinds,
+        managementFeedbackMessages.getValue(ManagementSubject.SignOut).keys,
+    )
     val recordSubjects =
         ManagementSubject.entries.toSet() -
             ManagementSubject.Presupuesto -
-            ManagementSubject.ProblemReport
-    assertEquals(recordSubjects + ManagementSubject.ProblemReport, managementFeedbackMessages.keys)
+            ManagementSubject.ProblemReport -
+            ManagementSubject.SignOut
+    assertEquals(
+        recordSubjects + ManagementSubject.ProblemReport + ManagementSubject.SignOut,
+        managementFeedbackMessages.keys,
+    )
     recordKinds.forEach { kind ->
       assertNotEquals(
           managementFeedbackMessages.getValue(ManagementSubject.Movimiento).getValue(kind),

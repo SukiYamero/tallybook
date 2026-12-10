@@ -8,7 +8,6 @@ import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.fold
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,13 +79,44 @@ class DatasetTransitions(
 
   /**
    * Signs out through the account link; the change it causes switches the dataset. A sign-out an
-   * erasure still owed is then done, so its flag is cleared.
+   * erasure still owed is then done, so its flag is cleared. While the linked account holds a guest
+   * claim the sign-out is refused and nothing changes, because new guest data would mix with the
+   * safety copy. The result is `null` when the transition failed.
    */
-  fun signOut(): Job =
-      runTransition(TransitionKind.SignOut) {
-        val outcome = accountLinks.signOut()
-        if (outcome is DataOutcome.Failure) throw outcome.error
-        owedSignOut.finish()
+  fun signOut(): Deferred<SignOutResult?> = scope.async {
+    runner.operations.withLock {
+      if (migrationPending()) {
+        return@withLock SignOutResult.Refused(SignOutRefusal.MigrationPending)
+      }
+      // The Failed screen's Retry runs this same block, so a claim that appeared since is
+      // checked again and never signed out over.
+      val signOut: suspend TransitionScope.() -> SignOutResult = {
+        if (migrationPending()) {
+          SignOutResult.Refused(SignOutRefusal.MigrationPending)
+        } else {
+          val outcome = accountLinks.signOut()
+          if (outcome is DataOutcome.Failure) throw outcome.error
+          owedSignOut.finish()
+          SignOutResult.SignedOut
+        }
+      }
+      runner.run(TransitionKind.SignOut, signOut, signOut)
+    }
+  }
+
+  // An unreadable link or store counts as held: a refusal loses nothing, a sign-out over an
+  // unverified migration can.
+  private suspend fun migrationPending(): Boolean =
+      when (val link = accountLinks.link.first()) {
+        is DataOutcome.Failure -> true
+        is DataOutcome.Success ->
+            (link.data as? AccountLink.Google)?.let { holdsClaim(it.account.subject) } ?: false
+      }
+
+  private suspend fun holdsClaim(subject: String): Boolean =
+      when (val store = sources.retained.state.first()) {
+        is DataOutcome.Failure -> true
+        is DataOutcome.Success -> store.data.recordOf(subject)?.guestClaim == GuestClaim.Moved
       }
 
   /**
