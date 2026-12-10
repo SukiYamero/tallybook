@@ -34,3 +34,13 @@ The product docs and the stage spec describe what the erasure redesign shipped, 
 ## Checks
 
 `git diff --stat` touches only the files above; links and anchors resolve (`rg` for the moved anchors and for stale wording: "Tus respaldos ya no están en Drive" next to an erasure, "completion", "Abrir permisos", "alsoGuestCopy", "Diverged", "pending sheet", "zero files with any"); no code changed. The "As built" of each task is the source; this task reconciles the docs with what was built, not with these specs.
+
+## As built
+
+The docs follow the merged code and the "Approved addition" sections of tasks 25–27 and 33, which supersede this spec where they differ:
+
+- The offline wait has no strip, message or info line: the guest is used normally and the erase finishes silently on it (the link becomes a guest link); the notice "Tus datos fueron borrados" waits for the account's next sign-in (tasks 25, 27). Only an online reopen shows "Estamos borrando tus datos de este teléfono y de tu Drive." and ends on the welcome screen.
+- The sign-out lock has two messages, chosen from the network at the tap (task33).
+- The guest-erase entry and title are "Borrar datos de invitado" (the stage decisions and the backlog said "Borrar los datos del modo invitado").
+- `SyncReasonCode.TARGET_ERASED` is declared but nothing emits it: `TargetErased` is a permanent convergence failure without a report, so the docs do not list that code.
+- No `docs/wording.md` or `AGENTS.md` change: no new rule emerged.

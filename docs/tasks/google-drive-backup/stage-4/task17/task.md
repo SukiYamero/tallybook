@@ -1,5 +1,7 @@
 # Stage 4 / Task 17 — After-erasure scenarios in the multi-device simulation
 
+> **Superseded or reworked:** Replaced by [task29](../task29/task.md), re-based on the Drive erase marker. See [erasure-redesign.md](../erasure-redesign.md).
+
 Blocks: task18. Blocked by: task11, task12 (it edits the shared fake Drive/`SimDevice` that `SimWorld` uses), stage-3 simulation tasks 23–27.
 
 ## Goal

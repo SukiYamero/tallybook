@@ -1,5 +1,7 @@
 # Stage 4 / Task 11 — `GoogleAccountErasure`: gate, marker, stop, Drive, local, sign out; resumable; owner-scoped
 
+> **Superseded or reworked:** Reworked by [task25](../task25/task.md): online only, precondition then persisted plan, guest copy deleted early, auto-resume, silent completion after an offline wait, no facts. See [erasure-redesign.md](../erasure-redesign.md#5-the-erasing-device-online-only-drive-marker-first).
+
 Blocks: task12, task15, task17. Blocked by: task3, task8, task9, task10.
 
 ## Goal

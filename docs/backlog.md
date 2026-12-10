@@ -89,7 +89,7 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   `iosApp/Configuration/Config.xcconfig`). Confirm the authorized connected iPhone and developer
   services, then run the app from Xcode using the existing shared `TEAM_ID`. Deferred here by the user
   (2026-12-09) from increment B stage 4: run `NativeDatabasePathTest` (iosTest; needs the simulator runtime the
-  iOS 26.5 platform bundles), then on the iPhone add guest data, erase it from Profile ("Borrar los datos del modo
+  iOS 26.5 platform bundles), then on the iPhone add guest data, erase it from Profile ("Borrar datos de
   invitado"), check Xcode › Devices and Simulators › Download Container shows no `tallybook.db`, `-wal` or
   `-shm` before the reopen and one fresh `tallybook.db` after, and that the relaunch shows an empty guest. Validate Home/History/Search, filters, creation (sentence dialog keyboard
   placement, review sheet, the Category section switch and single-select
@@ -169,11 +169,6 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   (`DriverManager` under Robolectric's class loader); the full suite is green. Register the driver
   explicitly in the JDBC test helpers or isolate the Robolectric classes.
 
-- **iOS guest `deleteDatabase`** — `DatabaseDriverFactory.deleteDatabase` is unsupported on iOS even
-  for the guest (the native driver chooses its directory). Needed before guest erasure ships on iOS
-  (Drive increment B stage 4); resolve the native driver's database path and reuse the common
-  sidecar-first delete.
-
 - **Search query-change scroll** — `SearchRoute` resets the list with `scrollToItem(0)` when the
   query changes; like the first-entry focus bug, it can wait forever if the list was never measured
   (a restored Search showing a changed query). Switch it to `requestScrollToItem(0)`.
@@ -212,6 +207,21 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   - Background upload with WorkManager (today: foreground, ON_STOP flush and reopen).
   - A local redacted sync log for "Report a problem"; trigger: a sync problem report that the
     breadcrumbs could not explain.
+  - Erase marker housekeeping. Markers are never deleted (about 600 bytes each, so an offline phone can
+    return after months and still find one); trigger: a measured account with more than a few hundred
+    markers. Never delete before then.
+  - A closed-app Drive erase (WorkManager) so an interrupted erase does not wait for the app to reopen;
+    trigger: people interrupting erases often.
+  - A "data on this phone" screen listing hidden accounts' datasets with a per-account local removal, and a
+    masked email hint for each retained account (only the subject is kept today); trigger: a person with
+    a hidden account they cannot sign in to, or storage growth (about 91 B per movimiento, 10k movimientos
+    about 0.9 MB per account).
+  - Erasing an account's Drive data from a phone that has no local dataset for it (not offered today).
+  - An optional, explicit "revoke Tallybook's Drive access" action with its account-wide warning (the erase
+    never revokes it); the production deletion page for Play readiness reusing the erase pathway.
+  - Native-speaker review of the new es-AR and pt-BR copy of the erasure, the notices and the lock messages.
+  - The iPhone's user-assigned device name needs an entitlement, so the notice on other devices reads
+    "iPhone"; trigger: that proves too vague.
   - Low priority — recurrencia template moving back after a stale offline confirm (accepted in
     stage 3; see [Recurrentes](business-logic.md#recurrentes)). Proposed fix: a merge repair
     "`proximaFecha` ≥ the day after the latest occurrence whose derived movimiento exists (live or

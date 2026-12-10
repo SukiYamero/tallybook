@@ -1,7 +1,8 @@
 # Stage 4 — Google erasure redesign (Drive erase marker, online-only erase, auto-resume, other devices react)
 
-Status: spec, nothing implemented. It reworks the merged erasure of tasks 10, 11, 12, 15 and 16 and replaces the paused task17 and
-the unexecuted task18. Written against the merged tree at `3d58ba29`. Product rules stay in
+Status: implemented (tasks 19–33 are merged). Where a task's "Approved addition" or "As built" differs from this text, the task wins; the
+main difference is the offline wait (task25: silent completion on the guest, no waiting strip). It reworks the merged erasure of tasks 10, 11, 12, 15 and 16 and replaces task17 and
+task18. Written against the merged tree at `3d58ba29`. Product rules stay in
 [business-logic.md](../../../business-logic.md#access-association-and-backup); the lines this redesign changes there are listed under
 [Docs](#docs-task30), and only task30 edits them.
 

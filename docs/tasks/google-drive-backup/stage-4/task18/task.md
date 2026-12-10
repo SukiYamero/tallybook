@@ -1,5 +1,7 @@
 # Stage 4 / Task 18 — Documentation sync
 
+> **Superseded or reworked:** Replaced by [task30](../task30/task.md). See [erasure-redesign.md](../erasure-redesign.md#docs-task30).
+
 Blocks: stage-4 exit. Blocked by: task1–task17.
 
 ## Goal

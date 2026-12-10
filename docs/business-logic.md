@@ -719,7 +719,8 @@ is calm (no "alerta", exclamation marks or warning icons; see [wording](wording.
 
 The export from Profile reads every live movimiento, transfer, account, category and tag in one
 snapshot and writes all currencies, newest first (`fecha`, `createdAt`, `id`). Sharing the file does not
-modify data.
+modify data. The app keeps only the newest copy per owner (the guest and each Google account have their
+own), so erasing one owner's data deletes that owner's export and never another's.
 
 - Columns: fecha, tipo, categoría, categoría principal (a root category repeats its own name), tags
   joined by " · ", título, descripción, monto, moneda, then cuenta, medio, cuenta destino, monto
@@ -1136,7 +1137,7 @@ Drive persistence; a second device linked to the same account merges the same da
   "¿Pasar tus datos a tu cuenta de Google?" — "Tus movimientos, cuentas y categorías de este teléfono
   pasan a {email} y se respaldan en tu Drive. El modo invitado queda vacío." — "Pasar a mi cuenta" /
   "Ahora no". Moving empties the guest dataset once the account has its first verified backup (until
-  then the guest copy is kept, hidden); "Ahora no" changes nothing and the move stays available from
+  then the guest copy is kept as a safety copy, see the migration lock below); "Ahora no" changes nothing and the move stays available from
   Profile. A dataset too large to back up is not offered the move. Guest data created after signing
   out is offered to move into the retained account data when the same account signs in again.
 - **Joining an account that already has data.** When the account already has a Tallybook dataset, the
@@ -1150,26 +1151,50 @@ Drive persistence; a second device linked to the same account merges the same da
   files were written by a newer app the sheet says "Actualiza Tallybook para unir tus datos" with the
   store action; if they cannot be read it says so, keeps the guest data and offers "Reintentar" — a
   joining device never gets the whole-copy choice.
-- **Guest data waiting for its first backup.** While the account that received the guest data has
-  not yet verified its first backup of it, no other account is offered that data and none is told
-  why: the other account joins its Drive dataset or starts a new one without it, and its Profile
-  shows no move entry. Signing in with the first account again, online, finishes the backup.
-- Guest data and retained Google-owned data are isolated. The MVP exposes no multiple-account/profile
-  switcher. Its storage ownership must nevertheless support these two access modes without mixing data.
+- **Several accounts on one phone.** Each Google account that has signed in on this phone keeps its own
+  local dataset: its own file, protected copies and unsent changes. Signing in with another account never
+  deletes, merges or shows the first account's data: it stays hidden and, when that account signs in
+  again, it reopens and publishes its unsent changes. There is no account switcher and no account
+  replacement: the signed-in account decides which dataset opens, and signed out the welcome screen shows
+  with the guest dataset behind it. Guest data and each account's data are isolated.
+- **What opens when an account signs in.** In this order: that account's own local dataset, if this phone
+  has one; otherwise the dataset in its Drive, which the device joins (its guest data is moved in by the
+  same merge); otherwise a new empty dataset for that account, with the guest offer when the guest holds
+  data. A fresh start with an account that was erased is a new dataset: the old erase marker (below) never
+  affects it, and the app never offers it as erased.
 - **Signing out.** "Cerrar sesión" always lands on the welcome screen, with "Continuar con Google" and
   "Continuar como invitado". The account's data stays on this phone, hidden and untouched, and the
   app does not show it or mention it; it is back when the same account signs in again, with nothing
-  uploaded twice. No other account and no guest session opens it. A completed Google erasure lands
-  on the same screen, and so does a restart that interrupted either sign-out. "Continuar como
-  invitado" opens the existing guest data, or a fresh empty one when it was erased.
+  uploaded twice. No other account and no guest session opens it. Signing out never deletes anything.
+  A completed Google erasure lands on the same screen (after an offline wait it ends differently, see
+  below), and so does a restart that interrupted either sign-out. "Continuar como invitado" opens the
+  existing guest data, or a fresh empty one when it was erased.
+- **Guest data moved into an account: the migration lock.** When guest data moves into an account's
+  dataset, the guest copy stays only as a safety copy of that account's data until its first backup is
+  verified. The claim is either none or moved; there is no in-between state. While a claim is held,
+  "Cerrar sesión" and signing in with another account are refused and nothing changes, and the guest
+  cannot be used, so new guest data never mixes with the safety copy. The message is chosen when the person
+  taps: offline, "Conéctate a internet para terminar de pasar tus datos a tu cuenta. Después podrás cerrar
+  sesión."; any other cause (Drive full, file too large, update required), "Todavía no terminamos de pasar
+  tus datos a tu cuenta. Revisa el respaldo en Perfil; después podrás cerrar sesión." (Profile already shows
+  the cause and its action), and an online refusal also tries the backup at once; signing in with another
+  account shows the first message. When the first backup verifies, the claim clears and the guest copy is deleted.
+  The lock never blocks "Back up now" or an erasure of the account. No other account is offered the moved
+  data. If the account's dataset file is gone, the guest copy is the only copy: it opens as the guest and
+  the claim goes with the record, losing nothing. Upgrading releases claims that earlier builds left for
+  an account that is not the linked one, or for a guest that had since gained data of its own; no guest
+  data is deleted by that.
+
 - Eligible connected sessions back up changes a few seconds after the last edit (at most once every
   few minutes), when the app leaves the foreground, when connectivity returns while it is open, on
   reopen and on "Back up now"; guest mode and the welcome screen never upload. No closed-app
   upload is promised.
-- **Backups disappeared (no erasure record).** When this device's backups are no longer in Drive
-  (erased from another device or Google's "Delete hidden app data"), it asks: "Volver a respaldar",
-  "No por ahora" or "Borrar de este teléfono"; erasing asks again: "Esto borra tus datos de este
-  teléfono y no se puede deshacer". It never uploads again on its own.
+- **Backups disappeared (no erase marker).** Only when this device's backups are no longer in Drive
+  and no erase marker names its data (for example the person deleted the app's hidden data in Google's
+  settings), it asks: "Volver a respaldar", "No por ahora" or "Borrar de este teléfono"; erasing asks
+  again: "Esto borra tus datos de este teléfono y no se puede deshacer". It never uploads again on its
+  own. "Borrar de este teléfono" is never refused: it deletes this account's data from this phone only,
+  and the guest copy of moved data too, if one exists.
 - **Drive full.** When Google Drive has no space, Profile says "Tu Google Drive no tiene espacio.
   Tus datos siguen guardados en este teléfono." with "Liberar espacio", which opens Google's storage
   page. The app does not retry in a loop or check free space in advance; it tries again when it
@@ -1209,11 +1234,73 @@ Drive persistence; a second device linked to the same account merges the same da
   dismissed; a failure keeps the dialog open and says "No pudimos borrar los datos de invitado.
   Inténtalo de nuevo." A restart at any point once the erase has started finishes it and lands on the
   welcome screen; the old guest data never comes back.
-- Guest/local-only erasure can run offline after confirmation. Erasing Google-associated local and
-  Drive data requires authentication as its owner, Drive authorization, connectivity and confirmation.
-  Partial deletion stays visibly incomplete and cannot be followed by automatic re-upload. The exact
-  deletion boundary includes only Tallybook data; legacy Moneta data and the Google account itself
-  are excluded.
+- **Erasing Google data.** "Borrar datos" in Profile, on a linked account whose dataset is on this phone,
+  erases only that account's data. It needs the network: offline the row is not a button but an
+  information icon with "Requiere conexión a internet". It asks "¿Borrar tus datos de Drive y de este
+  teléfono?" — "Vamos a eliminar tus movimientos, cuentas y categorías, y las copias de seguridad que
+  guardamos." — "Continuar" / "Cancelar", then "Esta acción no se puede deshacer. ¿Estás seguro?" —
+  "Borrar" / "Cancelar", then a fresh sign-in with that account (a different account is refused and
+  nothing changes). The confirmations name nothing else. Then, in this order: it checks Drive and the
+  owner first and changes nothing if that fails (a connection that dropped says "Requiere conexión a
+  internet para borrar tus datos."; an account with more than 60 datasets in Drive says "No pudimos
+  empezar el borrado. No se borró nada y tus respaldos siguen funcionando."); it stops that account's
+  backups; it deletes the guest copy of data that was moved into the account and not yet backed up, even
+  an unreadable one, because it is account data; it writes the erase marker in the hidden Drive folder
+  (below); it deletes every Tallybook backup it can find in that account's Drive (all its devices and
+  datasets, never other Drive files, the Google account or Moneta) and checks none is left; it deletes
+  that account's data on this phone (its dataset, former-dataset leftovers, protected copies and last
+  CSV export); and it signs out onto the welcome screen, with no completion message. A failure on the
+  first run shows "No pudimos terminar de borrar tus datos. Inténtalo de nuevo." as a snackbar and leaves
+  "Borrar" available. Tallybook's Drive permission is not revoked (it covers the whole account, and the
+  person can remove it in their Google account's permissions page).
+- **An interrupted erase finishes by itself.** After a kill or a dropped connection the app resumes the
+  erase from where it stopped, with no question and no account chooser, once the network is up and the
+  app is in the foreground. Reopened online it shows "Estamos borrando tus datos de este teléfono y de tu
+  Drive." and ends on the welcome screen. If the phone is offline, nothing is shown: the guest opens and
+  works normally, the account's dataset does not open or sync, and when the network returns the erase
+  finishes silently in the background without leaving the guest; the link then becomes a guest link (no
+  welcome screen), and the next time the person signs in with that same account, before Drive access, a
+  notice says "Tus datos fueron borrados" — "Terminamos de borrar tus datos de este teléfono y de tu
+  Drive." — "Entendido". It stays until "Entendido", even across restarts, and never shows for another
+  account. A resume that fails for another reason shows a snackbar "No pudimos terminar de borrar tus
+  datos. Inténtalo de nuevo." with "Reintentar", which may ask for the account once; in the silent case it
+  shows nothing and retries at the next foreground with the network. An erase of an account that is not
+  the linked one waits until that account signs in; other accounts are unaffected.
+- **The erase marker.** Before deleting anything from Drive the erase leaves a small file in the hidden
+  folder that says which datasets were erased on purpose. It holds no data, only the dataset identifiers,
+  the time and the erasing device's name (at most 40 characters: the name set in the device's settings,
+  or its manufacturer and model; "iPhone" on iOS), and it is kept forever: an offline phone may return
+  after months and must still find it. Only deleting the app's hidden data in Google's settings removes
+  it, and phones that missed it then fall back to "Backups disappeared". A marker that cannot be read is
+  reported once per process (counts and a reason code only) and never erases anything, and sync goes on.
+- **Other devices with the same account.** The next time another phone or tablet with that account syncs
+  or opens its data (a hidden account's data reacts when that account signs in), it finds the marker,
+  erases its own data for that account, including unsent edits, which are lost, signs the account out and
+  shows, on the welcome screen, "Tus datos fueron borrados" — "Se borraron desde tu otro dispositivo
+  ({device})." ("Se borraron desde otro de tus dispositivos." when the device has no name) — "Entendido",
+  until the person taps it, even across restarts. Meanwhile Profile says "Actualizando tus datos." and no
+  progress screen shows. A phone that was offline does this whenever it comes back. If the erase fails it
+  says "No pudimos terminar de borrar tus datos. Inténtalo de nuevo." with "Reintentar" and tries again
+  at the next start. Other accounts on that phone are untouched; so is the guest data, except a guest copy
+  of moved data, which is account data. The notice does not name the account, and a second one replaces
+  the first. Signing in again with the same account starts a new dataset (or joins one another device
+  created): the old marker never affects it.
+- **What an erasure never touches.** Files the person already shared from the CSV sheet; the system's own
+  copies (Android's backup service); other Drive files; other accounts, their data and their exports; the
+  Google account itself; phones that are offline (until they return); and the OAuth grant, which is not
+  revoked. The confirmations do not mention these. CSV exports belong to their owner: an erasure or
+  reaction deletes only that account's last export, never the guest's or another account's.
+- **What the erase guarantees.** It removes every Tallybook backup it can find and checks that none is
+  left; Drive cannot lock a folder, so there is a residual: a device that was uploading at the very
+  moment of the erase can have its file accepted after the last check. That file is invisible to every
+  device, cannot bring data back, and is deleted by the next device of the account that syncs. If that
+  device is killed or offline and no other device of the account ever syncs again, the file stays. There
+  is no guarantee beyond that.
+- **No local exit.** The app offers no way to remove an account's data from this phone except erasing it
+  while signed in with that account or, when its backups disappeared, "Borrar de este teléfono". An account
+  the person can no longer sign in to keeps its hidden data until they clear the app's data in Android
+  settings (Settings → Apps → Tallybook → Storage → Clear data), which also removes every other account's
+  data and the guest data from this phone; Drive is not touched.
 
 Implementation contracts, unresolved device/deletion gates and delivery evidence live in the active
 [Google + Drive backup spec](tasks/google-drive-backup/README.md). These rules describe accepted scope, not

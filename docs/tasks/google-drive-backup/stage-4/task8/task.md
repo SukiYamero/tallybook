@@ -1,5 +1,7 @@
 # Stage 4 / Task 8 — Erase marker, per-account gate, open policy, `ErasePending`, sign-out pending, clear authority
 
+> **Superseded or reworked:** Partly superseded by [task32](../task32/task.md) (guest-copy state, facts reader, the D3 refusal and its strings removed; D3's erase never refuses) and reworked by [task23](../task23/task.md) and [task25](../task25/task.md) (the marker carries the persisted plan). See [erasure-redesign.md](../erasure-redesign.md).
+
 Blocks: task11, task12, task15. Blocked by: task3, task6, task7.
 
 ## Goal
