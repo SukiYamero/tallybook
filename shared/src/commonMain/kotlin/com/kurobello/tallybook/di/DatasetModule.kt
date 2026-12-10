@@ -230,6 +230,7 @@ val datasetModule = module {
         checkpoints = get(),
         telemetry = get(),
         failures = get(),
+        erasedElsewhere = get(),
     )
   }
   single {

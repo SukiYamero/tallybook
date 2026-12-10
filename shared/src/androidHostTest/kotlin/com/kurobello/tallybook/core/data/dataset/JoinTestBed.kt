@@ -109,6 +109,7 @@ internal class JoinTestBed(
     codec: SyncCodec = SyncCodec(),
     private val ids: DatasetIdFactory = DatasetIdFactory.Random,
     private val ledger: OrphanReportLedger = NoOrphanLedger,
+    private val erasedElsewhere: ErasedElsewhereSink = ErasedElsewhereSink.None,
 ) {
   val clock = HybridChangeClock(WallClock(), JoinNode)
   val fixture = TransitionsFixture(test, directory, requireGoogleFile = true)
@@ -139,6 +140,7 @@ internal class JoinTestBed(
           failures = failures,
           remote = remote,
           ids = ids,
+          erasedElsewhere = erasedElsewhere,
       )
   val drive = ForeignWriter(remote, codec, DRIVE_DATASET.id, DRIVE_DATASET.subject, FOREIGN_NODE)
 
@@ -198,7 +200,15 @@ internal class JoinTestBed(
       ledger: OrphanReportLedger = this.ledger,
   ): JoinTestBed {
     fixture.close()
-    return JoinTestBed(test, files, from, remote, ids = ids, ledger = ledger)
+    return JoinTestBed(
+        test,
+        files,
+        from,
+        remote,
+        ids = ids,
+        ledger = ledger,
+        erasedElsewhere = erasedElsewhere,
+    )
   }
 
   /** Runs startup selection and recovery. */

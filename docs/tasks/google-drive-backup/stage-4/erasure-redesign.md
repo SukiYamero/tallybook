@@ -170,7 +170,8 @@ data into it. So the cycle checks the marker right after the listing, before `Li
 | the 404 re-list in `CycleApply`, `SyncCompactor`, `CompactionCleanup` (`CycleMaintenance` plans from the post-upload listing below and lists no more) | the same stop; one `CycleContext.listing(drive)` serves all of them and **every site propagates `Step.Stop`** (`CompactionCleanup` turns a stop into `null` today) so the final status is `ErasedElsewhere` | the same |
 | **one** re-list after an upload is acknowledged, in `CyclePublisher.upload` (compaction's base goes through `publishPrepared`, so it is covered once) | delete the file just uploaded, record the intent, stop | the same |
 | `CycleMode.MarkersOnly`, run on foreground for a dataset paused `TooLarge`/`CouldNotVerify` | the same stop | n/a |
-| `AssociationInspector`, `DatasetJoin`, `DatasetConvergence`, `PrivateDriveApply`, `DriveCopyReader` | n/a | marked ids are absent |
+| `AssociationInspector`, `DatasetJoin`, `PrivateDriveApply`, `DriveCopyReader` | n/a | marked ids are absent |
+| `DatasetConvergence` (revalidation, a pending `convergedFrom`, and one last listing before the record switches) | a marker naming the loser (its dataset or its `convergedFrom`) makes the request stale: it hands the evidence to `ErasedElsewhereSink` and merges nothing; a marker that appears during the build fails it the same way, deletes the winner's file and leaves the loser as it was | marked ids are absent |
 
 `MarkersOnly` (review I8) lists and checks markers and **nothing else**. With no match it returns the **persisted pause status unchanged**, sets no `clearsPause`, skips
 `retryQuarantined` and the stamp repair, writes no sync state and does not call `guestErase.cycleCompleted()`; throttled to once per 5 minutes.
