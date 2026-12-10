@@ -51,7 +51,7 @@ class RetainedEraseMarkerTest {
       store.edit {
         it[DOCUMENT] =
             """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"absent","e":false},""" +
-                """{"s":"subject-B","d":"dataset-b","g":"absent","e":false}],"last":"subject-B"}"""
+                """{"s":"subject-B","d":"dataset-b","g":"absent","e":false}]}"""
       }
       assertTrue(repository(store).current().records.none { it.googleErasePending != null })
 

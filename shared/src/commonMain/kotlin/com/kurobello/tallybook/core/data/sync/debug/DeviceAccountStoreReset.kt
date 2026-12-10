@@ -3,7 +3,6 @@ package com.kurobello.tallybook.core.data.sync.debug
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import com.kurobello.tallybook.core.data.dataset.LegacyRetainedKeys
 import com.kurobello.tallybook.core.data.dataset.RetainedDocument
 import com.kurobello.tallybook.core.model.DataOutcome
 import okio.IOException
@@ -35,7 +34,6 @@ internal class DeviceAccountStoreReset(private val deviceDataStore: DataStore<Pr
       deviceDataStore.edit { preferences ->
         if (RetainedDocument.read(preferences) is DataOutcome.Failure) {
           preferences.remove(RetainedDocument.KEY)
-          LegacyRetainedKeys.removeAll(preferences)
           outcome = StoreReset.Discarded
         }
         if (RetainedDocument.readSignOutPending(preferences) is DataOutcome.Failure) {

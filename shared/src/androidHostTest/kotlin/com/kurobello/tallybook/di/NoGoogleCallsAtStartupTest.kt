@@ -1,14 +1,8 @@
 package com.kurobello.tallybook.di
 
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.AppStartupUiState
 import com.kurobello.tallybook.AppStartupViewModel
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
-import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
 import com.kurobello.tallybook.core.data.dataset.ActiveDataset
@@ -52,7 +46,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.koin.core.Koin
 import org.koin.core.KoinApplication
-import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 /**
@@ -109,33 +102,6 @@ class NoGoogleCallsAtStartupTest {
       }
 
   @Test
-  fun `a stage-2 device state migrates its record and opens the guest`() =
-      withDirectory { directory ->
-        prepare(directory) { koin ->
-          createDataset(koin, dataset, retain = false)
-          koin.get<AccountLinkRepository>().continueAsGuest()
-          koin.get<DataStore<Preferences>>(named(PreferencesFile.DEVICE)).edit {
-            it[stringPreferencesKey("retained_dataset_id")] = dataset.id.value
-            it[stringPreferencesKey("retained_dataset_subject")] = subject
-            it[booleanPreferencesKey("retained_dataset_guest_pending_erase")] = false
-          }
-        }
-
-        boot(directory) { koin, calls ->
-          awaitOpen(koin, Dataset.Guest)
-
-          val retained = runBlocking { koin.get<RetainedDatasetRepository>().state.first() }
-          assertEquals(
-              listOf(dataset),
-              assertIs<DataOutcome.Success<RetainedState>>(retained).data.records.map {
-                it.dataset
-              },
-          )
-          assertEquals(emptyList(), calls.snapshot())
-        }
-      }
-
-  @Test
   fun `a linked coordinator that outlives a sign-out stored while stopped makes no client call`() =
       withDirectory { directory ->
         prepare(directory) { koin -> createDataset(koin, dataset) }
@@ -160,12 +126,12 @@ class NoGoogleCallsAtStartupTest {
         }
       }
 
-  private fun createDataset(koin: Koin, target: Dataset.Google, retain: Boolean = true) {
+  private fun createDataset(koin: Koin, target: Dataset.Google) {
     val controller = koin.get<ActiveDatasetController>()
     runBlocking {
       controller.open(target)
       controller.close()
-      if (retain) koin.get<RetainedDatasetRepository>().retain(target, guestPendingErase = false)
+      koin.get<RetainedDatasetRepository>().retain(target, guestPendingErase = false)
     }
   }
 

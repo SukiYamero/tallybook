@@ -23,9 +23,6 @@ internal class InvalidRetainedStoreException(message: String) : IllegalStateExce
 private enum class StoredClaim(val claim: GuestClaim) {
   @SerialName("absent") Absent(GuestClaim.None),
   @SerialName("moved") Moved(GuestClaim.Moved),
-  // Written by earlier builds for a guest that gained data of its own; it is a plain release now,
-  // and no write produces it.
-  @SerialName("diverged") Diverged(GuestClaim.None),
 }
 
 @Serializable private class StoredIntent(@SerialName("n") val device: String? = null)
@@ -60,8 +57,6 @@ private class StoredRecord(
 private class StoredDocument(
     @SerialName("v") val version: Int,
     @SerialName("records") val records: List<StoredRecord>,
-    // Written by earlier builds; ignored, and never written again.
-    @SerialName("last") val last: String? = null,
 )
 
 /**
@@ -120,15 +115,7 @@ internal object RetainedDocument {
       try {
         when (val document = preferences.asMap()[KEY]) {
           is String -> DataOutcome.Success(decode(document))
-          null ->
-              // The migration removes every old key it converts, so one that is left is a record it
-              // refused as invalid: reads and writes fail until it is repaired, never an empty
-              // store.
-              if (LegacyRetainedKeys.anyPresent(preferences)) {
-                invalid("An old retained record could not be migrated")
-              } else {
-                DataOutcome.Success(RetainedState.Empty)
-              }
+          null -> DataOutcome.Success(RetainedState.Empty)
           else -> invalid("The retained store document is not a string")
         }
       } catch (error: InvalidRetainedStoreException) {
@@ -316,44 +303,5 @@ internal fun RetainedState.violation(): String? {
     records.count { it.guestClaim != GuestClaim.None } > 1 ->
         "The retained store holds more than one guest claim"
     else -> null
-  }
-}
-
-/**
- * The keys of the stage-2/3 single-record store. They are read only by the migration and to refuse
- * a store whose old record could not be migrated.
- */
-internal object LegacyRetainedKeys {
-  private val ID = stringPreferencesKey("retained_dataset_id")
-  private val SUBJECT = stringPreferencesKey("retained_dataset_subject")
-  private val GUEST_PENDING_ERASE = booleanPreferencesKey("retained_dataset_guest_pending_erase")
-  private val CONVERGED_FROM = stringPreferencesKey("retained_dataset_converged_from")
-
-  private val all = listOf(ID, SUBJECT, GUEST_PENDING_ERASE, CONVERGED_FROM)
-
-  fun anyPresent(preferences: Preferences): Boolean = all.any { it in preferences }
-
-  fun removeAll(preferences: MutablePreferences) = all.forEach { preferences.remove(it) }
-
-  /** `null` when the old keys do not hold one valid record. */
-  fun readRecord(preferences: Preferences): RetainedRecord? {
-    // Raw values, so a wrongly typed key is invalid instead of a ClassCastException.
-    val values = preferences.asMap()
-    val id = (values[ID] as? String)?.let(DatasetId::parse)?.takeIf { it != DatasetId.GUEST }
-    val subject = (values[SUBJECT] as? String)?.takeIf(String::isNotBlank)
-    val flag = values[GUEST_PENDING_ERASE] as? Boolean
-    val rawFormer = values[CONVERGED_FROM]
-    val former =
-        (rawFormer as? String)?.let(DatasetId::parse)?.takeIf { it != DatasetId.GUEST && it != id }
-    return if (id != null && subject != null && flag != null) {
-      RetainedRecord(
-              dataset = Dataset.Google(id, subject),
-              guestClaim = if (flag) GuestClaim.Moved else GuestClaim.None,
-              convergedFrom = former,
-          )
-          .takeIf { rawFormer == null || former != null }
-    } else {
-      null
-    }
   }
 }

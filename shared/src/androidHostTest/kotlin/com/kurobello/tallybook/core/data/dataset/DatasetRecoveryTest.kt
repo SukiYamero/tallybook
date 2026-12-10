@@ -1,14 +1,7 @@
 package com.kurobello.tallybook.core.data.dataset
 
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.InstallationIdRepository
-import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
-import com.kurobello.tallybook.core.data.PreferencesFile
-import com.kurobello.tallybook.core.data.PreferencesPathProvider
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
 import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.database.FileDatabaseDriverFactory
@@ -29,16 +22,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import okio.Path.Companion.toPath
 
 private object RecoveryNode : InstallationIdRepository {
   override suspend fun nodeId(): DataOutcome<String> = DataOutcome.Success(OWN_NODE)
@@ -281,54 +270,6 @@ class DatasetRecoveryTest {
         assertEquals(loser.id, world.record?.convergedFrom)
       }
 
-  @Test
-  fun `a record migrated while mid-convergence has its former file deleted by recovery`() =
-      runTest {
-        val world = world(null)
-        writeGuest()
-        writeGoogle(winner, AssociationState.Ready)
-        writeGoogle(loser, AssociationState.Ready)
-        val preferences = Files.createTempDirectory("device-preferences")
-        val factory =
-            PreferencesDataStoreFactory(
-                object : PreferencesPathProvider {
-                  override fun path(file: PreferencesFile) =
-                      preferences.resolve(file.fileName).toString()
-                },
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
-          // What a stage-3 build left in the device file: the old keys, killed after the switch.
-          val seeding = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-          PreferenceDataStoreFactory.createWithPath(
-                  scope = seeding,
-                  produceFile = {
-                    preferences.resolve(PreferencesFile.DEVICE.fileName).toString().toPath()
-                  },
-              )
-              .edit {
-                it[stringPreferencesKey("retained_dataset_id")] = winner.id.value
-                it[stringPreferencesKey("retained_dataset_subject")] = winner.subject
-                it[booleanPreferencesKey("retained_dataset_guest_pending_erase")] = false
-                it[stringPreferencesKey("retained_dataset_converged_from")] = loser.id.value
-              }
-          seeding.cancel()
-          val migrated = RetainedDatasetRepositoryImpl(factory.create(PreferencesFile.DEVICE))
-
-          world.recover(migrated)
-
-          assertFalse(fileOf(loser).exists())
-          assertTrue(fileOf(winner).exists())
-          assertEquals(
-              RetainedRecord(winner, GuestClaim.None),
-              (migrated.state.first() as DataOutcome.Success).data.recordOf(winner.subject),
-          )
-        } finally {
-          factory.close()
-          preferences.toFile().deleteRecursively()
-        }
-      }
-
   // ---- migration of the guest claim ----------------------------------------------------------
 
   private val other = Dataset.Google(DatasetId.parse("0c0c0c0c-0c0c")!!, "subject-other")
@@ -418,51 +359,6 @@ class DatasetRecoveryTest {
 
     assertEquals(claimed, world.record)
   }
-
-  @Test
-  fun `a stored diverged claim of the linked account reads as none and the guest is untouched`() =
-      runTest {
-        val world = world(null)
-        writeGuest()
-        writeGoogle(winner, AssociationState.Ready)
-        val before = guestBytes()
-        val preferences = Files.createTempDirectory("device-preferences")
-        val factory =
-            PreferencesDataStoreFactory(
-                object : PreferencesPathProvider {
-                  override fun path(file: PreferencesFile) =
-                      preferences.resolve(file.fileName).toString()
-                },
-                StandardTestDispatcher(testScheduler),
-            )
-        try {
-          val seeding = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-          PreferenceDataStoreFactory.createWithPath(
-                  scope = seeding,
-                  produceFile = {
-                    preferences.resolve(PreferencesFile.DEVICE.fileName).toString().toPath()
-                  },
-              )
-              .edit {
-                it[stringPreferencesKey("retained_datasets")] =
-                    """{"v":2,"records":[{"s":"${winner.subject}","d":"${winner.id.value}","g":"diverged","e":false}]}"""
-              }
-          seeding.cancel()
-          val stored = RetainedDatasetRepositoryImpl(factory.create(PreferencesFile.DEVICE))
-
-          world.recover(stored)
-          world.recover(stored)
-
-          assertEquals(
-              RetainedRecord(winner, GuestClaim.None),
-              (stored.state.first() as DataOutcome.Success).data.recordOf(winner.subject),
-          )
-          assertContentEquals(before, guestBytes())
-        } finally {
-          factory.close()
-          preferences.toFile().deleteRecursively()
-        }
-      }
 
   private class World(val fixture: TransitionsFixture, private val storage: AssociationStorage) {
     val record: RetainedRecord?

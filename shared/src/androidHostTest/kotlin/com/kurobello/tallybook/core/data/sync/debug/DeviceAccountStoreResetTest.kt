@@ -27,7 +27,6 @@ import kotlinx.coroutines.test.runTest
 
 private val DOCUMENT = stringPreferencesKey("retained_datasets")
 private val SIGN_OUT = stringPreferencesKey("retained_sign_out_pending")
-private val OLD_ID = stringPreferencesKey("retained_dataset_id")
 private val LINK_MODE = stringPreferencesKey("account_link_mode")
 private val DATASET = Dataset.Google(DatasetId.parse("dataset-a")!!, "subject-A")
 
@@ -46,21 +45,6 @@ class DeviceAccountStoreResetTest {
 
       assertEquals(DataOutcome.Success(RetainedState.Empty), repository.state.first())
       assertEquals("google", store.data.first()[LINK_MODE])
-    }
-  }
-
-  @Test
-  fun `an old record that could not be migrated is discarded`() = runTest {
-    withDeviceStore { store ->
-      store.edit { it[OLD_ID] = "dataset-a" }
-      assertIs<DataOutcome.Failure>(RetainedDatasetRepositoryImpl(store).state.first())
-
-      assertEquals(StoreReset.Discarded, DeviceAccountStoreReset(store).discardIfUnreadable())
-
-      assertEquals(
-          DataOutcome.Success(RetainedState.Empty),
-          RetainedDatasetRepositoryImpl(store).state.first(),
-      )
     }
   }
 
