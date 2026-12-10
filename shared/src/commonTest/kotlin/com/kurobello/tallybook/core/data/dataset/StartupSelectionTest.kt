@@ -288,15 +288,4 @@ class StartupSelectionTest {
 
     assertSame(linkError, assertIs<StartupSelection.GuestWithError>(selection).reason)
   }
-
-  @Test
-  fun `the record for a subject never falls back to another account's`() {
-    val state = RetainedState(listOf(recordOf(datasetA), recordOf(datasetB)))
-
-    assertEquals(datasetA, state.recordFor("subject-A")?.dataset)
-    assertEquals(null, state.recordFor("subject-C"))
-    assertEquals(null, state.recordFor(null))
-    assertEquals(null, RetainedState(listOf(recordOf(datasetB))).recordFor("subject-A"))
-    assertEquals(datasetB, RetainedState(listOf(recordOf(datasetB))).recordFor(null)?.dataset)
-  }
 }

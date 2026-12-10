@@ -349,6 +349,23 @@ class DatasetConvergenceTest {
   }
 
   @Test
+  fun `a request while the guest is open never opens a signed-out account's dataset`() = runTest {
+    val bed = bed()
+    val other = Dataset.Google(DatasetId.parse("0b0b0b0b-0001")!!, "subject-B")
+    val former = DatasetId.parse("0b0b0b0b-0002")!!
+    val record = RetainedRecord(other, GuestClaim.None, convergedFrom = former)
+    LocalDataBed(bed.directory).writeDatabase(other)
+    bed.fixture.retained.set(record)
+    assertIs<DataOutcome.Success<*>>(bed.fixture.controller.open(Dataset.Guest))
+
+    assertNotNull(bed.convergence.converge(LOWER_ID).await())
+
+    assertEquals(Dataset.Guest, bed.fixture.openDataset())
+    assertEquals(record, bed.fixture.retained.current.recordOf(other.subject))
+    assertEquals(emptyList(), bed.failures.failures)
+  }
+
+  @Test
   fun `a request that is not lower than the open dataset does nothing`() = runTest {
     val bed = bed()
     bed.winnerOnDrive()
