@@ -46,6 +46,7 @@ private object LockNode : InstallationIdRepository {
 }
 
 private val REFUSED = SignOutResult.Refused(SignOutRefusal.MigrationPending)
+private val UNREADABLE = SignOutResult.Refused(SignOutRefusal.StorageUnreadable)
 
 /**
  * The guest migration lock: while the linked account holds a `Moved` claim the guest copy is a
@@ -158,19 +159,22 @@ class MigrationLockTest {
   }
 
   @Test
-  fun `an unreadable retained store or link refuses the sign-out`() = runTest {
-    val unreadableStore = world(claimed())
-    unreadableStore.fixture.retained.failReads(DataError.Local(IllegalStateException("store")))
+  fun `an unreadable retained store refuses the sign-out as a storage fault`() = runTest {
+    val world = world(claimed())
+    world.fixture.retained.failReads(DataError.Local(IllegalStateException("store")))
 
-    assertEquals(REFUSED, unreadableStore.transitions.signOut().await())
-    assertEquals(0, unreadableStore.fixture.links.signOutCalls)
+    assertEquals(UNREADABLE, world.transitions.signOut().await())
+    assertEquals(0, world.fixture.links.signOutCalls)
+  }
 
-    val unreadableLink = world(claimed())
-    unreadableLink.fixture.links.state.value =
+  @Test
+  fun `an unreadable link refuses the sign-out as a storage fault`() = runTest {
+    val world = world(claimed())
+    world.fixture.links.state.value =
         DataOutcome.Failure(DataError.Local(IllegalStateException("link")))
 
-    assertEquals(REFUSED, unreadableLink.transitions.signOut().await())
-    assertEquals(0, unreadableLink.fixture.links.signOutCalls)
+    assertEquals(UNREADABLE, world.transitions.signOut().await())
+    assertEquals(0, world.fixture.links.signOutCalls)
   }
 
   @Test

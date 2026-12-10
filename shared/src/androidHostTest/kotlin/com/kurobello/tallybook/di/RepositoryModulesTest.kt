@@ -30,6 +30,7 @@ import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.entry.CategorySuggester
 import com.kurobello.tallybook.core.data.entry.MovimientoPhraseParser
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
+import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
 import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
@@ -52,6 +53,7 @@ import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.koin.core.error.NoDefinitionFoundException
 import org.koin.core.parameter.parametersOf
@@ -74,6 +76,12 @@ class RepositoryModulesTest {
       // The Android recognizer needs an Android context this JVM test does not start Koin with.
       single<VoiceDictation> { UnavailableVoiceDictation }
       single<GoogleAccessClient> { GoogleAccessClient.Unsupported }
+      // The Android monitor needs an Android context this JVM test does not start Koin with.
+      single<NetworkMonitor> {
+        object : NetworkMonitor {
+          override val available = flowOf(true)
+        }
+      }
       single { CategorySeedProvider { "Category" } }
       // Opening the guest dataset seeds its default cuenta; a resource-backed name would throw here
       // because this JVM test has no Compose resources runtime.

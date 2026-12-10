@@ -26,6 +26,12 @@ enum class GoogleAccessError {
    */
   MigrationPending,
 
+  /**
+   * [MigrationPending] as the person meets it on a phone that is offline: only a presentation layer
+   * that knows the network produces it, never a repository.
+   */
+  MigrationPendingOffline,
+
   /** Drive access needs the person's consent again; only a foreground user action can obtain it. */
   ConsentRequired,
 }

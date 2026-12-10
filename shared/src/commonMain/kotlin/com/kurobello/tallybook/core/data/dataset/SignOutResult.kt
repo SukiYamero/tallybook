@@ -16,4 +16,7 @@ enum class SignOutRefusal {
    * verified.
    */
   MigrationPending,
+
+  /** The link or the retained store cannot be read, so whether a claim is held is unknown. */
+  StorageUnreadable,
 }

@@ -20,6 +20,7 @@ import tallybook.shared.generated.resources.google_access_error_remote_failure
 import tallybook.shared.generated.resources.google_access_error_unauthorized
 import tallybook.shared.generated.resources.google_access_error_unavailable
 import tallybook.shared.generated.resources.sign_out_blocked_migration
+import tallybook.shared.generated.resources.sign_out_blocked_migration_pending
 
 @Composable
 internal fun googleAccessErrorText(error: GoogleAccessError): String =
@@ -41,5 +42,6 @@ internal val googleAccessErrorStrings: Map<GoogleAccessError, StringResource> =
         GoogleAccessError.CleanupPending to Res.string.google_access_error_cleanup_pending,
         GoogleAccessError.LocalStorage to Res.string.google_access_error_local_storage,
         GoogleAccessError.ConsentRequired to Res.string.google_access_error_consent_required,
-        GoogleAccessError.MigrationPending to Res.string.sign_out_blocked_migration,
+        GoogleAccessError.MigrationPending to Res.string.sign_out_blocked_migration_pending,
+        GoogleAccessError.MigrationPendingOffline to Res.string.sign_out_blocked_migration,
     )

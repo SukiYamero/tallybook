@@ -14,6 +14,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -22,6 +23,7 @@ internal class OnboardingViewModel(
     private val entry: OnboardingEntry,
     private val accountLinks: AccountLinkRepository,
     private val retained: RetainedDatasetRepository,
+    private val online: Flow<Boolean>,
     scope: CoroutineScope? = null,
 ) : ViewModel(), OnboardingActions {
 
@@ -87,7 +89,16 @@ internal class OnboardingViewModel(
     launchOperation {
       when (val result = accountLinks.connectDrive(state.account)) {
         is GoogleAccessResult.Success -> finish()
-        is GoogleAccessResult.Failure -> uiState.value = state.copy(error = result.error)
+        is GoogleAccessResult.Failure -> {
+          // The refusal explains what to do, and that depends on the phone right now.
+          val offlineRefusal = result.error == GoogleAccessError.MigrationPending && !online.first()
+          uiState.value =
+              state.copy(
+                  error =
+                      if (offlineRefusal) GoogleAccessError.MigrationPendingOffline
+                      else result.error
+              )
+        }
       }
     }
   }

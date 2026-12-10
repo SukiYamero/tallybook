@@ -278,6 +278,33 @@ class ProfileViewModelTest {
   }
 
   @Test
+  fun aSignOutRefusedByUnreadableStorageShowsTheSignOutErrorAndNoLockMessage() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    val source = FakeBackupSource(SyncStatus.Pending)
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            accountLinks = links,
+            online = flowOf(false),
+            signOut = ProfileSignOut { SignOutResult.Refused(SignOutRefusal.StorageUnreadable) },
+            backupSource = source,
+        )
+    runCurrent()
+    val effects = mutableListOf<ProfileEffect>()
+    backgroundScope.launch { vm.effects.collect { effects += it } }
+
+    vm.onSignOut()
+    runCurrent()
+
+    assertEquals(emptyList(), effects)
+    assertEquals(0, source.calls)
+    assertEquals(
+        ProfileAccount.Google(TEST_GOOGLE_ACCOUNT.email, signOutFailed = true),
+        vm.uiState.value.account,
+    )
+  }
+
+  @Test
   fun selectingAnotherCurrencyPersistsItAndRendersTheStoredValue() = runTest {
     val preferences = FakePreferences(AppPreferences())
     val monedas = FakeMonedaPrincipalRepository(Moneda.COP)

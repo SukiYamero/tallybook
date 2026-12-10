@@ -51,3 +51,8 @@ Test: each message is chosen from the network state at tap time.
 ## Checks
 
 detekt, ktfmtCheck, targeted host tests, `:androidApp:assembleDebug`, `:shared:compileKotlinIosArm64`. Device: exit step 5 (hold the first base with the debug delay, try to sign out online and offline).
+
+## Approved addition (switch refusal and storage faults)
+
+- The account switch refusal picks its message the same way: the onboarding view model reads the network monitor when `connectDrive` refuses with `MigrationPending` and shows `sign_out_blocked_migration` (offline, `MigrationPendingOffline`) or `sign_out_blocked_migration_pending` (otherwise).
+- A sign-out refused because the link or the retained store is unreadable is `Refused(StorageUnreadable)`; Profile shows its existing sign-out error (`profile_account_sign_out_error`), never a lock message, and asks for no backup.

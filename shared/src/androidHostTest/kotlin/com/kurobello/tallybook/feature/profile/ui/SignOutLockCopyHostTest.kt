@@ -105,10 +105,14 @@ class SignOutLockCopyHostTest {
   }
 
   @Test
-  fun aSwitchRefusedByTheLockReusesTheOfflineMessage() {
+  fun aSwitchRefusedByTheLockUsesTheSameMessagePerCauseAsTheSignOut() {
+    assertEquals(
+        Res.string.sign_out_blocked_migration_pending,
+        googleAccessErrorStrings.getValue(GoogleAccessError.MigrationPending),
+    )
     assertEquals(
         Res.string.sign_out_blocked_migration,
-        googleAccessErrorStrings.getValue(GoogleAccessError.MigrationPending),
+        googleAccessErrorStrings.getValue(GoogleAccessError.MigrationPendingOffline),
     )
   }
 }

@@ -30,6 +30,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -182,6 +183,7 @@ class OwedSignOutWindowTest {
             OnboardingEntry.FirstLaunch,
             restarted.fixture.links,
             restarted.fixture.retained,
+            flowOf(true),
             backgroundScope,
         )
         .onSkip()
