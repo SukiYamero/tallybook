@@ -63,12 +63,9 @@ private class FailingCopies(private val delegate: ProtectedCopyStore) :
     ProtectedCopyStore by delegate {
   var failing = false
 
-  override suspend fun deleteFor(
-      subject: String,
-      legacyDatasetIds: Set<DatasetId>,
-  ): DataOutcome<Unit> =
+  override suspend fun deleteFor(subject: String): DataOutcome<Unit> =
       if (failing) DataOutcome.Failure(DataError.Local(IOException("copies")))
-      else delegate.deleteFor(subject, legacyDatasetIds)
+      else delegate.deleteFor(subject)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -253,30 +250,6 @@ class RetainedDatasetEraserTest {
     assertNotNull(world.state.recordOf(SUBJECT_A))
     assertTrue(bed.exists(A_DATASET))
   }
-
-  @Test
-  fun `a pre-tag copy goes with the record that names its dataset and is kept otherwise`() =
-      runTest {
-        val world = twoAccounts()
-        val named =
-            File(
-                bed.copiesDirectory.apply { mkdirs() },
-                "${A_FORMER.id}-20260304T050607.tallybook.gz",
-            )
-        val foreign = File(bed.copiesDirectory, "${B_FORMER.id}-20260304T050607.tallybook.gz")
-        val unknown = File(bed.copiesDirectory, "dddd0001-dddd-20260304T050607.tallybook.gz")
-        listOf(named, foreign, unknown).forEach { it.writeText("x") }
-
-        world.eraser.eraseLocal(
-            SUBJECT_A,
-            LocalEraseScope.RetainedDataset,
-            ClearAuthority.LocalErase,
-        )
-
-        assertFalse(named.exists())
-        assertTrue(foreign.exists())
-        assertTrue(unknown.exists())
-      }
 
   @Test
   fun `the guest copy is deleted only when asked`() = runTest {

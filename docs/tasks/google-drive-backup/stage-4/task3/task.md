@@ -86,7 +86,8 @@ account's data.
   [wording](../../../../wording.md). Proposed es:
   - `EraseGuest`: working "Borrando los datos de este teléfono." / failed "No pudimos borrar los datos de este
     teléfono" + "Inténtalo de nuevo.";
-  - `EraseGoogleAccount`: working "Borrando tus datos de Google. Puede tardar un momento." / failed "No pudimos
+  - `EraseGoogleAccount` (superseded: task25/task26 removed its failure screen and the `erasure_google_failed_*` keys; only the
+    working text survives, as `erasure_google_working`): working "Borrando tus datos de Google. Puede tardar un momento." / failed "No pudimos
     terminar de borrar tus datos" + "Lo que falta sigue pendiente y nada se respalda mientras tanto. Inténtalo de
     nuevo." This failure copy is only correct **after** the erase marker is persisted; a failure before it (the marker
     write) is a refusal that changes nothing, with its own message ("No pudimos empezar el borrado. No se borró nada y

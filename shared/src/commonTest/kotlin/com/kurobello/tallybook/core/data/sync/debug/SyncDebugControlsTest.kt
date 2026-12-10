@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.sync.debug
 
+import com.kurobello.tallybook.core.data.dataset.AssociationSteps
 import com.kurobello.tallybook.core.model.sync.CompactionThresholds
 import com.kurobello.tallybook.core.model.sync.ErasureSteps
 import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
@@ -161,14 +162,18 @@ internal class SyncDebugControlsTest {
   }
 
   @Test
-  fun everyAssociationStepFromOneToThirtyCanBeDelayed() {
+  fun everyMoveJoinAndConvergeStepCanBeDelayed() {
     assertEquals(
-        (1..30).map(SyncCheckpoint::AssociationStep),
+        (AssociationSteps.MOVE + AssociationSteps.JOIN + AssociationSteps.CONVERGE).map(
+            SyncCheckpoint::AssociationStep
+        ),
         AllCheckpoints.filterIsInstance<SyncCheckpoint.AssociationStep>(),
     )
     assertEquals(
-        listOf("association_step_1", "association_step_30"),
-        listOf(1, 30).map { SyncCheckpoint.AssociationStep(it).label() },
+        listOf("association_step_1", "association_step_27"),
+        listOf(AssociationSteps.MOVE.first, AssociationSteps.CONVERGE.last).map {
+          SyncCheckpoint.AssociationStep(it).label()
+        },
     )
     assertTrue(AllCheckpoints.containsAll(CycleDelayableCheckpoints))
   }

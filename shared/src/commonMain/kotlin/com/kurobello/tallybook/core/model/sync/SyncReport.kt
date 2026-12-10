@@ -72,13 +72,10 @@ enum class SyncStep(val code: String) {
 /** What a count measures; its tag key is `count.<code>`. */
 enum class SyncCountKey(val code: String) {
   FILES("files"),
-  CHANGE_FILES("change_files"),
   DELETED("deleted"),
   PENDING("pending"),
   FAILURE_STREAK("failure_streak"),
-  APPLIED("applied"),
   QUARANTINED("quarantined"),
-  REPAIRED("repaired"),
   MARKERS("markers"),
 }
 

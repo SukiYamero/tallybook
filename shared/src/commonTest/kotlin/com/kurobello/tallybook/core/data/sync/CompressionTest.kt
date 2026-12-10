@@ -95,7 +95,7 @@ internal fun compress(data: ByteArray): ByteArray {
 }
 
 internal fun decompress(compressed: ByteArray, maxInflated: Long): ByteArray {
-  val source = gunzip(Buffer().write(compressed), maxInflated).buffer()
+  val source = inflating(Buffer().write(compressed), maxInflated).buffer()
   try {
     return source.readByteArray()
   } finally {

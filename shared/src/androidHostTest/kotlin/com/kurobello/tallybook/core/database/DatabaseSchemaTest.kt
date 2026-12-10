@@ -21,7 +21,6 @@ import com.kurobello.tallybook.core.model.Movimiento
 import com.kurobello.tallybook.core.model.RestoreResult
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.sync.AssociationState
-import com.kurobello.tallybook.core.model.sync.SyncPause
 import java.io.File
 import java.sql.SQLException
 import kotlin.test.Test
@@ -35,6 +34,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
+
+private const val STAMP_OLD = "1788251400500-0000-0000000000000001"
+private const val STAMP_NEW = "1788251400500-0001-0000000000000001"
 
 class DatabaseSchemaTest {
 
@@ -358,15 +360,27 @@ class DatabaseSchemaTest {
       }
 
   @Test
-  fun `migration from schema 13 adds the empty dataset_preference table and keeps every row`() =
+  fun `migration from the released schema 13 keeps every row of every table and adds the sync tables`() =
       withSnapshot(version = 13) { driver ->
-        driver.execute(
-            null,
-            "INSERT INTO presupuesto(id, categoria_id, moneda, monto_minor, created_at, " +
-                "updated_at) VALUES ('p1', 'cat_comida', 'COP', 5000, '2026-01-01T00:00:00Z', " +
-                "'${ChangeStamp.SEED.value}')",
-            0,
+        driver.seedReleasedRows()
+        val columns = driver.columnsByTable()
+        assertEquals(
+            setOf(
+                "categoria",
+                "correccion_frase",
+                "cuenta",
+                "etiqueta",
+                "movimiento",
+                "movimiento_etiqueta",
+                "presupuesto",
+                "recurrencia",
+                "recurrencia_etiqueta",
+                "transferencia",
+            ),
+            columns.keys,
         )
+        val before = driver.dumpTables(columns)
+        assertTrue(before.values.all { it.isNotEmpty() }, "Every table of schema 13 holds a row")
 
         TallybookDatabase.Schema.migrate(
             driver,
@@ -374,9 +388,43 @@ class DatabaseSchemaTest {
             newVersion = TallybookDatabase.Schema.version,
         )
 
-        assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM dataset_preference"))
-        assertEquals(listOf("p1"), driver.queryStrings("SELECT id FROM presupuesto"))
+        assertEquals(before, driver.dumpTables(columns))
+        listOf(
+                "dataset_preference",
+                "sync_state",
+                "sync_outbox",
+                "sync_staged",
+                "sync_staged_plan",
+                "sync_applied_file",
+                "sync_base_manifest",
+                "sync_cleanup",
+                "sync_quarantine",
+            )
+            .forEach {
+              assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM $it"), it)
+            }
         assertEquals(freshSchema(), driver.schemaObjects())
+        assertEquals(freshColumnDetails(), driver.columnDetails())
+        assertEquals(
+            listOf("1"),
+            driver.queryStrings("SELECT COUNT(*) FROM movimiento_con_etiquetas WHERE id = 'mov-1'"),
+        )
+
+        driver.execute(
+            null,
+            "UPDATE presupuesto SET updated_at = '$STAMP_OLD' WHERE id = 'p1'",
+            0,
+        )
+        assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM sync_outbox"))
+        driver.execute(
+            null,
+            "UPDATE presupuesto SET updated_at = '$STAMP_NEW' WHERE id = 'p1'",
+            0,
+        )
+        assertEquals(
+            listOf("presupuesto p1"),
+            driver.queryStrings("SELECT table_name || ' ' || row_id FROM sync_outbox ORDER BY 1"),
+        )
         val repository =
             MonedaPrincipalRepositoryImpl(
                 TallybookDatabase(driver),
@@ -387,130 +435,8 @@ class DatabaseSchemaTest {
           assertEquals(DataOutcome.Success(Unit), repository.initialize { Moneda.COP })
           assertEquals(DataOutcome.Success(Moneda.COP), repository.monedaPrincipal.first())
         }
-      }
-
-  @Test
-  fun `migration from schema 14 adds the sync tables and outbox triggers without enqueuing existing rows`() =
-      withSnapshot(version = 14) { driver ->
-        val stamp = "1788251400500-0000-0000000000000001"
-        driver.execute(
-            null,
-            "INSERT INTO presupuesto(id, categoria_id, moneda, monto_minor, created_at, " +
-                "updated_at) VALUES ('p1', 'cat_comida', 'COP', 5000, '2026-01-01T00:00:00Z', " +
-                "'$stamp')",
-            0,
-        )
-        driver.execute(
-            null,
-            "INSERT INTO dataset_preference(id, moneda_principal, updated_at) " +
-                "VALUES (1, 'COP', '$stamp')",
-            0,
-        )
-
-        TallybookDatabase.Schema.migrate(
-            driver,
-            oldVersion = 14,
-            newVersion = TallybookDatabase.Schema.version,
-        )
-
-        assertEquals(listOf("p1"), driver.queryStrings("SELECT id FROM presupuesto"))
-        assertEquals(
-            listOf("1 COP $stamp"),
-            driver.queryStrings(
-                "SELECT id || ' ' || moneda_principal || ' ' || updated_at FROM dataset_preference"
-            ),
-        )
-        assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM sync_outbox"))
-        assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM sync_state"))
-        assertEquals(freshSchema(), driver.schemaObjects())
-
-        driver.execute(null, "UPDATE presupuesto SET updated_at = '$stamp' WHERE id = 'p1'", 0)
-        assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM sync_outbox"))
-        driver.execute(
-            null,
-            "UPDATE presupuesto SET updated_at = '1788251400500-0001-0000000000000001' " +
-                "WHERE id = 'p1'",
-            0,
-        )
-        driver.execute(
-            null,
-            "UPDATE dataset_preference SET moneda_principal = 'USD', " +
-                "updated_at = '1788251400500-0001-0000000000000001'",
-            0,
-        )
-        assertEquals(
-            listOf("dataset_preference 1", "presupuesto p1"),
-            driver.queryStrings("SELECT table_name || ' ' || row_id FROM sync_outbox ORDER BY 1"),
-        )
-      }
-
-  @Test
-  fun `migration from schema 15 keeps a Google dataset's rows and sync bookkeeping and holds nothing`() =
-      withSnapshot(version = 15) { driver ->
-        driver.seedUserRows()
-        listOf(
-                "INSERT INTO sync_state(id, owner_subject, association, association_counts, " +
-                    "verified_base_file_id, last_known_bases, missing_streak, staged_file_id, " +
-                    "staged_kind, staged_sha256, staged_md5, staged_size, pause, pause_detail, " +
-                    "last_publish_at, compaction_phase, base_size_alert, failure_reason, " +
-                    "failure_streak) VALUES (1, 'subject-1', 'ready', " +
-                    "'{\"movimientos\":2,\"cuentas\":1,\"categorias\":0}', 'base-verified', " +
-                    "'[\"base-verified\",\"base-other\"]', 1, 'change-staged', 'change', " +
-                    "'sha-staged', 'md5-staged', 1234, 'check_date', 'detail', " +
-                    "'2026-10-15T14:00:00Z', 'cleaning', 2, 'transient', 2)",
-                "INSERT INTO sync_outbox(table_name, row_id) VALUES ('movimiento', 'mov-extra')",
-                "INSERT INTO sync_staged(table_name, row_id, stamp) " +
-                    "VALUES ('presupuesto', 'p1', '1788251400500-0000-0000000000000001')",
-                "INSERT INTO sync_staged_plan(role, file_id, kind) " +
-                    "VALUES ('manifest', 'base-verified', 'base'), " +
-                    "('supersedes', 'base-old', NULL), ('cleanup', 'change-old', NULL)",
-                "INSERT INTO sync_applied_file(file_id, kind) " +
-                    "VALUES ('base-verified', 'base'), ('change-applied', 'change')",
-                "INSERT INTO sync_base_manifest(base_id, file_id) " +
-                    "VALUES ('base-verified', 'change-applied')",
-                "INSERT INTO sync_cleanup(file_id) VALUES ('change-old'), ('change-older')",
-                "INSERT INTO sync_quarantine(file_id, reason) " +
-                    "VALUES ('change-bad', 'decode_failed'), ('change-future', " +
-                    "'future_stamp@1788251400500')",
-            )
-            .forEach { driver.execute(null, it, 0) }
-        val columns = driver.columnsByTable()
-        val before = driver.dumpTables(columns)
-        assertTrue(before.getValue("sync_outbox").size > 1, "The user rows enqueued outbox keys")
-
-        TallybookDatabase.Schema.migrate(driver, oldVersion = 15, newVersion = 16)
-
-        assertEquals(before, driver.dumpTables(columns))
-        assertEquals(freshSchema(), driver.schemaObjects())
-        val state = SyncStateStore(TallybookDatabase(driver), Dispatchers.Unconfined).current()
-        assertNull(checkNotNull(state).convergenceBlock)
-        assertEquals(SyncPause.CheckDate, state.pause)
-        assertEquals("base-verified", state.verifiedBaseFileId)
-        assertEquals("change-staged", state.staged?.fileId)
-        assertEquals(
-            listOf("NULL", "0"),
-            driver.queryStrings(
-                "SELECT quote(convergence_blocked_by) FROM sync_state UNION ALL " +
-                    "SELECT convergence_blocked_streak FROM sync_state"
-            ),
-        )
-      }
-
-  @Test
-  fun `migration from schema 15 keeps a guest dataset's rows, has no sync state and still records a hold`() =
-      withSnapshot(version = 15) { driver ->
-        driver.seedUserRows()
-        val columns = driver.columnsByTable()
-        val before = driver.dumpTables(columns)
-        assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM sync_state"))
-
-        TallybookDatabase.Schema.migrate(driver, oldVersion = 15, newVersion = 16)
-
-        assertEquals(before, driver.dumpTables(columns))
-        assertEquals(freshSchema(), driver.schemaObjects())
-        assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM sync_state"))
+        assertNull(SyncStateStore(TallybookDatabase(driver), Dispatchers.Unconfined).current())
         val store = SyncStateStore(TallybookDatabase(driver), Dispatchers.Unconfined)
-        assertNull(store.current())
         runBlocking {
           store.create("subject-1", AssociationState.Ready)
           assertNull(checkNotNull(store.read()).convergenceBlock)
@@ -1089,26 +1015,72 @@ class DatabaseSchemaTest {
         )
       }
 
-  /** Normal user rows; their triggers also enqueue outbox keys. */
-  private fun SqlDriver.seedUserRows() {
-    val stamp = "1788251400500-0000-0000000000000001"
+  /** One or two rows in every table of the released schema 13, with values no default produces. */
+  private fun SqlDriver.seedReleasedRows() {
     listOf(
-            "INSERT INTO cuenta(id, nombre, tipo, moneda, dia_corte, color, created_at, " +
-                "updated_at) VALUES ('cue-1', 'Nequi', 'BANCO', 'COP', NULL, 'blue', " +
-                "'2026-01-01T00:00:00Z', '$stamp')",
-            "INSERT INTO movimiento(id, tipo, monto_minor, fecha, descripcion, titulo, " +
-                "categoria_id, cuenta_id, medio_pago, updated_at) VALUES ('mov-1', 'GASTO', " +
-                "1000, '2026-01-15', 'note', 'title', 'cat_comida', 'cue-1', 'EFECTIVO', '$stamp')",
-            "INSERT INTO movimiento(id, tipo, monto_minor, fecha, categoria_id, cuenta_id, " +
-                "medio_pago, updated_at, deleted_at) VALUES ('mov-2', 'INGRESO', 2500, " +
-                "'2026-01-16', 'cat_comida', 'cue-1', 'DEBITO', '$stamp', '$stamp')",
+            "INSERT INTO cuenta(id, nombre, tipo, moneda, saldo_inicial_minor, dia_corte, color, " +
+                "archivada, created_at, updated_at, deleted_at) VALUES " +
+                "('cue-1', 'Nequi', 'BANCO', 'COP', 150000, NULL, 'blue', 0, " +
+                "'2026-01-01T00:00:00Z', '$STAMP_OLD', NULL), " +
+                "('cue-2', 'NU', 'CREDITO', 'USD', -5000, 15, 'red', 1, " +
+                "'2026-01-02T00:00:00Z', '$STAMP_OLD', '$STAMP_OLD')",
+            "INSERT INTO categoria(id, nombre, padre_id, icono, color, descripcion, origen, " +
+                "oculta, updated_at, deleted_at) VALUES " +
+                "('cat_x', 'Mercado', NULL, 'cart', 'green', 'weekly', 'usuario', 1, " +
+                "'$STAMP_OLD', NULL), " +
+                "('cat_y', 'Frutas', 'cat_x', 'apple', 'red', NULL, 'sistema', 0, " +
+                "'$STAMP_OLD', '$STAMP_OLD')",
+            "INSERT INTO etiqueta(id, nombre, descripcion, created_at, updated_at, deleted_at) " +
+                "VALUES ('tag-1', 'viaje', 'trip', '2026-01-03T00:00:00Z', '$STAMP_OLD', NULL), " +
+                "('tag-2', 'regalo', NULL, '2026-01-04T00:00:00Z', '$STAMP_OLD', '$STAMP_OLD')",
+            "INSERT INTO recurrencia(id, tipo, monto_minor, titulo, descripcion, categoria_id, " +
+                "cuenta_id, medio_pago, frecuencia, fecha_ancla, proxima_fecha, created_at, " +
+                "updated_at, deleted_at) VALUES ('rec-1', 'GASTO', 30000, 'Netflix', 'plan', " +
+                "'cat_x', 'cue-1', 'DEBITO', 'MENSUAL', '2026-01-05', '2026-02-05', " +
+                "'2026-01-05T00:00:00Z', '$STAMP_OLD', NULL)",
+            "INSERT INTO recurrencia_etiqueta(recurrencia_id, etiqueta_id, posicion) " +
+                "VALUES ('rec-1', 'tag-1', 0)",
+            "INSERT INTO movimiento(id, tipo, monto_minor, fecha, descripcion, created_at, " +
+                "titulo, categoria_id, cuenta_id, medio_pago, recurrencia_id, updated_at, " +
+                "deleted_at) VALUES ('mov-1', 'GASTO', 1000, '2026-01-15', 'note', " +
+                "'2026-01-15T12:00:00Z', 'title', 'cat_x', 'cue-1', 'EFECTIVO', 'rec-1', " +
+                "'$STAMP_OLD', NULL), ('mov-2', 'INGRESO', 2500, '2026-01-16', NULL, " +
+                "'2026-01-16T12:00:00Z', NULL, 'cat_x', 'cue-1', 'DEBITO', NULL, " +
+                "'$STAMP_OLD', '$STAMP_OLD')",
+            "INSERT INTO movimiento_etiqueta(movimiento_id, etiqueta_id, posicion) " +
+                "VALUES ('mov-1', 'tag-1', 0), ('mov-1', 'tag-2', 1)",
+            "INSERT INTO transferencia(id, cuenta_origen_id, cuenta_destino_id, " +
+                "monto_origen_minor, monto_destino_minor, fecha, descripcion, created_at, " +
+                "updated_at, deleted_at) VALUES ('tr-1', 'cue-1', 'cue-2', 40000, 10, " +
+                "'2026-02-01', 'memo', '2026-02-01T10:00:00Z', '$STAMP_OLD', NULL)",
+            "INSERT INTO correccion_frase(id, origen, palabras, campo, leido, propuesto, " +
+                "guardado, created_at, updated_at, deleted_at) VALUES ('cf-1', 'voz', " +
+                "'dos mil', 'monto', '2', '2000', '2000', '2026-02-02T00:00:00Z', " +
+                "'$STAMP_OLD', NULL)",
             "INSERT INTO presupuesto(id, categoria_id, moneda, monto_minor, created_at, " +
-                "updated_at) VALUES ('p1', 'cat_comida', 'COP', 5000, '2026-01-01T00:00:00Z', " +
-                "'$stamp')",
-            "INSERT INTO dataset_preference(id, moneda_principal, updated_at) " +
-                "VALUES (1, 'COP', '$stamp')",
+                "updated_at, deleted_at) VALUES ('p1', 'cat_x', 'COP', 5000, " +
+                "'2026-01-01T00:00:00Z', '$STAMP_OLD', NULL)",
         )
         .forEach { execute(null, it, 0) }
+  }
+
+  /** Every column of every table as SQLite reports it: name, type, not-null, default and key. */
+  private fun SqlDriver.columnDetails(): List<String> =
+      queryStrings(
+          "SELECT m.name || '.' || p.name || ' ' || p.type || ' ' || p.\"notnull\" || ' ' || " +
+              "COALESCE(p.dflt_value, '-') || ' ' || p.pk FROM sqlite_master m, " +
+              "pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' " +
+              "ORDER BY m.name, p.cid"
+      )
+
+  private fun freshColumnDetails(): List<String> {
+    val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+    try {
+      TallybookDatabase.Schema.create(driver)
+      return driver.columnDetails()
+    } finally {
+      driver.close()
+    }
   }
 
   /** The columns of every table, so a dump after a migration reads only what was there before. */

@@ -101,7 +101,7 @@ class SyncReportTest {
                 SyncEventKey.HASH_MISMATCH,
                 reason = SyncReasonCode.DIGEST_MISMATCH,
                 step = SyncStep.COMPACT,
-                counts = mapOf(SyncCountKey.CHANGE_FILES to 3),
+                counts = mapOf(SyncCountKey.FILES to 3),
                 sizeBucket = SizeBucket.UNDER_2_MIB,
                 durationBucket = DurationBucket.UNDER_30_S,
                 formatVersion = 1,
@@ -113,7 +113,7 @@ class SyncReportTest {
         mapOf(
             "reason" to "digest_mismatch",
             "step" to "compact",
-            "count.change_files" to "3",
+            "count.files" to "3",
             "size" to "<2MiB",
             "duration" to "<30s",
             "formatVersion" to "1",
@@ -190,16 +190,14 @@ class SyncReportTest {
     assertEquals("future_stamp", SyncReasonCode.FUTURE_STAMP.code)
     assertEquals("wrong_owner", SyncReasonCode.WRONG_OWNER.code)
     assertEquals("apply", SyncStep.APPLY.code)
-    assertEquals("applied", SyncCountKey.APPLIED.code)
     assertEquals("quarantined", SyncCountKey.QUARANTINED.code)
-    assertEquals("repaired", SyncCountKey.REPAIRED.code)
 
     val tags =
         SyncReport(
                 SyncEventKey.FILE_UNREADABLE,
                 reason = SyncReasonCode.FUTURE_STAMP,
                 step = SyncStep.APPLY,
-                counts = mapOf(SyncCountKey.QUARANTINED to 2, SyncCountKey.APPLIED to 5),
+                counts = mapOf(SyncCountKey.QUARANTINED to 2, SyncCountKey.FILES to 5),
             )
             .tags()
     assertEquals(
@@ -207,7 +205,7 @@ class SyncReportTest {
             "reason" to "future_stamp",
             "step" to "apply",
             "count.quarantined" to "2",
-            "count.applied" to "5",
+            "count.files" to "5",
         ),
         tags,
     )

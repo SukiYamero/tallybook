@@ -73,7 +73,7 @@ internal class RetainedDatasetEraser(
     if (open != null && (open.id in owned.map { it.id } || guestOpen)) datasets.close()
 
     owned.forEach { storage.delete(it) }
-    protectedCopies.deleteFor(subject, owned.mapTo(mutableSetOf()) { it.id }).orThrow()
+    protectedCopies.deleteFor(subject).orThrow()
     if (alsoGuestCopy) deleteGuestCopy()
     artifacts.clearExports(ExportOwner.Account(subject))
 

@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.sync.debug
 
+import com.kurobello.tallybook.core.data.dataset.AssociationSteps
 import com.kurobello.tallybook.core.data.sync.CompactionTuning
 import com.kurobello.tallybook.core.model.sync.CompactionThresholds
 import com.kurobello.tallybook.core.model.sync.ErasureSteps
@@ -25,11 +26,11 @@ internal val CycleDelayableCheckpoints: List<SyncCheckpoint> =
         SyncCheckpoint.AfterApply,
     )
 
-private const val ASSOCIATION_STEPS = 30
-
-/** The association's steps: the move uses 1-6, the join 11-17 and the convergence 21-27. */
+/** The association's steps: the move, the join and the convergence. */
 internal val AssociationDelayableCheckpoints: List<SyncCheckpoint> =
-    (1..ASSOCIATION_STEPS).map(SyncCheckpoint::AssociationStep)
+    (AssociationSteps.MOVE + AssociationSteps.JOIN + AssociationSteps.CONVERGE).map(
+        SyncCheckpoint::AssociationStep
+    )
 
 /** The Google erasure's steps, in the order it reaches them. */
 internal val ErasureDelayableCheckpoints: List<SyncCheckpoint> =

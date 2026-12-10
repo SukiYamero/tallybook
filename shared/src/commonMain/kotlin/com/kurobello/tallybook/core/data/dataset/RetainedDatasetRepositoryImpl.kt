@@ -21,10 +21,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import okio.IOException
 
-/**
- * The store lives in the device DataStore file, which carries the migration of the single-record
- * keys (see [RetainedDatasetMigration]); a store opened without it reads an old record as invalid.
- */
 @Suppress("TooManyFunctions")
 class RetainedDatasetRepositoryImpl(
     private val deviceDataStore: DataStore<Preferences>,

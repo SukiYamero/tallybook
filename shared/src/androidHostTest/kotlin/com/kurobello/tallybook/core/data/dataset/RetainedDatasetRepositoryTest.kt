@@ -1,11 +1,7 @@
 package com.kurobello.tallybook.core.data.dataset
 
-import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.MutablePreferences
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -22,14 +18,10 @@ import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -39,7 +31,6 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import okio.IOException
-import okio.Path.Companion.toPath
 
 class RetainedDatasetRepositoryTest {
   private val a = Dataset.Google(DatasetId.parse("dataset-a")!!, "subject-A")
@@ -57,7 +48,7 @@ class RetainedDatasetRepositoryTest {
   }
 
   @Test
-  fun `two records survive a recreated repository and the last retained is active`() = runTest {
+  fun `two retained records survive a recreated repository and are read by subject`() = runTest {
     withDeviceStore { store ->
       assertEquals(DataOutcome.Success(Unit), repository(store).retain(a, false))
       assertEquals(DataOutcome.Success(Unit), repository(store).retain(b, false))
@@ -441,25 +432,6 @@ class RetainedDatasetRepositoryTest {
   }
 
   @Test
-  fun `a stored diverged claim reads as none and is never written back`() = runTest {
-    withDeviceStore { store ->
-      store.edit {
-        it[DOCUMENT] =
-            """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"diverged","e":false}]}"""
-      }
-      val repository = repository(store)
-
-      assertEquals(RetainedRecord(a, GuestClaim.None), repository.current().recordOf(a.subject))
-      assertNull(repository.current().claimed)
-
-      assertEquals(DataOutcome.Success(Unit), repository.retain(b, false))
-
-      assertFalse(checkNotNull(store.data.first()[DOCUMENT]).contains("diverged"))
-      assertEquals(GuestClaim.None, repository.current().recordOf(a.subject)?.guestClaim)
-    }
-  }
-
-  @Test
   fun `releasing a claim is one edit that changes nothing else`() = runTest {
     withDeviceStore { store ->
       val counting = CountingStore(store)
@@ -701,63 +673,7 @@ class RetainedDatasetRepositoryTest {
     }
   }
 
-  // ---- migration ---------------------------------------------------------------------------
-
-  @Test
-  fun `a stage-2 record migrates to one record with its flag and the old keys are gone`() =
-      runTest {
-        listOf(true to GuestClaim.Moved, false to GuestClaim.None).forEach { (flag, claim) ->
-          withLegacyDevice(seed = { legacy(a.id.value, a.subject, flag) }) { store ->
-            assertEquals(
-                DataOutcome.Success(RetainedState(listOf(RetainedRecord(a, claim)))),
-                repository(store).state.first(),
-            )
-            assertEquals(setOf("retained_datasets"), store.data.first().keyNames())
-          }
-        }
-      }
-
-  @Test
-  fun `a stage-3 record keeps its convergedFrom`() = runTest {
-    withLegacyDevice(
-        seed = { legacy(a.id.value, a.subject, true, convergedFrom = aFormer.id.value) }
-    ) { store ->
-      assertEquals(
-          RetainedRecord(a, GuestClaim.Moved, convergedFrom = aFormer.id),
-          repository(store).current().recordOf(a.subject),
-      )
-      assertEquals(setOf("retained_datasets"), store.data.first().keyNames())
-    }
-  }
-
-  @Test
-  fun `a migrated record that was mid-convergence is recovered like any other`() = runTest {
-    withLegacyDevice(
-        seed = { legacy(a.id.value, a.subject, false, convergedFrom = aFormer.id.value) }
-    ) { store ->
-      val state = assertIs<DataOutcome.Success<RetainedState>>(repository(store).state.first())
-
-      assertEquals(aFormer.id, state.data.recordOf(a.subject)?.convergedFrom)
-    }
-  }
-
-  @Test
-  fun `a stored last pointer is ignored and the next write drops it`() = runTest {
-    withDeviceStore { store ->
-      store.edit {
-        it[DOCUMENT] =
-            """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"absent","e":false}],""" +
-                """"last":"subject-unknown"}"""
-      }
-      val repository = repository(store)
-
-      assertEquals(listOf(RetainedRecord(a, GuestClaim.None)), repository.current().records)
-
-      repository.retain(b, false)
-
-      assertFalse(store.data.first()[DOCUMENT]!!.contains("last"))
-    }
-  }
+  // ---- erase marker ------------------------------------------------------------------------
 
   @Test
   fun `a document with the erase marker round trips`() = runTest {
@@ -765,7 +681,7 @@ class RetainedDatasetRepositoryTest {
       store.edit {
         it[DOCUMENT] =
             """{"v":2,"records":[{"s":"subject-A","d":"dataset-a","g":"absent","e":true,""" +
-                """"p":{"i":["0a1b2c3d-4e5f"],"m":"marker-test"}}],"last":"subject-A"}"""
+                """"p":{"i":["0a1b2c3d-4e5f"],"m":"marker-test"}}]}"""
       }
 
       assertEquals(
@@ -773,159 +689,6 @@ class RetainedDatasetRepositoryTest {
           repository(store).current().recordOf(a.subject),
       )
       assertTrue(repository(store).current().recordOf(a.subject)?.googleErasePending != null)
-    }
-  }
-
-  @Test
-  fun `unrelated device keys survive the migration`() = runTest {
-    withLegacyDevice(
-        seed = {
-          legacy(a.id.value, a.subject, false)
-          this[stringPreferencesKey("account_link_mode")] = "guest"
-        }
-    ) { store ->
-      repository(store).state.first()
-
-      assertEquals(
-          setOf("account_link_mode", "retained_datasets"),
-          store.data.first().keyNames(),
-      )
-    }
-  }
-
-  @Test
-  fun `a second open finds nothing to migrate`() = runTest {
-    val directory = createTempDirectory("tallybook-retained-dataset-")
-    try {
-      seedLegacy(directory) { legacy(a.id.value, a.subject, true) }
-      val first = openDeviceStore(directory)
-      val migrated = first.store.data.first()
-      first.close()
-
-      val second = openDeviceStore(directory)
-
-      assertEquals(migrated, second.store.data.first())
-      second.close()
-    } finally {
-      directory.toFile().deleteRecursively()
-    }
-  }
-
-  @Test
-  fun `a migration killed before its write leaves the old keys and finishes on the next open`() =
-      runTest {
-        val directory = createTempDirectory("tallybook-retained-dataset-")
-        try {
-          seedLegacy(directory) { legacy(a.id.value, a.subject, true) }
-          val killed =
-              openDeviceStore(directory, migration = KilledAfterBuild(RetainedDatasetMigration()))
-          assertIs<DataOutcome.Failure>(repository(killed.store).state.first())
-          killed.close()
-
-          val untouched = readFile(directory)
-          assertEquals(
-              setOf(
-                  "retained_dataset_id",
-                  "retained_dataset_subject",
-                  "retained_dataset_guest_pending_erase",
-              ),
-              untouched.keyNames(),
-          )
-
-          val restarted = openDeviceStore(directory)
-          assertEquals(
-              RetainedRecord(a, GuestClaim.Moved),
-              repository(restarted.store).current().recordOf(a.subject),
-          )
-          assertEquals(setOf("retained_datasets"), restarted.store.data.first().keyNames())
-          restarted.close()
-        } finally {
-          directory.toFile().deleteRecursively()
-        }
-      }
-
-  @Test
-  fun `an invalid old record is neither migrated nor removed and every write fails`() = runTest {
-    val seeds: Map<String, MutablePreferences.() -> Unit> =
-        mapOf(
-            "invalid id" to { legacy("NOT VALID", a.subject, false) },
-            "guest id" to { legacy("guest", a.subject, false) },
-            "blank subject" to { legacy(a.id.value, "  ", false) },
-            "partial" to { this[stringPreferencesKey("retained_dataset_id")] = a.id.value },
-            "lone converged-from" to
-                {
-                  this[stringPreferencesKey("retained_dataset_converged_from")] = b.id.value
-                },
-            "invalid converged-from" to
-                {
-                  legacy(a.id.value, a.subject, false, convergedFrom = "NOT VALID")
-                },
-            "converged-from the own id" to
-                {
-                  legacy(a.id.value, a.subject, false, convergedFrom = a.id.value)
-                },
-            "wrongly typed id" to
-                {
-                  this[intPreferencesKey("retained_dataset_id")] = 7
-                  this[stringPreferencesKey("retained_dataset_subject")] = a.subject
-                  this[booleanPreferencesKey("retained_dataset_guest_pending_erase")] = false
-                },
-        )
-    seeds.forEach { (name, seed) ->
-      withLegacyDevice(seed) { store ->
-        val before = store.data.first()
-        val repository = repository(store)
-
-        assertIs<DataOutcome.Failure>(repository.state.first(), name)
-        listOf(
-                repository.retain(a, false),
-                repository.markGuestPendingErase(a.subject),
-                repository.clear(a.subject, ClearAuthority.LocalErase),
-            )
-            .forEach { assertIs<DataError.Local>(assertIs<DataOutcome.Failure>(it, name).error) }
-        assertEquals(before, store.data.first(), name)
-        assertNull(before[DOCUMENT], name)
-      }
-    }
-  }
-
-  @Test
-  fun `old and new keys together keep the new document and remove the old keys`() = runTest {
-    withLegacyDevice(
-        seed = {
-          legacy(a.id.value, a.subject, true)
-          this[DOCUMENT] =
-              """{"v":2,"records":[{"s":"subject-B","d":"dataset-b","g":"absent","e":false}],""" +
-                  """"last":"subject-B"}"""
-        }
-    ) { store ->
-      assertEquals(
-          RetainedState(listOf(RetainedRecord(b, GuestClaim.None))),
-          repository(store).current(),
-      )
-      assertEquals(setOf("retained_datasets"), store.data.first().keyNames())
-    }
-  }
-
-  @Test
-  fun `old keys are kept when the new document cannot be read`() = runTest {
-    withLegacyDevice(
-        seed = {
-          legacy(a.id.value, a.subject, true)
-          this[DOCUMENT] = "garbage"
-        }
-    ) { store ->
-      assertIs<DataOutcome.Failure>(repository(store).state.first())
-
-      assertEquals(
-          setOf(
-              "retained_dataset_id",
-              "retained_dataset_subject",
-              "retained_dataset_guest_pending_erase",
-              "retained_datasets",
-          ),
-          store.data.first().keyNames(),
-      )
     }
   }
 
@@ -939,20 +702,6 @@ class RetainedDatasetRepositoryTest {
       (state.first() as DataOutcome.Success).data
 
   private fun Preferences.keyNames(): Set<String> = asMap().keys.map { it.name }.toSet()
-
-  private fun MutablePreferences.legacy(
-      id: String,
-      subject: String,
-      pendingErase: Boolean,
-      convergedFrom: String? = null,
-  ) {
-    this[stringPreferencesKey("retained_dataset_id")] = id
-    this[stringPreferencesKey("retained_dataset_subject")] = subject
-    this[booleanPreferencesKey("retained_dataset_guest_pending_erase")] = pendingErase
-    if (convergedFrom != null) {
-      this[stringPreferencesKey("retained_dataset_converged_from")] = convergedFrom
-    }
-  }
 
   private fun repository(
       store: DataStore<Preferences>,
@@ -972,89 +721,6 @@ class RetainedDatasetRepositoryTest {
       factory.close()
       directory.toFile().deleteRecursively()
     }
-  }
-
-  /** Opens the device file through the production factory after [seed] wrote the old keys. */
-  private suspend fun TestScope.withLegacyDevice(
-      seed: MutablePreferences.() -> Unit,
-      block: suspend (DataStore<Preferences>) -> Unit,
-  ) {
-    val directory = createTempDirectory("tallybook-retained-dataset-")
-    val factory =
-        PreferencesDataStoreFactory(
-            DirectoryPathProvider(directory),
-            StandardTestDispatcher(testScheduler),
-        )
-    try {
-      seedLegacy(directory, seed)
-      block(factory.create(PreferencesFile.DEVICE))
-    } finally {
-      factory.close()
-      directory.toFile().deleteRecursively()
-    }
-  }
-
-  private fun deviceFile(directory: Path) =
-      directory.resolve(PreferencesFile.DEVICE.fileName).toString().toPath()
-
-  /** Writes the device file with a plain DataStore, as a build without the migration did. */
-  private suspend fun TestScope.seedLegacy(directory: Path, seed: MutablePreferences.() -> Unit) {
-    val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-    try {
-      PreferenceDataStoreFactory.createWithPath(
-              scope = scope,
-              produceFile = { deviceFile(directory) },
-          )
-          .edit { it.seed() }
-    } finally {
-      scope.cancel()
-    }
-  }
-
-  private suspend fun TestScope.readFile(directory: Path): Preferences {
-    val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-    try {
-      return PreferenceDataStoreFactory.createWithPath(
-              scope = scope,
-              produceFile = { deviceFile(directory) },
-          )
-          .data
-          .first()
-    } finally {
-      scope.cancel()
-    }
-  }
-
-  private class OpenStore(val store: DataStore<Preferences>, private val scope: CoroutineScope) {
-    fun close() = scope.cancel()
-  }
-
-  private fun TestScope.openDeviceStore(
-      directory: Path,
-      migration: DataMigration<Preferences> = RetainedDatasetMigration(),
-  ): OpenStore {
-    val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-    return OpenStore(
-        PreferenceDataStoreFactory.createWithPath(
-            scope = scope,
-            migrations = listOf(migration),
-            produceFile = { deviceFile(directory) },
-        ),
-        scope,
-    )
-  }
-
-  private class KilledAfterBuild(private val delegate: RetainedDatasetMigration) :
-      DataMigration<Preferences> {
-    override suspend fun shouldMigrate(currentData: Preferences) =
-        delegate.shouldMigrate(currentData)
-
-    override suspend fun migrate(currentData: Preferences): Preferences {
-      delegate.migrate(currentData)
-      throw IOException("killed before the write")
-    }
-
-    override suspend fun cleanUp() = delegate.cleanUp()
   }
 
   private class RecordingReporter : DataFailureReporter {

@@ -122,9 +122,7 @@ class ReportScrubTest {
         mapOf(
             "reason" to SyncReasonCode.FUTURE_STAMP.code,
             "step" to SyncStep.APPLY.code,
-            "count.applied" to "5",
             "count.quarantined" to "2",
-            "count.repaired" to "1",
         )
     allowed.forEach(event::setTag)
 

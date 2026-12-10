@@ -99,8 +99,10 @@ The user decided D1–D4, P1 and P2 on 2026-12-08; the product rules are in
   `sync_applied_file`, `sync_base_manifest`, `sync_cleanup`, `sync_quarantine`) lives in
   dataset-scoped, unstamped SQL tables, never synced and allowlisted by the coverage tests.
   `SyncStateStore` is the only code that writes them.
-- Schema today is version 13; `dataset_preference` is migration `13.sqm` (→14), the sync tables and
-  outbox triggers `14.sqm` (→15), each with its generated `databases/N.db` for `verifyMigrations`.
+- Schema today is version 14. The released app is at 13, and one migration, `13.sqm` (→14), adds
+  `dataset_preference`, the sync tables and the outbox triggers; `databases/13.db` is its starting
+  snapshot for `verifyMigrations` and `databases/14.db` the current one. Builds that stopped at the
+  intermediate versions 14 to 16 of development are not upgradable.
 
 ### Dataset session
 
@@ -146,14 +148,13 @@ The user decided D1–D4, P1 and P2 on 2026-12-08; the product rules are in
 - The guest claim is `None | Moved`. While `Moved`, `DatasetTransitions.signOut` and
   `AccountLinkRepositoryImpl.connectDrive` for another account refuse (`MigrationPending`), and no path
   opens the guest as a usable one except the data-safe fallbacks (a missing dataset file, a transition's
-  failure behind its blocking screen). Startup recovery releases claims of records that are not the
-  linked account's.
+  failure behind its blocking screen).
 - `AppDisplayViewModel` keeps only display settings; seeded-category localization runs as a session
   effect keyed by locale and session.
 
 ### Rows, aggregates and canonical form
 
-- Synced tables (schema 15): `movimiento`, `movimiento_etiqueta`, `categoria`, `etiqueta`, `cuenta`,
+- Synced tables (schema 14): `movimiento`, `movimiento_etiqueta`, `categoria`, `etiqueta`, `cuenta`,
   `transferencia`, `recurrencia`, `recurrencia_etiqueta`, `presupuesto`, `correccion_frase`,
   `dataset_preference`. Each has a `@Serializable` row type mirroring every column as stored.
   Coverage is enforced by tests: tables in `sqlite_master` minus the allowlist equal the synced

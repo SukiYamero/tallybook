@@ -69,7 +69,6 @@ internal class DatasetRecovery(
   override suspend fun recover(scope: TransitionScope) {
     owedSignOut.finish()
     owedCredentialClear.finish()
-    releaseForeignClaim()
     eraseGuestCopiesOfPendingErasures()
     finishErasedElsewhere()
     val outcome = retained.state.first()
@@ -151,31 +150,6 @@ internal class DatasetRecovery(
       throw error
     } catch (error: Exception) {
       failures.onFailure(DataOperation.DATASET_ERASE_GUEST, error)
-    }
-  }
-
-  /**
-   * Releases a guest claim that the linked account does not hold, which only earlier builds could
-   * leave (a signed-out account's, or another account's): with the lock, nobody can use the guest
-   * while a claim is held, and nothing could finish passing that data on. The guest is never
-   * touched, and a claim of the linked account stays, since the lock keeps its guest safe. A claim
-   * on a record that an erase locks, its own pending erase or the intent of one made elsewhere,
-   * also stays: the moved copy is account data, and finishing that erase deletes it. A store or
-   * link that cannot be read releases nothing; it never throws.
-   */
-  @Suppress("TooGenericExceptionCaught")
-  private suspend fun releaseForeignClaim() {
-    try {
-      val holder = (retained.state.first() as? DataOutcome.Success)?.data?.claimed ?: return
-      val link = (accountLinks.link.first() as? DataOutcome.Success)?.data ?: return
-      val linked = (link as? AccountLink.Google)?.account?.subject == holder.dataset.subject
-      if (!linked && !holder.eraseLocked) {
-        retained.clearGuestPendingErase(holder.dataset.subject)
-      }
-    } catch (error: CancellationException) {
-      throw error
-    } catch (error: Exception) {
-      failures.onFailure(DataOperation.RETAINED_DATASET_CLEAR_GUEST_PENDING_ERASE, error)
     }
   }
 

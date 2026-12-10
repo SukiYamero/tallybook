@@ -21,7 +21,7 @@ class CompressionInteropTest {
   }
 
   @Test
-  fun `gunzip decodes platform gzip output`() {
+  fun `inflating decodes platform gzip output`() {
     listOf(0, 1, 100, 3 * 1024 * 1024 + 5).forEach { size ->
       val data = pseudoRandomBytes(size, seed = size + 1)
       val platformGzip =
