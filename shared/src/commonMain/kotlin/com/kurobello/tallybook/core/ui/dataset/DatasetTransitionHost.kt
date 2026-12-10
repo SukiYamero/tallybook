@@ -80,9 +80,8 @@ internal fun DatasetTransitionHost(
     content: @Composable () -> Unit,
 ) {
   Box(modifier = Modifier.fillMaxSize()) {
-    // Hidden, not removed: the session shell underneath keeps its state. `pointerInput` does not
-    // stop
-    // an accessibility click, so the blocked content must also leave the semantics tree.
+    // Hidden, not removed, so the session shell keeps its state. `pointerInput` does not stop an
+    // accessibility click, so the content must also leave the semantics tree.
     Box(
         modifier =
             Modifier.fillMaxSize()
