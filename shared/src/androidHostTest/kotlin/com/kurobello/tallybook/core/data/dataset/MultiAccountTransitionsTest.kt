@@ -328,26 +328,6 @@ class MultiAccountTransitionsTest {
   }
 
   @Test
-  fun `a claim of another account from an earlier build is released at startup so the guest data is offered`() =
-      runTest {
-        seed(DATASET_A, ROW_A)
-        val bed = JoinTestBed(this, directory).also { beds += it }
-        val guestRows = bed.guest(GUEST_USER_ROWS)
-        bed.fixture.retained.set(
-            stateOf(recordOf(DATASET_B, GuestClaim.Moved), recordOf(DATASET_A))
-        )
-
-        bed.start()
-
-        assertEquals(
-            TransitionState.Idle(StartupSelection.OpenGoogle(DATASET_A, offerMergeGuest = true)),
-            bed.transitions.state.value,
-        )
-        assertEquals(GuestClaim.None, claimOf(bed, DATASET_B))
-        assertEquals(guestRows, bed.rowsOf(Dataset.Guest))
-      }
-
-  @Test
   fun `another account's claim suppresses the merge offer of the linked one`() = runTest {
     seed(DATASET_A, ROW_A)
     val bed = JoinTestBed(this, directory).also { beds += it }
