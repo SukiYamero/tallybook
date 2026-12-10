@@ -8,7 +8,7 @@ import okio.Source
 import okio.Timeout
 import okio.gzip
 
-/** Thrown by [gunzip] when the decompressed stream outgrows its cap. */
+/** Thrown by [inflating] when the decompressed stream outgrows its cap. */
 class InflatedSizeExceededException(val maxInflated: Long) :
     IOException("Inflated size exceeds $maxInflated bytes")
 
@@ -19,13 +19,11 @@ class InflatedSizeExceededException(val maxInflated: Long) :
 fun gzip(sink: Sink): Sink = sink.gzip()
 
 /**
- * Wraps [source] so reads yield the decompressed bytes of a gzip stream. Reading past [maxInflated]
- * decompressed bytes throws [InflatedSizeExceededException], which bounds memory and disk use
- * against hostile or corrupt input; malformed gzip surfaces as an [IOException].
+ * Wraps [source] so reads yield the decompressed bytes of a gzip stream and tells how many were
+ * read so far. Reading past [maxInflated] decompressed bytes throws
+ * [InflatedSizeExceededException], which bounds memory and disk use against hostile or corrupt
+ * input; malformed gzip surfaces as an [IOException].
  */
-fun gunzip(source: Source, maxInflated: Long): Source = inflating(source, maxInflated)
-
-/** [gunzip] that also tells how many decompressed bytes were read so far. */
 internal fun inflating(source: Source, maxInflated: Long): CappedSource {
   require(maxInflated >= 0) { "maxInflated must be >= 0" }
   return CappedSource(GzipSource(source), maxInflated)

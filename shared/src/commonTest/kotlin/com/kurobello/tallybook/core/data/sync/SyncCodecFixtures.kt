@@ -228,7 +228,7 @@ internal fun baseEnvelope(
         )
 
 internal fun inflate(bytes: ByteArray): String =
-    gunzip(Buffer().write(bytes), maxInflated = 1L shl 30).buffer().readUtf8()
+    inflating(Buffer().write(bytes), maxInflated = 1L shl 30).buffer().readUtf8()
 
 internal fun deflate(text: String): ByteArray {
   val out = Buffer()

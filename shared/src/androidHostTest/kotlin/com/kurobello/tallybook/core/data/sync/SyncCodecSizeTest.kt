@@ -111,7 +111,7 @@ class SyncCodecSizeTest {
       SyncExpectation(envelope.ownerSubject, envelope.datasetId, sha256 = null)
 
   private fun inflatedSize(bytes: ByteArray): Long =
-      gunzip(Buffer().write(bytes), maxInflated = 1L shl 30).buffer().readAll(blackholeSink())
+      inflating(Buffer().write(bytes), maxInflated = 1L shl 30).buffer().readAll(blackholeSink())
 
   private fun report(runs: List<SizeRun>) {
     val text = buildString {
