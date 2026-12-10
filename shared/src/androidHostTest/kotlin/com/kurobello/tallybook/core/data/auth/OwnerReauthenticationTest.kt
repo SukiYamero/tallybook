@@ -18,7 +18,7 @@ class OwnerReauthenticationTest {
   private val otherAccount = GoogleAccount("subject-B", "b@example.com", null)
 
   @Test
-  fun `the owner's account is confirmed after one picker, one authorization and one verification`() =
+  fun `the owner's account is confirmed by one picker, one silent grant and one verification`() =
       runTest {
         val client = FakeClient(signIn = GoogleAccessResult.Success(ownerAccount))
         val verifier = FakeVerifier()
@@ -27,13 +27,94 @@ class OwnerReauthenticationTest {
 
         assertEquals(GoogleAccessResult.Success(ownerAccount), result)
         assertEquals(1, client.signIns)
-        assertEquals(listOf(ownerAccount), client.authorized)
+        assertEquals(listOf(ownerAccount), client.silentRequests)
+        assertEquals(emptyList(), client.authorized)
         assertEquals(listOf(ownerAccount), verifier.verified)
-        assertEquals(0, client.silentTokens)
       }
 
   @Test
-  fun `another account is refused before any Drive authorization`() = runTest {
+  fun `missing consent falls back to one interactive authorization`() = runTest {
+    val client =
+        FakeClient(
+            signIn = GoogleAccessResult.Success(ownerAccount),
+            silent = GoogleAccessResult.Failure(GoogleAccessError.ConsentRequired),
+        )
+    val verifier = FakeVerifier()
+
+    val result = OwnerReauthentication(client, verifier).confirm(owner)
+
+    assertEquals(GoogleAccessResult.Success(ownerAccount), result)
+    assertEquals(listOf(ownerAccount), client.silentRequests)
+    assertEquals(listOf(ownerAccount), client.authorized)
+    assertEquals(listOf(ownerAccount), verifier.verified)
+  }
+
+  @Test
+  fun `an unauthorized verification is retried once with a fresh grant`() = runTest {
+    val client = FakeClient(signIn = GoogleAccessResult.Success(ownerAccount))
+    val verifier =
+        FakeVerifier(
+            GoogleAccessResult.Failure(GoogleAccessError.Unauthorized),
+            GoogleAccessResult.Success(Unit),
+        )
+
+    val result = OwnerReauthentication(client, verifier).confirm(owner)
+
+    assertEquals(GoogleAccessResult.Success(ownerAccount), result)
+    assertEquals(listOf(TOKEN), client.invalidated.map { it.accessToken })
+    assertEquals(listOf(ownerAccount, ownerAccount), client.silentRequests)
+    assertEquals(listOf(ownerAccount, ownerAccount), verifier.verified)
+  }
+
+  @Test
+  fun `a second unauthorized verification is returned after exactly one retry`() = runTest {
+    val client = FakeClient(signIn = GoogleAccessResult.Success(ownerAccount))
+    val verifier = FakeVerifier(GoogleAccessResult.Failure(GoogleAccessError.Unauthorized))
+
+    val result = OwnerReauthentication(client, verifier).confirm(owner)
+
+    assertEquals(GoogleAccessResult.Failure(GoogleAccessError.Unauthorized), result)
+    assertEquals(1, client.invalidated.size)
+    assertEquals(2, verifier.verified.size)
+  }
+
+  @Test
+  fun `other verification failures are not retried`() = runTest {
+    val client = FakeClient(signIn = GoogleAccessResult.Success(ownerAccount))
+    val verifier = FakeVerifier(GoogleAccessResult.Failure(GoogleAccessError.Network))
+
+    val result = OwnerReauthentication(client, verifier).confirm(owner)
+
+    assertEquals(GoogleAccessResult.Failure(GoogleAccessError.Network), result)
+    assertEquals(emptyList(), client.invalidated)
+    assertEquals(1, verifier.verified.size)
+  }
+
+  @Test
+  fun `other silent failures are returned without an interactive fallback`() = runTest {
+    listOf(
+            GoogleAccessError.Network,
+            GoogleAccessError.Unauthorized,
+            GoogleAccessError.Unavailable,
+        )
+        .forEach { error ->
+          val client =
+              FakeClient(
+                  signIn = GoogleAccessResult.Success(ownerAccount),
+                  silent = GoogleAccessResult.Failure(error),
+              )
+          val verifier = FakeVerifier()
+
+          val result = OwnerReauthentication(client, verifier).confirm(owner)
+
+          assertEquals(GoogleAccessResult.Failure(error), result)
+          assertEquals(emptyList(), client.authorized)
+          assertEquals(emptyList(), verifier.verified)
+        }
+  }
+
+  @Test
+  fun `another account is refused before any Drive token of either kind`() = runTest {
     val client = FakeClient(signIn = GoogleAccessResult.Success(otherAccount))
     val verifier = FakeVerifier()
 
@@ -41,6 +122,7 @@ class OwnerReauthenticationTest {
 
     assertEquals(GoogleAccessResult.Failure(GoogleAccessError.IdentityMismatch), result)
     assertEquals(emptyList(), client.authorized)
+    assertEquals(emptyList(), client.silentRequests)
     assertEquals(emptyList(), verifier.verified)
   }
 
@@ -61,6 +143,7 @@ class OwnerReauthenticationTest {
     val client =
         FakeClient(
             signIn = GoogleAccessResult.Success(ownerAccount),
+            silent = GoogleAccessResult.Failure(GoogleAccessError.ConsentRequired),
             authorization = GoogleAccessResult.Failure(GoogleAccessError.PermissionDenied),
         )
     val verifier = FakeVerifier()
@@ -96,10 +179,13 @@ class OwnerReauthenticationTest {
 
   private class FakeClient(
       private val signIn: GoogleAccessResult<GoogleAccount>,
+      private val silent: GoogleAccessResult<DriveAccessGrant> =
+          GoogleAccessResult.Success(DriveAccessGrant(TOKEN, GoogleScopes.driveAccess)),
       private val authorization: GoogleAccessResult<DriveAccessGrant>? = null,
   ) : GoogleAccessClient {
     var signIns = 0
-    var silentTokens = 0
+    val silentRequests = mutableListOf<GoogleAccount>()
+    val invalidated = mutableListOf<DriveAccessGrant>()
     val authorized = mutableListOf<GoogleAccount>()
     val grant = DriveAccessGrant(TOKEN, GoogleScopes.driveAccess)
 
@@ -118,18 +204,21 @@ class OwnerReauthenticationTest {
     }
 
     override suspend fun driveToken(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant> {
-      silentTokens++
-      return GoogleAccessResult.Failure(GoogleAccessError.ConsentRequired)
+      silentRequests += account
+      return silent
     }
 
-    override suspend fun invalidate(grant: DriveAccessGrant) = Unit
+    override suspend fun invalidate(grant: DriveAccessGrant) {
+      invalidated += grant
+    }
 
     override suspend fun signOut(): GoogleAccessResult<Unit> = GoogleAccessResult.Success(Unit)
   }
 
-  private class FakeVerifier(
-      private val result: GoogleAccessResult<Unit> = GoogleAccessResult.Success(Unit)
-  ) : DriveAccessVerifier {
+  /** Answers with [results] in order, repeating the last one. */
+  private class FakeVerifier(vararg results: GoogleAccessResult<Unit>) : DriveAccessVerifier {
+    private val results = results.toList().ifEmpty { listOf(GoogleAccessResult.Success(Unit)) }
+
     val verified = mutableListOf<GoogleAccount>()
 
     override suspend fun verify(
@@ -137,7 +226,7 @@ class OwnerReauthenticationTest {
         grant: DriveAccessGrant,
     ): GoogleAccessResult<Unit> {
       verified += account
-      return result
+      return results[minOf(verified.size, results.size) - 1]
     }
   }
 

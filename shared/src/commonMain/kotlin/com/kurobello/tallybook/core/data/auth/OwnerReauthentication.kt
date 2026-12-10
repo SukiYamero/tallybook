@@ -1,9 +1,12 @@
 package com.kurobello.tallybook.core.data.auth
 
+import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * Fresh, interactive proof that the person at the phone holds the owner account of a dataset, asked
@@ -31,15 +34,33 @@ class OwnerReauthentication(
             }
       }
 
+  // Silent first: the picker's own screen may still be closing, and a grant that already exists
+  // needs no second Google screen. Only missing consent falls back to the interactive call.
   private suspend fun authorizeAndVerify(
-      account: GoogleAccount
+      account: GoogleAccount,
+      retried: Boolean = false,
   ): GoogleAccessResult<GoogleAccount> =
-      when (val authorization = client.authorizeDrive(account)) {
+      when (val authorization = driveGrant(account)) {
         is GoogleAccessResult.Failure -> authorization
         is GoogleAccessResult.Success ->
             when (val verification = verifier.verify(account, authorization.value)) {
-              is GoogleAccessResult.Failure -> verification
               is GoogleAccessResult.Success -> GoogleAccessResult.Success(account)
+              is GoogleAccessResult.Failure ->
+                  // A stale platform-cached token fails verification too; one fresh grant settles
+                  // it.
+                  if (verification.error == GoogleAccessError.Unauthorized && !retried) {
+                    withContext(NonCancellable) { client.invalidate(authorization.value) }
+                    authorizeAndVerify(account, retried = true)
+                  } else {
+                    verification
+                  }
             }
       }
+
+  private suspend fun driveGrant(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant> {
+    val silent = client.driveToken(account)
+    val needsConsent =
+        silent is GoogleAccessResult.Failure && silent.error == GoogleAccessError.ConsentRequired
+    return if (needsConsent) client.authorizeDrive(account) else silent
+  }
 }
