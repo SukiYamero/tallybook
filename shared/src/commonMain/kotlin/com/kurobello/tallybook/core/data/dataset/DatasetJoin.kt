@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.fold
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.AssociationState
 import com.kurobello.tallybook.core.model.sync.JoinTarget
@@ -39,6 +40,9 @@ internal sealed class JoinFailure(message: String) : IllegalStateException(messa
       JoinFailure("Kept an earlier dataset file that is not an abandoned build")
 
   class TargetChanged : JoinFailure("Drive no longer names the dataset that was to be joined")
+
+  /** The files were written by a newer app: the join was undone, and no retry can change that. */
+  class UpdateRequired : JoinFailure("The dataset's Drive files need a newer app")
 }
 
 /**
@@ -50,9 +54,14 @@ private suspend fun OwnerDrive.requireTarget(owner: Dataset.Google) {
   if (target != JoinTarget.Dataset(owner.id)) throw JoinFailure.TargetChanged()
 }
 
-/** A cancellation, or a changed target, which the caller answers by inspecting again. */
+/**
+ * A cancellation, a changed target (the caller inspects again) or files that need a newer app (the
+ * caller says so): none is a failure to report, and the newer-format event already says why.
+ */
 private fun Exception.isExpected(): Boolean =
-    this is CancellationException || this is JoinFailure.TargetChanged
+    this is CancellationException ||
+        this is JoinFailure.TargetChanged ||
+        this is JoinFailure.UpdateRequired
 
 /** What an unrecorded file of the target's ID is. */
 private enum class EarlierAttempt {
@@ -115,9 +124,9 @@ internal class DatasetJoin(
         } else {
           scope.onFailure { if (!retainedOwner) storage.delete(owner) }
           // A rebuilt stale file never takes the guest: another account holds it, or it is gone.
-          storage
-              .withDatabase(owner) { build(owner, it, withGuest && earlier == EarlierAttempt.None) }
-              .also { reached(JoinStep.Ready) }
+          buildOrUndo(owner, withGuest && earlier == EarlierAttempt.None).also {
+            reached(JoinStep.Ready)
+          }
         }
     retained.retain(owner, guestPendingErase = guestHeldData).orThrow()
     retainedOwner = true
@@ -125,6 +134,25 @@ internal class DatasetJoin(
     datasets.openOrThrow(owner)
     reached(JoinStep.Opened)
   }
+
+  /**
+   * Builds [owner]'s file. Files that need a newer app are not a failed transition, whose Retry
+   * would fail the same way forever: the file is deleted and the guest reopened here, as the
+   * transition's rollback would, and [JoinFailure.UpdateRequired] ends the join quietly.
+   */
+  private suspend fun buildOrUndo(owner: Dataset.Google, withGuest: Boolean): Boolean =
+      try {
+        storage.withDatabase(owner) { build(owner, it, withGuest) }
+      } catch (_: PrivateApplyFailure.UpdateRequired) {
+        storage.delete(owner)
+        datasets
+            .ensureOpen(Dataset.Guest)
+            .fold(
+                onSuccess = {},
+                onFailure = { throw OpenFailure(Dataset.Guest, it) },
+            )
+        throw JoinFailure.UpdateRequired()
+      }
 
   /**
    * A file of [owner]'s ID that no record names is an earlier attempt of this same join, since the

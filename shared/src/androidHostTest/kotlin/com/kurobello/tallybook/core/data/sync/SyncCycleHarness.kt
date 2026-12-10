@@ -339,6 +339,7 @@ internal class CycleHarness(
   val applyDelays = mutableListOf<Duration>()
   private lateinit var inspector: ListingInspector
   val convergenceRequests = mutableListOf<DatasetId>()
+  var newerAppWinners: Set<DatasetId> = emptySet()
   val failures = CycleFailures()
   var repairs: (TallybookDatabase, ChangeClock) -> Int = SyncRepairs::run
 
@@ -409,7 +410,18 @@ internal class CycleHarness(
     val verifier = UploadVerifier(remote, stateStore, telemetry, checkpoints, wall)
     val changeClock = HybridChangeClock(wall, OwnNode)
     changeClock.prepare { DataOutcome.Success(fixture.maxStamp()) }
-    inspector = ListingInspector(drive, context) { convergenceRequests += it }
+    inspector =
+        ListingInspector(
+            drive,
+            context,
+            object : ConvergenceCheck {
+              override fun requested(winner: DatasetId) {
+                convergenceRequests += winner
+              }
+
+              override fun needsNewerApp(winner: DatasetId) = winner in newerAppWinners
+            },
+        )
     val applier =
         SyncApplier(
             fetcher = SyncFileFetcher(drive, codec),

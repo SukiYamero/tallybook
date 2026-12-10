@@ -100,6 +100,7 @@ internal constructor(
     private val ids: DatasetIdFactory = DatasetIdFactory.Random,
 ) {
   private val staleTargets = Channel<Unit>(Channel.CONFLATED)
+  private val newerAppSignals = Channel<Unit>(Channel.CONFLATED)
 
   /**
    * A [join] found that Drive no longer names the dataset it was asked for. The join did nothing:
@@ -107,6 +108,12 @@ internal constructor(
    * same ID can never succeed.
    */
   val targetChanged: Flow<Unit> = staleTargets.receiveAsFlow()
+
+  /**
+   * A [join] found Drive files that only a newer app can read. It undid everything, and retrying
+   * can never succeed: whoever started it tells the person to update instead.
+   */
+  val updateRequired: Flow<Unit> = newerAppSignals.receiveAsFlow()
 
   /** Reads Drive and the guest data; changes nothing. */
   suspend fun inspect(): AssociationInspection =
@@ -177,6 +184,8 @@ internal constructor(
             )
           } catch (_: JoinFailure.TargetChanged) {
             staleTargets.trySend(Unit)
+          } catch (_: JoinFailure.UpdateRequired) {
+            newerAppSignals.trySend(Unit)
           }
         }
       }

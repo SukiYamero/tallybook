@@ -75,6 +75,7 @@ internal class AssociationViewModel(
   init {
     coroutineScope.launch { target.collect(::onTargetChanged) }
     coroutineScope.launch { gateway.targetChanged.collect { onJoinTargetChanged() } }
+    coroutineScope.launch { gateway.updateRequired.collect { onJoinUpdateRequired() } }
   }
 
   override fun onConfirm() {
@@ -137,6 +138,12 @@ internal class AssociationViewModel(
     val current = target.value ?: return
     handled = null
     present(current)
+  }
+
+  // The join was undone and a retry would fail the same way: explain it, offering no join.
+  private fun onJoinUpdateRequired() {
+    presentation?.cancel()
+    sheet.value = AssociationSheet.UpdateRequired(canOpenStore = storeUri() != null)
   }
 
   private fun present(offer: OfferTarget) {

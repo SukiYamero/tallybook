@@ -18,6 +18,9 @@ internal interface AssociationGateway {
   /** Emits when a join found that the dataset it was asked for is no longer the one to join. */
   val targetChanged: Flow<Unit>
 
+  /** Emits when a join found Drive files that only a newer app can read; retrying cannot help. */
+  val updateRequired: Flow<Unit>
+
   suspend fun inspect(): AssociationInspection
 
   suspend fun guestCounts(): AssociationCounts?
@@ -38,6 +41,8 @@ internal class DatasetAssociationGateway(
   override val transition: StateFlow<TransitionState> = transitions.state
 
   override val targetChanged: Flow<Unit> = association.targetChanged
+
+  override val updateRequired: Flow<Unit> = association.updateRequired
 
   override suspend fun inspect(): AssociationInspection = association.inspect()
 

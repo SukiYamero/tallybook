@@ -23,7 +23,9 @@ class DatasetConvergenceTriggerTest {
             },
             foreground = foreground,
             scope = scope.backgroundScope,
+            newerAppNeeded = { it == newerApp },
         )
+    var newerApp: DatasetId? = null
   }
 
   @Test
@@ -37,6 +39,14 @@ class DatasetConvergenceTriggerTest {
     harness.foreground.set(true)
     runCurrent()
     assertEquals(listOf(LOWER_ID), harness.calls)
+  }
+
+  @Test
+  fun `the trigger tells the cycle which winner needs a newer app`() = runTest {
+    val harness = Harness(this).apply { newerApp = LOWER_ID }
+
+    assertEquals(true, harness.trigger.needsNewerApp(LOWER_ID))
+    assertEquals(false, harness.trigger.needsNewerApp(HIGHER_ID))
   }
 
   @Test

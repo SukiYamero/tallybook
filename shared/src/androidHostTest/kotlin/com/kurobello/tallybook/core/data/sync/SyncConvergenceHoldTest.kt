@@ -103,6 +103,51 @@ class SyncConvergenceHoldTest {
       }
 
   @Test
+  fun `a held lower dataset that needs a newer app ends the cycle as update required`() =
+      withCycle { h ->
+        h.hold(LOWER)
+        h.newerAppWinners = setOf(LOWER)
+        h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+        h.audited.listedOnly +=
+            listedFile("lower-base", dataset = LOWER.value, kind = SyncFileKind.Base)
+
+        assertEquals(SyncStatus.UpdateRequired, h.run())
+
+        assertEquals(listOf(SyncFileKind.Base), h.audited.createdKinds(), "It still backs up")
+        assertEquals(listOf(LOWER), h.convergenceRequests)
+        assertNull(h.stateStore.read()?.pause, "Nothing is paused: the next edit publishes")
+
+        h.fixture.write(movimientoAggregate("mov-2", ownStamp(2)))
+        assertEquals(SyncStatus.UpdateRequired, h.run())
+        assertEquals(listOf(SyncFileKind.Base, SyncFileKind.Change), h.audited.createdKinds())
+      }
+
+  @Test
+  fun `a held lower dataset that needs a newer app does not hide a failed upload`() =
+      withCycle { h ->
+        h.hold(LOWER)
+        h.newerAppWinners = setOf(LOWER)
+        h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+        h.audited.listedOnly +=
+            listedFile("lower-base", dataset = LOWER.value, kind = SyncFileKind.Base)
+        h.audited.failAlways("create", GoogleApiError.Transient)
+
+        assertIs<SyncStatus.Failed>(h.run())
+      }
+
+  @Test
+  fun `a newer app needed by another dataset does not change the blocked status`() =
+      withCycle { h ->
+        h.hold(LOWER)
+        h.newerAppWinners = setOf(HIGHER_ID)
+        h.fixture.write(movimientoAggregate("mov-1", ownStamp(1)))
+        h.audited.listedOnly +=
+            listedFile("lower-base", dataset = LOWER.value, kind = SyncFileKind.Base)
+
+        assertEquals(SyncStatus.ConvergenceBlocked, h.run())
+      }
+
+  @Test
   fun `a convergence that failed less than three times still ends the cycle as converging`() =
       withCycle { h ->
         h.stateStore.recordConvergenceBlock(LOWER)

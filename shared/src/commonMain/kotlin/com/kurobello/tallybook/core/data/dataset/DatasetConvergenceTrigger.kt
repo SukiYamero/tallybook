@@ -26,6 +26,7 @@ internal class DatasetConvergenceTrigger(
     private val converge: (DatasetId) -> Deferred<Boolean?>,
     private val foreground: AppForeground,
     scope: CoroutineScope,
+    private val newerAppNeeded: (DatasetId) -> Boolean = { false },
 ) : ConvergenceCheck {
   private val pending = MutableStateFlow<DatasetId?>(null)
   private val retries = MutableStateFlow(0)
@@ -37,6 +38,8 @@ internal class DatasetConvergenceTrigger(
   override fun requested(winner: DatasetId) {
     pending.update { lowest -> if (lowest == null || winner < lowest) winner else lowest }
   }
+
+  override fun needsNewerApp(winner: DatasetId): Boolean = newerAppNeeded(winner)
 
   /** Lets a convergence that did not complete run again at the next request: Back up now. */
   fun retryNow() {

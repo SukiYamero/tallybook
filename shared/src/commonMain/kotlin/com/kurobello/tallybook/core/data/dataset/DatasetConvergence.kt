@@ -31,6 +31,7 @@ import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.core.model.sync.analyze
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -127,6 +128,13 @@ internal class DatasetConvergence(
 ) {
   private val streak = FailureStreak(telemetry, failures)
   private val erasedLoser = ErasedLoserReport(telemetry, erasedElsewhere)
+  private val newerApp = MutableStateFlow<DatasetId?>(null)
+
+  /**
+   * Whether the last run into [winner] stopped because its files need a newer app. In memory only:
+   * the convergence is asked for again on every cycle, so a new process learns it again.
+   */
+  fun needsNewerApp(winner: DatasetId): Boolean = newerApp.value == winner
 
   /**
    * Converges the open dataset into [winner], or into a lower one if Drive now shows it; does
@@ -185,6 +193,7 @@ internal class DatasetConvergence(
   @Suppress("TooGenericExceptionCaught")
   private suspend fun buildOrHold(plan: Convergence, requested: DatasetId): Build =
       try {
+        newerApp.value = null
         storage.withDatabase(plan.winner) { build(plan, it) }
         Build.Built
       } catch (error: CancellationException) {
@@ -193,6 +202,11 @@ internal class DatasetConvergence(
         erasedLoser.reported(plan.loser, former = null, error.erasure)
         settleAfterFailure(plan, created = true)
         Build.Erased
+      } catch (_: PrivateApplyFailure.UpdateRequired) {
+        storage.holdConvergence(plan)
+        newerApp.value = plan.winner.id
+        settleAfterFailure(plan, created = true)
+        Build.Held
       } catch (error: Exception) {
         if (!storage.recordBlock(plan, error)) throw error
         streak.failed(requested, error)
@@ -360,6 +374,19 @@ private suspend fun OwnerDrive.listingOrNull(): Listing? =
     } catch (_: PrivateApplyFailure.ListingFailed) {
       null
     }
+
+/**
+ * Holds the convergence into the winner at once: files that need a newer app are not applied by any
+ * number of retries, so waiting for the streak to reach the hold would only show the person a
+ * failure with a Retry that cannot succeed.
+ */
+private suspend fun AssociationStorage.holdConvergence(plan: Convergence) {
+  withDatabase(plan.loser) { loser ->
+    do {
+      val block = loser.state.recordConvergenceBlock(plan.winner.id)
+    } while (!block.isHeld)
+  }
+}
 
 /**
  * Counts [error] against the winner in the closed loser's sync state when it is permanent, and says
