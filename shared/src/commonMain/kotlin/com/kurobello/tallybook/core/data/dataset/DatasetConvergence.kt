@@ -32,6 +32,7 @@ import com.kurobello.tallybook.core.model.sync.analyze
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -128,13 +129,13 @@ internal class DatasetConvergence(
 ) {
   private val streak = FailureStreak(telemetry, failures)
   private val erasedLoser = ErasedLoserReport(telemetry, erasedElsewhere)
-  private val newerApp = MutableStateFlow<DatasetId?>(null)
 
   /**
-   * Whether the last run into [winner] stopped because its files need a newer app. In memory only:
+   * The winner whose files the last run stopped on because they need a newer app. In memory only:
    * the convergence is asked for again on every cycle, so a new process learns it again.
    */
-  fun needsNewerApp(winner: DatasetId): Boolean = newerApp.value == winner
+  val newerAppWinner: StateFlow<DatasetId?>
+    field = MutableStateFlow<DatasetId?>(null)
 
   /**
    * Converges the open dataset into [winner], or into a lower one if Drive now shows it; does
@@ -193,7 +194,7 @@ internal class DatasetConvergence(
   @Suppress("TooGenericExceptionCaught")
   private suspend fun buildOrHold(plan: Convergence, requested: DatasetId): Build =
       try {
-        newerApp.value = null
+        newerAppWinner.value = null
         storage.withDatabase(plan.winner) { build(plan, it) }
         Build.Built
       } catch (error: CancellationException) {
@@ -204,7 +205,7 @@ internal class DatasetConvergence(
         Build.Erased
       } catch (_: PrivateApplyFailure.UpdateRequired) {
         storage.holdConvergence(plan)
-        newerApp.value = plan.winner.id
+        newerAppWinner.value = plan.winner.id
         settleAfterFailure(plan, created = true)
         Build.Held
       } catch (error: Exception) {

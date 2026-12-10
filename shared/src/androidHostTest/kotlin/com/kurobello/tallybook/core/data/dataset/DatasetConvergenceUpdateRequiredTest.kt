@@ -13,8 +13,8 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -56,7 +56,7 @@ class DatasetConvergenceUpdateRequiredTest {
     assertEquals(listOf(HIGHER_ID.value), bed.googleFiles(), "No file of the winner is left")
     assertEquals(LOSER, bed.record?.dataset)
     assertEquals(ConvergenceBlock(LOWER_ID, ConvergenceBlock.HOLD_STREAK), bed.blockOf())
-    assertTrue(bed.convergence.needsNewerApp(LOWER_ID))
+    assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
     assertEquals(1, bed.harness.telemetry.events.count { it.key == SyncEventKey.NEWER_FORMAT })
     assertEquals(
         emptyList(),
@@ -84,7 +84,7 @@ class DatasetConvergenceUpdateRequiredTest {
     assertIs<TransitionState.Idle>(bed.transitions.state.value)
     assertEquals(LOSER, bed.fixture.openDataset())
     assertEquals(listOf(HIGHER_ID.value), bed.googleFiles())
-    assertTrue(bed.convergence.needsNewerApp(LOWER_ID))
+    assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
   }
 
   @Test
@@ -111,7 +111,7 @@ class DatasetConvergenceUpdateRequiredTest {
     assertEquals(true, bed.convergence.converge(LOWER_ID).await())
 
     assertEquals(WINNER, bed.fixture.openDataset())
-    assertFalse(bed.convergence.needsNewerApp(LOWER_ID))
+    assertNull(bed.convergence.newerAppWinner.value)
     assertEquals(null, bed.syncState(WINNER)?.convergenceBlock)
   }
 
@@ -126,7 +126,7 @@ class DatasetConvergenceUpdateRequiredTest {
 
     bed.convergence.converge(LOWER_ID).await()
 
-    assertFalse(bed.convergence.needsNewerApp(LOWER_ID))
+    assertNull(bed.convergence.newerAppWinner.value)
   }
 
   @Test
@@ -141,7 +141,7 @@ class DatasetConvergenceUpdateRequiredTest {
         assertIs<TransitionState.Failed>(bed.transitions.state.value).kind,
     )
     assertEquals(ConvergenceBlock(LOWER_ID, 1), bed.blockOf())
-    assertFalse(bed.convergence.needsNewerApp(LOWER_ID))
+    assertNull(bed.convergence.newerAppWinner.value)
   }
 
   // Helpers.

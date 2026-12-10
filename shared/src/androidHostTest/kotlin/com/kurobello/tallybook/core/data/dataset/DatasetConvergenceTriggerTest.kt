@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -12,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 @OptIn(ExperimentalCoroutinesApi::class)
 class DatasetConvergenceTriggerTest {
   private class Harness(scope: TestScope, private val result: Boolean? = true) {
+    val newerApp = MutableStateFlow<DatasetId?>(null)
     val foreground = AppForeground()
     val calls = mutableListOf<DatasetId>()
     var release: CompletableDeferred<Boolean?>? = null
@@ -23,9 +25,8 @@ class DatasetConvergenceTriggerTest {
             },
             foreground = foreground,
             scope = scope.backgroundScope,
-            newerAppNeeded = { it == newerApp },
+            newerApp = newerApp,
         )
-    var newerApp: DatasetId? = null
   }
 
   @Test
@@ -43,7 +44,7 @@ class DatasetConvergenceTriggerTest {
 
   @Test
   fun `the trigger tells the cycle which winner needs a newer app`() = runTest {
-    val harness = Harness(this).apply { newerApp = LOWER_ID }
+    val harness = Harness(this).apply { newerApp.value = LOWER_ID }
 
     assertEquals(true, harness.trigger.needsNewerApp(LOWER_ID))
     assertEquals(false, harness.trigger.needsNewerApp(HIGHER_ID))
