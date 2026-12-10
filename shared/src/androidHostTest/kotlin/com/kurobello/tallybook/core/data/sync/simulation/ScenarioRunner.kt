@@ -4,6 +4,7 @@ import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
+import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.sync.SyncLocalStore
 import com.kurobello.tallybook.core.data.sync.selectAllAggregates
 import com.kurobello.tallybook.core.database.TallybookDatabase
@@ -24,6 +25,7 @@ import com.kurobello.tallybook.core.model.RestoreResult
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.sync.CompactionThresholds
+import com.kurobello.tallybook.core.model.sync.SyncBreadcrumb
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.model.sync.SyncStatus
@@ -69,6 +71,7 @@ internal class ScenarioRunner(
   private var lastPause: String? = null
   private var crumbsLogged = 0
   private var eventsLogged = 0
+  private var eraseCount = 0
 
   /** [beforeChecks] lets a test damage the world once the device has settled, to see it noticed. */
   suspend fun run(beforeChecks: (FakeDrive) -> Unit = {}) {
@@ -98,7 +101,8 @@ internal class ScenarioRunner(
       log.add(
           when (event) {
             is DriveEvent.Created -> {
-              val base = if (event.corrupted) null else reader.envelope(event).base
+              val base =
+                  if (event.corrupted || !event.isSyncFile) null else reader.envelope(event).base
               val detail = base?.let { " supersedes=${it.supersedes} manifest=${it.manifest}" }
               "drive #${event.seq} @${event.serverTime - SIM_START} + ${event.id} ${event.properties.kind}${detail.orEmpty()}" +
                   if (event.corrupted) " CORRUPTED" else ""
@@ -152,7 +156,33 @@ internal class ScenarioRunner(
       is SimStep.DriveFull -> drive.full = step.full
       is SimStep.Thresholds ->
           device.tuning.thresholds = CompactionThresholds(step.changeCount, BYTES_RULE_OFF)
+      SimStep.EraseAndStartFresh -> eraseAndStartFresh()
     }
+  }
+
+  /**
+   * The person erases the account's data and starts again with the same account. The world is made
+   * calm first (no armed kill, no fault, the network up), so the erase completes in one run: the
+   * interrupted and failing erases are the directed matrix's. Drive must then hold only the marker
+   * (the files of the erased dataset are gone), and the fresh start is a new dataset whose rows the
+   * model starts again from, since the erase took every unsent row with it.
+   */
+  private suspend fun eraseAndStartFresh() {
+    device.disarm()
+    drive.clearFaults()
+    device.setNetwork(true)
+    val record = checkNotNull(device.retainedRecord()) { "The device holds no dataset to erase" }
+    val outcome = device.erase()
+    check(outcome == ErasureOutcome.Erased) { "The erase ended $outcome" }
+    drive.account(SIM_ACCOUNT.subject).assertDriveHoldsOnlyMarkers(setOf(record.dataset.id))
+    eraseCount++
+    undo.clear()
+    model.movimientos.clear()
+    model.etiquetas.clear()
+    model.cuentas.clear()
+    model.monedaPrincipal = null
+    device.associate(moves = false)
+    log.add("erased ${record.dataset.id} and started fresh")
   }
 
   private suspend fun afterStep() {
@@ -404,6 +434,10 @@ internal class ScenarioRunner(
     val hash = expectSuccess("local hash", local)
     invariants.checkMergeEqualsLocal(hash.hash, hash.outboxSize)
     invariants.checkDeletesProven()
+    invariants.checkMarkers(eraseCount, device.session.dataset.id)
+    if (device.telemetry.crumbs.any { it is SyncBreadcrumb.ErasedElsewhere }) {
+      fail("A device that erased its own data reacted to the erase as another device's")
+    }
     invariants.checkNoLiveRowLost(device.inSession<TallybookDatabase>().selectAllAggregates())
     invariants.checkAfterFinalCompaction()
     val status =
@@ -426,13 +460,19 @@ internal class ScenarioRunner(
   val faults: Int
     get() = drive.injected.values.sum()
 
+  /** How many times the scenario erased the account and started fresh. */
+  val erases: Int
+    get() = eraseCount
+
   /** Counts of what the scenario made happen, to see that it exercises what it claims. */
   fun summary(): String {
     val bases =
-        drive.audit.count { it is DriveEvent.Created && it.properties.kind == SyncFileKind.Base }
+        drive.audit.count {
+          it is DriveEvent.Created && it.isSyncFile && it.properties.kind == SyncFileKind.Base
+        }
     val deletes = drive.audit.count { it is DriveEvent.Deleted }
     val events = device.telemetry.events.groupingBy { it.key }.eachCount()
-    return "boots=${device.boots} kills=$kills creates=${drive.audit.size - deletes} " +
+    return "boots=${device.boots} kills=$kills erases=$erases creates=${drive.audit.size - deletes} " +
         "bases=$bases deletes=$deletes compactions=$compactions events=$events " +
         "pauses=$pauses faults=${drive.injected}"
   }
@@ -447,6 +487,7 @@ internal class Playthrough(
     val kills: List<SyncCheckpoint>,
     val compactions: Int,
     val faults: Int,
+    val erases: Int,
 ) {
   /** Everything needed to understand and replay a failed seed. */
   fun report(): String =
@@ -486,6 +527,7 @@ internal fun play(
       played.kills,
       played.compactions,
       played.faults,
+      played.erases,
   )
 }
 

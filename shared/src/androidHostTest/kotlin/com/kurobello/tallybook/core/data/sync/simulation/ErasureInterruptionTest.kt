@@ -6,7 +6,6 @@ import com.kurobello.tallybook.core.data.dataset.ErasureOutcome
 import com.kurobello.tallybook.core.data.dataset.ErasureRefusal
 import com.kurobello.tallybook.core.data.dataset.GoogleAccountErasure
 import com.kurobello.tallybook.core.data.sync.DriveErasureReason
-import com.kurobello.tallybook.core.data.sync.dataFileIds
 import com.kurobello.tallybook.core.data.sync.isMarker
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.dataset.Dataset
@@ -37,6 +36,7 @@ class ErasureInterruptionTest {
       runPhone(seed = 2) {
         openAccount(a, guestRows = 2)
         val d = device
+        val record = checkNotNull(d.retainedRecord(a))
         repeat(DIRTY_ROWS) { d.insertMovimiento(2_000L + it, it + 1) }
         val dirty = d.liveMovimientos().keys
         assertTrue(d.stateStore().outboxSize() > 0, "the rows were published already")
@@ -71,7 +71,7 @@ class ErasureInterruptionTest {
             "a create after the release other than the erase marker",
         )
         assertEquals(0, driveB.audit.size)
-        assertTrue(driveA.dataFileIds.isEmpty())
+        driveA.assertDriveHoldsOnlyMarkers(plannedIds(record))
         checkNoFailures()
       }
 
@@ -80,6 +80,7 @@ class ErasureInterruptionTest {
       runPhone(seed = 3) {
         openAccount(a, guestRows = 2)
         val d = device
+        val record = checkNotNull(d.retainedRecord(a))
         val held = d.view.holdNextCreate()
         d.insertMovimiento(7_000L, 4)
         advanceUntil("a create is on the wire") { held.isSent }
@@ -98,7 +99,7 @@ class ErasureInterruptionTest {
         val deleted = history.indexOfFirst { it is DriveEvent.Deleted && it.id == staged }
         assertTrue(landed >= 0, "the held create never landed")
         assertTrue(deleted > landed, "the staged file was not deleted after it landed: $history")
-        assertTrue(driveA.dataFileIds.isEmpty(), "left on Drive: ${driveA.dataFileIds}")
+        driveA.assertDriveHoldsOnlyMarkers(plannedIds(record))
         assertEquals(0, driveB.audit.size)
         checkNoFailures()
       }
@@ -127,6 +128,7 @@ class ErasureInterruptionTest {
   )
 
   private suspend fun SimPhone.failDeleteThenRetry(case: FailedDelete) {
+    device.autoResume = false
     openAccount(a, guestRows = 2)
     val d = device
     d.accessCheck = AccessCheck.CreatesAndDeletes
@@ -156,7 +158,9 @@ class ErasureInterruptionTest {
     }
     d.assertErasePending(record)
 
-    assertEquals(ErasureOutcome.Erased, d.erase(), case.name)
+    // The erase goes on by itself once the app is up and the network is back.
+    d.startResumer()
+    d.advance(10.minutes)
 
     val created = driveA.createdSince(auditBefore).filterNot { it.isMarker }
     assertTrue(created.isNotEmpty(), "the reauthentication wrote no access-check file")
@@ -203,11 +207,12 @@ class ErasureInterruptionTest {
   /**
    * The marker's own write changes the retained store, which makes the shell reselect: its switch
    * closes the owner's session and replaces the erasure's retry state with the pending one before
-   * anyone can tap it (a stale retry does nothing). The way on is the same erasure run again.
+   * anyone can tap it (a stale retry does nothing). The way on is the app's own resumer.
    */
   @Test
-  fun `a failure after the marker leaves the erasure pending and running it again resumes`() =
+  fun `a failure after the marker leaves the erasure pending and the resumer finishes it`() =
       runPhone(seed = 10) {
+        device.autoResume = false
         openAccount(a, guestRows = 2)
         val d = device
         d.accessCheck = AccessCheck.CreatesAndDeletes
@@ -228,7 +233,8 @@ class ErasureInterruptionTest {
         assertTrue(driveA.syncFilesCreatedSince(auditBefore).isEmpty(), "a sync file")
         assertEquals(filesBefore, driveA.files.keys, "the failed run changed Drive")
 
-        assertEquals(ErasureOutcome.Erased, d.erase())
+        d.startResumer()
+        d.advance(10.minutes)
 
         assertTrue(driveA.syncFilesCreatedSince(auditBefore).isEmpty(), "a sync file")
         d.assertGateReleased(a.subject)
@@ -270,7 +276,7 @@ class ErasureInterruptionTest {
         openAccount(a, guestRows = 2)
         val d = device
         val record = checkNotNull(d.retainedRecord(a))
-        val folderA = driveA.dataFileIds
+        val folderA = driveA.files(excludingMarkers = true).keys
         d.view.onCall(DriveOp.Delete, 1) {
           d.view.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
         }
@@ -292,7 +298,7 @@ class ErasureInterruptionTest {
         assertTrue(driveB.files.isNotEmpty(), "the new account's dataset never reached its Drive")
         assertEquals(true, records().recordOf(a.subject)?.googleErasePending != null)
         assertEquals(callsA, driveA.calls.size, "the pending account's Drive was called")
-        assertEquals(folderA, driveA.dataFileIds)
+        assertEquals(folderA, driveA.files(excludingMarkers = true).keys)
         assertTrue(files.exists(record.dataset), "the pending account's dataset was touched")
         checkNoFailures()
       }

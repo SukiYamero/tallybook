@@ -116,6 +116,11 @@ internal class SimDatasetIds(vararg ordered: String) : DatasetIdFactory {
   /** Every real ID handed out so far, in order. */
   val issued = mutableListOf<DatasetId>()
 
+  /** The next dataset this device creates gets [id], ahead of the fixed sequence. */
+  fun enqueue(id: String) {
+    queue.addLast(checkNotNull(DatasetId.parse(id)))
+  }
+
   override fun next(): DatasetId {
     if (inspecting) return PLACEHOLDER
     val id =
@@ -174,6 +179,32 @@ internal class SimAccounts(initial: GoogleAccount? = SIM_ACCOUNT_A) {
   var signOuts = 0
     private set
 
+  /** How many times the person was asked to pick an account: the interactive part of a sign-in. */
+  var pickerOpens = 0
+    private set
+
+  /** How many times the person was asked to authorize Drive. */
+  var authorizations = 0
+    private set
+
+  /**
+   * The silent token is refused until the person authorizes Drive again, as when the consent was
+   * revoked in Google's settings.
+   */
+  var consentRevoked = false
+
+  /** The account the picker answers instead of the current one, as when the wrong one is tapped. */
+  var pickerChoice: GoogleAccount? = null
+
+  internal fun picker() {
+    pickerOpens++
+  }
+
+  internal fun authorized() {
+    authorizations++
+    consentRevoked = false
+  }
+
   fun client(): GoogleAccessClient = SimGoogleClient(this)
 
   internal fun choose(account: GoogleAccount) {
@@ -226,19 +257,24 @@ internal class SimAccounts(initial: GoogleAccount? = SIM_ACCOUNT_A) {
 internal class SimGoogleClient(private val accounts: SimAccounts) : GoogleAccessClient {
   override val isAvailable: Boolean = true
 
-  override suspend fun signIn(): GoogleAccessResult<GoogleAccount> =
-      accounts.current?.let { GoogleAccessResult.Success(it) }
-          ?: GoogleAccessResult.Failure(GoogleAccessError.Cancelled)
+  override suspend fun signIn(): GoogleAccessResult<GoogleAccount> {
+    accounts.picker()
+    return (accounts.pickerChoice ?: accounts.current)?.let { GoogleAccessResult.Success(it) }
+        ?: GoogleAccessResult.Failure(GoogleAccessError.Cancelled)
+  }
 
   override suspend fun authorizeDrive(
       account: GoogleAccount
   ): GoogleAccessResult<DriveAccessGrant> {
     accounts.choose(account)
+    accounts.authorized()
     return GoogleAccessResult.Success(accounts.grantFor(account))
   }
 
   override suspend fun driveToken(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant> =
-      accounts.current?.let { GoogleAccessResult.Success(accounts.grantFor(it)) }
+      accounts.current
+          ?.takeUnless { accounts.consentRevoked }
+          ?.let { GoogleAccessResult.Success(accounts.grantFor(it)) }
           ?: GoogleAccessResult.Failure(GoogleAccessError.ConsentRequired)
 
   override suspend fun invalidate(grant: DriveAccessGrant) = Unit

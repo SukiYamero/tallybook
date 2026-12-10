@@ -27,6 +27,10 @@ class SyncSimulationTest {
       assertTrue(played.sumOf { it.compactions } > 0, "No seed ever compacted")
       assertTrue(played.sumOf { it.faults } > 0, "No seed ever met a Drive fault")
       assertTrue(played.any { it.kills.isNotEmpty() }, "No seed ever killed the device")
+      assertTrue(
+          played.count { it.erases > 0 } >= seeds.size / MIN_ERASING_SHARE,
+          "Too few seeds erased the account: ${played.count { it.erases > 0 }} of ${seeds.size}",
+      )
     }
   }
 
@@ -114,6 +118,9 @@ class SyncSimulationTest {
   private companion object {
     const val DEFAULT_SEEDS = 20L
     const val COVERAGE_MIN_SEEDS = 20
+
+    /** At least one seed in this many erases the account and starts fresh. */
+    const val MIN_ERASING_SHARE = 10
     const val REPLAY_SEED = 7L
     const val BROKEN_SEED = 4_242L
     const val DIRECTED_SEED = 99L
