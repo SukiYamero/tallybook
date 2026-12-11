@@ -8,8 +8,8 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
 
 1. Accesibilidad y verificaciones pendientes en Android → *Accounts acceptance gaps*, *Management
    and Statistics accessibility*, *Profile polish*, *Budgets follow-ups* (TalkBack).
-2. Google + Drive, entrega B (backup y restore; la vinculación A ya está en `main`) →
-   [spec](tasks/google-drive-backup/README.md), *Google linking follow-ups*.
+2. Google + Drive (A y B ya están en `main`, [feature](features/google-drive-backup.md)) → *Sync follow-ups*,
+   *Google linking follow-ups*.
 3. Avisos de recurrentes por confirmar → *Producto*.
 4. Vocabulario de la frase más rico en todos los idiomas → *Richer sentence vocabulary*.
 5. Pulido chico → *Several movimientos follow-ups*, *Learning from corrections follow-ups*,
@@ -198,7 +198,7 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   - Excluding an account from totals.
 
 - **Sync follow-ups** — After the Google + Drive increment B
-  ([spec](tasks/google-drive-backup/README.md)), which builds the outbox and row-level merge:
+  ([feature](features/google-drive-backup.md)), which built the outbox and row-level merge:
   - Tombstone compaction (tombstones are never purged today).
   - Per-year archive bases, without locking past years (merge stays independent of file grouping).
   - Resumable upload for bases; trigger: a measured base above 4 MiB (the multipart cap is 5 MB;
@@ -220,6 +220,14 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   - An optional, explicit "revoke Tallybook's Drive access" action with its account-wide warning (the erase
     never revokes it); the production deletion page for Play readiness reusing the erase pathway.
   - Native-speaker review of the new es-AR and pt-BR copy of the erasure, the notices and the lock messages.
+  - Device check of Back on the bare "Estamos borrando…" screen of a resumed erase (host-tested only; a
+    user-started erase keeps the busy final dialog on top, which ignores Back). Low risk: the plan is
+    persisted and resumes on the next open.
+  - A sheet or dialog window already open when a blocking screen appears (a background convergence, resume
+    or whole-copy replace) stays above it and is not covered by its Back, focus or semantics blocking.
+  - A Retry tap can wait without visible progress while a silent erase resume holds the resumer.
+  - A newer-app join stays remembered if the failing file appeared after the recorded listing and is later
+    removed without a compaction (unreachable today: no path deletes a change file without compacting).
   - The iPhone's user-assigned device name needs an entitlement, so the notice on other devices reads
     "iPhone"; trigger: that proves too vague.
   - Low priority — recurrencia template moving back after a stale offline confirm (accepted in

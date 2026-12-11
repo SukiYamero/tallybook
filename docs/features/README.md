@@ -23,7 +23,7 @@ accepted scope, integration details and verification boundaries.
 | Learning from corrections | DONE | [Add movimiento](add-movimiento.md) |
 | Budgets | DONE | [Budgets](budgets.md) |
 | Error reporting | DONE | [Error reporting](error-reporting.md) |
-| Google access and Drive backup | IN_PROGRESS | [Active Google + Drive backup spec](../tasks/google-drive-backup/README.md) |
+| Google access and Drive backup | DONE | [Google access and Drive backup](google-drive-backup.md) |
 
 ## Status rules
 

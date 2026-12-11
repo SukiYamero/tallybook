@@ -43,7 +43,7 @@ for minified builds (minification is off) and anything on iOS (see the backlog's
 
 `ErrorReporting` is also the `SyncTelemetry` of the backup engine, with the same consent gate and per-process
 dedupe; the full list of sync events lives in the
-[Google + Drive spec](../tasks/google-drive-backup/README.md#observability). The erasure adds, as enums, reason
+[Google access and Drive backup](google-drive-backup.md). The erasure adds, as enums, reason
 codes and counts only (never row content, amounts, names, emails, subjects, tokens, dataset or file IDs, and never
 the name of the erasing device, which is shown to the person and kept out of every payload):
 

@@ -14,7 +14,7 @@ owns the destination set and modal admission.
 - **Account and backup.** The card shows the guest or the linked Google account with its backup status and
   "Back up now" (rules in
   [Access, association and backup](../business-logic.md#access-association-and-backup); the engine in the
-  [Google + Drive spec](../tasks/google-drive-backup/README.md)). A guest sees "Borrar datos de invitado"; a
+  [Google access and Drive backup](google-drive-backup.md)). A guest sees "Borrar datos de invitado"; a
   linked account sees "Cerrar sesión" and "Borrar datos".
   - "Cerrar sesión" goes to the welcome screen. While moved guest data has no verified backup it is refused with a
     message chosen from the network at the tap ("Conéctate a internet para terminar de pasar tus datos a tu cuenta…"

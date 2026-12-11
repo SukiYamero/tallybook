@@ -1304,6 +1304,5 @@ Drive persistence; a second device linked to the same account merges the same da
   settings (Settings → Apps → Tallybook → Storage → Clear data), which also removes every other account's
   data and the guest data from this phone; Drive is not touched.
 
-Implementation contracts, unresolved device/deletion gates and delivery evidence live in the active
-[Google + Drive backup spec](tasks/google-drive-backup/README.md). These rules describe accepted scope, not
-already implemented behavior.
+How the engine implements these rules, its verification boundaries and known limits live in
+[Google access and Drive backup](features/google-drive-backup.md).
