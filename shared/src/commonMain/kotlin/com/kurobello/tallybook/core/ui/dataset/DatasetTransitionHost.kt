@@ -1,18 +1,27 @@
 package com.kurobello.tallybook.core.ui.dataset
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -20,6 +29,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventHandler
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.kurobello.tallybook.core.data.dataset.StartupSelection
 import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
@@ -79,24 +92,32 @@ internal fun DatasetTransitionHost(
     onRetrySelection: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+  val blocking = state.showsBlockingScreen
   Box(modifier = Modifier.fillMaxSize()) {
     // Hidden, not removed, so the session shell keeps its state. `pointerInput` does not stop an
-    // accessibility click, so the content must also leave the semantics tree.
+    // accessibility click, so the content must also leave the semantics tree. `canFocus` on this
+    // wrapper would stop at scroll containers and focus groups, so focus is held by the blocking
+    // screen instead; the key guard covers a content node that still has it for a frame.
     Box(
         modifier =
             Modifier.fillMaxSize()
-                .then(if (state.showsBlockingScreen) HIDDEN_FROM_ACCESSIBILITY else Modifier)
+                .then(if (blocking) HIDDEN_FROM_ACCESSIBILITY else Modifier)
+                .onPreviewKeyEvent { blocking }
     ) {
       content()
     }
+    if (blocking) ConsumeBack()
     when (state) {
       is TransitionState.Working ->
           if (!state.kind.ownsItsProgress) {
             BlockingScreen {
-              TallybookLoadingState(
-                  contentDescription = stringResource(Res.string.loading),
-                  supportingText = workingMessage(state.kind)?.let { stringResource(it) },
-              )
+              // Nothing here is focusable, so the screen needs an anchor to hold focus.
+              Box(modifier = Modifier.focusable()) {
+                TallybookLoadingState(
+                    contentDescription = stringResource(Res.string.loading),
+                    supportingText = workingMessage(state.kind)?.let { stringResource(it) },
+                )
+              }
             }
           }
       is TransitionState.Failed -> {
@@ -122,6 +143,30 @@ internal fun DatasetTransitionHost(
             null -> Unit
           }
     }
+  }
+}
+
+/**
+ * Swallows Back above every handler the content registers. The Compose `NavigationBackHandler`
+ * ranks by registration order, so a content handler that composes while the screen is up would
+ * outrank it; overlay priority does not depend on order.
+ */
+@Composable
+private fun ConsumeBack() {
+  // Previews and bare test hosts have no owner, so there is no Back to intercept.
+  val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher ?: return
+  DisposableEffect(dispatcher) {
+    val handler =
+        object :
+            NavigationEventHandler<NavigationEventInfo>(
+                initialInfo = NavigationEventInfo.None,
+                isBackEnabled = true,
+            ) {
+          // `onBackCompleted` throws by default.
+          override fun onBackCompleted() = Unit
+        }
+    dispatcher.addHandler(handler, NavigationEventDispatcher.PRIORITY_OVERLAY)
+    onDispose { handler.remove() }
   }
 }
 
@@ -191,12 +236,21 @@ internal fun failedBody(kind: TransitionKind): StringResource? =
       TransitionKind.EraseGoogleAccount -> null
     }
 
+/**
+ * Holds keyboard, D-pad and switch-access focus while it shows; the content cannot take it back.
+ */
 @Composable
 private fun BlockingScreen(content: @Composable () -> Unit) {
+  val trap = remember { FocusRequester() }
+  // Moves focus (and the IME) out of the content, which may be inside a scroll container.
+  LaunchedEffect(Unit) { trap.requestFocus() }
   Box(
       modifier =
           Modifier.fillMaxSize()
               .background(TallybookTheme.colors.canvas)
+              .focusRequester(trap)
+              .focusProperties { onExit = { cancelFocusChange() } }
+              .focusGroup()
               // Touches must not reach the shell that is still composed underneath.
               .pointerInput(Unit) {
                 awaitPointerEventScope {
