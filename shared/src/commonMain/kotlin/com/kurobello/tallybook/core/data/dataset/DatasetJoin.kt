@@ -35,7 +35,8 @@ private enum class JoinStep {
 
 // One class per reason: the reporter dedupes by exception type, and the messages are fixed so a
 // report never carries a file ID or content.
-internal sealed class JoinFailure(message: String) : IllegalStateException(message) {
+internal sealed class JoinFailure(message: String, cause: Throwable? = null) :
+    IllegalStateException(message, cause) {
   class EarlierAttemptKept :
       JoinFailure("Kept an earlier dataset file that is not an abandoned build")
 
@@ -45,8 +46,8 @@ internal sealed class JoinFailure(message: String) : IllegalStateException(messa
    * The files were written by a newer app: the join was undone, and no retry can change that.
    * [files] are the target's files in the listing whose apply found them unreadable.
    */
-  class UpdateRequired(val files: TargetFiles) :
-      JoinFailure("The dataset's Drive files need a newer app")
+  class UpdateRequired(val files: TargetFiles, cause: PrivateApplyFailure.UpdateRequired) :
+      JoinFailure("The dataset's Drive files need a newer app", cause)
 }
 
 /**
@@ -158,7 +159,7 @@ internal class DatasetJoin(
                 onSuccess = {},
                 onFailure = { throw OpenFailure(Dataset.Guest, it) },
             )
-        throw JoinFailure.UpdateRequired(failure.files)
+        throw JoinFailure.UpdateRequired(failure.files, failure)
       }
 
   /**
