@@ -298,6 +298,23 @@ dumps, `TallybookSync` and `TallybookAuth` logs, DB copies) is in the session sc
   - task37's `runCatching` could be narrowed to `IOException`.
   - The tablet needs the final build installed when it is reconnected.
 
+**Final-review wave J (2026-12-10).** From the final independent review of increment B. Each task had a fail-first
+test, an adversarial review and a combined-tree gate before the branch moved.
+- [task40](task40/task.md): an update-required join is remembered per account across launches. The record holds
+  the dataset, its file IDs, the schema and the build. It is swept to the linked account, and opening the offer
+  bypasses it. The newer-app convergence hold clears when a held file goes or a new base appears. It had two
+  reviews.
+- [task41](task41/task.md): the dead pause branch is removed. A guest erase may complete after a held cycle, and
+  `GuestEraser.eraseIfBackedUp` still decides.
+- [task42](task42/task.md): auth-log no-PII tests and a narrowed lock-file catch.
+- [task43](task43/task.md): the erasure resumer is serialized, erasure holds are owned tokens, and preflight does
+  nothing on an erased-elsewhere record.
+- [task44](task44/task.md): Back is consumed and keyboard focus is trapped behind a blocking screen.
+- Recorded, not fixed: orphan `.lck` files from before task37 exist only on dev devices (B never shipped), so no
+  sweep was added.
+- Gate on the final tree (`bd5a96dd`, identical to task40's tested head): 4213 tests, 0 failures, sims 200/200.
+  detekt, ktfmtCheck, `:androidApp:assembleDebug`, both iOS compiles and `:shared:assembleAndroidDeviceTest` pass.
+
 ### Device run status
 
 The device run finished on 2026-12-10; see "Device evidence" above. The log below records how it got there.
