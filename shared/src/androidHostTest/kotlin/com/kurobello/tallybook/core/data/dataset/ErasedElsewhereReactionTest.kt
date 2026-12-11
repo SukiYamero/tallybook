@@ -746,6 +746,23 @@ class ErasedElsewhereReactionTest {
     assertEquals(A_DATASET, bed.fixture.openDataset())
   }
 
+  @Test
+  fun `a hold taken after a forced release is not leaked when the write does not apply`() =
+      runTest {
+        val bed = bed(retainedOf(recordA()))
+        bed.files.writeDatabase(A_DATASET)
+        bed.start()
+        bed.fixture.foreground.set(false)
+        bed.retained.failErasedElsewhereMarks = true
+
+        bed.reaction.requested(A_DATASET, setOf(A_DATASET.id), "Pixel 8")
+        bed.fixture.gate.release(A_DATASET.subject)
+        bed.reaction.requested(A_DATASET, setOf(A_DATASET.id), "Pixel 8")
+        bed.settle()
+
+        assertFalse(bed.fixture.gate.isHeld(A_DATASET.subject))
+      }
+
   // ---- the failure path ---------------------------------------------------------------------
 
   @Test

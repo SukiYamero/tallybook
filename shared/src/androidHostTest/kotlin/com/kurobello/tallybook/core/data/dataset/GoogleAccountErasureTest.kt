@@ -390,6 +390,135 @@ class GoogleAccountErasureTest {
     assertEquals(ErasePreflight.LocalStorage, bed.erasure.preflight())
   }
 
+  @Test
+  fun `the preflight of a record that carries the erased-elsewhere intent is not ready`() =
+      runTest {
+        val bed = bed(retainedOf(recordA(), recordB()), start = false)
+        bed.fixture.retained.markErasedElsewhere(SUBJECT, setOf(A_DATASET.id), "Pixel 8")
+
+        assertEquals(ErasePreflight.ErasedElsewhere, bed.erasure.preflight())
+      }
+
+  // ---- a reaction that holds the account -----------------------------------------------------
+
+  @Test
+  fun `an erase that races a reaction leaves its hold and intent and ends in no storage refusal`() =
+      runTest {
+        val drive = newFakeDrive().also { it.seedAccountFiles() }
+        val bed = bed(retainedOf(recordA(), recordB()), drive, start = false)
+        seedAccountA(bed)
+        bed.start()
+        val reactionHold = bed.gate.hold(SUBJECT)
+        bed.fixture.retained.markErasedElsewhere(SUBJECT, setOf(A_DATASET.id), "Pixel 8")
+        val filesBefore = bed.guestlessIds()
+
+        val outcome = bed.erase()
+
+        assertEquals(ErasureOutcome.Refused(ErasureRefusal.ErasedElsewhere), outcome)
+        assertTrue(bed.gate.isHeld(SUBJECT), "the erase released the reaction's hold")
+        assertEquals(ErasedElsewhereIntent("Pixel 8"), bed.recordOf(ACCOUNT_A)?.erasedElsewhere)
+        assertNull(bed.recordOf(ACCOUNT_A)?.googleErasePending)
+        assertEquals(filesBefore, bed.guestlessIds())
+        assertTrue(drive.audit.none { it is DriveEvent.Deleted })
+
+        bed.gate.release(reactionHold)
+
+        assertFalse(bed.gate.isHeld(SUBJECT))
+      }
+
+  @Test
+  fun `a profile erase that races a real reaction leaves it to finish and release its own hold`() =
+      runTest {
+        val drive = newFakeDrive().also { it.seedAccountFiles() }
+        val bed = bed(retainedOf(recordA(), recordB()), drive)
+        seedAccountA(bed)
+        val finisher =
+            ErasedElsewhereFinisher(
+                bed.retained,
+                bed.fixture.links,
+                bed.fixture.controller,
+                {
+                  RetainedDatasetEraser(
+                      bed.fixture.controller,
+                      bed.retained,
+                      bed.storage,
+                      bed.artifacts,
+                      bed.files.protectedCopies,
+                      bed.gate,
+                  )
+                },
+                OwedSignOut(bed.retained, bed.fixture.links),
+                bed.gate,
+            )
+        val reaction =
+            ErasedElsewhereReaction(
+                bed.retained,
+                bed.gate,
+                finisher,
+                bed.transitions,
+                backgroundScope,
+            )
+
+        reaction.requested(A_DATASET, setOf(A_DATASET.id), "Pixel 8")
+        val outcome = bed.erase()
+        runCurrent()
+
+        assertEquals(ErasureOutcome.Refused(ErasureRefusal.ErasedElsewhere), outcome)
+        assertTrue(bed.gate.isHeld(SUBJECT), "the erase lifted the reaction's hold")
+        assertEquals(ErasedElsewhereIntent("Pixel 8"), bed.recordOf(ACCOUNT_A)?.erasedElsewhere)
+
+        assertTrue(finisher.finish(SUBJECT))
+
+        assertNull(bed.recordOf(ACCOUNT_A))
+        assertFalse(bed.files.exists(A_DATASET))
+        assertFalse(bed.gate.isHeld(SUBJECT))
+        assertTrue(drive.audit.none { it is DriveEvent.Deleted })
+      }
+
+  @Test
+  fun `a resume of a persisted plan proceeds over a leftover hold and lifts it with its own`() =
+      runTest {
+        val drive = newFakeDrive().also { it.seedAccountFiles() }
+        val bed = bed(retainedOf(recordA(marked = ERASURE_PLAN_A), recordB()), drive)
+        seedAccountA(bed)
+        bed.gate.hold(SUBJECT)
+        bed.gate.hold(SUBJECT)
+        drive.onCall(DriveOp.Delete, 2) {
+          drive.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
+        }
+
+        val first = bed.erase()
+
+        assertIs<ErasureOutcome.Incomplete>(first)
+        assertNotNull(bed.recordOf(ACCOUNT_A)?.googleErasePending)
+        assertFalse(bed.gate.isHeld(SUBJECT), "the resume left the holds of an earlier run")
+
+        bed.gate.hold(SUBJECT)
+
+        assertEquals(ErasureOutcome.Erased, bed.erase())
+        assertNull(bed.recordOf(ACCOUNT_A))
+        assertFalse(bed.gate.isHeld(SUBJECT))
+      }
+
+  @Test
+  fun `an erase that finds the account held by another party changes nothing`() = runTest {
+    val drive = newFakeDrive().also { it.seedAccountFiles() }
+    val bed = bed(retainedOf(recordA(), recordB()), drive)
+    seedAccountA(bed)
+    bed.gate.hold(SUBJECT)
+    val recordsBefore = bed.records
+    val filesBefore = bed.guestlessIds()
+
+    val outcome = bed.erase()
+
+    assertEquals(ErasureOutcome.Refused(ErasureRefusal.ErasedElsewhere), outcome)
+    assertTrue(bed.gate.isHeld(SUBJECT), "the erase released a hold that was not its own")
+    assertEquals(recordsBefore, bed.records)
+    assertEquals(filesBefore, bed.guestlessIds())
+    assertTrue(drive.audit.none { it is DriveEvent.Deleted })
+    assertEquals(A_DATASET, bed.fixture.openDataset())
+  }
+
   // ---- partial failure ---------------------------------------------------------------------
 
   @Test

@@ -92,11 +92,15 @@ internal fun ErasureOutcome.effect(): ErasureEffect? =
     when (this) {
       ErasureOutcome.Erased,
       is ErasureOutcome.Incomplete -> null
-      is ErasureOutcome.Refused -> ErasureEffect.Refused(reason.message())
+      is ErasureOutcome.Refused -> reason.message()?.let(ErasureEffect::Refused)
     }
 
-internal fun ErasureRefusal.message(): ErasureMessage =
+/**
+ * `null` when the refusal needs no message because the reaction that caused it tells the person.
+ */
+internal fun ErasureRefusal.message(): ErasureMessage? =
     when (this) {
+      ErasureRefusal.ErasedElsewhere -> null
       ErasureRefusal.NoRetained,
       ErasureRefusal.TooManyDatasets,
       ErasureRefusal.LocalStorage -> ErasureMessage.CouldNotStart
@@ -113,11 +117,12 @@ internal fun GoogleAccessError.toProblem(): ErasureProblem? =
       else -> ErasureProblem.Access(this)
     }
 
-/** The message that says why the preflight cannot continue; `null` when it can. */
+/** The message that says why the preflight cannot continue; `null` when it can or needs none. */
 internal fun ErasePreflight.blocked(): ErasureMessage? =
     when (this) {
       is ErasePreflight.Ready -> null
       ErasePreflight.NotSignedInAsOwner -> ErasureMessage.NotSignedInAsOwner
       ErasePreflight.NoRetained -> ErasureMessage.NoRetained
       ErasePreflight.LocalStorage -> ErasureMessage.CouldNotStart
+      ErasePreflight.ErasedElsewhere -> null
     }

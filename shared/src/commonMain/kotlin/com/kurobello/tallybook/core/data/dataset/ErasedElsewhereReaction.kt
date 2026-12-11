@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private class Request(val ids: Set<DatasetId>, val device: String?, val ownsGate: Boolean)
+private class Request(val ids: Set<DatasetId>, val device: String?, val holds: Set<ErasureHold>)
 
 /**
  * The receiver of a sync cycle's "another device erased this account": it stops the account's
@@ -57,7 +57,7 @@ internal constructor(
               Request(
                   ids = earlier?.ids.orEmpty() + namedIds,
                   device = earlier?.device ?: device,
-                  ownsGate = earlier?.ownsGate ?: acquired,
+                  holds = earlier?.holds.orEmpty() + listOfNotNull(acquired),
               ))
     }
     wake.trySend(Unit)
@@ -73,6 +73,6 @@ internal constructor(
   private suspend fun write(owner: Dataset.Google, request: Request) {
     val outcome = retained.markErasedElsewhere(owner.subject, request.ids, request.device)
     val marked = outcome is DataOutcome.Success && outcome.data == ErasedElsewhereMark.Marked
-    if (!marked && request.ownsGate) gate.release(owner.subject)
+    if (!marked) request.holds.forEach(gate::release)
   }
 }

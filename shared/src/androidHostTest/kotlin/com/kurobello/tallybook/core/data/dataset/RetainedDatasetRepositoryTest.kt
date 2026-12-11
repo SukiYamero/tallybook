@@ -22,6 +22,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -32,6 +33,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import okio.IOException
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class RetainedDatasetRepositoryTest {
   private val a = Dataset.Google(DatasetId.parse("dataset-a")!!, "subject-A")
   private val aFormer = Dataset.Google(DatasetId.parse("dataset-f")!!, a.subject)
