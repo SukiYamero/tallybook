@@ -171,6 +171,18 @@ class ErasureViewModelTest {
   }
 
   @Test
+  fun `a reaction that is erasing the account opens no dialog and shows nothing`() = runTest {
+    gateway.preflightResult = { ErasePreflight.ErasedElsewhere }
+    val viewModel = viewModel()
+
+    viewModel.start()
+
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+    assertTrue(effects.isEmpty(), "$effects")
+    assertEquals(0, gateway.eraseCalls)
+  }
+
+  @Test
   fun `cancelling either question closes the flow and calls nothing`() = runTest {
     val viewModel = viewModel()
     viewModel.start()
@@ -434,6 +446,32 @@ class ErasureViewModelTest {
         effects,
     )
     assertEquals(0, gateway.eraseCalls)
+  }
+
+  @Test
+  fun `a reaction that began after the confirmation erases nothing and shows nothing`() = runTest {
+    val viewModel = viewModel()
+    openFinal(viewModel)
+    gateway.preflightResult = { ErasePreflight.ErasedElsewhere }
+
+    viewModel.confirm()
+
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+    assertTrue(effects.isEmpty(), "$effects")
+    assertEquals(0, gateway.eraseCalls)
+  }
+
+  @Test
+  fun `a refusal because a reaction holds the account shows nothing`() = runTest {
+    gateway.eraseResult =
+        CompletableDeferred(ErasureOutcome.Refused(ErasureRefusal.ErasedElsewhere))
+    val viewModel = viewModel()
+    openFinal(viewModel)
+
+    viewModel.confirm()
+
+    assertEquals(ErasureStep.Idle, stepOf(viewModel))
+    assertTrue(effects.isEmpty(), "$effects")
   }
 
   @Test

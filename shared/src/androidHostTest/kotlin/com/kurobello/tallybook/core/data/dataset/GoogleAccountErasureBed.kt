@@ -82,6 +82,7 @@ internal object ErasureCast {
 }
 
 /** Virtual time as a clock, so a wait is measured on the test scheduler. */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class SchedulerClock(private val scheduler: TestCoroutineScheduler) : Clock {
   override fun now(): Instant = Instant.fromEpochMilliseconds(scheduler.currentTime)
 }

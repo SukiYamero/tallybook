@@ -41,6 +41,12 @@ sealed interface ErasePreflight {
   /** The retained store or the link could not be read. */
   data object LocalStorage : ErasePreflight
 
+  /**
+   * The account's data is being erased because another device erased the account: that reaction
+   * finishes by itself and tells the person, so there is nothing to confirm here.
+   */
+  data object ErasedElsewhere : ErasePreflight
+
   /** [marked]: the record already carries the erase marker, so an interrupted erase resumes. */
   data class Ready(val owner: Dataset.Google, val marked: Boolean = false) : ErasePreflight {
     // The owner names the account's dataset, which no report or log may carry.
@@ -65,6 +71,12 @@ sealed interface ErasureRefusal {
   data object TooManyDatasets : ErasureRefusal
 
   data class DriveUnavailable(val error: GoogleAccessError) : ErasureRefusal
+
+  /**
+   * Another device's erase of the account is being finished on this phone, which owns the account's
+   * data meanwhile: it tells the person itself, so this refusal has no message of its own.
+   */
+  data object ErasedElsewhere : ErasureRefusal
 }
 
 sealed interface ErasureOutcome {
@@ -174,7 +186,11 @@ internal constructor(
             }
         is Target.Gone -> ErasePreflight.NoRetained
         is Target.Found ->
-            ErasePreflight.Ready(target.record.dataset, target.record.googleErasePending != null)
+            if (target.record.erasedElsewhere != null) {
+              ErasePreflight.ErasedElsewhere
+            } else {
+              ErasePreflight.Ready(target.record.dataset, target.record.googleErasePending != null)
+            }
       }
 
   /**
@@ -213,6 +229,8 @@ internal constructor(
       }
 
   private suspend fun eraseRecord(record: RetainedRecord, run: Run): ErasureOutcome {
+    if (record.erasedElsewhere != null)
+        return ErasureOutcome.Refused(ErasureRefusal.ErasedElsewhere)
     val drive = driveFor(record.dataset)
     val owned = record.googleErasePending
     val refusal =
@@ -352,7 +370,15 @@ internal constructor(
       newlyPlanned: Boolean,
   ): ErasureRefusal? {
     val owner = record.dataset
-    gate.hold(owner.subject)
+    // A plan that is already persisted is this erasure's own lock, and a hold that an earlier run
+    // left until its session closed is its own too. A new plan needs the account to itself: a hold
+    // it did not take belongs to a reaction that is finishing the account's erase.
+    val hold =
+        if (newlyPlanned) {
+          gate.tryHold(owner.subject) ?: return ErasureRefusal.ErasedElsewhere
+        } else {
+          gate.hold(owner.subject)
+        }
     var marked = !newlyPlanned
     try {
       if (newlyPlanned) {
@@ -369,7 +395,7 @@ internal constructor(
     } finally {
       // A marker that is persisted but whose session is still open leaves the gate held: only the
       // gate stops that session's coordinator until the close runs.
-      if (!marked || !datasets.isOpen(owner)) gate.release(owner.subject)
+      if (!marked || !datasets.isOpen(owner)) gate.release(hold)
     }
   }
 

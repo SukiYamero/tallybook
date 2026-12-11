@@ -18,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -29,6 +30,7 @@ import kotlinx.coroutines.test.runTest
 import okio.IOException
 
 /** The two notices against a file-backed device store, with a restart between the steps. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class EraseNoticePersistenceTest {
   private val a = Dataset.Google(DatasetId.parse("dataset-a")!!, "subject-A")
   private val b = Dataset.Google(DatasetId.parse("dataset-b")!!, "subject-B")

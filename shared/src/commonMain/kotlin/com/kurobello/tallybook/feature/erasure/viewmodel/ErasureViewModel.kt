@@ -120,7 +120,10 @@ internal class ErasureViewModel(
       erase(confirmed)
     } else {
       step.value = ErasureStep.Idle
-      emit(ErasureEffect.Refused(fresh.blocked() ?: ErasureMessage.NotSignedInAsOwner))
+      val message =
+          fresh.blocked()
+              ?: ErasureMessage.NotSignedInAsOwner.takeIf { fresh is ErasePreflight.Ready }
+      message?.let { emit(ErasureEffect.Refused(it)) }
     }
   }
 
