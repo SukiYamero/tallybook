@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -20,6 +22,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventHandler
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.kurobello.tallybook.core.data.dataset.StartupSelection
 import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
@@ -79,16 +85,19 @@ internal fun DatasetTransitionHost(
     onRetrySelection: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+  val blocking = state.showsBlockingScreen
   Box(modifier = Modifier.fillMaxSize()) {
     // Hidden, not removed, so the session shell keeps its state. `pointerInput` does not stop an
-    // accessibility click, so the content must also leave the semantics tree.
+    // accessibility click, so the content must also leave the semantics tree and the focus order.
     Box(
         modifier =
             Modifier.fillMaxSize()
-                .then(if (state.showsBlockingScreen) HIDDEN_FROM_ACCESSIBILITY else Modifier)
+                .then(if (blocking) HIDDEN_FROM_ACCESSIBILITY else Modifier)
+                .focusProperties { canFocus = !blocking }
     ) {
       content()
     }
+    if (blocking) ConsumeBack()
     when (state) {
       is TransitionState.Working ->
           if (!state.kind.ownsItsProgress) {
@@ -122,6 +131,29 @@ internal fun DatasetTransitionHost(
             null -> Unit
           }
     }
+  }
+}
+
+/**
+ * Swallows Back above every handler the content registers. The Compose `NavigationBackHandler`
+ * ranks by registration order, so a content handler that composes while the screen is up would
+ * outrank it; overlay priority does not depend on order.
+ */
+@Composable
+private fun ConsumeBack() {
+  val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher ?: return
+  DisposableEffect(dispatcher) {
+    val handler =
+        object :
+            NavigationEventHandler<NavigationEventInfo>(
+                initialInfo = NavigationEventInfo.None,
+                isBackEnabled = true,
+            ) {
+          // The default implementation throws; consuming the event is the whole point.
+          override fun onBackCompleted() = Unit
+        }
+    dispatcher.addHandler(handler, NavigationEventDispatcher.PRIORITY_OVERLAY)
+    onDispose { handler.remove() }
   }
 }
 
