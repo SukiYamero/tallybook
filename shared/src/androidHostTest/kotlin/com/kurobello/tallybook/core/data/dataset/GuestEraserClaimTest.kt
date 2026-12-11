@@ -12,6 +12,7 @@ import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.sync.AssociationState
+import com.kurobello.tallybook.core.model.sync.ConvergenceBlock
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import java.io.File
 import java.nio.file.Files
@@ -68,11 +69,38 @@ class GuestEraserClaimTest {
   private fun record(claim: GuestClaim, marked: Boolean = false) =
       RetainedRecord(google, claim, googleErasePending = TEST_ERASE_PLAN.takeIf { marked })
 
-  private fun backedUpGoogle(vararg rows: SyncAggregate) =
-      write(google, *rows) { database ->
-        database.syncQueries.updateVerifiedBase("base-1")
-        database.syncQueries.deleteAllOutbox()
+  private fun backedUpGoogle(
+      vararg rows: SyncAggregate,
+      owner: String = google.subject,
+      association: AssociationState = AssociationState.Ready,
+      outboxEmpty: Boolean = true,
+      staged: Boolean = false,
+      verified: Boolean = true,
+      held: Boolean = false,
+  ) =
+      write(google, *rows, owner = owner, association = association) { database ->
+        if (verified) database.syncQueries.updateVerifiedBase("base-1")
+        if (held) {
+          repeat(ConvergenceBlock.HOLD_STREAK) {
+            database.syncQueries.recordConvergenceBlock("dataset-0")
+          }
+        }
+        if (outboxEmpty) database.syncQueries.deleteAllOutbox()
+        if (staged) database.syncQueries.updateStagedFile("file-2", "change", "sha", "md5", 1)
       }
+
+  private suspend fun TestScope.assertKeepsGuestAndClaim(backUp: () -> Unit) {
+    write(Dataset.Guest, SHARED_ROW)
+    backUp()
+    val world = world()
+    world.fixture.retained.set(record(GuestClaim.Moved))
+    val before = world.fixture.factory.fileOf(Dataset.Guest).readBytes()
+
+    world.eraser.eraseIfBackedUp()
+
+    assertContentEquals(before, world.fixture.factory.fileOf(Dataset.Guest).readBytes())
+    assertEquals(record(GuestClaim.Moved), world.fixture.retained.only)
+  }
 
   @Test
   fun `a verified first base deletes the guest and releases the claim`() = runTest {
@@ -112,6 +140,50 @@ class GuestEraserClaimTest {
 
     assertTrue(world.fixture.factory.fileOf(Dataset.Guest).exists())
     assertEquals(record(GuestClaim.Moved), world.fixture.retained.only)
+  }
+
+  @Test
+  fun `a dataset with edits left to upload keeps the guest and the claim`() = runTest {
+    assertKeepsGuestAndClaim { backedUpGoogle(SHARED_ROW, outboxEmpty = false) }
+  }
+
+  @Test
+  fun `a dataset with a staged file keeps the guest and the claim`() = runTest {
+    assertKeepsGuestAndClaim { backedUpGoogle(SHARED_ROW, staged = true) }
+  }
+
+  @Test
+  fun `a dataset whose association is not ready keeps the guest and the claim`() = runTest {
+    assertKeepsGuestAndClaim { backedUpGoogle(SHARED_ROW, association = AssociationState.Building) }
+  }
+
+  @Test
+  fun `a dataset owned by another subject keeps the guest and the claim`() = runTest {
+    assertKeepsGuestAndClaim { backedUpGoogle(SHARED_ROW, owner = "someone-else") }
+  }
+
+  @Test
+  fun `a held convergence whose moved rows are not uploaded keeps the guest and the claim`() =
+      runTest {
+        assertKeepsGuestAndClaim { backedUpGoogle(SHARED_ROW, outboxEmpty = false, held = true) }
+      }
+
+  @Test
+  fun `a held convergence with nothing published keeps the guest and the claim`() = runTest {
+    assertKeepsGuestAndClaim { backedUpGoogle(SHARED_ROW, verified = false, held = true) }
+  }
+
+  @Test
+  fun `a held convergence whose rows are published and acknowledged erases the guest`() = runTest {
+    write(Dataset.Guest, SHARED_ROW)
+    backedUpGoogle(SHARED_ROW, held = true)
+    val world = world()
+    world.fixture.retained.set(record(GuestClaim.Moved))
+
+    world.eraser.eraseIfBackedUp()
+
+    assertFalse(world.fixture.factory.fileOf(Dataset.Guest).exists())
+    assertEquals(record(GuestClaim.None), world.fixture.retained.only)
   }
 
   @Test
@@ -169,6 +241,8 @@ class GuestEraserClaimTest {
   private fun write(
       dataset: Dataset,
       vararg rows: SyncAggregate,
+      owner: String = (dataset as? Dataset.Google)?.subject.orEmpty(),
+      association: AssociationState = AssociationState.Ready,
       extra: (TallybookDatabase) -> Unit = {},
   ) {
     val driver = FileDatabaseDriverFactory(directory).createDriver(dataset)
@@ -179,9 +253,7 @@ class GuestEraserClaimTest {
               SyncStateStore(database, Dispatchers.Unconfined).current() == null
       ) {
         val store = SyncStateStore(database, Dispatchers.Unconfined)
-        database.transaction {
-          with(store) { this@transaction.create(dataset.subject, AssociationState.Ready) }
-        }
+        database.transaction { with(store) { this@transaction.create(owner, association) } }
         database.syncQueries.deleteAllOutbox()
       }
       rows.forEach { database.upsertAggregateRaw(it) }

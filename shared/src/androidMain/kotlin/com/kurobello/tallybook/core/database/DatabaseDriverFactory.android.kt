@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import java.io.File
 import okio.FileSystem
+import okio.IOException
 import okio.Path.Companion.toOkioPath
 
 internal class AndroidDatabaseDriverFactory(private val context: Context) : DatabaseDriverFactory {
@@ -33,7 +34,11 @@ internal class AndroidDatabaseDriverFactory(private val context: Context) : Data
   override fun deleteDatabase(dataset: Dataset) {
     deleteDatabaseFiles(FileSystem.SYSTEM, databaseFile(dataset).toOkioPath())
     // A zero-byte lock holds no data, so a failed delete must not fail the dataset's deletion.
-    runCatching { FileSystem.SYSTEM.delete(lockFile(dataset).toOkioPath(), mustExist = false) }
+    try {
+      FileSystem.SYSTEM.delete(lockFile(dataset).toOkioPath(), mustExist = false)
+    } catch (_: IOException) {
+      // Left behind: the next open reuses it.
+    }
   }
 
   /**
