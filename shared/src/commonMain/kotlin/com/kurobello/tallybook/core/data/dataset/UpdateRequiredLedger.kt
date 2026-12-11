@@ -21,37 +21,46 @@ import kotlinx.serialization.json.Json
  * the guest, blocks the screen and downloads everything only to end the same way.
  *
  * An entry is only a hint that must never block a dataset this app can read. It holds only while
- * this app's schema and version are the ones it was recorded under, Drive still names the same
- * dataset and every file the join was refused on is still listed: an app update, a replaced base or
- * an erased dataset all end it, while the files the newer device adds next to them do not. No
- * member throws.
+ * this build is the one it was recorded under, Drive still names the same dataset, every file the
+ * join was refused on is still listed and no other base has appeared: an app update, a compaction
+ * or an erased dataset all end it, while the change files the newer device adds do not. The person
+ * can always bypass it by opening the offer. No member throws.
  */
 internal interface UpdateRequiredLedger {
-  /** [files] are the IDs of the target's files in the listing the refused join was made from. */
-  suspend fun remember(subject: String, dataset: DatasetId, files: Set<String>)
+  /** [files] are the target's files in the listing the refused join was made from. */
+  suspend fun remember(subject: String, dataset: DatasetId, files: TargetFiles)
 
   /**
    * Whether a join of [dataset], whose files in Drive's listing now are [listed], already ended
-   * update-required for [subject] on this app. An entry that no longer holds, or that cannot be
+   * update-required for [subject] on this build. An entry that no longer holds, or that cannot be
    * read, is dropped and never matches: the worst case is a join that ends where it ended before.
    */
-  suspend fun isRemembered(subject: String, dataset: DatasetId, listed: Set<String>): Boolean
+  suspend fun isRemembered(subject: String, dataset: DatasetId, listed: TargetFiles): Boolean
 
   suspend fun forget(subject: String)
+
+  /**
+   * Drops every entry but [linked]'s (`null`: a guest or undecided link keeps none). It is the
+   * catch-all of the forgets that follow a link change, so a kill between the two or a failed write
+   * leaves nothing behind.
+   */
+  suspend fun forgetExcept(linked: String?)
 
   companion object {
     val None: UpdateRequiredLedger =
         object : UpdateRequiredLedger {
-          override suspend fun remember(subject: String, dataset: DatasetId, files: Set<String>) =
+          override suspend fun remember(subject: String, dataset: DatasetId, files: TargetFiles) =
               Unit
 
           override suspend fun isRemembered(
               subject: String,
               dataset: DatasetId,
-              listed: Set<String>,
+              listed: TargetFiles,
           ) = false
 
           override suspend fun forget(subject: String) = Unit
+
+          override suspend fun forgetExcept(linked: String?) = Unit
         }
   }
 }
@@ -59,34 +68,39 @@ internal interface UpdateRequiredLedger {
 @Serializable
 private class StoredJoin(
     @SerialName("s") val schema: Int,
-    @SerialName("a") val appVersion: String,
+    @SerialName("a") val build: String,
     @SerialName("d") val dataset: String,
     @SerialName("f") val files: List<String>,
+    @SerialName("b") val bases: List<String>,
 )
 
 /**
  * One preference per account in the device DataStore, so another account never sees an entry. It
  * holds dataset and file IDs of Drive and no token or content; it is dropped when the person signs
- * out of the account, switches away from it, or joins its dataset.
+ * out of the account, switches away from it, or joins its dataset. [build] is read on first use: a
+ * graph that never stores an entry has none, and one that cannot read it records and matches
+ * nothing.
  */
 internal class DeviceUpdateRequiredLedger(
     private val deviceDataStore: DataStore<Preferences>,
-    appVersion: () -> String,
+    build: () -> String,
     private val supportedSchema: Int = SyncCodec.CURRENT_SCHEMA_VERSION,
     private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : UpdateRequiredLedger {
-  // Read on first use: only an entry needs it, and a graph that never stores one has no app info.
-  private val appVersion by lazy(appVersion)
+  private val build: String? by
+      lazy(build.guarded { failures.onFailure(DataOperation.DATASET_UPDATE_REQUIRED_LEDGER, it) })
 
-  override suspend fun remember(subject: String, dataset: DatasetId, files: Set<String>) {
-    val entry = StoredJoin(supportedSchema, appVersion, dataset.value, files.sorted())
+  override suspend fun remember(subject: String, dataset: DatasetId, files: TargetFiles) {
+    val build = build ?: return
+    val entry =
+        StoredJoin(supportedSchema, build, dataset.value, files.ids.sorted(), files.bases.sorted())
     edit { it[keyOf(subject)] = json.encodeToString(entry) }
   }
 
   override suspend fun isRemembered(
       subject: String,
       dataset: DatasetId,
-      listed: Set<String>,
+      listed: TargetFiles,
   ): Boolean {
     val raw = stored(subject) ?: return false
     val holds = decode(raw)?.holdsFor(dataset, listed) == true
@@ -98,12 +112,22 @@ internal class DeviceUpdateRequiredLedger(
     edit { it.remove(keyOf(subject)) }
   }
 
-  private fun StoredJoin.holdsFor(target: DatasetId, listed: Set<String>): Boolean =
-      schema == supportedSchema &&
-          appVersion == this@DeviceUpdateRequiredLedger.appVersion &&
+  override suspend fun forgetExcept(linked: String?) {
+    val kept = linked?.let { keyOf(it).name }
+    edit { preferences ->
+      preferences
+          .asMap()
+          .keys
+          .filter { it.name.startsWith(KEY_PREFIX) && it.name != kept }
+          .forEach { preferences.remove(it) }
+    }
+  }
+
+  private fun StoredJoin.holdsFor(target: DatasetId, listed: TargetFiles): Boolean =
+      build == this@DeviceUpdateRequiredLedger.build &&
+          schema == supportedSchema &&
           dataset == target.value &&
-          files.isNotEmpty() &&
-          listed.containsAll(files)
+          TargetFiles(files.toSet(), bases.toSet()).stillHolds(listed)
 
   /** `null` when nothing is stored or the ledger cannot be read. */
   @Suppress("TooGenericExceptionCaught")
@@ -130,6 +154,8 @@ internal class DeviceUpdateRequiredLedger(
   }
 
   private companion object {
+    const val KEY_PREFIX = "update_required_join_"
+
     val json = Json
 
     // A malformed value is never a match.
@@ -140,6 +166,16 @@ internal class DeviceUpdateRequiredLedger(
           null
         }
 
-    fun keyOf(subject: String) = stringPreferencesKey("update_required_join_$subject")
+    fun keyOf(subject: String) = stringPreferencesKey("$KEY_PREFIX$subject")
+
+    @Suppress("TooGenericExceptionCaught")
+    fun (() -> String).guarded(onFailure: (Exception) -> Unit): () -> String? = {
+      try {
+        this()
+      } catch (error: Exception) {
+        onFailure(error)
+        null
+      }
+    }
   }
 }

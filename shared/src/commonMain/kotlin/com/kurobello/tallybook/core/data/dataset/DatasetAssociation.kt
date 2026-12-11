@@ -5,6 +5,7 @@ import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.sync.SyncRepairs
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.dataset.Dataset
@@ -96,9 +97,9 @@ internal constructor(
     private val storage: AssociationStorage,
     private val changeClock: ChangeClock,
     internal val joiner: DatasetJoin,
+    private val stuckJoins: UpdateRequiredLedger,
     internal val checkpoints: SyncCheckpoints = SyncCheckpoints.None,
     private val ids: DatasetIdFactory = DatasetIdFactory.Random,
-    private val stuckJoins: UpdateRequiredLedger = UpdateRequiredLedger.None,
 ) {
   private val staleTargets = Channel<Unit>(Channel.CONFLATED)
   private val newerAppSignals = Channel<Unit>(Channel.CONFLATED)
@@ -116,10 +117,14 @@ internal constructor(
    */
   val updateRequired: Flow<Unit> = newerAppSignals.receiveAsFlow()
 
-  /** Reads Drive and the guest data; changes nothing. */
-  suspend fun inspect(): AssociationInspection =
-      transitions.runTransition(TransitionKind.AssociationInspect) { inspector.inspect() }.await()
-          ?: AssociationInspection.Retry
+  /**
+   * Reads Drive and the guest data; changes nothing. [ignoreStuck] is the person's own request to
+   * try again, which a dataset whose join ended update-required is offered for.
+   */
+  suspend fun inspect(ignoreStuck: Boolean = false): AssociationInspection =
+      transitions
+          .runTransition(TransitionKind.AssociationInspect) { inspector.inspect(ignoreStuck) }
+          .await() ?: AssociationInspection.Retry
 
   /** What the guest dataset holds, for the merge offer; `null` when it could not be read. */
   @Suppress("TooGenericExceptionCaught")
@@ -146,6 +151,7 @@ internal constructor(
           retainedOwner = true
           datasets.openOrThrow(owner)
         }
+        stuckJoins.forget(account.subject)
       }
 
   /**
@@ -163,6 +169,7 @@ internal constructor(
           if (retained.claimedBesides(account.subject)) throw DataError.RetainedDatasetConflict()
           moveInto(newDataset(account))
         }
+        stuckJoins.forget(account.subject)
       }
 
   /**
@@ -187,7 +194,11 @@ internal constructor(
           } catch (_: JoinFailure.TargetChanged) {
             staleTargets.trySend(Unit)
           } catch (failure: JoinFailure.UpdateRequired) {
-            stuckJoins.remember(account.subject, datasetId, failure.files)
+            // A link that moved meanwhile has had its entries swept already; this one would outlive
+            // the account.
+            if (isLinked(accountLinks, retained, account.subject)) {
+              stuckJoins.remember(account.subject, datasetId, failure.files)
+            }
             newerAppSignals.trySend(Unit)
           }
         }
@@ -289,3 +300,14 @@ private suspend fun RetainedDatasetRepository.claimedBesides(subject: String): B
 internal suspend fun ActiveDatasetController.openOrThrow(dataset: Dataset.Google) {
   open(dataset).fold(onSuccess = {}, onFailure = { throw OpenFailure(dataset, it) })
 }
+
+/** Whether the effective link is still [subject]'s Google account. */
+private suspend fun isLinked(
+    accountLinks: AccountLinkRepository,
+    retained: RetainedDatasetRepository,
+    subject: String,
+): Boolean =
+    ((effectiveLink(accountLinks.link, retained.signOutPending).first() as? DataOutcome.Success)
+            ?.data as? AccountLink.Google)
+        ?.account
+        ?.subject == subject

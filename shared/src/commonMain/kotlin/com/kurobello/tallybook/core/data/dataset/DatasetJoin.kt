@@ -43,9 +43,9 @@ internal sealed class JoinFailure(message: String) : IllegalStateException(messa
 
   /**
    * The files were written by a newer app: the join was undone, and no retry can change that.
-   * [files] are the IDs of the target's files in the listing the join was made from.
+   * [files] are the target's files in the listing the join was made from.
    */
-  class UpdateRequired(val files: Set<String>) :
+  class UpdateRequired(val files: TargetFiles) :
       JoinFailure("The dataset's Drive files need a newer app")
 }
 
@@ -53,12 +53,12 @@ internal sealed class JoinFailure(message: String) : IllegalStateException(messa
  * The target comes from this run's listing, never from the request or an attempt that was killed: a
  * lower dataset that appeared since the offer makes the requested one one that cannot be joined.
  */
-private suspend fun OwnerDrive.requireTarget(owner: Dataset.Google): Set<String> {
+private suspend fun OwnerDrive.requireTarget(owner: Dataset.Google): TargetFiles {
   val files = listOrThrow().files
   if (joinTarget(files, SYNC_FILE_FORMAT_VERSION) != JoinTarget.Dataset(owner.id)) {
     throw JoinFailure.TargetChanged()
   }
-  return files.fileIdsOf(owner.id)
+  return files.filesOf(owner.id)
 }
 
 /**
@@ -152,7 +152,7 @@ internal class DatasetJoin(
   private suspend fun buildOrUndo(
       owner: Dataset.Google,
       withGuest: Boolean,
-      targetFiles: Set<String>,
+      targetFiles: TargetFiles,
   ): Boolean =
       try {
         storage.withDatabase(owner) { build(owner, it, withGuest) }

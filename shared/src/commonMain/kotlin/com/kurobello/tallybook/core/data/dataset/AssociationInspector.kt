@@ -18,7 +18,8 @@ import kotlinx.coroutines.flow.first
 
 /**
  * Reads Drive and the guest data to decide what linking offers. The only thing it writes is the
- * drop of a stuck-join entry that no longer holds.
+ * drop of a stuck-join entry that no longer holds. [inspect] with `ignoreStuck` is the person's own
+ * request to try again: it offers a dataset a stuck-join entry would have hidden.
  */
 @Suppress("LongParameterList")
 internal class AssociationInspector(
@@ -28,21 +29,21 @@ internal class AssociationInspector(
     private val driveFor: (Dataset.Google) -> OwnerDrive,
     private val storage: AssociationStorage,
     private val sizeCheck: BaseSizeCheck,
-    private val stuckJoins: UpdateRequiredLedger = UpdateRequiredLedger.None,
+    private val stuckJoins: UpdateRequiredLedger,
     private val ids: DatasetIdFactory = DatasetIdFactory.Random,
 ) {
   // Not a failure transition: a thrown error would publish a blocking Failed state for a read.
   @Suppress("TooGenericExceptionCaught")
-  suspend fun inspect(): AssociationInspection =
+  suspend fun inspect(ignoreStuck: Boolean = false): AssociationInspection =
       try {
-        decide()
+        decide(ignoreStuck)
       } catch (error: CancellationException) {
         throw error
       } catch (_: Exception) {
         AssociationInspection.Retry
       }
 
-  private suspend fun decide(): AssociationInspection {
+  private suspend fun decide(ignoreStuck: Boolean): AssociationInspection {
     val account =
         ((effectiveLink(accountLinks.link, retained.signOutPending).first() as? DataOutcome.Success)
                 ?.data as? AccountLink.Google)
@@ -59,11 +60,17 @@ internal class AssociationInspector(
       val listed = listedFilesOf(owner)
       when (val target = listed?.let { joinTarget(it, SYNC_FILE_FORMAT_VERSION) }) {
         null -> AssociationInspection.Retry
-        JoinTarget.Empty -> inspectGuest(owner, account.email, guestClaimed)
+        JoinTarget.Empty -> {
+          stuckJoins.forget(account.subject)
+          inspectGuest(owner, account.email, guestClaimed)
+        }
         JoinTarget.UpdateRequired -> AssociationInspection.UpdateRequired
         JoinTarget.Unreadable -> AssociationInspection.Unreadable
         is JoinTarget.Dataset ->
-            if (stuckJoins.isRemembered(account.subject, target.id, listed.fileIdsOf(target.id))) {
+            if (
+                !ignoreStuck &&
+                    stuckJoins.isRemembered(account.subject, target.id, listed.filesOf(target.id))
+            ) {
               AssociationInspection.UpdateRequired
             } else {
               inspectJoin(Dataset.Google(target.id, owner.subject), account.email, guestClaimed)

@@ -194,6 +194,7 @@ private class GuestPhone(
               ),
           foreground = AppForeground().apply { set(true) },
           scope = test.backgroundScope,
+          stuckJoins = UpdateRequiredLedger.None,
           recovery = OwedGuestErase(retained, wipe, noFailures, StartupRecovery.None),
       )
   val erasure = GuestErasure(transitions, controller, retained, wipe)

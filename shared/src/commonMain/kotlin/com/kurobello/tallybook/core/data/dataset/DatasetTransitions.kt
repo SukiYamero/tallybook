@@ -41,10 +41,10 @@ internal constructor(
     private val sources: StartupSources,
     private val foreground: AppForeground,
     private val scope: CoroutineScope,
+    private val stuckJoins: UpdateRequiredLedger,
     private val recovery: StartupRecovery = StartupRecovery.None,
     private val erasedElsewhere: ErasedElsewhereFinisher? = null,
     private val owedSignOut: OwedSignOut = OwedSignOut(sources.retained, accountLinks),
-    private val stuckJoins: UpdateRequiredLedger = UpdateRequiredLedger.None,
 ) {
   private val runner = TransitionRunner(datasets, scope)
   private val started = MutableStateFlow(false)
@@ -61,7 +61,7 @@ internal constructor(
   fun start() {
     if (started.compareAndSet(expect = false, update = true)) {
       scope.launch { observeChanges() }
-      scope.launch { forgetLeftAccounts() }
+      scope.launch { sweepStuckJoins() }
     }
   }
 
@@ -118,18 +118,16 @@ internal constructor(
           ?.account
           ?.subject
 
-  // The entry of an account the person left is not theirs to keep: leaving it would pin a Drive
-  // dataset and its file IDs to an account that no longer signs in on this phone.
-  private suspend fun forgetLeftAccounts() {
-    var previous: String? = null
+  // The stuck-join entry of an account the person left is not theirs to keep: it would pin a Drive
+  // dataset and its file IDs to an account that no longer signs in on this phone. Sweeping from the
+  // link itself, at start and on every change, also covers a kill after the link cleared and a
+  // forget that failed, which a forget at the moment of leaving cannot.
+  private suspend fun sweepStuckJoins() {
     accountLinks.link
         .filterIsInstance<DataOutcome.Success<AccountLink>>()
         .map { (it.data as? AccountLink.Google)?.account?.subject }
         .distinctUntilChanged()
-        .collect { current ->
-          previous?.takeIf { it != current }?.let { stuckJoins.forget(it) }
-          previous = current
-        }
+        .collect { linked -> stuckJoins.forgetExcept(linked) }
   }
 
   // An unreadable link or store refuses too: a refusal loses nothing, a sign-out over an

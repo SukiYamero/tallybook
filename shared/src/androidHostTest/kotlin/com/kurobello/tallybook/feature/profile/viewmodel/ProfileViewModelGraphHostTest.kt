@@ -31,6 +31,7 @@ import com.kurobello.tallybook.core.data.dataset.AppForeground
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.FakeRetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.StartupSources
+import com.kurobello.tallybook.core.data.dataset.UpdateRequiredLedger
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
@@ -150,6 +151,7 @@ internal class ProfileViewModelGraphHostTest {
                       ),
                   foreground = AppForeground(),
                   scope = CoroutineScope(dispatcher),
+                  stuckJoins = UpdateRequiredLedger.None,
               )
             }
           },

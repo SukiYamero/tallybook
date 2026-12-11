@@ -58,7 +58,7 @@ class DatasetConvergenceHoldClearsTest {
 
     bed.convergence.newerApp.listed(bed.listing())
 
-    assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
+    assertEquals(LOWER_ID, bed.convergence.newerApp.winner())
   }
 
   @Test
@@ -68,7 +68,7 @@ class DatasetConvergenceHoldClearsTest {
 
     bed.convergence.newerApp.listed(bed.listing())
 
-    assertNull(bed.convergence.newerAppWinner.value)
+    assertNull(bed.convergence.newerApp.winner())
   }
 
   @Test
@@ -84,7 +84,7 @@ class DatasetConvergenceHoldClearsTest {
 
     bed.convergence.newerApp.listed(bed.listing())
 
-    assertNull(bed.convergence.newerAppWinner.value)
+    assertNull(bed.convergence.newerApp.winner())
   }
 
   @Test
@@ -95,7 +95,7 @@ class DatasetConvergenceHoldClearsTest {
 
     bed.convergence.newerApp.listed(bed.listing())
 
-    assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
+    assertEquals(LOWER_ID, bed.convergence.newerApp.winner())
   }
 
   @Test
@@ -114,6 +114,17 @@ class DatasetConvergenceHoldClearsTest {
 
     assertEquals(emptyList(), calls)
     assertEquals(true, trigger.needsNewerApp(LOWER_ID))
+  }
+
+  @Test
+  fun `a new base next to the old files clears the hold`() = runTest {
+    val bed = heldBed()
+    newerAppWriter(bed.remote, LOWER_ID, TEST_GOOGLE_ACCOUNT.subject)
+        .newerSchemaBase(OTHER_WINNER_BASE, winnerRows())
+
+    bed.convergence.newerApp.listed(bed.listing())
+
+    assertNull(bed.convergence.newerApp.winner())
   }
 
   @Test
@@ -142,12 +153,12 @@ class DatasetConvergenceHoldClearsTest {
         .newerSchemaBase(OTHER_WINNER_BASE, winnerRows())
 
     bed.convergence.newerApp.listed(bed.listing())
-    assertNull(bed.convergence.newerAppWinner.value)
+    assertNull(bed.convergence.newerApp.winner())
 
     assertEquals(false, bed.convergence.converge(LOWER_ID).await(), "Still a newer app's files")
-    assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
+    assertEquals(LOWER_ID, bed.convergence.newerApp.winner())
     bed.convergence.newerApp.listed(bed.listing())
-    assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value, "The new files are the finding")
+    assertEquals(LOWER_ID, bed.convergence.newerApp.winner(), "The new files are the finding")
   }
 
   @Test
@@ -158,7 +169,7 @@ class DatasetConvergenceHoldClearsTest {
     bed.publishBase("base-loser")
 
     bed.convergence.newerApp.listed(bed.listing())
-    assertNull(bed.convergence.newerAppWinner.value)
+    assertNull(bed.convergence.newerApp.winner())
 
     assertEquals(true, bed.convergence.converge(LOWER_ID).await())
     assertEquals(googleOf(LOWER_ID), bed.fixture.openDataset())
@@ -172,7 +183,7 @@ class DatasetConvergenceHoldClearsTest {
 
     bed.convergence.newerApp.listed(bed.listing())
 
-    assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
+    assertEquals(LOWER_ID, bed.convergence.newerApp.winner())
   }
 
   @Test
@@ -181,7 +192,7 @@ class DatasetConvergenceHoldClearsTest {
 
     bed.convergence.newerApp.listed(emptyList())
 
-    assertNull(bed.convergence.newerAppWinner.value)
+    assertNull(bed.convergence.newerApp.winner())
   }
 
   private suspend fun TestScope.heldBed(): JoinTestBed {
@@ -191,7 +202,7 @@ class DatasetConvergenceHoldClearsTest {
     bed.associate(loserRows())
     bed.publishBase("base-loser")
     assertEquals(false, bed.convergence.converge(LOWER_ID).await())
-    assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
+    assertEquals(LOWER_ID, bed.convergence.newerApp.winner())
     return bed
   }
 
@@ -210,7 +221,7 @@ class DatasetConvergenceHoldClearsTest {
           },
           foreground = AppForeground().apply { set(true) },
           scope = backgroundScope,
-          newerApp = bed.convergence.newerAppWinner,
+          newerApp = bed.convergence.newerApp::winner,
           onListing = bed.convergence.newerApp::listed,
       )
 

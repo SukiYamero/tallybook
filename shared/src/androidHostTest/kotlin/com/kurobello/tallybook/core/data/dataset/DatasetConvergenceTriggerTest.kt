@@ -26,7 +26,7 @@ class DatasetConvergenceTriggerTest {
             },
             foreground = foreground,
             scope = scope.backgroundScope,
-            newerApp = newerApp,
+            newerApp = { newerApp.value },
             onListing = { files -> if (files.isEmpty()) newerApp.value = null },
         )
   }

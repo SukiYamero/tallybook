@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 
-internal const val APP_VERSION = "1.0.0"
+internal const val BUILD_ID = "1.0.0+1"
 
 /**
  * The device DataStore a [DeviceUpdateRequiredLedger] lives in. [ledger] builds a new ledger over
@@ -32,15 +32,21 @@ internal class UpdateRequiredLedgerRig(directory: File, scope: TestScope) {
   val store = factory.create(PreferencesFile.DEVICE)
 
   fun ledger(
-      appVersion: String = APP_VERSION,
+      build: () -> String = { BUILD_ID },
       supportedSchema: Int = SyncCodec.CURRENT_SCHEMA_VERSION,
       failures: DataFailureReporter = DataFailureReporter.None,
-  ) = DeviceUpdateRequiredLedger(store, { appVersion }, supportedSchema, failures)
+  ) = DeviceUpdateRequiredLedger(store, build, supportedSchema, failures)
 
   /** Stores [raw] as the entry of [subject], as an older or damaged build might have left it. */
   suspend fun write(subject: String, raw: String) {
     store.edit { it[stringPreferencesKey("update_required_join_$subject")] = raw }
   }
+
+  fun ledger(
+      build: String,
+      supportedSchema: Int = SyncCodec.CURRENT_SCHEMA_VERSION,
+      failures: DataFailureReporter = DataFailureReporter.None,
+  ) = ledger({ build }, supportedSchema, failures)
 
   /** Whether any entry is stored for [subject], valid or not. */
   suspend fun has(subject: String): Boolean =
@@ -48,3 +54,7 @@ internal class UpdateRequiredLedgerRig(directory: File, scope: TestScope) {
 
   fun close() = factory.close()
 }
+
+/** A dataset's files for the ledger: [ids], of which [bases] are bases. */
+internal fun targetFiles(vararg ids: String, bases: Set<String> = emptySet()) =
+    TargetFiles(ids.toSet(), bases)

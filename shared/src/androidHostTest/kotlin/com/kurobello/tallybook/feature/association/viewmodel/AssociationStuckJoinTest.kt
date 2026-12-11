@@ -1,8 +1,8 @@
 package com.kurobello.tallybook.feature.association.viewmodel
 
-import com.kurobello.tallybook.core.data.dataset.APP_VERSION
 import com.kurobello.tallybook.core.data.dataset.ActiveDataset
 import com.kurobello.tallybook.core.data.dataset.AssociationInspection
+import com.kurobello.tallybook.core.data.dataset.BUILD_ID
 import com.kurobello.tallybook.core.data.dataset.DRIVE_BASE
 import com.kurobello.tallybook.core.data.dataset.DRIVE_CHANGE
 import com.kurobello.tallybook.core.data.dataset.DRIVE_DATASET
@@ -13,9 +13,11 @@ import com.kurobello.tallybook.core.data.dataset.TransitionKind
 import com.kurobello.tallybook.core.data.dataset.TransitionState
 import com.kurobello.tallybook.core.data.dataset.UpdateRequiredLedgerRig
 import com.kurobello.tallybook.core.data.dataset.newerAppWriter
+import com.kurobello.tallybook.core.data.dataset.newerSchemaBase
 import com.kurobello.tallybook.core.data.dataset.newerSchemaChange
 import com.kurobello.tallybook.core.data.dataset.newerSchemaDataset
 import com.kurobello.tallybook.core.data.dataset.standardDataset
+import com.kurobello.tallybook.core.data.dataset.targetFiles
 import com.kurobello.tallybook.core.data.sync.FOREIGN_NODE
 import com.kurobello.tallybook.core.data.sync.ForeignWriter
 import com.kurobello.tallybook.core.data.sync.SyncCodec
@@ -49,11 +51,11 @@ private val CURRENT_SCHEMA_VERSION = SyncCodec.CURRENT_SCHEMA_VERSION
 private const val POLL_ROUNDS = 500
 private const val POLL_DELAY_MS = 10L
 private const val READABLE_BASE = "base-drive-readable"
-private const val NEWER_DEVICE_APP = "0.9.0"
+private const val OLDER_BUILD = "0.9.0+1"
 private val OTHER_DATASET = checkNotNull(DatasetId.parse("0b0b0b0b-0b0b"))
 private val GUEST_WITH_DATA = GUEST_SEED_ROWS + GUEST_USER_ROWS
 private val SUBJECT = DRIVE_DATASET.subject
-private val DRIVE_FILES = setOf(DRIVE_BASE, DRIVE_CHANGE)
+private val DRIVE_FILES = targetFiles(DRIVE_BASE, DRIVE_CHANGE, bases = setOf(DRIVE_BASE))
 
 /**
  * A dataset whose join ended on "update required" is not joined again by every launch: the next
@@ -143,12 +145,42 @@ class AssociationStuckJoinTest {
   }
 
   @Test
-  fun `another app version inspects the dataset again`() = runTest {
+  fun `the same version name under another build inspects the dataset again`() = runTest {
     val first = stuckProcess()
 
-    val updated = relaunch(first, appVersion = "1.0.1")
+    val updated = relaunch(first, build = "1.0.0+2")
 
     updated.sheet<AssociationSheet.Join>()
+  }
+
+  @Test
+  fun `a new base next to the old files is offered again`() = runTest {
+    val first = stuckProcess()
+    newerAppWriter(first.bed.remote)
+        .newerSchemaBase(
+            "base-compacted",
+            listOf(movimientoAggregate("mov-drive", foreignStamp(10))),
+        )
+
+    val second = relaunch(first)
+
+    second.sheet<AssociationSheet.Join>()
+  }
+
+  @Test
+  fun `opening the offer bypasses a matching entry once and tries a real join`() = runTest {
+    val first = stuckProcess()
+    val second = relaunch(first)
+    second.sheet<AssociationSheet.UpdateRequired>()
+    val downloads = second.bed.remote.downloaded.size
+    second.viewModel.onDismiss()
+
+    second.viewModel.onOpenOffer()
+
+    second.sheet<AssociationSheet.Join>()
+    second.viewModel.onConfirm()
+    second.sheet<AssociationSheet.UpdateRequired>()
+    assertTrue(second.bed.remote.downloaded.size > downloads, "The join was really attempted")
   }
 
   @Test
@@ -181,7 +213,7 @@ class AssociationStuckJoinTest {
   @Test
   fun `an entry of an older app version does not block a readable dataset and is forgotten`() =
       runTest {
-        rig().ledger(appVersion = NEWER_DEVICE_APP).remember(SUBJECT, DRIVE_DATASET.id, DRIVE_FILES)
+        rig().ledger(OLDER_BUILD).remember(SUBJECT, DRIVE_DATASET.id, DRIVE_FILES)
         val device = firstLaunch(GUEST_WITH_DATA) { driveDataset() }
 
         device.sheet<AssociationSheet.Join>()
@@ -192,7 +224,7 @@ class AssociationStuckJoinTest {
 
   @Test
   fun `an entry whose recorded files are gone does not block a readable dataset`() = runTest {
-    rig().ledger().remember(SUBJECT, DRIVE_DATASET.id, setOf("base-that-was-replaced"))
+    rig().ledger().remember(SUBJECT, DRIVE_DATASET.id, targetFiles("base-that-was-replaced"))
     val device = firstLaunch(GUEST_WITH_DATA) { driveDataset() }
 
     device.sheet<AssociationSheet.Join>()
@@ -299,11 +331,10 @@ class AssociationStuckJoinTest {
   private fun TestScope.relaunch(
       earlier: Process,
       supportedSchema: Int = CURRENT_SCHEMA_VERSION,
-      appVersion: String = APP_VERSION,
+      build: String = BUILD_ID,
   ): Process {
     earlier.bed.fixture.close()
-    val bed =
-        earlier.bed.restart(stuckJoins = rig().ledger(appVersion, supportedSchema)).also(beds::add)
+    val bed = earlier.bed.restart(stuckJoins = rig().ledger(build, supportedSchema)).also(beds::add)
     return process(bed)
   }
 

@@ -61,7 +61,7 @@ class DatasetConvergenceUpdateRequiredTest {
     assertEquals(listOf(HIGHER_ID.value), bed.googleFiles(), "No file of the winner is left")
     assertEquals(LOSER, bed.record?.dataset)
     assertEquals(ConvergenceBlock(LOWER_ID, ConvergenceBlock.HOLD_STREAK), bed.blockOf())
-    assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
+    assertEquals(LOWER_ID, bed.convergence.newerApp.winner())
     assertEquals(1, bed.harness.telemetry.events.count { it.key == SyncEventKey.NEWER_FORMAT })
     assertEquals(
         emptyList(),
@@ -89,7 +89,7 @@ class DatasetConvergenceUpdateRequiredTest {
     assertIs<TransitionState.Idle>(bed.transitions.state.value)
     assertEquals(LOSER, bed.fixture.openDataset())
     assertEquals(listOf(HIGHER_ID.value), bed.googleFiles())
-    assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
+    assertEquals(LOWER_ID, bed.convergence.newerApp.winner())
   }
 
   @Test
@@ -116,7 +116,7 @@ class DatasetConvergenceUpdateRequiredTest {
     assertEquals(true, bed.convergence.converge(LOWER_ID).await())
 
     assertEquals(WINNER, bed.fixture.openDataset())
-    assertNull(bed.convergence.newerAppWinner.value)
+    assertNull(bed.convergence.newerApp.winner())
     assertEquals(null, bed.syncState(WINNER)?.convergenceBlock)
   }
 
@@ -131,7 +131,7 @@ class DatasetConvergenceUpdateRequiredTest {
 
     bed.convergence.converge(LOWER_ID).await()
 
-    assertNull(bed.convergence.newerAppWinner.value)
+    assertNull(bed.convergence.newerApp.winner())
   }
 
   @Test
@@ -146,7 +146,7 @@ class DatasetConvergenceUpdateRequiredTest {
         assertIs<TransitionState.Failed>(bed.transitions.state.value).kind,
     )
     assertEquals(ConvergenceBlock(LOWER_ID, 1), bed.blockOf())
-    assertNull(bed.convergence.newerAppWinner.value)
+    assertNull(bed.convergence.newerApp.winner())
   }
 
   @Test
@@ -159,7 +159,7 @@ class DatasetConvergenceUpdateRequiredTest {
       bed.remote.failAlways(operation, GoogleApiError.Network)
       assertEquals(answer, bed.convergence.converge(LOWER_ID).await(), operation)
       bed.remote.failAlways(operation, null)
-      assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value, operation)
+      assertEquals(LOWER_ID, bed.convergence.newerApp.winner(), operation)
     }
 
     assertIs<TransitionState.Idle>(bed.transitions.state.value)
@@ -177,7 +177,7 @@ class DatasetConvergenceUpdateRequiredTest {
 
     bed.convergence.converge(LOWER_ID).await()
 
-    assertNull(bed.convergence.newerAppWinner.value)
+    assertNull(bed.convergence.newerApp.winner())
   }
 
   @Test
@@ -200,7 +200,7 @@ class DatasetConvergenceUpdateRequiredTest {
 
     assertEquals(ConvergenceBlock(LOWER_ID, 3), bed.blockOf())
     assertIs<TransitionState.Idle>(bed.transitions.state.value)
-    assertNull(bed.convergence.newerAppWinner.value)
+    assertNull(bed.convergence.newerApp.winner())
     assertEquals(LOSER, bed.fixture.openDataset())
   }
 

@@ -116,7 +116,7 @@ val datasetModule = module {
   single<UpdateRequiredLedger> {
     DeviceUpdateRequiredLedger(
         deviceDataStore = get(named(PreferencesFile.DEVICE)),
-        appVersion = { get<AppInfo>().versionName() },
+        build = { get<AppInfo>().buildId() },
         failures = get(),
     )
   }
@@ -251,7 +251,7 @@ val datasetModule = module {
         converge = get<DatasetConvergence>()::converge,
         foreground = get(),
         scope = get(named(ScopeQualifier.APPLICATION)),
-        newerApp = get<DatasetConvergence>().newerAppWinner,
+        newerApp = get<DatasetConvergence>().newerApp::winner,
         onListing = get<DatasetConvergence>().newerApp::listed,
     )
   }

@@ -5,6 +5,7 @@ import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.dataset.DatasetConvergence
 import com.kurobello.tallybook.core.data.dataset.DatasetConvergenceTrigger
 import com.kurobello.tallybook.core.data.dataset.DeviceUpdateRequiredLedger
+import com.kurobello.tallybook.core.data.dataset.TargetFiles
 import com.kurobello.tallybook.core.data.dataset.UpdateRequiredLedger
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import kotlin.io.path.createTempDirectory
@@ -24,12 +25,12 @@ class UpdateRequiredBindingsTest {
   fun `the convergence trigger hears the listings of the cycles`() = withApplication { koin ->
     val winner = checkNotNull(DatasetId.parse("0a0a0a0a-0a0a"))
     val convergence = koin.get<DatasetConvergence>()
-    convergence.newerApp.hold(winner, setOf("base-1"))
-    assertEquals(winner, convergence.newerAppWinner.value)
+    convergence.newerApp.hold(winner, TargetFiles(setOf("base-1"), setOf("base-1")))
+    assertEquals(winner, convergence.newerApp.winner())
 
     koin.get<DatasetConvergenceTrigger>().listed(emptyList())
 
-    assertNull(convergence.newerAppWinner.value)
+    assertNull(convergence.newerApp.winner())
   }
 
   private fun withApplication(block: (org.koin.core.Koin) -> Unit) {

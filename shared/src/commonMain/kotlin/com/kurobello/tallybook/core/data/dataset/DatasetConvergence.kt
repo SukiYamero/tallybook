@@ -31,7 +31,6 @@ import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.core.model.sync.analyze
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -73,7 +72,7 @@ private enum class Build {
 private class Convergence(
     val loser: Dataset.Google,
     val winner: Dataset.Google,
-    val winnerFiles: Set<String>,
+    val winnerFiles: TargetFiles,
 )
 
 /** What the loser's database gives the winner: its rows and the Drive files it already holds. */
@@ -142,9 +141,6 @@ internal class DatasetConvergence(
    * it again then, and an app update (a new process) is what ends it.
    */
   internal val newerApp = NewerAppHold()
-
-  val newerAppWinner: StateFlow<DatasetId?>
-    get() = newerApp.winner
 
   /**
    * Converges the open dataset into [winner], or into a lower one if Drive now shows it; does
@@ -276,7 +272,7 @@ internal class DatasetConvergence(
           Convergence(
               loser,
               Dataset.Google(it, loser.subject),
-              listing.files.fileIdsOf(it),
+              listing.files.filesOf(it),
           )
         }
   }

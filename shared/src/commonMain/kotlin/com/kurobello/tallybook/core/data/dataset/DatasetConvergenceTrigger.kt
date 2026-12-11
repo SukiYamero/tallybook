@@ -6,7 +6,6 @@ import com.kurobello.tallybook.core.model.sync.SyncFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -30,7 +29,7 @@ internal class DatasetConvergenceTrigger(
     private val converge: (DatasetId) -> Deferred<Boolean?>,
     private val foreground: AppForeground,
     scope: CoroutineScope,
-    private val newerApp: StateFlow<DatasetId?> = MutableStateFlow(null),
+    private val newerApp: () -> DatasetId? = { null },
     private val onListing: (List<SyncFile>) -> Unit = {},
 ) : ConvergenceCheck {
   private val pending = MutableStateFlow<DatasetId?>(null)
@@ -47,13 +46,13 @@ internal class DatasetConvergenceTrigger(
     pending.update { lowest -> if (lowest == null || winner < lowest) winner else lowest }
   }
 
-  override fun needsNewerApp(winner: DatasetId): Boolean = newerApp.value == winner
+  override fun needsNewerApp(winner: DatasetId): Boolean = newerApp() == winner
 
   override fun listed(files: List<SyncFile>) {
-    val held = newerApp.value
+    val held = newerApp()
     onListing(files)
     // A convergence that stopped on the hold waits for a retry; the cleared hold is one.
-    if (held != null && newerApp.value == null) retryNow()
+    if (held != null && newerApp() == null) retryNow()
   }
 
   /** Lets a convergence that did not complete run again at the next request: Back up now. */
@@ -76,7 +75,7 @@ internal class DatasetConvergenceTrigger(
   // Files that need a newer app stay unreadable until the app is updated, which restarts the
   // process: only a person's Back up now tries again before that.
   private fun isFutile(winner: DatasetId): Boolean =
-      newerApp.value == winner && retries.value == attemptedAt
+      newerApp() == winner && retries.value == attemptedAt
 
   private suspend fun awaitRetryWindow() {
     val asked = retries.value

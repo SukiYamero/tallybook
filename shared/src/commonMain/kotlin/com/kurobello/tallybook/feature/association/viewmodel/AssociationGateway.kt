@@ -21,7 +21,10 @@ internal interface AssociationGateway {
   /** Emits when a join found Drive files that only a newer app can read; retrying cannot help. */
   val updateRequired: Flow<Unit>
 
-  suspend fun inspect(): AssociationInspection
+  /**
+   * [ignoreStuck]: the person asked to try again, so a dataset known to need an update is offered.
+   */
+  suspend fun inspect(ignoreStuck: Boolean = false): AssociationInspection
 
   suspend fun guestCounts(): AssociationCounts?
 
@@ -44,7 +47,8 @@ internal class DatasetAssociationGateway(
 
   override val updateRequired: Flow<Unit> = association.updateRequired
 
-  override suspend fun inspect(): AssociationInspection = association.inspect()
+  override suspend fun inspect(ignoreStuck: Boolean): AssociationInspection =
+      association.inspect(ignoreStuck)
 
   override suspend fun guestCounts(): AssociationCounts? = association.guestCounts()
 
