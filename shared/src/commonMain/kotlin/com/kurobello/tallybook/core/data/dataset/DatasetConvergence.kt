@@ -65,15 +65,8 @@ private enum class Build {
   Erased,
 }
 
-/**
- * [loser] is the open, retained dataset that folds into the lower [winner]; [winnerFiles] are the
- * IDs of the winner's files in the listing the plan was made from.
- */
-private class Convergence(
-    val loser: Dataset.Google,
-    val winner: Dataset.Google,
-    val winnerFiles: TargetFiles,
-)
+/** [loser] is the open, retained dataset that folds into the lower [winner]. */
+private class Convergence(val loser: Dataset.Google, val winner: Dataset.Google)
 
 /** What the loser's database gives the winner: its rows and the Drive files it already holds. */
 private class FormerDataset(val rows: List<SyncAggregate>, val files: Map<String, SyncFileKind>)
@@ -208,9 +201,9 @@ internal class DatasetConvergence(
         erasedLoser.reported(plan.loser, former = null, error.erasure)
         settleAfterFailure(plan, created = true)
         Build.Erased
-      } catch (_: PrivateApplyFailure.UpdateRequired) {
+      } catch (failure: PrivateApplyFailure.UpdateRequired) {
         storage.holdConvergence(plan)
-        newerApp.hold(plan.winner.id, plan.winnerFiles)
+        newerApp.hold(plan.winner.id, failure.files)
         settleAfterFailure(plan, created = true)
         Build.Held
       } catch (error: Exception) {
@@ -268,13 +261,7 @@ internal class DatasetConvergence(
     return listing
         .takeUnless { erasedLoser.reported(loser, former = null, it.erasure) }
         ?.let { lowerDataset(it, loser, storage.of(session.scope.get<TallybookDatabase>())) }
-        ?.let {
-          Convergence(
-              loser,
-              Dataset.Google(it, loser.subject),
-              listing.files.filesOf(it),
-          )
-        }
+        ?.let { Convergence(loser, Dataset.Google(it, loser.subject)) }
   }
 
   private suspend fun build(plan: Convergence, db: AssociationDb) {

@@ -30,3 +30,23 @@ From the review of wave J (M1, M2, M3). No new copy.
   persisted. It must fail on the current code (silent close).
 - M1 pin: when the record carries the intent, it is still silent.
 - M2 (if done): the recorded files are those of the listing that failed.
+
+## As built
+
+- **M1.** `GoogleAccountErasure.lockAndClose` no longer returns the silent `ErasedElsewhere` for every held
+  account: when `gate.tryHold` is null it re-reads the record and stays silent only if it carries the
+  erasedElsewhere intent. Otherwise the erase refuses with `ErasureRefusal.LocalStorage` (documented as also
+  meaning "a hold without the intent kept the erase from starting"), which already maps to
+  `ErasureMessage.CouldNotStart`: nothing was written. No new refusal and no new copy.
+  - Deviation from the spec text: the view model closes the flow on every refusal (`Idle` plus the snackbar), so
+    the step does not return to `ConfirmFinal`; the person reopens the question to erase again. The spec's "as
+    for any refusal" is read as that existing path.
+  - The existing test that held the account without the intent now expects the refusal and its message; it
+    failed with the silent refusal before the fix. The two tests where the record carries the intent still pass
+    unchanged, which pins the silent paths.
+- **M2 (done, small).** `PrivateApplyFailure.UpdateRequired` carries the dataset's files in the listing whose
+  apply stopped (`PrivateDriveApply.applyListing`), and the join and the convergence record those instead of the
+  first listing's. `requireTarget` no longer returns files and `Convergence` no longer has `winnerFiles`.
+  `UpdateRequiredFailingListingTest` fails without the change.
+- **M3.** Recorded in task43's As built.
+

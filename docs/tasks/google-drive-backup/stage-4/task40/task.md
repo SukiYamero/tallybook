@@ -45,8 +45,9 @@ From the final review of increment B (J1, J2). Builds on task34. No new user cop
   (`DeviceUpdateRequiredLedger`) stores one JSON preference per Google subject: the app's supported schema, a
   build identifier, the dataset ID, and the target's file IDs and which of them are bases, taken from the
   listing the refused join was made from.
-  - `DatasetJoin` carries those files in `JoinFailure.UpdateRequired` (taken in `requireTarget`, from the
-    listing it already holds). `DatasetAssociation.join` records the entry when the join ends update-required,
+  - `DatasetJoin` carries those files in `JoinFailure.UpdateRequired`, taken from the listing whose apply
+    found the files unreadable (`PrivateApplyFailure.UpdateRequired.files`, not the first listing
+    `requireTarget` read). `DatasetAssociation.join` records the entry when the join ends update-required,
     unless the effective link is no longer that account's, and forgets it when a join succeeds. `move`,
     `createFromSeeds` and an inspection that finds Drive empty forget it too. `AssociationInspector` answers
     `AssociationInspection.UpdateRequired` for a listed target the ledger holds, so the view model needs no
@@ -76,7 +77,7 @@ From the final review of increment B (J1, J2). Builds on task34. No new user cop
 - **J2: the cycle reports its listing.** `ConvergenceCheck.listed(files)` (default no-op) is called by
   `ListingInspector.inspect` with the listing it already took (a cycle that only checks for erase markers does
   not report; the next full cycle does). `NewerAppHold` keeps the winner together with its files in the listing
-  `DatasetConvergence.revalidate` read, in one state, and `listed` clears it when a later listing lacks one of
+  whose apply failed (`PrivateApplyFailure.UpdateRequired.files`), in one state, and `listed` clears it when a later listing lacks one of
   them or shows another base (compaction, erase or replacement). A change file next to them keeps it: clearing
   on any change would run the blocking convergence again once per round of edits. The trigger forwards the
   listing and, when that cleared a hold, bumps its retry counter so a convergence that was waiting on the hold

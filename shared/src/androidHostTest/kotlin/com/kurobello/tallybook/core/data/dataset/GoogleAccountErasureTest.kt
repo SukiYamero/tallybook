@@ -35,6 +35,9 @@ import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncEventKey
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.network.google.GoogleApiError
+import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureEffect
+import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureMessage
+import com.kurobello.tallybook.feature.erasure.viewmodel.effect
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -501,23 +504,29 @@ class GoogleAccountErasureTest {
       }
 
   @Test
-  fun `an erase that finds the account held by another party changes nothing`() = runTest {
-    val drive = newFakeDrive().also { it.seedAccountFiles() }
-    val bed = bed(retainedOf(recordA(), recordB()), drive)
-    seedAccountA(bed)
-    bed.gate.hold(SUBJECT)
-    val recordsBefore = bed.records
-    val filesBefore = bed.guestlessIds()
+  fun `an erase that finds the account held without the intent refuses with a message and changes nothing`() =
+      runTest {
+        val drive = newFakeDrive().also { it.seedAccountFiles() }
+        val bed = bed(retainedOf(recordA(), recordB()), drive)
+        seedAccountA(bed)
+        bed.gate.hold(SUBJECT)
+        val recordsBefore = bed.records
+        val filesBefore = bed.guestlessIds()
 
-    val outcome = bed.erase()
+        val outcome = bed.erase()
 
-    assertEquals(ErasureOutcome.Refused(ErasureRefusal.ErasedElsewhere), outcome)
-    assertTrue(bed.gate.isHeld(SUBJECT), "the erase released a hold that was not its own")
-    assertEquals(recordsBefore, bed.records)
-    assertEquals(filesBefore, bed.guestlessIds())
-    assertTrue(drive.audit.none { it is DriveEvent.Deleted })
-    assertEquals(A_DATASET, bed.fixture.openDataset())
-  }
+        assertEquals(ErasureOutcome.Refused(ErasureRefusal.LocalStorage), outcome)
+        assertEquals(
+            ErasureEffect.Refused(ErasureMessage.CouldNotStart),
+            outcome?.effect(),
+        )
+        assertTrue(bed.gate.isHeld(SUBJECT), "the erase released a hold that was not its own")
+        assertEquals(recordsBefore, bed.records)
+        assertNull(bed.recordOf(ACCOUNT_A)?.googleErasePending)
+        assertEquals(filesBefore, bed.guestlessIds())
+        assertTrue(drive.audit.none { it is DriveEvent.Deleted })
+        assertEquals(A_DATASET, bed.fixture.openDataset())
+      }
 
   // ---- partial failure ---------------------------------------------------------------------
 

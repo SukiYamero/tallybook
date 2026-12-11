@@ -37,3 +37,8 @@ From the final review of increment B (J5, J6, J9 in part). No new user copy; exi
   - A token released twice, or by a non-owner, changes nothing.
 - J6 preflight: a record with erasedElsewhere → preflight is not Ready.
 - Sims at 200 (world).
+
+## As built
+
+- Known UX limit (J5): a Retry tap can wait with no visible progress while the resumer's collector holds its
+  serial lock inside `resumeSilently()`. The tap runs once that call returns; it is a wait, not a deadlock.
