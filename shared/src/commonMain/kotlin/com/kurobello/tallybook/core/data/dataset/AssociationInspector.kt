@@ -10,12 +10,17 @@ import com.kurobello.tallybook.core.model.fold
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.JoinTarget
 import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
+import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.joinTarget
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
-/** Reads Drive and the guest data to decide what linking offers; changes nothing. */
+/**
+ * Reads Drive and the guest data to decide what linking offers. The only thing it writes is the
+ * drop of a stuck-join entry that no longer holds. [inspect] with `ignoreStuck` is the person's own
+ * request to try again: it offers a dataset a stuck-join entry would have hidden.
+ */
 @Suppress("LongParameterList")
 internal class AssociationInspector(
     private val accountLinks: AccountLinkRepository,
@@ -24,20 +29,21 @@ internal class AssociationInspector(
     private val driveFor: (Dataset.Google) -> OwnerDrive,
     private val storage: AssociationStorage,
     private val sizeCheck: BaseSizeCheck,
+    private val stuckJoins: UpdateRequiredLedger,
     private val ids: DatasetIdFactory = DatasetIdFactory.Random,
 ) {
   // Not a failure transition: a thrown error would publish a blocking Failed state for a read.
   @Suppress("TooGenericExceptionCaught")
-  suspend fun inspect(): AssociationInspection =
+  suspend fun inspect(ignoreStuck: Boolean = false): AssociationInspection =
       try {
-        decide()
+        decide(ignoreStuck)
       } catch (error: CancellationException) {
         throw error
       } catch (_: Exception) {
         AssociationInspection.Retry
       }
 
-  private suspend fun decide(): AssociationInspection {
+  private suspend fun decide(ignoreStuck: Boolean): AssociationInspection {
     val account =
         ((effectiveLink(accountLinks.link, retained.signOutPending).first() as? DataOutcome.Success)
                 ?.data as? AccountLink.Google)
@@ -51,13 +57,24 @@ internal class AssociationInspector(
       // Only the subject matters to Drive; the dataset ID of an owner that does not exist yet is
       // a placeholder.
       val owner = Dataset.Google(ids.next(), account.subject)
-      when (val target = joinTargetOf(owner)) {
+      val listed = listedFilesOf(owner)
+      when (val target = listed?.let { joinTarget(it, SYNC_FILE_FORMAT_VERSION) }) {
         null -> AssociationInspection.Retry
-        JoinTarget.Empty -> inspectGuest(owner, account.email, guestClaimed)
+        JoinTarget.Empty -> {
+          stuckJoins.forget(account.subject)
+          inspectGuest(owner, account.email, guestClaimed)
+        }
         JoinTarget.UpdateRequired -> AssociationInspection.UpdateRequired
         JoinTarget.Unreadable -> AssociationInspection.Unreadable
         is JoinTarget.Dataset ->
-            inspectJoin(Dataset.Google(target.id, owner.subject), account.email, guestClaimed)
+            if (
+                !ignoreStuck &&
+                    stuckJoins.isRemembered(account.subject, target.id, listed.filesOf(target.id))
+            ) {
+              AssociationInspection.UpdateRequired
+            } else {
+              inspectJoin(Dataset.Google(target.id, owner.subject), account.email, guestClaimed)
+            }
       }
     }
   }
@@ -115,13 +132,13 @@ internal class AssociationInspector(
           )
 
   /** `null` when the listing could not be read. */
-  private suspend fun joinTargetOf(owner: Dataset.Google): JoinTarget? =
+  private suspend fun listedFilesOf(owner: Dataset.Google): List<SyncFile>? =
       when (val call = driveFor(owner).listing()) {
         is DriveCall.NoToken -> null
         is DriveCall.Completed ->
             when (val result = call.result) {
               is GoogleApiResult.Failure -> null
-              is GoogleApiResult.Success -> joinTarget(result.value.files, SYNC_FILE_FORMAT_VERSION)
+              is GoogleApiResult.Success -> result.value.files
             }
       }
 }

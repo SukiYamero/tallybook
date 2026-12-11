@@ -31,8 +31,6 @@ import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.core.model.sync.analyze
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -67,8 +65,15 @@ private enum class Build {
   Erased,
 }
 
-/** [loser] is the open, retained dataset that folds into the lower [winner]. */
-private class Convergence(val loser: Dataset.Google, val winner: Dataset.Google)
+/**
+ * [loser] is the open, retained dataset that folds into the lower [winner]; [winnerFiles] are the
+ * IDs of the winner's files in the listing the plan was made from.
+ */
+private class Convergence(
+    val loser: Dataset.Google,
+    val winner: Dataset.Google,
+    val winnerFiles: TargetFiles,
+)
 
 /** What the loser's database gives the winner: its rows and the Drive files it already holds. */
 private class FormerDataset(val rows: List<SyncAggregate>, val files: Map<String, SyncFileKind>)
@@ -131,13 +136,11 @@ internal class DatasetConvergence(
   private val erasedLoser = ErasedLoserReport(telemetry, erasedElsewhere)
 
   /**
-   * The winner whose files a run stopped on because they need a newer app; it stands until a run
-   * builds or reads other permanent news about them. In memory only: the trigger tries the
-   * convergence again once per foreground or Back up now, so a new process learns it again then,
-   * and an app update (a new process) is what ends it.
+   * The winner whose files a run stopped on because they need a newer app. In memory only: the
+   * trigger tries the convergence again once per foreground or Back up now, so a new process learns
+   * it again then, and an app update (a new process) is what ends it.
    */
-  val newerAppWinner: StateFlow<DatasetId?>
-    field = MutableStateFlow<DatasetId?>(null)
+  internal val newerApp = NewerAppHold()
 
   /**
    * Converges the open dataset into [winner], or into a lower one if Drive now shows it; does
@@ -197,7 +200,7 @@ internal class DatasetConvergence(
   private suspend fun buildOrHold(plan: Convergence, requested: DatasetId): Build =
       try {
         storage.withDatabase(plan.winner) { build(plan, it) }
-        newerAppWinner.value = null
+        newerApp.clear()
         Build.Built
       } catch (error: CancellationException) {
         throw error
@@ -207,13 +210,13 @@ internal class DatasetConvergence(
         Build.Erased
       } catch (_: PrivateApplyFailure.UpdateRequired) {
         storage.holdConvergence(plan)
-        newerAppWinner.value = plan.winner.id
+        newerApp.hold(plan.winner.id, plan.winnerFiles)
         settleAfterFailure(plan, created = true)
         Build.Held
       } catch (error: Exception) {
         // A failure of the network or Drive says nothing about the files, so what an earlier run
         // learned about them stands.
-        if ((error as? PrivateApplyFailure)?.isPermanent == true) newerAppWinner.value = null
+        if ((error as? PrivateApplyFailure)?.isPermanent == true) newerApp.clear()
         if (!storage.recordBlock(plan, error)) throw error
         streak.failed(requested, error)
         settleAfterFailure(plan, created = true)
@@ -265,7 +268,13 @@ internal class DatasetConvergence(
     return listing
         .takeUnless { erasedLoser.reported(loser, former = null, it.erasure) }
         ?.let { lowerDataset(it, loser, storage.of(session.scope.get<TallybookDatabase>())) }
-        ?.let { Convergence(loser, Dataset.Google(it, loser.subject)) }
+        ?.let {
+          Convergence(
+              loser,
+              Dataset.Google(it, loser.subject),
+              listing.files.filesOf(it),
+          )
+        }
   }
 
   private suspend fun build(plan: Convergence, db: AssociationDb) {

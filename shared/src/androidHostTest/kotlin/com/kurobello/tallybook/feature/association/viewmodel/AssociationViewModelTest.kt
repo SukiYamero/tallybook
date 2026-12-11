@@ -71,7 +71,7 @@ private class FakeAssociationGateway : AssociationGateway {
   val joined = mutableListOf<DatasetId>()
   val merged = mutableListOf<Dataset.Google>()
 
-  override suspend fun inspect(): AssociationInspection {
+  override suspend fun inspect(ignoreStuck: Boolean): AssociationInspection {
     inspectCalls++
     return inspections.removeFirstOrNull() ?: OFFER
   }

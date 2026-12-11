@@ -2,10 +2,10 @@ package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.sync.ConvergenceCheck
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.core.model.sync.SyncFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -23,13 +23,14 @@ import kotlinx.coroutines.launch
  * convergence that did not complete nothing is retried until the next foreground or [retryNow]; for
  * a failure that is not held the transition host offers its own Retry meanwhile. While [newerApp]
  * names the winner, only [retryNow] tries again: a foreground cannot change what an app too old for
- * the files can read.
+ * the files can read, until a listing ([listed]) shows that one of them is gone.
  */
 internal class DatasetConvergenceTrigger(
     private val converge: (DatasetId) -> Deferred<Boolean?>,
     private val foreground: AppForeground,
     scope: CoroutineScope,
-    private val newerApp: StateFlow<DatasetId?> = MutableStateFlow(null),
+    private val newerApp: () -> DatasetId? = { null },
+    private val onListing: (List<SyncFile>) -> Unit = {},
 ) : ConvergenceCheck {
   private val pending = MutableStateFlow<DatasetId?>(null)
   private val retries = MutableStateFlow(0)
@@ -45,7 +46,14 @@ internal class DatasetConvergenceTrigger(
     pending.update { lowest -> if (lowest == null || winner < lowest) winner else lowest }
   }
 
-  override fun needsNewerApp(winner: DatasetId): Boolean = newerApp.value == winner
+  override fun needsNewerApp(winner: DatasetId): Boolean = newerApp() == winner
+
+  override fun listed(files: List<SyncFile>) {
+    val held = newerApp()
+    onListing(files)
+    // A convergence that stopped on the hold waits for a retry; the cleared hold is one.
+    if (held != null && newerApp() == null) retryNow()
+  }
 
   /** Lets a convergence that did not complete run again at the next request: Back up now. */
   fun retryNow() {
@@ -67,7 +75,7 @@ internal class DatasetConvergenceTrigger(
   // Files that need a newer app stay unreadable until the app is updated, which restarts the
   // process: only a person's Back up now tries again before that.
   private fun isFutile(winner: DatasetId): Boolean =
-      newerApp.value == winner && retries.value == attemptedAt
+      newerApp() == winner && retries.value == attemptedAt
 
   private suspend fun awaitRetryWindow() {
     val asked = retries.value

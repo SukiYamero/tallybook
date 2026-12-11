@@ -41,10 +41,13 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 
 private val LOSER = googleOf(HIGHER_ID)
 private val WINNER = googleOf(LOWER_ID)
@@ -249,18 +252,18 @@ class SyncConvergenceHoldTest {
         bed.associate(loserRows())
         bed.publishBase(LOSER_BASE)
         assertEquals(false, bed.convergence.converge(LOWER_ID).await())
-        assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
+        assertEquals(LOWER_ID, bed.convergence.newerApp.winner())
 
         val fresh = bed.restart().also(beds::add)
         fresh.start()
-        assertEquals(null, fresh.convergence.newerAppWinner.value, "A process remembers nothing")
+        assertEquals(null, fresh.convergence.newerApp.winner(), "A process remembers nothing")
         val foreground = AppForeground()
         val trigger =
             DatasetConvergenceTrigger(
                 converge = fresh.convergence::converge,
                 foreground = foreground,
                 scope = backgroundScope,
-                newerApp = fresh.convergence.newerAppWinner,
+                newerApp = fresh.convergence.newerApp::winner,
             )
         fresh.fixture.controller.close()
         val before = fresh.openCycle().apply { convergenceCheck = trigger }
@@ -271,7 +274,10 @@ class SyncConvergenceHoldTest {
         fresh.fixture.controller.open(LOSER)
         foreground.set(true)
         runCurrent()
-        fresh.convergence.newerAppWinner.first { it == LOWER_ID }
+        while (fresh.convergence.newerApp.winner() != LOWER_ID) {
+          advanceUntilIdle()
+          withContext(Dispatchers.Default) { delay(10) }
+        }
         fresh.fixture.controller.close()
         val after = fresh.openCycle().apply { convergenceCheck = trigger }
 

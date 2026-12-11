@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.di
 
+import com.kurobello.tallybook.core.data.AppInfo
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.auth.OwnerReauthentication
@@ -18,6 +19,7 @@ import com.kurobello.tallybook.core.data.dataset.DatasetJoin
 import com.kurobello.tallybook.core.data.dataset.DatasetRecovery
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.DeviceOrphanReportLedger
+import com.kurobello.tallybook.core.data.dataset.DeviceUpdateRequiredLedger
 import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereFinisher
 import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereReaction
 import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereSink
@@ -42,6 +44,7 @@ import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
 import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
 import com.kurobello.tallybook.core.data.dataset.StartupRecovery
 import com.kurobello.tallybook.core.data.dataset.StartupSources
+import com.kurobello.tallybook.core.data.dataset.UpdateRequiredLedger
 import com.kurobello.tallybook.core.data.sync.DriveErasure
 import com.kurobello.tallybook.core.data.sync.EraseMarkerReportGate
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
@@ -110,6 +113,13 @@ val datasetModule = module {
   single<OrphanReportLedger> {
     DeviceOrphanReportLedger(deviceDataStore = get(named(PreferencesFile.DEVICE)), failures = get())
   }
+  single<UpdateRequiredLedger> {
+    DeviceUpdateRequiredLedger(
+        deviceDataStore = get(named(PreferencesFile.DEVICE)),
+        build = { get<AppInfo>().buildId() },
+        failures = get(),
+    )
+  }
   single<OrphanReporter> { get<ErrorReporting>() }
   single {
     GuestDataWipe(
@@ -155,6 +165,7 @@ val datasetModule = module {
         recovery = get(),
         erasedElsewhere = get(),
         owedSignOut = get(),
+        stuckJoins = get(),
     )
   }
   single {
@@ -199,6 +210,7 @@ val datasetModule = module {
                         clock = get(),
                         dispatcher = io,
                     ),
+                stuckJoins = get(),
             ),
         storage = storage,
         changeClock = get(),
@@ -216,6 +228,7 @@ val datasetModule = module {
             ),
         checkpoints = get(),
         ids = get(),
+        stuckJoins = get(),
     )
   }
   single {
@@ -238,7 +251,8 @@ val datasetModule = module {
         converge = get<DatasetConvergence>()::converge,
         foreground = get(),
         scope = get(named(ScopeQualifier.APPLICATION)),
-        newerApp = get<DatasetConvergence>().newerAppWinner,
+        newerApp = get<DatasetConvergence>().newerApp::winner,
+        onListing = get<DatasetConvergence>().newerApp::listed,
     )
   }
   single {

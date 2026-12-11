@@ -78,6 +78,7 @@ internal class AssociationHarness(
     val failures: RecordingDataFailures = RecordingDataFailures(),
     val remote: AuditedRemote = AuditedRemote(),
     erasedElsewhere: ErasedElsewhereSink = ErasedElsewhereSink.None,
+    stuckJoins: UpdateRequiredLedger = UpdateRequiredLedger.None,
 ) {
   val client = FakeDriveClient()
   val reached = mutableListOf<SyncCheckpoint>()
@@ -126,6 +127,7 @@ internal class AssociationHarness(
                   driveFor = driveFor,
                   storage = storage,
                   sizeCheck = BaseSizeCheck(codec, OwnNode, wall, dispatcher),
+                  stuckJoins = stuckJoins,
                   ids = ids,
               ),
           storage = storage,
@@ -144,6 +146,7 @@ internal class AssociationHarness(
               ),
           ids = ids,
           checkpoints = checkpoints,
+          stuckJoins = stuckJoins,
       )
 
   val convergence =

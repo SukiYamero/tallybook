@@ -8,8 +8,10 @@ import platform.Foundation.NSBundle
 
 actual val appInfoModule: Module = module {
   single<AppInfo> {
-    AppInfo {
-      NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: ""
+    object : AppInfo {
+      override fun versionName(): String = bundleString("CFBundleShortVersionString")
+
+      override fun buildId(): String = "${versionName()}+${bundleString("CFBundleVersion")}"
     }
   }
   single<StoreLink> {
@@ -18,3 +20,6 @@ actual val appInfoModule: Module = module {
     }
   }
 }
+
+private fun bundleString(key: String): String =
+    NSBundle.mainBundle.objectForInfoDictionaryKey(key) as? String ?: ""

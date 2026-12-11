@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.core.data.dataset
 
+import com.kurobello.tallybook.core.data.sync.listedFile
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,7 +26,8 @@ class DatasetConvergenceTriggerTest {
             },
             foreground = foreground,
             scope = scope.backgroundScope,
-            newerApp = newerApp,
+            newerApp = { newerApp.value },
+            onListing = { files -> if (files.isEmpty()) newerApp.value = null },
         )
   }
 
@@ -216,5 +218,38 @@ class DatasetConvergenceTriggerTest {
     runCurrent()
 
     assertEquals(emptyList(), harness.calls)
+  }
+
+  @Test
+  fun `a listing that ends the hold lets the next request converge again`() = runTest {
+    val harness = Harness(this, result = false)
+    harness.foreground.set(true)
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    harness.newerApp.value = LOWER_ID
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+    assertEquals(listOf(LOWER_ID), harness.calls, "The hold skips it")
+
+    harness.trigger.listed(emptyList())
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+
+    assertEquals(listOf(LOWER_ID, LOWER_ID), harness.calls)
+    assertEquals(false, harness.trigger.needsNewerApp(LOWER_ID))
+  }
+
+  @Test
+  fun `a listing that leaves the hold standing changes nothing`() = runTest {
+    val harness = Harness(this, result = false)
+    harness.foreground.set(true)
+    harness.newerApp.value = LOWER_ID
+
+    harness.trigger.listed(listOf(listedFile("lower-base", dataset = LOWER_ID.value)))
+    harness.trigger.requested(LOWER_ID)
+    runCurrent()
+
+    assertEquals(emptyList(), harness.calls)
+    assertEquals(true, harness.trigger.needsNewerApp(LOWER_ID))
   }
 }

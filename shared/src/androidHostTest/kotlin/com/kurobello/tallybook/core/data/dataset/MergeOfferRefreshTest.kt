@@ -60,7 +60,8 @@ private class TransitionsOnlyGateway(override val transition: StateFlow<Transiti
   override val targetChanged: Flow<Unit> = emptyFlow()
   override val updateRequired: Flow<Unit> = emptyFlow()
 
-  override suspend fun inspect(): AssociationInspection = error("Not used by this test")
+  override suspend fun inspect(ignoreStuck: Boolean): AssociationInspection =
+      error("Not used by this test")
 
   override suspend fun guestCounts(): AssociationCounts? = null
 

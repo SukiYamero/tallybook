@@ -41,17 +41,24 @@ internal sealed class JoinFailure(message: String) : IllegalStateException(messa
 
   class TargetChanged : JoinFailure("Drive no longer names the dataset that was to be joined")
 
-  /** The files were written by a newer app: the join was undone, and no retry can change that. */
-  class UpdateRequired : JoinFailure("The dataset's Drive files need a newer app")
+  /**
+   * The files were written by a newer app: the join was undone, and no retry can change that.
+   * [files] are the target's files in the listing the join was made from.
+   */
+  class UpdateRequired(val files: TargetFiles) :
+      JoinFailure("The dataset's Drive files need a newer app")
 }
 
 /**
  * The target comes from this run's listing, never from the request or an attempt that was killed: a
  * lower dataset that appeared since the offer makes the requested one one that cannot be joined.
  */
-private suspend fun OwnerDrive.requireTarget(owner: Dataset.Google) {
-  val target = joinTarget(listOrThrow().files, SYNC_FILE_FORMAT_VERSION)
-  if (target != JoinTarget.Dataset(owner.id)) throw JoinFailure.TargetChanged()
+private suspend fun OwnerDrive.requireTarget(owner: Dataset.Google): TargetFiles {
+  val files = listOrThrow().files
+  if (joinTarget(files, SYNC_FILE_FORMAT_VERSION) != JoinTarget.Dataset(owner.id)) {
+    throw JoinFailure.TargetChanged()
+  }
+  return files.filesOf(owner.id)
 }
 
 /**
@@ -113,7 +120,7 @@ internal class DatasetJoin(
       "Only the guest dataset joins"
     }
     // Before the guest closes, so a changed target leaves everything as it was.
-    driveFor(owner).requireTarget(owner)
+    val targetFiles = driveFor(owner).requireTarget(owner)
     datasets.close()
     val earlier = settleEarlierAttempt(owner)
     reached(JoinStep.GuestClosed)
@@ -124,7 +131,7 @@ internal class DatasetJoin(
         } else {
           scope.onFailure { if (!retainedOwner) storage.delete(owner) }
           // A rebuilt stale file never takes the guest: another account holds it, or it is gone.
-          buildOrUndo(owner, withGuest && earlier == EarlierAttempt.None).also {
+          buildOrUndo(owner, withGuest && earlier == EarlierAttempt.None, targetFiles).also {
             reached(JoinStep.Ready)
           }
         }
@@ -142,7 +149,11 @@ internal class DatasetJoin(
    * never rolls this path back (the caller swallows the failure), so a cleanup that [join] later
    * registers with `onFailure` must also be done here.
    */
-  private suspend fun buildOrUndo(owner: Dataset.Google, withGuest: Boolean): Boolean =
+  private suspend fun buildOrUndo(
+      owner: Dataset.Google,
+      withGuest: Boolean,
+      targetFiles: TargetFiles,
+  ): Boolean =
       try {
         storage.withDatabase(owner) { build(owner, it, withGuest) }
       } catch (_: PrivateApplyFailure.UpdateRequired) {
@@ -153,7 +164,7 @@ internal class DatasetJoin(
                 onSuccess = {},
                 onFailure = { throw OpenFailure(Dataset.Guest, it) },
             )
-        throw JoinFailure.UpdateRequired()
+        throw JoinFailure.UpdateRequired(targetFiles)
       }
 
   /**

@@ -121,7 +121,7 @@ internal class AssociationViewModel(
     val current = target.value ?: return
     if (sheet.value != null) return
     handled = null
-    present(current)
+    present(current, ignoreStuck = true)
   }
 
   private fun onTargetChanged(next: OfferTarget?) {
@@ -146,20 +146,20 @@ internal class AssociationViewModel(
     sheet.value = AssociationSheet.UpdateRequired(canOpenStore = storeUri() != null)
   }
 
-  private fun present(offer: OfferTarget) {
+  private fun present(offer: OfferTarget, ignoreStuck: Boolean = false) {
     presentation?.cancel()
     presentation = coroutineScope.launch {
       val shown =
           when (offer) {
-            OfferTarget.Associate -> associateSheet()
+            OfferTarget.Associate -> associateSheet(ignoreStuck)
             is OfferTarget.Merge -> mergeSheet()
           }
       if (shown != null) sheet.value = shown
     }
   }
 
-  private suspend fun associateSheet(): AssociationSheet? =
-      when (val inspection = gateway.inspect()) {
+  private suspend fun associateSheet(ignoreStuck: Boolean): AssociationSheet? =
+      when (val inspection = gateway.inspect(ignoreStuck)) {
         AssociationInspection.Retry -> AssociationSheet.InspectFailed
         is AssociationInspection.Join -> joinSheet(inspection)
         AssociationInspection.UpdateRequired ->
