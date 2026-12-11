@@ -152,17 +152,13 @@ internal class SyncCoordinator(
       memory.record(result)
       reporting.guarded { failureStreak.record(result) }
       // Only asks: the check runs on the app scope, so the coordinator never closes or switches.
-      if (result.ranToEnd() || endedHeldAfterPublishing(result)) guestErase.cycleCompleted()
+      if (result.ranToEnd() || endedHeld(result)) guestErase.cycleCompleted()
     }
   }
 
-  /**
-   * A held convergence keeps the dataset publishing, and [ListingInspector.heldStatus] turns only
-   * an up-to-date result into these two: the upload was acknowledged and nothing is left in the
-   * outbox. An update-required status with a persisted pause is the dataset's own stop, not a held
-   * end.
-   */
-  private suspend fun endedHeldAfterPublishing(result: SyncStatus): Boolean =
+  // Held statuses come only from an up-to-date result (a base, an empty outbox); GuestEraser
+  // decides.
+  private suspend fun endedHeld(result: SyncStatus): Boolean =
       when (result) {
         SyncStatus.ConvergenceBlocked -> true
         SyncStatus.UpdateRequired -> stateStore.read()?.pause == null

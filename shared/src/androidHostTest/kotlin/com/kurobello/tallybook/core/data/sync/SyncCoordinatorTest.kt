@@ -966,6 +966,23 @@ class SyncCoordinatorTest {
   }
 
   @Test
+  fun `a coordinator opened over a persisted hold asks the guest erase check only after a cycle`() =
+      coordinatorTest {
+        edit()
+        assertIs<SyncStatus.UpToDate>(h.run())
+        holdLowerDataset()
+
+        open()
+
+        assertEquals(SyncStatus.ConvergenceBlocked, coordinator.status.value)
+        assertEquals(0, guestErase.calls)
+
+        coordinator.backUpNow()
+
+        assertEquals(1, guestErase.calls)
+      }
+
+  @Test
   fun `an update required pause of the dataset does not ask the guest erase check`() =
       coordinatorTest {
         edit()
