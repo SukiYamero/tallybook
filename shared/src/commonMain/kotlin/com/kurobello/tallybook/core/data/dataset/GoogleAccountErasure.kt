@@ -369,9 +369,9 @@ internal constructor(
       newlyPlanned: Boolean,
   ): ErasureRefusal? {
     val owner = record.dataset
-    // A plan that is already persisted is this erasure's own lock, and a hold that an earlier run
-    // left until its session closed is its own too. A new plan needs the account to itself: a hold
-    // it did not take belongs to a reaction that is finishing the account's erase.
+    // A persisted plan is this erasure's own lock, and a plan and an erased-elsewhere intent never
+    // coexist, so every hold on the account is a leftover of this erasure's earlier runs. A new
+    // plan needs the account to itself: a hold it did not take belongs to a reaction.
     val hold =
         if (newlyPlanned) {
           gate.tryHold(owner.subject) ?: return ErasureRefusal.ErasedElsewhere
@@ -396,7 +396,9 @@ internal constructor(
     } finally {
       // A marker that is persisted but whose session is still open leaves the gate held: only the
       // gate stops that session's coordinator until the close runs.
-      if (!marked || !datasets.isOpen(owner)) gate.release(hold)
+      if (!marked || !datasets.isOpen(owner)) {
+        if (newlyPlanned) gate.release(hold) else gate.release(owner.subject)
+      }
     }
   }
 

@@ -121,8 +121,14 @@ internal class ErasureViewModel(
     } else {
       step.value = ErasureStep.Idle
       val message =
-          fresh.blocked()
-              ?: ErasureMessage.NotSignedInAsOwner.takeIf { fresh is ErasePreflight.Ready }
+          when (fresh) {
+            // Ready for a different account: the link changed since the confirmation.
+            is ErasePreflight.Ready -> ErasureMessage.NotSignedInAsOwner
+            ErasePreflight.ErasedElsewhere -> null
+            ErasePreflight.NotSignedInAsOwner,
+            ErasePreflight.NoRetained,
+            ErasePreflight.LocalStorage -> fresh.blocked()
+          }
       message?.let { emit(ErasureEffect.Refused(it)) }
     }
   }

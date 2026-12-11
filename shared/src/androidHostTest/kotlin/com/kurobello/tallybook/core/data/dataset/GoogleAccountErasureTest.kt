@@ -476,6 +476,29 @@ class GoogleAccountErasureTest {
       }
 
   @Test
+  fun `a resume of a persisted plan proceeds over a leftover hold and lifts it with its own`() =
+      runTest {
+        val drive = newFakeDrive().also { it.seedAccountFiles() }
+        val bed = bed(retainedOf(recordA(marked = TEST_ERASE_PLAN), recordB()), drive)
+        seedAccountA(bed)
+        bed.gate.hold(SUBJECT)
+        bed.gate.hold(SUBJECT)
+        drive.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
+
+        val first = bed.erase()
+
+        assertIs<ErasureOutcome.Incomplete>(first)
+        assertNotNull(bed.recordOf(ACCOUNT_A)?.googleErasePending)
+        assertFalse(bed.gate.isHeld(SUBJECT), "the resume left the holds of an earlier run")
+
+        bed.gate.hold(SUBJECT)
+
+        assertEquals(ErasureOutcome.Erased, bed.erase())
+        assertNull(bed.recordOf(ACCOUNT_A))
+        assertFalse(bed.gate.isHeld(SUBJECT))
+      }
+
+  @Test
   fun `an erase that finds the account held by another party changes nothing`() = runTest {
     val drive = newFakeDrive().also { it.seedAccountFiles() }
     val bed = bed(retainedOf(recordA(), recordB()), drive)

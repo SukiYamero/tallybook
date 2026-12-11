@@ -473,6 +473,31 @@ class PendingErasureResumeTest {
   }
 
   @Test
+  fun `a retry refused because a reaction owns the account announces nothing`() = runTest {
+    val drive = newFakeDrive().also { it.seedAccountFiles() }
+    val bed = bed(drive, marked = true)
+    val failures = failuresOf(bed)
+    // The record schema forbids both locks together, so the state is forced in.
+    bed.fixture.retained.set(
+        retainedOf(
+            RetainedRecord(
+                A_DATASET,
+                GuestClaim.None,
+                null,
+                ERASURE_PLAN_A,
+                ErasedElsewhereIntent("Pixel 8"),
+            )
+        )
+    )
+
+    bed.resumer.retry()
+    settleQuietly()
+
+    assertTrue(failures.isEmpty(), "a refusal with no message was announced")
+    assertTrue(drive.audit.none { it is DriveEvent.Deleted })
+  }
+
+  @Test
   fun `the wrong account at the retry is refused and nothing changes`() = runTest {
     val drive = newFakeDrive().also { it.seedAccountFiles() }
     val bed = bed(drive, marked = true)
@@ -674,6 +699,19 @@ class PendingErasureResumeTest {
     val bed = bed(drive, marked = true, online = false)
     val failures = failuresOf(bed)
     val states = statesOf(bed)
+    // A run starts at its Persisted checkpoint and ends at SignedOut or with an incomplete report.
+    var started = 0
+    var mostInFlight = 0
+    bed.atCheckpoint = {
+      if (it == ErasureSteps.checkpoint(ErasureSteps.Persisted)) {
+        val ended =
+            bed.reached.count { reached ->
+              reached == ErasureSteps.checkpoint(ErasureSteps.SignedOut)
+            } + bed.telemetry.events.count { event -> event.key == SyncEventKey.ERASE_INCOMPLETE }
+        started++
+        mostInFlight = maxOf(mostInFlight, started - ended)
+      }
+    }
     bed.resumer.start()
     runCurrent()
     bed.offlineSettled()
@@ -700,6 +738,8 @@ class PendingErasureResumeTest {
     bed.settleUntil("both attempts ended") { bed.recordOf(ACCOUNT_A) == null }
     settleQuietly()
 
+    assertEquals(3, started, "silent, retry and the next foreground attempt each ran once")
+    assertEquals(1, mostInFlight, "two resumes were in flight at once")
     assertEquals(1, failures.size, "the retry's failure was announced once")
     assertEquals(
         2,

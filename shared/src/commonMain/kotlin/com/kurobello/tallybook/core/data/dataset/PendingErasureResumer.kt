@@ -31,6 +31,8 @@ import kotlinx.coroutines.sync.withLock
  */
 internal val OFFLINE_SETTLE: Duration = 2.seconds
 
+private val SILENT_REFUSALS = setOf(ErasureRefusal.NoRetained, ErasureRefusal.ErasedElsewhere)
+
 // A fixed message: a report must carry neither an ID nor a name.
 private class PendingErasureFailedException :
     IllegalStateException("The pending Google erase could not be finished")
@@ -189,11 +191,10 @@ internal constructor(
     when (outcome) {
       null -> failed.trySend(Unit)
       is ErasureOutcome.Incomplete -> settle(outcome.reason, signal = true)
-      // A wrong account in the interactive fallback is the person's own tap, so it is answered.
+      // A wrong account in the interactive fallback is the person's own tap, so it is answered. The
+      // two refusals with no message have nothing to say: the snackbar would be empty.
       is ErasureOutcome.Refused ->
-          if (interactiveFallback && outcome.reason != ErasureRefusal.NoRetained) {
-            failed.trySend(Unit)
-          }
+          if (interactiveFallback && outcome.reason !in SILENT_REFUSALS) failed.trySend(Unit)
       ErasureOutcome.Erased -> Unit
     }
   }
