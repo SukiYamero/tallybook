@@ -130,16 +130,16 @@ internal class SyncMemory(private val clock: Clock) {
   }
 
   /**
-   * An edit made an up-to-date dataset out of date; a pause or a running cycle stays shown.
-   * [persistedPause] is the dataset's own: an update-required status with none comes from a held
-   * convergence, which keeps publishing, so it is shown as out of date like the blocked one.
+   * An edit made an up-to-date dataset out of date; a pause or a running cycle stays shown. An
+   * update-required status here can only come from a held convergence, which keeps publishing, so
+   * it is shown as out of date like the blocked one.
    */
-  fun markPending(persistedPause: SyncPause?) {
+  fun markPending() {
     val outOfDate =
         when (status.value) {
           is SyncStatus.UpToDate,
-          SyncStatus.ConvergenceBlocked -> true
-          SyncStatus.UpdateRequired -> persistedPause == null
+          SyncStatus.ConvergenceBlocked,
+          SyncStatus.UpdateRequired -> true
           else -> false
         }
     if (outOfDate) status.value = SyncStatus.Pending

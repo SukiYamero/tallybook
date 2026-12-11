@@ -152,9 +152,18 @@ internal class SyncCoordinator(
       memory.record(result)
       reporting.guarded { failureStreak.record(result) }
       // Only asks: the check runs on the app scope, so the coordinator never closes or switches.
-      if (result.ranToEnd()) guestErase.cycleCompleted()
+      if (result.ranToEnd() || endedHeld(result)) guestErase.cycleCompleted()
     }
   }
+
+  // Held statuses come only from an up-to-date result (a base, an empty outbox); GuestEraser
+  // decides.
+  private suspend fun endedHeld(result: SyncStatus): Boolean =
+      when (result) {
+        SyncStatus.ConvergenceBlocked -> true
+        SyncStatus.UpdateRequired -> stateStore.read()?.pause == null
+        else -> false
+      }
 
   // A pause held until requested only looks for a marker: any other outcome of that look must not
   // count as a failure of the dataset or replace the pause the person is shown.

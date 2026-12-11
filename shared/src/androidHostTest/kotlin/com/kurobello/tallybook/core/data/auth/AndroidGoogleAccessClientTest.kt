@@ -100,6 +100,55 @@ class AndroidGoogleAccessClientTest {
   }
 
   @Test
+  fun `a failure with a resumed host logs the operation error and state without account data`() =
+      runTest {
+        ShadowLog.clear()
+        val client = client(FakeAuthorization(tokenless()))
+        client.attach(Robolectric.buildActivity(ComponentActivity::class.java).setup().get()) {}
+
+        val result = settled { client.authorizeDrive(account) }
+
+        assertEquals(GoogleAccessResult.Failure(GoogleAccessError.Unauthorized), result)
+        assertLogCarries("op=authorizeDrive", "error=Unauthorized", "state=RESUMED")
+        assertNoAccountData()
+      }
+
+  @Test
+  fun `a failure with a started host logs the operation error and state without account data`() =
+      runWaitTest { authorization, client, controller ->
+        ShadowLog.clear()
+        controller.pause()
+        client.attach(controller.get()) {}
+
+        val call = async { client.authorizeDrive(account) }
+        settle()
+        advanceTimeBy(RESUME_BOUND_MS + 1)
+        settle()
+
+        assertEquals(
+            GoogleAccessResult.Failure(GoogleAccessError.Unavailable),
+            call.getCompleted(),
+        )
+        assertEquals(0, authorization.authorizeCalls)
+        assertLogCarries("op=authorizeDrive", "error=Unavailable", "state=STARTED")
+        assertNoAccountData()
+      }
+
+  @Test
+  fun `an ApiException with a status logs the status but not its message`() = runTest {
+    ShadowLog.clear()
+    val failure = ApiException(Status(CommonStatusCodes.NETWORK_ERROR, "$EMAIL $SUBJECT $TOKEN"))
+    val client = client(FakeAuthorization(Tasks.forException(failure)))
+    client.attach(Robolectric.buildActivity(ComponentActivity::class.java).setup().get()) {}
+
+    val result = settled { client.authorizeDrive(account) }
+
+    assertEquals(GoogleAccessResult.Failure(GoogleAccessError.Network), result)
+    assertLogCarries("op=authorizeDrive", "error=Network", "state=RESUMED", "status=7")
+    assertNoAccountData()
+  }
+
+  @Test
   fun `a call started while the activity is paused waits and succeeds once it resumes`() =
       runWaitTest { authorization, client, controller ->
         controller.pause()
@@ -330,6 +379,21 @@ class AndroidGoogleAccessClientTest {
   }
 
   private fun authLog(): List<String> = ShadowLog.getLogsForTag(AUTH_LOG_TAG).map { it.msg }
+
+  private fun tokenless(): Task<AuthorizationResult> =
+      Tasks.forResult(AuthorizationResult(null, null, null, emptyList(), null, null, Bundle()))
+
+  private fun assertLogCarries(vararg fragments: String) {
+    val log = authLog().single()
+    fragments.forEach { assertTrue(log.contains(it), "missing $it in: $log") }
+  }
+
+  private fun assertNoAccountData() {
+    val log = authLog().joinToString("\n")
+    listOf(SUBJECT, EMAIL, DISPLAY_NAME, TOKEN, "example.com").forEach {
+      assertFalse(log.contains(it), "log leaks $it: $log")
+    }
+  }
 
   private class FakeAuthorization(
       private val outcome: Task<AuthorizationResult> =

@@ -25,6 +25,7 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.network.google.GoogleApiError
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -33,6 +34,7 @@ import kotlinx.coroutines.test.runTest
 
 private const val SEEDED_FILES = 9
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AccountDriveToolsTest {
   private val drive = newErasureDrive()
   private val rig = ErasureRig(drive)
