@@ -271,8 +271,11 @@ dumps, `TallybookSync` and `TallybookAuth` logs, DB copies) is in the session sc
   - TalkBack on "Estamos borrando…": **not checked by hand on the phone, by the user's decision.** It is covered by
     task38's host test (content hidden from accessibility behind blocking screens, working text a polite live
     region) and by the device Compose tests.
-- **Not run:** "Sign out" during the offline wait of an interrupted erase (optional, "if cheap"). The user decided to
-  keep Profile as it is in that state. The iPhone stays deferred to the backlog.
+- **User decision (2026-12-10), J0 of the final review:** sign-out stays allowed during the offline wait of an
+  interrupted Google erase; the behavior is unchanged. Accepted consequence: the erase waits until that account
+  signs in on this phone again, and then the visible resume runs ("Estamos borrando…", then the welcome screen).
+  Until then the account's Drive backups stay, nothing of it opens or syncs, the record stays erase-locked and
+  Drive tokens stay subject-bound. Recorded in business-logic.md. The iPhone stays deferred to the backlog.
 - **Tasks found and fixed during the run**, each with a fail-first test, an adversarial review and the combined
   gate:
   - [task34](task34/task.md): a dataset that needs a newer app ends on "update required".
