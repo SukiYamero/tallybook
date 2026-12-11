@@ -315,6 +315,24 @@ test, an adversarial review and a combined-tree gate before the branch moved.
 - Gate on the final tree (`bd5a96dd`, identical to task40's tested head): 4213 tests, 0 failures, sims 200/200.
   detekt, ktfmtCheck, `:androidApp:assembleDebug`, both iOS compiles and `:shared:assembleAndroidDeviceTest` pass.
 
+**Wave-J review fixes and device re-check (2026-12-10).**
+- [task45](task45/task.md) is merged, from the wave-J review:
+  - A Google erase refused because another party holds the account stays silent only when the record carries
+    the erased-elsewhere intent. Otherwise it shows "No pudimos empezar el borrado…" (M1).
+  - The update-required records keep the files of the listing that actually failed (M2).
+  - A Retry that waits behind a silent resume is a known UX limit, recorded in task43 (M3).
+- Final gate: 4214 tests, 0 failures, sims 200/200. detekt, ktfmtCheck, `:androidApp:assembleDebug`, both iOS
+  compiles and `:shared:assembleAndroidDeviceTest` pass.
+- The device re-check ran on the Xiaomi, on build `4e609412`, after wave J:
+  - Sign-in, sign-out and two Google erases passed. Each erase ended on the welcome screen, with nothing of the
+    account left on the phone.
+  - During a held, user-started erase, three hardware Back key presses and the user's Back gestures changed
+    nothing: the final dialog stayed in its busy state and the erase finished.
+- **Back on the bare "Estamos borrando…" screen of a resumed erase is host-tested only** (task44). A user-started
+  erase keeps the busy final dialog on top, which ignores Back, so the overlay handler's real OS path was not
+  reached on the phone. The risk is low, by decision: if Back reached the activity during a resume, the persisted
+  plan would resume on the next open, and no data is at stake.
+
 ### Device run status
 
 The device run finished on 2026-12-10; see "Device evidence" above. The log below records how it got there.
