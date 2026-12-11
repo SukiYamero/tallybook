@@ -173,6 +173,7 @@ enum class DataOperation(
   DATASET_ASSOCIATION_CAPTURE("dataset.associationCapture", OperationKind.READ),
   DATASET_RECOVER_ORPHAN("dataset.recoverOrphan", OperationKind.WRITE),
   DATASET_ORPHAN_LEDGER("dataset.orphanLedger", OperationKind.WRITE),
+  DATASET_UPDATE_REQUIRED_LEDGER("dataset.updateRequiredLedger", OperationKind.WRITE),
   DATASET_ERASE_GUEST("dataset.eraseGuest", OperationKind.WRITE),
   DATASET_JOIN("dataset.join", OperationKind.WRITE),
   DATASET_CONVERGE("dataset.converge", OperationKind.WRITE),

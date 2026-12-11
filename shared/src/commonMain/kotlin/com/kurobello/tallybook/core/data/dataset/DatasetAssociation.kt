@@ -98,6 +98,7 @@ internal constructor(
     internal val joiner: DatasetJoin,
     internal val checkpoints: SyncCheckpoints = SyncCheckpoints.None,
     private val ids: DatasetIdFactory = DatasetIdFactory.Random,
+    private val stuckJoins: UpdateRequiredLedger = UpdateRequiredLedger.None,
 ) {
   private val staleTargets = Channel<Unit>(Channel.CONFLATED)
   private val newerAppSignals = Channel<Unit>(Channel.CONFLATED)
@@ -182,9 +183,11 @@ internal constructor(
                 Dataset.Google(datasetId, account.subject),
                 withGuest = !retained.claimedBesides(account.subject),
             )
+            stuckJoins.forget(account.subject)
           } catch (_: JoinFailure.TargetChanged) {
             staleTargets.trySend(Unit)
           } catch (_: JoinFailure.UpdateRequired) {
+            stuckJoins.remember(account.subject, datasetId)
             newerAppSignals.trySend(Unit)
           }
         }

@@ -339,6 +339,7 @@ internal class CycleHarness(
   val applyDelays = mutableListOf<Duration>()
   private lateinit var inspector: ListingInspector
   val convergenceRequests = mutableListOf<DatasetId>()
+  val listings = mutableListOf<List<SyncFile>>()
   var newerAppWinners: Set<DatasetId> = emptySet()
 
   /** The real consumer of the requests, when a test wires one; the lists above still record. */
@@ -425,6 +426,11 @@ internal class CycleHarness(
 
               override fun needsNewerApp(winner: DatasetId) =
                   winner in newerAppWinners || convergenceCheck.needsNewerApp(winner)
+
+              override fun listed(files: List<SyncFile>) {
+                listings += files
+                convergenceCheck.listed(files)
+              }
             },
         )
     val applier =

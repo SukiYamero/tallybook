@@ -62,6 +62,7 @@ internal class ListingInspector(
 
   suspend fun inspect(listing: Listing): Step<Analysis> {
     context.step = SyncStep.ANALYZE
+    convergence.listed(listing.files)
     val input = input(listing)
     heldWinner = input.heldConvergence()
     return when (val decision = analyze(input)) {

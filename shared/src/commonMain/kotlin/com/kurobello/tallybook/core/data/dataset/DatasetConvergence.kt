@@ -24,6 +24,7 @@ import com.kurobello.tallybook.core.model.sync.SyncCheckpoint.AssociationStep
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoints
 import com.kurobello.tallybook.core.model.sync.SyncCountKey
 import com.kurobello.tallybook.core.model.sync.SyncEventKey
+import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
 import com.kurobello.tallybook.core.model.sync.SyncReasonCode
 import com.kurobello.tallybook.core.model.sync.SyncReport
@@ -67,8 +68,28 @@ private enum class Build {
   Erased,
 }
 
-/** [loser] is the open, retained dataset that folds into the lower [winner]. */
-private class Convergence(val loser: Dataset.Google, val winner: Dataset.Google)
+/**
+ * [loser] is the open, retained dataset that folds into the lower [winner]; [winnerFiles] are the
+ * IDs of the winner's files in the listing the plan was made from.
+ */
+private class Convergence(
+    val loser: Dataset.Google,
+    val winner: Dataset.Google,
+    val winnerFiles: Set<String>,
+)
+
+/** The IDs of the listed files that name [dataset], whatever their kind or state. */
+private fun List<SyncFile>.idsOf(dataset: DatasetId): Set<String> =
+    filter {
+          when (it) {
+            is SyncFile.Recognized -> it.datasetId == dataset
+            is SyncFile.Unrecognized -> it.datasetId == dataset
+            is SyncFile.Unreadable -> it.datasetId == dataset
+            is SyncFile.EraseMarker,
+            is SyncFile.UnreadableMarker -> false
+          }
+        }
+        .mapTo(mutableSetOf()) { it.fileId }
 
 /** What the loser's database gives the winner: its rows and the Drive files it already holds. */
 private class FormerDataset(val rows: List<SyncAggregate>, val files: Map<String, SyncFileKind>)
@@ -132,12 +153,27 @@ internal class DatasetConvergence(
 
   /**
    * The winner whose files a run stopped on because they need a newer app; it stands until a run
-   * builds or reads other permanent news about them. In memory only: the trigger tries the
-   * convergence again once per foreground or Back up now, so a new process learns it again then,
-   * and an app update (a new process) is what ends it.
+   * builds or reads other permanent news about them, or until a listing shows that its files are
+   * gone or changed ([listed]). In memory only: the trigger tries the convergence again once per
+   * foreground or Back up now, so a new process learns it again then, and an app update (a new
+   * process) is what ends it.
    */
   val newerAppWinner: StateFlow<DatasetId?>
     field = MutableStateFlow<DatasetId?>(null)
+
+  // Written before [newerAppWinner], so a reader that sees the winner sees the files it stands on.
+  private val newerAppFiles = MutableStateFlow<Set<String>>(emptySet())
+
+  /**
+   * Ends the newer-app finding when [files], the listing a cycle took anyway, no longer show the
+   * files it was made from: a different base or change can be readable, and an erased or replaced
+   * winner has nothing left to wait for. The next request then judges the convergence afresh.
+   */
+  fun listed(files: List<SyncFile>) {
+    val winner = newerAppWinner.value ?: return
+    val now = files.idsOf(winner)
+    if (now.isEmpty() || now != newerAppFiles.value) newerAppWinner.compareAndSet(winner, null)
+  }
 
   /**
    * Converges the open dataset into [winner], or into a lower one if Drive now shows it; does
@@ -207,6 +243,7 @@ internal class DatasetConvergence(
         Build.Erased
       } catch (_: PrivateApplyFailure.UpdateRequired) {
         storage.holdConvergence(plan)
+        newerAppFiles.value = plan.winnerFiles
         newerAppWinner.value = plan.winner.id
         settleAfterFailure(plan, created = true)
         Build.Held
@@ -265,7 +302,7 @@ internal class DatasetConvergence(
     return listing
         .takeUnless { erasedLoser.reported(loser, former = null, it.erasure) }
         ?.let { lowerDataset(it, loser, storage.of(session.scope.get<TallybookDatabase>())) }
-        ?.let { Convergence(loser, Dataset.Google(it, loser.subject)) }
+        ?.let { Convergence(loser, Dataset.Google(it, loser.subject), listing.files.idsOf(it)) }
   }
 
   private suspend fun build(plan: Convergence, db: AssociationDb) {

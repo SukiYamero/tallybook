@@ -24,6 +24,7 @@ internal class AssociationInspector(
     private val driveFor: (Dataset.Google) -> OwnerDrive,
     private val storage: AssociationStorage,
     private val sizeCheck: BaseSizeCheck,
+    private val stuckJoins: UpdateRequiredLedger = UpdateRequiredLedger.None,
     private val ids: DatasetIdFactory = DatasetIdFactory.Random,
 ) {
   // Not a failure transition: a thrown error would publish a blocking Failed state for a read.
@@ -53,11 +54,18 @@ internal class AssociationInspector(
       val owner = Dataset.Google(ids.next(), account.subject)
       when (val target = joinTargetOf(owner)) {
         null -> AssociationInspection.Retry
-        JoinTarget.Empty -> inspectGuest(owner, account.email, guestClaimed)
+        JoinTarget.Empty -> {
+          stuckJoins.forget(account.subject)
+          inspectGuest(owner, account.email, guestClaimed)
+        }
         JoinTarget.UpdateRequired -> AssociationInspection.UpdateRequired
         JoinTarget.Unreadable -> AssociationInspection.Unreadable
         is JoinTarget.Dataset ->
-            inspectJoin(Dataset.Google(target.id, owner.subject), account.email, guestClaimed)
+            if (stuckJoins.isRemembered(account.subject, target.id)) {
+              AssociationInspection.UpdateRequired
+            } else {
+              inspectJoin(Dataset.Google(target.id, owner.subject), account.email, guestClaimed)
+            }
       }
     }
   }
