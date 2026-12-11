@@ -64,7 +64,10 @@ sealed interface ErasureRefusal {
   /** The first Drive call could not reach Google. */
   data object Offline : ErasureRefusal
 
-  /** The store could not be read, or the marker could not be written: nothing is pending. */
+  /**
+   * The store could not be read, the marker could not be written, or a hold on the account that
+   * carries no erased-elsewhere intent kept the erase from starting: nothing is pending.
+   */
   data object LocalStorage : ErasureRefusal
 
   /** The account's datasets do not fit the one erase marker an erase writes. */
@@ -374,7 +377,7 @@ internal constructor(
     // plan needs the account to itself: a hold it did not take belongs to a reaction.
     val hold =
         if (newlyPlanned) {
-          gate.tryHold(owner.subject) ?: return ErasureRefusal.ErasedElsewhere
+          gate.tryHold(owner.subject) ?: return heldAccountRefusal(owner)
         } else {
           gate.hold(owner.subject)
         }
@@ -399,6 +402,20 @@ internal constructor(
       if (!marked || !datasets.isOpen(owner)) {
         if (newlyPlanned) gate.release(hold) else gate.release(owner.subject)
       }
+    }
+  }
+
+  /**
+   * Silent only while the record really carries the intent that the holding reaction tells the
+   * person about; a reaction that is still marking, or that failed to and released, would otherwise
+   * drop the confirmed erase with no message.
+   */
+  private suspend fun heldAccountRefusal(owner: Dataset.Google): ErasureRefusal {
+    val state = (retained.state.first() as? DataOutcome.Success)?.data
+    return if (state?.recordOf(owner.subject)?.erasedElsewhere != null) {
+      ErasureRefusal.ErasedElsewhere
+    } else {
+      ErasureRefusal.LocalStorage
     }
   }
 

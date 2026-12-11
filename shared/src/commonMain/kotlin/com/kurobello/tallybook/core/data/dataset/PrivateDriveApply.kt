@@ -38,8 +38,11 @@ internal sealed class PrivateApplyFailure(message: String, val isPermanent: Bool
   class ApplyBlocked :
       PrivateApplyFailure("A file of the dataset cannot be applied by this device", true)
 
-  /** Only an app update can apply the files, which is what the person is told. */
-  class UpdateRequired :
+  /**
+   * Only an app update can apply the files, which is what the person is told. [files] are the
+   * dataset's files in the listing whose apply stopped, which is not always the first one read.
+   */
+  class UpdateRequired(val files: TargetFiles) :
       PrivateApplyFailure("A file of the dataset was written by a newer app", true)
 
   class TargetErased :
@@ -62,10 +65,10 @@ internal suspend fun OwnerDrive.listOrThrow(): Listing =
           }
     }
 
-private fun ApplyResult.stopped(): PrivateApplyFailure =
+private fun ApplyResult.stopped(files: TargetFiles): PrivateApplyFailure =
     when {
       this is ApplyResult.Paused && pause == SyncPause.UpdateRequired ->
-          PrivateApplyFailure.UpdateRequired()
+          PrivateApplyFailure.UpdateRequired(files)
       this is ApplyResult.Paused -> PrivateApplyFailure.ApplyBlocked()
       else -> PrivateApplyFailure.ApplyStopped()
     }
@@ -140,7 +143,7 @@ internal class PrivateDriveApply(
       ApplyResult.Relist -> null
       is ApplyResult.Paused,
       is ApplyResult.DriveFailure,
-      ApplyResult.LocalFailure -> throw result.stopped()
+      ApplyResult.LocalFailure -> throw result.stopped(listing.files.filesOf(owner.id))
     }
   }
 
