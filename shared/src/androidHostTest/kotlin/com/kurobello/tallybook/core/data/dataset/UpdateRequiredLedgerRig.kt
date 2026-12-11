@@ -35,7 +35,7 @@ internal class UpdateRequiredLedgerRig(directory: File, scope: TestScope) {
       appVersion: String = APP_VERSION,
       supportedSchema: Int = SyncCodec.CURRENT_SCHEMA_VERSION,
       failures: DataFailureReporter = DataFailureReporter.None,
-  ) = DeviceUpdateRequiredLedger(store, appVersion, supportedSchema, failures)
+  ) = DeviceUpdateRequiredLedger(store, { appVersion }, supportedSchema, failures)
 
   /** Stores [raw] as the entry of [subject], as an older or damaged build might have left it. */
   suspend fun write(subject: String, raw: String) {

@@ -141,7 +141,7 @@ class UpdateRequiredLedgerTest {
   @Test
   fun `a ledger that cannot be read hides nothing and says so`() = runTest {
     val failures = RecordingDataFailures()
-    val ledger = DeviceUpdateRequiredLedger(UnavailableStore, APP_VERSION, failures = failures)
+    val ledger = DeviceUpdateRequiredLedger(UnavailableStore, { APP_VERSION }, failures = failures)
 
     assertFalse(ledger.isRemembered(SUBJECT, DATASET, FILES))
     ledger.remember(SUBJECT, DATASET, FILES)

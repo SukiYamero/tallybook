@@ -116,7 +116,7 @@ val datasetModule = module {
   single<UpdateRequiredLedger> {
     DeviceUpdateRequiredLedger(
         deviceDataStore = get(named(PreferencesFile.DEVICE)),
-        appVersion = get<AppInfo>().versionName(),
+        appVersion = { get<AppInfo>().versionName() },
         failures = get(),
     )
   }

@@ -71,10 +71,13 @@ private class StoredJoin(
  */
 internal class DeviceUpdateRequiredLedger(
     private val deviceDataStore: DataStore<Preferences>,
-    private val appVersion: String,
+    appVersion: () -> String,
     private val supportedSchema: Int = SyncCodec.CURRENT_SCHEMA_VERSION,
     private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : UpdateRequiredLedger {
+  // Read on first use: only an entry needs it, and a graph that never stores one has no app info.
+  private val appVersion by lazy(appVersion)
+
   override suspend fun remember(subject: String, dataset: DatasetId, files: Set<String>) {
     val entry = StoredJoin(supportedSchema, appVersion, dataset.value, files.sorted())
     edit { it[keyOf(subject)] = json.encodeToString(entry) }
