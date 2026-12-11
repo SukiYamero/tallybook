@@ -229,12 +229,11 @@ internal constructor(
       }
 
   private suspend fun eraseRecord(record: RetainedRecord, run: Run): ErasureOutcome {
-    if (record.erasedElsewhere != null)
-        return ErasureOutcome.Refused(ErasureRefusal.ErasedElsewhere)
     val drive = driveFor(record.dataset)
     val owned = record.googleErasePending
     val refusal =
         when {
+          record.erasedElsewhere != null -> ErasureRefusal.ErasedElsewhere
           owned == null && !run.mayStart -> ErasureRefusal.NoRetained
           owned != null && run.interactiveFallback -> ownerProofRefusal(drive, record.dataset)
           else -> null
@@ -380,18 +379,20 @@ internal constructor(
           gate.hold(owner.subject)
         }
     var marked = !newlyPlanned
-    try {
-      if (newlyPlanned) {
-        if (retained.markGoogleErasePending(owner.subject, plan) is DataOutcome.Failure) {
-          return ErasureRefusal.LocalStorage
-        }
+    return try {
+      if (
+          newlyPlanned &&
+              retained.markGoogleErasePending(owner.subject, plan) is DataOutcome.Failure
+      ) {
+        ErasureRefusal.LocalStorage
+      } else {
         marked = true
+        checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.Persisted))
+        if (datasets.sessionDataset() == owner) datasets.close()
+        openGuest(tolerateFailure = record.guestClaim == GuestClaim.Moved)
+        checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.SessionClosed))
+        null
       }
-      checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.Persisted))
-      if (datasets.sessionDataset() == owner) datasets.close()
-      openGuest(tolerateFailure = record.guestClaim == GuestClaim.Moved)
-      checkpoints.reached(ErasureSteps.checkpoint(ErasureSteps.SessionClosed))
-      return null
     } finally {
       // A marker that is persisted but whose session is still open leaves the gate held: only the
       // gate stops that session's coordinator until the close runs.
