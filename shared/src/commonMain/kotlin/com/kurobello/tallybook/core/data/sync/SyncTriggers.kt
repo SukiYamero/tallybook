@@ -66,7 +66,7 @@ internal class SyncTriggers(
   private suspend fun onChanges(plan: Plan) {
     val snap = stateStore.snapshot() ?: return
     if (snap.paused || !snap.dirty) return
-    memory.markPending(snap.state.pause)
+    memory.markPending()
     val remaining = windowRemaining(snap)
     if (remaining == null) automatic(snap, CycleMode.Full, plan) else timers.holdWindow(remaining)
   }

@@ -7,7 +7,9 @@ import com.kurobello.tallybook.core.data.dataset.GuestEraseCheck
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.core.model.sync.CompactionPlan
+import com.kurobello.tallybook.core.model.sync.ConvergenceBlock
 import com.kurobello.tallybook.core.model.sync.QuarantineReason
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncCountKey
@@ -32,6 +34,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -67,6 +70,13 @@ private class CountingCompaction : CompactionHook {
   }
 }
 
+private val LOWER = checkNotNull(DatasetId.parse("dataset-0"))
+
+private suspend fun Rig.holdLowerDataset() {
+  repeat(ConvergenceBlock.HOLD_STREAK) { h.stateStore.recordConvergenceBlock(LOWER) }
+  h.audited.listedOnly += listedFile("lower-base", dataset = LOWER.value, kind = SyncFileKind.Base)
+}
+
 private class CountingGuestErase : GuestEraseCheck {
   var calls = 0
 
@@ -76,6 +86,7 @@ private class CountingGuestErase : GuestEraseCheck {
 }
 
 /** A coordinator over a real file-backed dataset, a fake Drive and the test scheduler's clock. */
+@OptIn(ExperimentalCoroutinesApi::class)
 private class Rig(val h: CycleHarness, private val test: TestScope) {
   val jobs = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
   val connectivity = MutableStateFlow(true)
@@ -910,6 +921,63 @@ class SyncCoordinatorTest {
 
         assertNotNull(h.stateStore.read()?.verifiedBaseFileId)
         assertEquals(1, guestErase.calls)
+      }
+
+  @Test
+  fun `a held cycle that published and acknowledged asks the guest erase check`() =
+      coordinatorTest {
+        edit()
+        open()
+        holdLowerDataset()
+
+        foreground()
+
+        assertEquals(SyncStatus.ConvergenceBlocked, coordinator.status.value)
+        assertEquals(0, h.stateStore.readTransaction { outboxSize() })
+        assertEquals(1, guestErase.calls)
+      }
+
+  @Test
+  fun `a held cycle that needs a newer app and published asks the guest erase check`() =
+      coordinatorTest {
+        edit()
+        open()
+        holdLowerDataset()
+        h.newerAppWinners = setOf(LOWER)
+
+        foreground()
+
+        assertEquals(SyncStatus.UpdateRequired, coordinator.status.value)
+        assertNull(h.stateStore.read()?.pause)
+        assertEquals(1, guestErase.calls)
+      }
+
+  @Test
+  fun `a held cycle whose upload failed does not ask the guest erase check`() = coordinatorTest {
+    edit()
+    open()
+    holdLowerDataset()
+    h.audited.failAlways("create", GoogleApiError.Transient)
+
+    foreground()
+
+    assertIs<SyncStatus.Failed>(coordinator.status.value)
+    assertEquals(0, guestErase.calls)
+  }
+
+  @Test
+  fun `an update required pause of the dataset does not ask the guest erase check`() =
+      coordinatorTest {
+        edit()
+        open()
+        h.audited.listedOnly +=
+            listedFile("newer-base", kind = SyncFileKind.Base, formatVersion = 99)
+
+        foreground()
+
+        assertEquals(SyncStatus.UpdateRequired, coordinator.status.value)
+        assertEquals(SyncPause.UpdateRequired, h.stateStore.read()?.pause)
+        assertEquals(0, guestErase.calls)
       }
 
   @Test
