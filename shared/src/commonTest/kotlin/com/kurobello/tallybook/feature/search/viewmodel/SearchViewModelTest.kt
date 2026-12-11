@@ -1,8 +1,6 @@
 package com.kurobello.tallybook.feature.search.viewmodel
 
 import androidx.lifecycle.ViewModelStore
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.CategoryIcon
 import com.kurobello.tallybook.core.model.CategoryTint
@@ -493,7 +491,7 @@ class SearchViewModelTest {
   @Test
   fun categoryFailureSurfacesWhilePreferencesAndMovementsAreSilent() = runTest {
     val fixture = SearchFixture(this)
-    fixture.preferences.source.value = null
+    fixture.monedaPrincipal.source.value = null
     fixture.categorias.source.value = DataOutcome.Failure(DataError.Local(IllegalStateException()))
     val vm = fixture.create()
     backgroundScope.launch { vm.uiState.collect {} }
@@ -628,8 +626,7 @@ class SearchViewModelTest {
         DataOutcome.Success(MovimientoSearchSnapshot(emptyList(), emptyList()))
     runCurrent()
     assertFalse(vm.uiState.value.displayResults!!.years.hasCurrencyData)
-    fixture.preferences.source.value =
-        DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.COP)))
+    fixture.monedaPrincipal.source.value = DataOutcome.Success(Moneda.COP)
     runCurrent()
     assertEquals(Moneda.COP, vm.uiState.value.years?.moneda)
     assertFalse(vm.uiState.value.availableYears.contains(1900))

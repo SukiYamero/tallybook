@@ -189,6 +189,15 @@ UPDATE movimiento
 SET tipo = ?, monto_minor = ?, fecha = ?, titulo = ?, descripcion = ?, categoria_id = ?, cuenta_id = ?, medio_pago = ?, updated_at = ?
 WHERE id = ? AND deleted_at IS NULL;
 
+-- A recurrencia confirm whose derived id meets a tombstone (deleted on another device, or undone)
+-- brings the row back with the confirm's content; the caller rewrites the children.
+reviveMovimientoWithContent:
+UPDATE movimiento
+SET tipo = :tipo, monto_minor = :monto_minor, fecha = :fecha, titulo = :titulo, descripcion = :descripcion,
+    created_at = :created_at, categoria_id = :categoria_id, cuenta_id = :cuenta_id, medio_pago = :medio_pago,
+    recurrencia_id = :recurrencia_id, updated_at = :stamp, deleted_at = NULL
+WHERE id = :id AND deleted_at IS NOT NULL;
+
 deleteMovimientoEtiquetas:
 DELETE FROM movimiento_etiqueta
 WHERE movimiento_id = ?;
@@ -380,3 +389,46 @@ FROM (
 JOIN cuenta ON cuenta.id = candidate.cuenta_id
 WHERE cuenta.deleted_at IS NULL AND cuenta.archivada = 0
 ORDER BY candidate.rank, cuenta.created_at, cuenta.id;
+
+-- Raw sync access: every column as stored, stamps preserved. The repositories never use these: they
+-- issue stamps and apply creation rules.
+
+selectAllMovimientoRawOrdered:
+SELECT *
+FROM movimiento
+ORDER BY id;
+
+selectMovimientoRawByIds:
+SELECT *
+FROM movimiento
+WHERE id IN :ids
+ORDER BY id;
+
+upsertMovimientoRaw:
+INSERT OR REPLACE INTO movimiento(id, tipo, monto_minor, fecha, descripcion, created_at, titulo, categoria_id, cuenta_id, medio_pago, recurrencia_id, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteAllMovimiento:
+DELETE FROM movimiento;
+
+selectAllMovimientoEtiquetaRawOrdered:
+SELECT *
+FROM movimiento_etiqueta
+ORDER BY movimiento_id, etiqueta_id;
+
+selectMovimientoEtiquetaRawByIds:
+SELECT *
+FROM movimiento_etiqueta
+WHERE movimiento_id IN :ids
+ORDER BY movimiento_id, etiqueta_id;
+
+insertMovimientoEtiquetaRaw:
+INSERT INTO movimiento_etiqueta(movimiento_id, etiqueta_id, posicion)
+VALUES (?, ?, ?);
+
+deleteMovimientoEtiquetaOf:
+DELETE FROM movimiento_etiqueta
+WHERE movimiento_id = ?;
+
+deleteAllMovimientoEtiqueta:
+DELETE FROM movimiento_etiqueta;

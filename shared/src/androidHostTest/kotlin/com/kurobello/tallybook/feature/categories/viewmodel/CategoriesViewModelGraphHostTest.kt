@@ -10,6 +10,8 @@ import com.kurobello.tallybook.core.data.CategoriaRepositoryImpl
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
@@ -25,10 +27,10 @@ import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.Movimiento
 import com.kurobello.tallybook.core.model.TipoMovimiento
+import com.kurobello.tallybook.di.datasetScopeModule
 import com.kurobello.tallybook.di.entryModule
+import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
-import java.sql.Driver
-import java.sql.DriverManager
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,12 +59,6 @@ internal class CategoriesViewModelGraphHostTest {
   fun `production graph creates a suggested category and counts it live from SQL`() = runTest {
     val dispatcher = StandardTestDispatcher(testScheduler)
     Dispatchers.setMain(dispatcher)
-    val jdbc =
-        Class.forName("org.sqlite.JDBC")
-            .asSubclass(Driver::class.java)
-            .getDeclaredConstructor()
-            .newInstance()
-    DriverManager.registerDriver(jdbc)
     val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
     TallybookDatabase.Schema.create(driver)
     val database = TallybookDatabase(driver).apply { seedCashCuentas() }
@@ -74,6 +70,7 @@ internal class CategoriesViewModelGraphHostTest {
             },
             dispatcher,
         )
+    val monedaPrincipal = MonedaPrincipalRepositoryImpl(database, dispatcher, TestChangeClock())
     val preferences = AppPreferencesRepositoryImpl(factory.create())
     val movimientos = MovimientoRepositoryImpl(database, dispatcher, TestChangeClock())
     val categorias =
@@ -86,9 +83,11 @@ internal class CategoriesViewModelGraphHostTest {
     val context = koinApplication {
       modules(
           viewModelModule,
+          datasetScopeModule,
           entryModule,
           module {
             single<AppPreferencesRepository> { preferences }
+            single<MonedaPrincipalRepository> { monedaPrincipal }
             single<EtiquetaRepository> { FakeEtiquetaRepository() }
             single<CategoriaRepository> { categorias }
           },
@@ -99,13 +98,13 @@ internal class CategoriesViewModelGraphHostTest {
           override val viewModelStore = ViewModelStore()
         }
     try {
-      assertEquals(DataOutcome.Success(Unit), preferences.initialize(Moneda.COP))
+      assertEquals(DataOutcome.Success(Unit), monedaPrincipal.initialize { Moneda.COP })
       val vm =
           resolveViewModel(
               vmClass = CategoriesViewModel::class,
               viewModelStore = owner.viewModelStore,
               extras = defaultExtras(owner),
-              scope = context.koin.scopeRegistry.rootScope,
+              scope = context.koin.testDatasetScope(),
           )
       runCurrent()
       assertEquals(
@@ -138,7 +137,6 @@ internal class CategoriesViewModelGraphHostTest {
       context.close()
       factory.close()
       driver.close()
-      DriverManager.deregisterDriver(jdbc)
       directory.toFile().deleteRecursively()
       Dispatchers.resetMain()
     }

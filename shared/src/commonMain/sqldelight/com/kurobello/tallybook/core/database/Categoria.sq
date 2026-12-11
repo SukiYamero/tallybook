@@ -82,3 +82,24 @@ FROM (
       AND categoria.padre_id IS NOT NULL
 ) AS bucket
 GROUP BY bucket.categoria_id;
+
+-- Raw sync access: every column as stored, stamps preserved. The repositories never use these: they
+-- issue stamps and apply creation rules.
+
+selectAllCategoriaRawOrdered:
+SELECT *
+FROM categoria
+ORDER BY id;
+
+selectCategoriaRawByIds:
+SELECT *
+FROM categoria
+WHERE id IN :ids
+ORDER BY id;
+
+upsertCategoriaRaw:
+INSERT OR REPLACE INTO categoria(id, nombre, padre_id, icono, color, descripcion, origen, oculta, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteAllCategoria:
+DELETE FROM categoria;

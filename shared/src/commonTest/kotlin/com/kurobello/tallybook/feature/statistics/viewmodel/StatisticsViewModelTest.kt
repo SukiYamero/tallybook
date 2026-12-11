@@ -137,9 +137,23 @@ class StatisticsViewModelTest {
   }
 
   @Test
-  fun unusablePreferencesFailTheContent() = runTest {
+  fun unusableMonedaPrincipalFailsTheContent() = runTest {
     val fixture = StatisticsFixture(this)
-    fixture.preferences.state.value = DataOutcome.Failure(DataError.InvalidInput("prefs"))
+    fixture.monedaPrincipal.state.value = DataOutcome.Failure(DataError.InvalidInput("prefs"))
+    val vm = fixture.create()
+    backgroundScope.launch { vm.uiState.collect {} }
+    runCurrent()
+
+    assertIs<RetainedLoadState.Failed<StatisticsContent, StatisticsFailure>>(
+        vm.uiState.value.content
+    )
+    assertTrue(fixture.statistics.requests.isEmpty())
+  }
+
+  @Test
+  fun anUninitializedMonedaPrincipalFailsTheContent() = runTest {
+    val fixture = StatisticsFixture(this)
+    fixture.monedaPrincipal.state.value = DataOutcome.Success(null)
     val vm = fixture.create()
     backgroundScope.launch { vm.uiState.collect {} }
     runCurrent()

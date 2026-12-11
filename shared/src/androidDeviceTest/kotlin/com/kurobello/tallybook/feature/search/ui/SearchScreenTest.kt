@@ -49,8 +49,6 @@ import tallybook.shared.generated.resources.search_no_data_title
 import tallybook.shared.generated.resources.search_no_results_title
 import tallybook.shared.generated.resources.search_placeholder
 import tallybook.shared.generated.resources.search_remove_filter
-import tallybook.shared.generated.resources.search_searching
-import tallybook.shared.generated.resources.search_updating
 import tallybook.shared.generated.resources.unknown_category
 
 private fun fullDate(date: LocalDate): String = runBlocking {
@@ -193,12 +191,6 @@ class SearchScreenTest {
       composeRule.runOnIdle { state.value = frame }
       composeRule.onNodeWithText(loading).assertIsDisplayed()
       composeRule.onNodeWithText(count).assertDoesNotExist()
-      composeRule
-          .onNodeWithText(runBlocking { getString(Res.string.search_searching) })
-          .assertDoesNotExist()
-      composeRule
-          .onNodeWithText(runBlocking { getString(Res.string.search_updating) })
-          .assertDoesNotExist()
     }
     composeRule.runOnIdle { state.value = searchTestState }
     composeRule.onNodeWithText(count).assertIsDisplayed()

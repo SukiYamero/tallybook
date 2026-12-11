@@ -5,7 +5,9 @@ import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
+import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -38,9 +40,22 @@ class AndroidMovimientoExportSharerTest {
             failures,
         )
 
-    val outcome = sharer.share("movimientos.csv", "a,b")
+    val outcome = sharer.share(ExportOwner.Guest, "movimientos.csv", "a,b")
 
     assertIs<DataError.Unknown>(assertIs<DataOutcome.Failure>(outcome).error)
     assertEquals(listOf(DataOperation.EXPORT_SHARE), reported)
+  }
+
+  @Test
+  fun `the export is written under the folder of its owner`() = runBlocking {
+    val context = RuntimeEnvironment.getApplication() as Application
+    val owner = ExportOwner.Account("subject-a")
+    val sharer = AndroidMovimientoExportSharer(context, Dispatchers.Unconfined)
+
+    sharer.share(owner, "movimientos.csv", "a,b")
+
+    val written = File(context.cacheDir, "exports/${owner.key}/movimientos.csv")
+    assertEquals("a,b", written.readText())
+    assertFalse(written.path.contains("subject-a"))
   }
 }

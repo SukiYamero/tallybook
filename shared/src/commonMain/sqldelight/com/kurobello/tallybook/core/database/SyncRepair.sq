@@ -1,0 +1,60 @@
+-- Reads for the merge repairs (SyncRepairs). Each returns only the ids a rule may act on, so a
+-- database with nothing to repair costs a few index probes; the rows are then loaded by id.
+
+selectTombstonedCuentaIdsInUse:
+SELECT c.id
+FROM cuenta c
+WHERE c.deleted_at IS NOT NULL
+  AND (
+      EXISTS (SELECT 1 FROM movimiento m WHERE m.cuenta_id = c.id AND m.deleted_at IS NULL)
+      OR EXISTS (SELECT 1 FROM transferencia t WHERE t.cuenta_origen_id = c.id AND t.deleted_at IS NULL)
+      OR EXISTS (SELECT 1 FROM transferencia t WHERE t.cuenta_destino_id = c.id AND t.deleted_at IS NULL)
+  )
+ORDER BY c.id;
+
+selectTombstonedUserCategoriaIdsInUse:
+SELECT c.id
+FROM categoria c
+WHERE c.deleted_at IS NOT NULL
+  AND c.origen = 'usuario'
+  AND (
+      EXISTS (SELECT 1 FROM movimiento m WHERE m.categoria_id = c.id AND m.deleted_at IS NULL)
+      OR EXISTS (SELECT 1 FROM presupuesto p WHERE p.categoria_id = c.id AND p.deleted_at IS NULL)
+  )
+ORDER BY c.id;
+
+selectTombstonedEtiquetaIds:
+SELECT id
+FROM etiqueta
+WHERE deleted_at IS NOT NULL
+ORDER BY id;
+
+selectLiveMovimientoIdsLinkedToTombstonedEtiqueta:
+SELECT DISTINCT m.id
+FROM movimiento m
+JOIN movimiento_etiqueta l ON l.movimiento_id = m.id
+JOIN etiqueta e ON e.id = l.etiqueta_id
+WHERE m.deleted_at IS NULL AND e.deleted_at IS NOT NULL
+ORDER BY m.id;
+
+selectLiveRecurrenciaIdsLinkedToTombstonedEtiqueta:
+SELECT DISTINCT r.id
+FROM recurrencia r
+JOIN recurrencia_etiqueta l ON l.recurrencia_id = r.id
+JOIN etiqueta e ON e.id = l.etiqueta_id
+WHERE r.deleted_at IS NULL AND e.deleted_at IS NOT NULL
+ORDER BY r.id;
+
+selectLivePresupuestoIdsSharingCategoriaMoneda:
+SELECT p.id
+FROM presupuesto p
+WHERE p.deleted_at IS NULL
+  AND EXISTS (
+      SELECT 1
+      FROM presupuesto q
+      WHERE q.deleted_at IS NULL
+        AND q.categoria_id = p.categoria_id
+        AND q.moneda = p.moneda
+        AND q.id <> p.id
+  )
+ORDER BY p.id;

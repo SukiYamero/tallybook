@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.di
 
 import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -29,4 +30,5 @@ val reportingModule = module {
     )
   }
   single<DataFailureReporter> { get<ErrorReporting>() }
+  single<SyncTelemetry> { get<ErrorReporting>() }
 }

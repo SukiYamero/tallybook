@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
@@ -327,6 +328,67 @@ internal class GoogleDriveAccessVerifierTest {
         assertEquals("DELETE /drive/v3/files/retry-id", requests.last())
         assertEquals(8, requests.size)
       }
+    }
+  }
+
+  @Test
+  fun fullDriveIsReportedAsPermissionDeniedAndDoesNotBlockARetry() = runTest {
+    val requests = mutableListOf<String>()
+    val engine = MockEngine { request ->
+      requests += request.method.value + " " + request.url.encodedPath
+      when (requests.size) {
+        1,
+        4 -> respond("""{"sub":"subject-A"}""", headers = jsonHeaders)
+        2 -> respond("""{"ids":["full-id"],"space":"appDataFolder"}""", headers = jsonHeaders)
+        3 ->
+            respond(
+                """{"error":{"errors":[{"reason":"storageQuotaExceeded"}]}}""",
+                HttpStatusCode.Forbidden,
+                jsonHeaders,
+            )
+        else -> respond("{}", HttpStatusCode.ServiceUnavailable, jsonHeaders)
+      }
+    }
+    GoogleDriveAccessVerifier(createGoogleHttpClient(engine)).use { client ->
+      val failure = assertIs<GoogleAccessResult.Failure>(client.verify(account, grant))
+      assertEquals(GoogleAccessError.PermissionDenied, failure.error)
+      assertIs<GoogleAccessResult.Failure>(client.verify(account, grant))
+      assertEquals("GET /drive/v3/files/generateIds", requests[4])
+    }
+  }
+
+  @Test
+  fun rateLimitedUploadIsReportedAndRetainsTheGeneratedId() = runTest {
+    val requests = mutableListOf<String>()
+    val engine = MockEngine { request ->
+      requests += request.method.value + " " + request.url.encodedPath
+      when (requests.size) {
+        1,
+        4 -> respond("""{"sub":"subject-A"}""", headers = jsonHeaders)
+        2 -> respond("""{"ids":["limited-id"],"space":"appDataFolder"}""", headers = jsonHeaders)
+        3 ->
+            respond(
+                """{"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}""",
+                HttpStatusCode.Forbidden,
+                jsonHeaders,
+            )
+        else -> respond("{}", HttpStatusCode.NotFound, jsonHeaders)
+      }
+    }
+    GoogleDriveAccessVerifier(createGoogleHttpClient(engine)).use { client ->
+      val failure = assertIs<GoogleAccessResult.Failure>(client.verify(account, grant))
+      assertEquals(GoogleAccessError.RateLimited, failure.error)
+      assertIs<GoogleAccessResult.Failure>(client.verify(account, grant))
+      assertEquals("GET /drive/v3/files/limited-id", requests[4])
+    }
+  }
+
+  @Test
+  fun transportFailureIsReportedAsNetwork() = runTest {
+    val engine = MockEngine { throw HttpRequestTimeoutException("https://x", 1L) }
+    GoogleDriveAccessVerifier(createGoogleHttpClient(engine)).use { client ->
+      val failure = assertIs<GoogleAccessResult.Failure>(client.verify(account, grant))
+      assertEquals(GoogleAccessError.Network, failure.error)
     }
   }
 

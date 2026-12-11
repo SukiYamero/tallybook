@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.feature.transfers.viewmodel
 
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.data.FakeTransferenciaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
@@ -20,7 +21,6 @@ import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackViewModel
 import com.kurobello.tallybook.core.ui.feedback.ManagementSubject
 import com.kurobello.tallybook.core.ui.feedback.UndoSnapshot
-import com.kurobello.tallybook.feature.accounts.viewmodel.AccountsPreferences
 import com.kurobello.tallybook.feature.movimientos.viewmodel.ManagementRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -251,6 +251,14 @@ class ManageTransferenciaViewModelTest {
   }
 
   @Test
+  fun aMissingPrimaryCurrencyFailsTheRead() = runTest {
+    val f = TransferFixture(backgroundScope, primary = null)
+    f.viewModel.open(TransferEntry.New(NEQUI.id, null, null))
+    runCurrent()
+    assertEquals(TransferPhase.LoadFailed, f.session().phase)
+  }
+
+  @Test
   fun aMissingTransferShowsMissingAndAFailedReadCanBeRetried() = runTest {
     val f = TransferFixture(backgroundScope)
     f.viewModel.open(TransferEntry.Existing("gone"))
@@ -290,7 +298,11 @@ class ManageTransferenciaViewModelTest {
   }
 }
 
-private class TransferFixture(scope: CoroutineScope, initial: List<Transferencia> = emptyList()) {
+private class TransferFixture(
+    scope: CoroutineScope,
+    initial: List<Transferencia> = emptyList(),
+    primary: Moneda? = Moneda.COP,
+) {
   val cuentas = FakeCuentaRepository(listOf(EFECTIVO, NEQUI, NU, DOLARES))
   val transferencias =
       GatedTransferencias(FakeTransferenciaRepository(cuentas, TODAY, initial = initial))
@@ -309,7 +321,7 @@ private class TransferFixture(scope: CoroutineScope, initial: List<Transferencia
               ManageTransferenciaRepositories(
                   transferencias = transferencias,
                   cuentas = cuentas,
-                  preferences = AccountsPreferences(),
+                  monedaPrincipal = FakeMonedaPrincipalRepository(primary),
               ),
           idGenerator = IdGenerator { "generated-${++nextId}" },
           clock = MutableClock(NOW),

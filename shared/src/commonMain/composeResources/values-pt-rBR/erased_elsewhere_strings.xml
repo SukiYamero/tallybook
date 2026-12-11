@@ -1,0 +1,7 @@
+<resources>
+    <string name="erased_elsewhere_title">Seus dados foram apagados</string>
+    <string name="erased_elsewhere_body">Foram apagados do seu outro dispositivo (%1$s).</string>
+    <string name="erased_elsewhere_body_unnamed">Foram apagados de outro dos seus dispositivos.</string>
+    <string name="erased_elsewhere_ok">Entendi</string>
+    <string name="erase_completed_body">Terminamos de apagar seus dados deste telefone e do seu Drive.</string>
+</resources>

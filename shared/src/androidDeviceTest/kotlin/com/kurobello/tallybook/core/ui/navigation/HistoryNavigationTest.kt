@@ -32,6 +32,7 @@ import androidx.savedstate.compose.LocalSavedStateRegistryOwner
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kurobello.tallybook.core.ui.component.TallybookViewportOverlayHost
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import com.kurobello.tallybook.di.KoinDatasetContext
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.StringResource
@@ -40,7 +41,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Rule
 import org.junit.Test
-import org.koin.compose.KoinIsolatedContext
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.add_movimiento_pane_title
 import tallybook.shared.generated.resources.history_scope_week
@@ -284,7 +284,7 @@ internal class HistoryNavigationTest {
       composeRule.setContent {
         if (fixture.mounted.value) {
           val owner = fixture.owner.value
-          KoinIsolatedContext(fixture.context) {
+          KoinDatasetContext(fixture.context) {
             CompositionLocalProvider(
                 LocalLifecycleOwner provides owner,
                 LocalViewModelStoreOwner provides owner.viewModelOwner,

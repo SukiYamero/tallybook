@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.feature.movimientos.viewmodel
 
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Etiqueta
@@ -227,7 +228,7 @@ class AddMovimientoEtiquetasTest {
       createAddViewModel(
               movimientoRepository = movimientos,
               categoriaRepository = AddFakeCategorias(DataOutcome.Success(addSeedCategorias())),
-              preferencesRepository = addPreferences(Moneda.COP),
+              monedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
               etiquetaRepository = etiquetas,
               scope = backgroundScope,
           )

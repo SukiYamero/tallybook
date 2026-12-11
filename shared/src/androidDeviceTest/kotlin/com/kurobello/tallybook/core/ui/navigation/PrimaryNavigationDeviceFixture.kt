@@ -30,17 +30,21 @@ import com.kurobello.tallybook.core.data.DeviceLocaleProvider
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.data.FakeSaldoRepository
 import com.kurobello.tallybook.core.data.FakeTransferenciaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.RecurrenciaRepository
 import com.kurobello.tallybook.core.data.SaldoRepository
 import com.kurobello.tallybook.core.data.StatisticsRepository
+import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.export.RepositoryExportSource
@@ -82,6 +86,7 @@ import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.map
 import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.datasetScopeModule
 import com.kurobello.tallybook.di.entryModule
 import com.kurobello.tallybook.di.viewModelModule
 import java.io.Serializable as JavaSerializable
@@ -137,6 +142,7 @@ internal class PrimaryDeviceShell(monedaPrincipal: Moneda = Moneda.USD) {
   val context = koinApplication {
     modules(
         viewModelModule,
+        datasetScopeModule,
         entryModule,
         module {
           single<DeviceLocaleProvider> {
@@ -144,7 +150,8 @@ internal class PrimaryDeviceShell(monedaPrincipal: Moneda = Moneda.USD) {
               override fun currentLanguageTag() = "es-CO"
             }
           }
-          single<AppPreferencesRepository> { NavigationPreferences(monedaPrincipal) }
+          single<AppPreferencesRepository> { NavigationPreferences() }
+          single<MonedaPrincipalRepository> { FakeMonedaPrincipalRepository(monedaPrincipal) }
           single<MovimientoRepository> { movimientos }
           single<ActividadRepository> { movimientos }
           single<CategoriaRepository> { NavigationCategories() }
@@ -162,12 +169,18 @@ internal class PrimaryDeviceShell(monedaPrincipal: Moneda = Moneda.USD) {
           }
           single<TimeZoneProvider> { TimeZoneProvider { TimeZone.UTC } }
           single<AppInfo> { AppInfo { "1.0" } }
+          single<StoreLink> {
+            object : StoreLink {
+              override fun detailsUri(): String? = null
+            }
+          }
           single<MovimientoExportSource> {
             RepositoryExportSource(get(), get(), get(), get(), get())
           }
           single<MovimientoExportSharer> {
             object : MovimientoExportSharer {
-              override suspend fun share(fileName: String, csv: String) = DataOutcome.Success(Unit)
+              override suspend fun share(owner: ExportOwner, fileName: String, csv: String) =
+                  DataOutcome.Success(Unit)
             }
           }
           single<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)) { Dispatchers.Default }
@@ -559,14 +572,9 @@ private val navigationStorageOrder =
         .thenByDescending { it.createdAt }
         .thenByDescending { it.id }
 
-private class NavigationPreferences(monedaPrincipal: Moneda) : AppPreferencesRepository {
+private class NavigationPreferences : AppPreferencesRepository {
   override val preferences: Flow<DataOutcome<AppPreferencesState>> =
-      MutableStateFlow(
-          DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(monedaPrincipal)))
-      )
-
-  override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
+      MutableStateFlow(DataOutcome.Success(AppPreferencesState.Ready(AppPreferences())))
 
   override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
@@ -575,9 +583,6 @@ private class NavigationPreferences(monedaPrincipal: Moneda) : AppPreferencesRep
       DataOutcome.Success(Unit)
 
   override suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
 }
 

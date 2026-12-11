@@ -39,9 +39,11 @@ import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakePresupuestoRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.data.FakeSaldoRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.PresupuestoRepository
 import com.kurobello.tallybook.core.data.RecurrenciaRepository
@@ -73,8 +75,11 @@ import com.kurobello.tallybook.core.model.RestoreResult
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.map
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.state.RetainedLoadState
 import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.KoinDatasetContext
+import com.kurobello.tallybook.di.datasetScopeModule
 import com.kurobello.tallybook.di.viewModelModule
 import com.kurobello.tallybook.feature.history.ui.HistoryMovimientoRowUi
 import com.kurobello.tallybook.feature.history.ui.rememberHistoryRouteState
@@ -113,7 +118,6 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import org.junit.runner.RunWith
-import org.koin.compose.KoinIsolatedContext
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.KoinApplication
 import org.koin.core.parameter.parametersOf
@@ -289,8 +293,10 @@ private class ShellSuite(private val scope: TestScope) {
     context = koinApplication {
       modules(
           viewModelModule,
+          datasetScopeModule,
           module {
             single<AppPreferencesRepository> { ShellPreferences() }
+            single<MonedaPrincipalRepository> { FakeMonedaPrincipalRepository(Moneda.USD) }
             single<MovimientoRepository> { repository }
             single<ActividadRepository> { repository }
             single<CuentaRepository> { FakeCuentaRepository(listOf(cashCuenta(Moneda.USD))) }
@@ -393,7 +399,7 @@ private class ShellHarness(
 
   init {
     composition.setContent {
-      KoinIsolatedContext(context) {
+      KoinDatasetContext(context) {
         CompositionLocalProvider(
             LocalLifecycleOwner provides (activity ?: parent),
             LocalViewModelStoreOwner provides (activity ?: parent.viewModelOwner),
@@ -423,7 +429,7 @@ private class ShellHarness(
             val list = rememberLazyListState()
             when (destination) {
               Home -> {
-                val vm: HomeViewModel = koinViewModel()
+                val vm: HomeViewModel = koinViewModel(scope = LocalDatasetScope.current)
                 val output = rememberHomeRouteState(vm)
                 val rendered = output.value
                 SideEffect {
@@ -432,7 +438,10 @@ private class ShellHarness(
                 }
               }
               History -> {
-                val vm: HistoryViewModel = koinViewModel { parametersOf(presentationLabel) }
+                val vm: HistoryViewModel =
+                    koinViewModel(scope = LocalDatasetScope.current) {
+                      parametersOf(presentationLabel)
+                    }
                 val output = rememberHistoryRouteState(vm, presentationLabel)
                 val rendered = output.value
                 val initial = androidx.compose.runtime.remember(vm, presentationLabel) { rendered }
@@ -452,6 +461,7 @@ private class ShellHarness(
               Statistics,
               Profile,
               UiCatalog,
+              SyncTools,
               Categories,
               Tags,
               GoogleLink,
@@ -686,10 +696,7 @@ private val shellStorageOrder =
 
 private class ShellPreferences : AppPreferencesRepository {
   override val preferences: Flow<DataOutcome<AppPreferencesState>> =
-      MutableStateFlow(DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.USD))))
-
-  override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
+      MutableStateFlow(DataOutcome.Success(AppPreferencesState.Ready(AppPreferences())))
 
   override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
@@ -698,9 +705,6 @@ private class ShellPreferences : AppPreferencesRepository {
       DataOutcome.Success(Unit)
 
   override suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
 }
 

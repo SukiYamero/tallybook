@@ -17,6 +17,12 @@ sealed interface OccurrenceResult {
 
   /** Nothing was written: no occurrence was due. */
   data object NothingPending : OccurrenceResult
+
+  /**
+   * Another device had already confirmed this occurrence: only the template advanced and the
+   * existing movimiento stayed as it was. There is no Undo, because it would delete that entry.
+   */
+  data object AlreadyConfirmed : OccurrenceResult
 }
 
 /**

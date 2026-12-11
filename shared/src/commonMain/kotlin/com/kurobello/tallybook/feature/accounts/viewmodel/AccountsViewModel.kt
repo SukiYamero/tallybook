@@ -2,10 +2,11 @@ package com.kurobello.tallybook.feature.accounts.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.CuentaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.SaldoRepository
+import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.CreditEstimate
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.CuentaArchive
@@ -20,7 +21,6 @@ import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.andThen
 import com.kurobello.tallybook.core.model.fold
 import com.kurobello.tallybook.core.model.map
-import com.kurobello.tallybook.core.model.primaryMoneda
 import com.kurobello.tallybook.core.text.matchesSearchText
 import com.kurobello.tallybook.core.text.normalizeSearchText
 import com.kurobello.tallybook.core.ui.account.CuentaBalance
@@ -47,7 +47,7 @@ import kotlinx.datetime.LocalDate
 internal class AccountsViewModel(
     private val cuentas: CuentaRepository,
     private val saldos: SaldoRepository,
-    private val preferences: AppPreferencesRepository,
+    private val monedaPrincipal: MonedaPrincipalRepository,
     private val today: CivilToday,
     scope: CoroutineScope? = null,
 ) : ViewModel(), AccountsActions {
@@ -90,7 +90,12 @@ internal class AccountsViewModel(
                   AccountSheet.forNew(request.nombre, TipoCuenta.BANCO, loaded.primary)
               is AccountSheetRequest.Open ->
                   loaded.find(request.id)?.let {
-                    AccountSheet.forEdit(it, loaded.credit[it.id], it.id in loaded.referencedIds)
+                    AccountSheet.forEdit(
+                        it,
+                        loaded.credit[it.id],
+                        it.id in loaded.referencedIds,
+                        cuentas.locksCurrencyAndType,
+                    )
                   }
             }
     if (sheet != null) uiState.update { it.copy(sheet = sheet) }
@@ -291,7 +296,8 @@ internal class AccountsViewModel(
   }
 
   private fun observeSource(): Flow<AccountsSource> {
-    val primary = preferences.preferences.map { it.primaryMoneda() }.distinctUntilChanged()
+    val primary =
+        monedaPrincipal.monedaPrincipal.map { it.requireMonedaPrincipal() }.distinctUntilChanged()
     val estimates = currentDay.flatMapLatest { day: LocalDate ->
       saldos.observeCreditEstimates(day)
     }

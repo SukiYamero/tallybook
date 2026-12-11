@@ -2,18 +2,15 @@ package com.kurobello.tallybook.feature.statistics.viewmodel
 
 import androidx.lifecycle.SavedStateHandle
 import com.kurobello.tallybook.core.data.ActividadRepository
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MutableClock
 import com.kurobello.tallybook.core.data.StatisticsRepository
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
 import com.kurobello.tallybook.core.model.Actividad
-import com.kurobello.tallybook.core.model.AppLocale
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.CategoryIcon
 import com.kurobello.tallybook.core.model.CategoryStatisticsRequest
@@ -31,7 +28,6 @@ import com.kurobello.tallybook.core.model.MovimientoSummary
 import com.kurobello.tallybook.core.model.StatisticsKey
 import com.kurobello.tallybook.core.model.StatisticsRequest
 import com.kurobello.tallybook.core.model.StatisticsSnapshot
-import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.TipoCuenta
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
@@ -47,7 +43,7 @@ import kotlinx.datetime.TimeZone
 
 internal class StatisticsFixture(private val scope: TestScope) {
   val clock = MutableClock(Instant.parse("2026-10-24T12:00:00Z"))
-  val preferences = StatisticsPreferences()
+  val monedaPrincipal = StatisticsMonedaPrincipal()
   val statistics = FakeStatistics()
   val cuentas =
       FakeCuentaRepository(
@@ -57,7 +53,7 @@ internal class StatisticsFixture(private val scope: TestScope) {
   fun create(handle: SavedStateHandle = SavedStateHandle()): StatisticsViewModel =
       StatisticsViewModel(
           StatisticsRepositories(
-              preferences = preferences,
+              monedaPrincipal = monedaPrincipal,
               statistics = statistics,
               actividades = StatisticsYears,
               categorias = StatisticsCategorias,
@@ -100,25 +96,17 @@ internal class FakeStatistics : StatisticsRepository {
   }
 }
 
-internal class StatisticsPreferences : AppPreferencesRepository {
-  val state =
-      MutableStateFlow<DataOutcome<AppPreferencesState>>(
-          DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.USD)))
-      )
+internal class StatisticsMonedaPrincipal : MonedaPrincipalRepository {
+  val state = MutableStateFlow<DataOutcome<Moneda?>>(DataOutcome.Success(Moneda.USD))
 
-  override val preferences: Flow<DataOutcome<AppPreferencesState>>
+  override val monedaPrincipal: Flow<DataOutcome<Moneda?>>
     get() = state
 
-  override suspend fun initialize(monedaPrincipal: Moneda) = DataOutcome.Success(Unit)
+  override suspend fun initialize(initial: suspend () -> Moneda): DataOutcome<Unit> =
+      error("Initialization is not expected in this fixture")
 
-  override suspend fun setMonedaPrincipal(moneda: Moneda) = DataOutcome.Success(Unit)
-
-  override suspend fun setThemeMode(themeMode: ThemeMode) = DataOutcome.Success(Unit)
-
-  override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setAppLocale(appLocale: AppLocale?) = DataOutcome.Success(Unit)
+  override suspend fun set(moneda: Moneda): DataOutcome<Unit> =
+      error("Writes are not expected in this fixture")
 }
 
 private object StatisticsYears : ActividadRepository {

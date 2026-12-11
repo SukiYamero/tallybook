@@ -9,6 +9,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.defaultViewModelCreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackViewModel
 import com.kurobello.tallybook.feature.movimientos.viewmodel.ManageMovimientoUiState
@@ -30,7 +31,11 @@ internal fun rememberManagementOwner(): ViewModelStoreOwner {
 
 @Composable
 internal fun managementFeedbackQueue(owner: ViewModelStoreOwner): ManagementFeedbackQueue =
-    koinViewModel<ManagementFeedbackViewModel>(viewModelStoreOwner = owner).queue
+    koinViewModel<ManagementFeedbackViewModel>(
+            viewModelStoreOwner = owner,
+            scope = LocalDatasetScope.current,
+        )
+        .queue
 
 // The queue must come from the same owner: parameters apply only on first creation, so the
 // retained view model keeps a queue that lives exactly as long as it does.
@@ -38,7 +43,10 @@ internal fun managementFeedbackQueue(owner: ViewModelStoreOwner): ManagementFeed
 internal fun manageMovimientoViewModel(
     owner: ViewModelStoreOwner,
     feedback: ManagementFeedbackQueue,
-): ManageMovimientoViewModel = koinViewModel(viewModelStoreOwner = owner) { parametersOf(feedback) }
+): ManageMovimientoViewModel =
+    koinViewModel(viewModelStoreOwner = owner, scope = LocalDatasetScope.current) {
+      parametersOf(feedback)
+    }
 
 @Composable
 internal fun rememberManageMovimientoViewModel(

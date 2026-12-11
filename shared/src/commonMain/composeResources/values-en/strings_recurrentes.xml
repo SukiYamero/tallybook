@@ -42,6 +42,7 @@
     <string name="recurrencia_confirmed">Movement recorded</string>
     <string name="recurrencia_skipped">Date skipped</string>
     <string name="recurrencia_undone">Change undone</string>
+    <string name="recurrente_already_confirmed">That date was already confirmed on another device.</string>
     <string name="recurrencia_undo_error">We couldn’t undo it. Your data is still saved; try again.</string>
     <string name="recurrencia_undo_conflict">We didn’t undo it because it changed since then. The current version was kept.</string>
     <string name="recurrencia_undoing">Undoing</string>

@@ -19,6 +19,7 @@
     <string name="google_access_error_config_missing">Google is not set up in this version yet. Your data stays on this device, and you can continue as a guest.</string>
     <string name="google_access_error_cancelled">You cancelled access. You can try again.</string>
     <string name="google_access_error_busy">A Google request is still in progress. Wait for it to finish.</string>
+    <string name="google_access_error_consent_required">Google needs you to confirm Drive access again. Your data stays on this device.</string>
     <string name="google_access_error_unavailable">Google could not be opened. Check that Google Play Services is available and try again.</string>
     <string name="google_access_error_permission_denied">To keep your backups in Drive, that permission is needed. Your data stays on this device; you can try again.</string>
     <string name="google_access_error_identity_mismatch">The account that authorized Drive differs from the one you chose. Choose your account again.</string>
@@ -32,8 +33,47 @@
     <string name="profile_account_guest_body">Your movements are stored on this device. Connect Google to get your Drive backups ready.</string>
     <string name="profile_account_link">Connect Google</string>
     <string name="profile_account_google_title">Google account</string>
-    <string name="profile_account_google_body">%1$s · Your Google account and Drive are linked. For now your movements are stored only on this device; soon they’ll be backed up to your Drive.</string>
+    <string name="profile_account_google_body">%1$s · Your movements are stored on this device and backed up automatically to your Drive.</string>
     <string name="profile_account_sign_out">Sign out</string>
     <string name="profile_account_signing_out">Signing out</string>
     <string name="profile_account_sign_out_error">Could not sign out. Try again.</string>
+    <string name="sign_out_blocked_migration">Connect to the internet to finish moving your data to your account. Then you can sign out.</string>
+    <string name="sign_out_blocked_migration_pending">We haven’t finished moving your data to your account yet. Check the backup in Profile; then you can sign out.</string>
+    <string name="profile_account_google_local_body">%1$s · Your movements are stored on this device.</string>
+    <string name="profile_account_entry_association">Move my data to the account</string>
+    <string name="profile_backup_up_to_date_now">Backed up · just now</string>
+    <string name="profile_backup_up_to_date_minutes">Backed up · %1$d min ago</string>
+    <string name="profile_backup_up_to_date_hours">Backed up · %1$d h ago</string>
+    <plurals name="profile_backup_up_to_date_days">
+        <item quantity="one">Backed up · %1$d day ago</item>
+        <item quantity="other">Backed up · %1$d days ago</item>
+    </plurals>
+    <string name="profile_backup_pending">Changes are waiting to be backed up to your Drive.</string>
+    <string name="profile_backup_backing_up">Backing up to your Drive…</string>
+    <string name="profile_backup_converging">Merging your data with your account’s…</string>
+    <string name="profile_backup_convergence_blocked">We couldn’t merge your data with your account’s. Your data on this phone is still backed up.</string>
+    <string name="profile_backup_consent_required">To keep backing up your data, Drive needs your permission again.</string>
+    <string name="profile_backup_failed">Couldn’t back up. Your data is still stored on this phone.</string>
+    <string name="profile_backup_offline">You’re offline. Your data will be backed up when you reconnect.</string>
+    <string name="profile_backup_update_required">To keep backing up, update Tallybook. Your data is still stored on this phone.</string>
+    <string name="profile_backup_update_action">Update the app</string>
+    <string name="profile_backup_choice_required">Your Drive backups need a decision from you. Your data is still stored on this phone.</string>
+    <string name="profile_backup_backups_missing">Your backups are no longer in Drive. Your data is still stored on this phone.</string>
+    <string name="profile_backup_too_large">Your data is too large to back up for now. It’s still stored on this phone.</string>
+    <string name="profile_backup_could_not_verify">Couldn’t verify your latest backup. Your data is still stored on this phone.</string>
+    <plurals name="profile_backup_some_files_unreadable">
+        <item quantity="one">Couldn’t read %1$d file from another phone. Your data on this phone is still backed up.</item>
+        <item quantity="other">Couldn’t read %1$d files from another phone. Your data on this phone is still backed up.</item>
+    </plurals>
+    <string name="profile_backup_check_date">To back up, check this phone’s date and time. Your data is still stored on it.</string>
+    <string name="profile_backup_drive_full">Your Google Drive is out of space. Your data is still stored on this phone.</string>
+    <string name="profile_backup_action_back_up_now">Back up now</string>
+    <string name="profile_backup_action_reconnect">Reconnect Drive</string>
+    <string name="profile_backup_action_reconnecting">Reconnecting Drive</string>
+    <string name="profile_backup_action_free_up_space">Free up space</string>
+    <string name="profile_backup_action_show_options">See options</string>
+    <string name="profile_guest_erase_action">Erase guest data</string>
+    <string name="profile_guest_erase_title">Erase guest data</string>
+    <string name="profile_guest_erase_body">Everything you recorded as a guest will be erased. This can’t be undone.</string>
+    <string name="profile_guest_erase_confirm">Erase</string>
 </resources>

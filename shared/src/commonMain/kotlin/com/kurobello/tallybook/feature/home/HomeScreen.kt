@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -19,8 +20,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import com.kurobello.tallybook.core.ui.component.TallybookButton
 import com.kurobello.tallybook.core.ui.component.TallybookText
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.layout.TallybookScreenFrame
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import com.kurobello.tallybook.feature.synctools.ui.SYNC_TOOLS_TITLE
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import tallybook.shared.generated.resources.Res
@@ -35,12 +38,13 @@ internal fun HomeRoute(
     onOpenCatalog: (() -> Unit)? = null,
     onSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    viewModel: HomeViewModel = koinViewModel(),
+    viewModel: HomeViewModel = koinViewModel(scope = LocalDatasetScope.current),
     onOpenMovimiento: ((String) -> Unit)? = null,
     onOpenAccounts: (() -> Unit)? = null,
     onOpenStatistics: (() -> Unit)? = null,
     onOpenRecurrentes: (() -> Unit)? = null,
     onOpenBudgets: (() -> Unit)? = null,
+    onOpenSyncTools: (() -> Unit)? = null,
 ) {
   val state = rememberHomeRouteState(viewModel)
   HomeScreen(
@@ -56,6 +60,7 @@ internal fun HomeRoute(
       onOpenStatistics = onOpenStatistics,
       onOpenRecurrentes = onOpenRecurrentes,
       onOpenBudgets = onOpenBudgets,
+      onOpenSyncTools = onOpenSyncTools,
   )
 }
 
@@ -74,6 +79,7 @@ internal fun HomeScreen(
     onOpenStatistics: (() -> Unit)? = null,
     onOpenRecurrentes: (() -> Unit)? = null,
     onOpenBudgets: (() -> Unit)? = null,
+    onOpenSyncTools: (() -> Unit)? = null,
 ) {
   val presentation by rememberHomePresentation(uiState)
   val renderedState = presentation.state
@@ -118,16 +124,7 @@ internal fun HomeScreen(
           homePopulated(renderedState, onOpenMovimiento, onSearch)
         }
       }
-      if (onOpenCatalog != null) {
-        item {
-          TallybookButton(
-              onClick = onOpenCatalog,
-              modifier = Modifier.fillMaxWidth(),
-          ) {
-            TallybookText(text = stringResource(Res.string.ui_catalog_title))
-          }
-        }
-      }
+      homeDevelopmentTools(onOpenCatalog, onOpenSyncTools)
     }
   }
 }
@@ -236,5 +233,25 @@ internal fun HomePopulatedPreview() {
         {},
         {},
     )
+  }
+}
+
+private fun LazyListScope.homeDevelopmentTools(
+    onOpenCatalog: (() -> Unit)?,
+    onOpenSyncTools: (() -> Unit)?,
+) {
+  onOpenCatalog?.let { open ->
+    item {
+      TallybookButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
+        TallybookText(text = stringResource(Res.string.ui_catalog_title))
+      }
+    }
+  }
+  onOpenSyncTools?.let { open ->
+    item {
+      TallybookButton(onClick = open, modifier = Modifier.fillMaxWidth()) {
+        TallybookText(text = SYNC_TOOLS_TITLE)
+      }
+    }
   }
 }

@@ -22,6 +22,8 @@ import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
@@ -42,9 +44,9 @@ import com.kurobello.tallybook.core.model.Movimiento
 import com.kurobello.tallybook.core.model.SearchTipo
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.datasetScopeModule
+import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
-import java.sql.Driver
-import java.sql.DriverManager
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -83,12 +85,6 @@ internal class SearchViewModelGraphHostTest {
   fun `production graph observes SQL and restores only applied input in new owner`() = runTest {
     val dispatcher = StandardTestDispatcher(testScheduler)
     Dispatchers.setMain(dispatcher)
-    val jdbc =
-        Class.forName("org.sqlite.JDBC")
-            .asSubclass(Driver::class.java)
-            .getDeclaredConstructor()
-            .newInstance()
-    DriverManager.registerDriver(jdbc)
     val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
     TallybookDatabase.Schema.create(driver)
     val database = TallybookDatabase(driver).apply { seedCashCuentas() }
@@ -100,6 +96,7 @@ internal class SearchViewModelGraphHostTest {
             },
             dispatcher,
         )
+    val monedaPrincipal = MonedaPrincipalRepositoryImpl(database, dispatcher, TestChangeClock())
     val preferences = AppPreferencesRepositoryImpl(factory.create())
     val movimientos = MovimientoRepositoryImpl(database, dispatcher, TestChangeClock())
     val categorias =
@@ -113,8 +110,10 @@ internal class SearchViewModelGraphHostTest {
     val context = koinApplication {
       modules(
           viewModelModule,
+          datasetScopeModule,
           module {
             single<AppPreferencesRepository> { preferences }
+            single<MonedaPrincipalRepository> { monedaPrincipal }
             single<MovimientoRepository> { movimientos }
             single<ActividadRepository> { ActividadRepositoryImpl(database, dispatcher) }
             single<CuentaRepository> { FakeCuentaRepository(listOf(cashCuenta(Moneda.USD))) }
@@ -131,7 +130,7 @@ internal class SearchViewModelGraphHostTest {
       )
     }
     try {
-      assertEquals(DataOutcome.Success(Unit), preferences.initialize(Moneda.USD))
+      assertEquals(DataOutcome.Success(Unit), monedaPrincipal.initialize { Moneda.USD })
       val firstOwner = SearchRegistryOwner(null).also(owners::add)
       val first = context.search(firstOwner)
       val collector = backgroundScope.launch { first.uiState.collect {} }
@@ -170,7 +169,6 @@ internal class SearchViewModelGraphHostTest {
       context.close()
       factory.close()
       driver.close()
-      DriverManager.deregisterDriver(jdbc)
       directory.toFile().deleteRecursively()
       Dispatchers.resetMain()
     }
@@ -183,7 +181,7 @@ private fun KoinApplication.search(owner: SearchRegistryOwner): SearchViewModel 
         vmClass = SearchViewModel::class,
         viewModelStore = owner.viewModelStore,
         extras = defaultExtras(owner.viewModelOwner),
-        scope = koin.scopeRegistry.rootScope,
+        scope = koin.testDatasetScope(),
         parameters = { parametersOf("Sin categoría") },
     )
 

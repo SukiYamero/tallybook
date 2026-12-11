@@ -19,6 +19,7 @@ class TallybookApplication : Application() {
                 "${BuildConfig.APPLICATION_ID}@${BuildConfig.VERSION_NAME}+${BuildConfig.VERSION_CODE}",
         ),
         GoogleAccessConfig(webClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID),
+        developmentToolsEnabled = BuildConfig.DEBUG,
     )
   }
 }

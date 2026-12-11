@@ -93,6 +93,31 @@ internal class MovimientoWrites(private val database: TallybookDatabase) {
     insertEtiquetas(movimiento.id, movimiento.etiquetaIds)
   }
 
+  /** Brings a tombstone back as [movimiento]; the id must belong to one. */
+  fun reviveTombstone(movimiento: Movimiento, stamp: ChangeStamp, recurrenciaId: String?) {
+    val queries = database.movimientoQueries
+    check(
+        queries
+            .reviveMovimientoWithContent(
+                tipo = movimiento.tipo.name,
+                monto_minor = movimiento.monto.minorUnits,
+                fecha = movimiento.fecha.toString(),
+                titulo = movimiento.titulo,
+                descripcion = movimiento.descripcion,
+                created_at = movimiento.createdAt.toString(),
+                categoria_id = movimiento.categoriaId,
+                cuenta_id = movimiento.cuentaId,
+                medio_pago = movimiento.medio.name,
+                recurrencia_id = recurrenciaId,
+                stamp = stamp.value,
+                id = movimiento.id,
+            )
+            .value == 1L
+    )
+    queries.deleteMovimientoEtiquetas(movimiento.id)
+    insertEtiquetas(movimiento.id, movimiento.etiquetaIds)
+  }
+
   fun insertEtiquetas(movimientoId: String, etiquetaIds: List<String>) {
     etiquetaIds.forEachIndexed { posicion, etiquetaId ->
       check(

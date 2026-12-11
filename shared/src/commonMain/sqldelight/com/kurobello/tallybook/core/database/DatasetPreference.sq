@@ -1,0 +1,42 @@
+-- The single row holding the dataset's own preferences, so it travels with the data it describes.
+-- updated_at has no DEFAULT so a write that forgets its ChangeStamp fails instead of becoming SEED.
+CREATE TABLE dataset_preference (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    moneda_principal TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+selectDatasetPreference:
+SELECT *
+FROM dataset_preference
+WHERE id = 1;
+
+insertDatasetPreferenceIfAbsent:
+INSERT OR IGNORE INTO dataset_preference(id, moneda_principal, updated_at)
+VALUES (1, ?, ?);
+
+updateMonedaPrincipal:
+UPDATE dataset_preference
+SET moneda_principal = ?, updated_at = ?
+WHERE id = 1;
+
+-- Raw sync access: every column as stored, stamps preserved. The repositories never use these: they
+-- issue stamps and apply creation rules.
+
+selectAllDatasetPreferenceRawOrdered:
+SELECT *
+FROM dataset_preference
+ORDER BY id;
+
+selectDatasetPreferenceRawByIds:
+SELECT *
+FROM dataset_preference
+WHERE CAST(id AS TEXT) IN :ids
+ORDER BY id;
+
+upsertDatasetPreferenceRaw:
+INSERT OR REPLACE INTO dataset_preference(id, moneda_principal, updated_at)
+VALUES (?, ?, ?);
+
+deleteAllDatasetPreference:
+DELETE FROM dataset_preference;

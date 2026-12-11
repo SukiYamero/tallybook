@@ -1,0 +1,18 @@
+<resources>
+    <string name="erasure_guest_failed">No pudimos borrar los datos de invitado. Intentá de nuevo.</string>
+    <string name="erasure_google_working">Estamos borrando tus datos de este teléfono y de tu Drive.</string>
+    <string name="erasure_offline">Requiere conexión a internet para borrar tus datos.</string>
+    <string name="erasure_profile_action">Borrar datos</string>
+    <string name="erasure_requires_connection">Para borrar tus datos se requiere conexión a internet</string>
+    <string name="erasure_confirm_title">¿Borrar tus datos de Drive y de este teléfono?</string>
+    <string name="erasure_confirm_body">Vamos a eliminar tus movimientos, cuentas y categorías, y las copias de seguridad que guardamos.</string>
+    <string name="erasure_confirm_continue">Continuar</string>
+    <string name="erasure_final_title">Esta acción no se puede deshacer. ¿Estás seguro?</string>
+    <string name="erasure_final_confirm">Borrar</string>
+    <string name="erasure_not_signed_in">Iniciá sesión con la cuenta de estos datos para borrarlos.</string>
+    <string name="erasure_no_retained">Esta cuenta no tiene datos en este teléfono para borrar.</string>
+    <string name="erasure_problem_wrong_account">Esa no es la cuenta de estos datos. Elegí la misma cuenta.</string>
+    <string name="erasure_problem_cleanup_pending">No pudimos terminar la comprobación. Intentá de nuevo.</string>
+    <string name="erasure_message_could_not_start">No pudimos empezar el borrado. No se borró nada y tus respaldos siguen funcionando.</string>
+    <string name="erased_elsewhere_failed">No pudimos terminar de borrar tus datos. Probá de nuevo.</string>
+</resources>

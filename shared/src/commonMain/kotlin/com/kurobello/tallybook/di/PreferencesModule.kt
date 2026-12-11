@@ -52,10 +52,11 @@ val preferencesDataModule = module {
 }
 
 /**
- * The reporter reads the preferences repository for its consent switch, so the repository resolves
- * the reporter on first use instead of at construction to avoid a Koin cycle.
+ * [AppPreferencesRepositoryImpl] reports through the reporter, and the reporter reads that same
+ * repository for its consent switch. Resolving the reporter on first use breaks that construction
+ * cycle.
  */
-private class DeferredDataFailureReporter(private val delegate: Lazy<DataFailureReporter>) :
+internal class DeferredDataFailureReporter(private val delegate: Lazy<DataFailureReporter>) :
     DataFailureReporter {
   override fun onWrite(operation: DataOperation) = delegate.value.onWrite(operation)
 

@@ -58,7 +58,10 @@ import tallybook.shared.generated.resources.recurrencia_undo_error
 import tallybook.shared.generated.resources.recurrencia_undoing
 import tallybook.shared.generated.resources.recurrencia_undone
 import tallybook.shared.generated.resources.recurrencia_updated
+import tallybook.shared.generated.resources.recurrente_already_confirmed
 import tallybook.shared.generated.resources.retry
+import tallybook.shared.generated.resources.sign_out_blocked_migration
+import tallybook.shared.generated.resources.sign_out_blocked_migration_pending
 import tallybook.shared.generated.resources.transferencia_deleted
 import tallybook.shared.generated.resources.transferencia_missing
 import tallybook.shared.generated.resources.transferencia_restore_conflict
@@ -247,11 +250,14 @@ internal val managementFeedbackStatuses: Map<ManagementFeedbackKind, TallybookSn
         ManagementFeedbackKind.Skipped to TallybookSnackbarStatus.Success,
         ManagementFeedbackKind.Restored to TallybookSnackbarStatus.Success,
         ManagementFeedbackKind.Sent to TallybookSnackbarStatus.Success,
+        ManagementFeedbackKind.AlreadyConfirmed to TallybookSnackbarStatus.Info,
         ManagementFeedbackKind.Missing to TallybookSnackbarStatus.Warning,
         ManagementFeedbackKind.RestoreConflict to TallybookSnackbarStatus.Warning,
         ManagementFeedbackKind.RestoreMissingCuenta to TallybookSnackbarStatus.Warning,
         ManagementFeedbackKind.RestoreFailed to TallybookSnackbarStatus.Error,
         ManagementFeedbackKind.BudgetNotice to TallybookSnackbarStatus.Info,
+        ManagementFeedbackKind.SignOutBlockedOffline to TallybookSnackbarStatus.Warning,
+        ManagementFeedbackKind.SignOutBlockedPending to TallybookSnackbarStatus.Warning,
     )
 
 private val movimientoMessages: Map<ManagementFeedbackKind, StringResource> =
@@ -272,6 +278,7 @@ private val recurrenciaMessages: Map<ManagementFeedbackKind, StringResource> =
         ManagementFeedbackKind.Deleted to Res.string.recurrencia_deleted,
         ManagementFeedbackKind.Confirmed to Res.string.recurrencia_confirmed,
         ManagementFeedbackKind.Skipped to Res.string.recurrencia_skipped,
+        ManagementFeedbackKind.AlreadyConfirmed to Res.string.recurrente_already_confirmed,
         ManagementFeedbackKind.Restored to Res.string.recurrencia_undone,
         ManagementFeedbackKind.RestoreFailed to Res.string.recurrencia_undo_error,
         ManagementFeedbackKind.RestoreConflict to Res.string.recurrencia_undo_conflict,
@@ -296,6 +303,13 @@ internal val managementFeedbackMessages:
         ManagementSubject.Recurrencia to recurrenciaMessages,
         ManagementSubject.ProblemReport to
             mapOf(ManagementFeedbackKind.Sent to Res.string.problem_report_sent),
+        ManagementSubject.SignOut to
+            mapOf(
+                ManagementFeedbackKind.SignOutBlockedOffline to
+                    Res.string.sign_out_blocked_migration,
+                ManagementFeedbackKind.SignOutBlockedPending to
+                    Res.string.sign_out_blocked_migration_pending,
+            ),
     )
 
 /** A budget notice carries no snapshot, so it is never restored. */

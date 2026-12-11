@@ -28,15 +28,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import com.kurobello.tallybook.core.data.ActividadRepository
 import com.kurobello.tallybook.core.data.ActividadRepositoryImpl
-import com.kurobello.tallybook.core.data.AppPreferencesRepositoryImpl
 import com.kurobello.tallybook.core.data.CategoriaRepositoryImpl
 import com.kurobello.tallybook.core.data.CategorySeedProvider
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
-import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
-import com.kurobello.tallybook.core.data.PreferencesFile
-import com.kurobello.tallybook.core.data.PreferencesPathProvider
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.TestChangeClock
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.insertCuentaRow
@@ -221,15 +218,8 @@ class SearchVolumeDeviceTest {
         context.cacheDir.resolve(name.removeSuffix(".db")).also { check(it.mkdirs()) }
     private val driver = AndroidSqliteDriver(TallybookDatabase.Schema, context, name)
     private val database = TallybookDatabase(driver)
-    private val factory =
-        PreferencesDataStoreFactory(
-            object : PreferencesPathProvider {
-              override fun path(file: PreferencesFile) =
-                  directory.resolve(file.fileName).absolutePath
-            },
-            Dispatchers.IO,
-        )
-    private val preferences = AppPreferencesRepositoryImpl(factory.create())
+    private val monedaPrincipal =
+        MonedaPrincipalRepositoryImpl(database, Dispatchers.IO, TestChangeClock())
     private val actividades = ActividadRepositoryImpl(database, Dispatchers.IO)
     private val categorias =
         CategoriaRepositoryImpl(
@@ -249,7 +239,7 @@ class SearchVolumeDeviceTest {
       private set
 
     suspend fun startAndSeed() {
-      assertEquals(DataOutcome.Success(Unit), preferences.initialize(Moneda.COP))
+      assertEquals(DataOutcome.Success(Unit), monedaPrincipal.initialize { Moneda.COP })
       assertEquals(
           DataOutcome.Success(Unit),
           categorias.ensureSeeded(CategorySeedProvider().getCategories()),
@@ -279,7 +269,7 @@ class SearchVolumeDeviceTest {
         viewModel =
             SearchViewModel(
                 SearchRepositories(
-                    preferences,
+                    monedaPrincipal,
                     subscriptions,
                     categorias,
                     FakeEtiquetaRepository(),
@@ -427,7 +417,6 @@ class SearchVolumeDeviceTest {
         store.clear()
         viewModel = null
       }
-      factory.close()
       driver.close()
       fixtureRows = emptyList()
       fixtureTransfers = emptyList()

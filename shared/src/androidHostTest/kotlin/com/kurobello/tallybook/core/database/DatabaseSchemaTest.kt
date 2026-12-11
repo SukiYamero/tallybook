@@ -5,9 +5,11 @@ import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.TestChangeClock
 import com.kurobello.tallybook.core.data.seedCashCuentas
+import com.kurobello.tallybook.core.data.sync.SyncStateStore
 import com.kurobello.tallybook.core.data.toDomain
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.Cuenta
@@ -18,6 +20,7 @@ import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.Movimiento
 import com.kurobello.tallybook.core.model.RestoreResult
 import com.kurobello.tallybook.core.model.TipoMovimiento
+import com.kurobello.tallybook.core.model.sync.AssociationState
 import java.io.File
 import java.sql.SQLException
 import kotlin.test.Test
@@ -28,8 +31,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
+
+private const val STAMP_OLD = "1788251400500-0000-0000000000000001"
+private const val STAMP_NEW = "1788251400500-0001-0000000000000001"
 
 class DatabaseSchemaTest {
 
@@ -350,6 +357,90 @@ class DatabaseSchemaTest {
 
         assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM presupuesto"))
         assertEquals(freshSchema(), driver.schemaObjects())
+      }
+
+  @Test
+  fun `migration from the released schema 13 keeps every row of every table and adds the sync tables`() =
+      withSnapshot(version = 13) { driver ->
+        driver.seedReleasedRows()
+        val columns = driver.columnsByTable()
+        assertEquals(
+            setOf(
+                "categoria",
+                "correccion_frase",
+                "cuenta",
+                "etiqueta",
+                "movimiento",
+                "movimiento_etiqueta",
+                "presupuesto",
+                "recurrencia",
+                "recurrencia_etiqueta",
+                "transferencia",
+            ),
+            columns.keys,
+        )
+        val before = driver.dumpTables(columns)
+        assertTrue(before.values.all { it.isNotEmpty() }, "Every table of schema 13 holds a row")
+
+        TallybookDatabase.Schema.migrate(
+            driver,
+            oldVersion = 13,
+            newVersion = TallybookDatabase.Schema.version,
+        )
+
+        assertEquals(before, driver.dumpTables(columns))
+        listOf(
+                "dataset_preference",
+                "sync_state",
+                "sync_outbox",
+                "sync_staged",
+                "sync_staged_plan",
+                "sync_applied_file",
+                "sync_base_manifest",
+                "sync_cleanup",
+                "sync_quarantine",
+            )
+            .forEach {
+              assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM $it"), it)
+            }
+        assertEquals(freshSchema(), driver.schemaObjects())
+        assertEquals(freshColumnDetails(), driver.columnDetails())
+        assertEquals(
+            listOf("1"),
+            driver.queryStrings("SELECT COUNT(*) FROM movimiento_con_etiquetas WHERE id = 'mov-1'"),
+        )
+
+        driver.execute(
+            null,
+            "UPDATE presupuesto SET updated_at = '$STAMP_OLD' WHERE id = 'p1'",
+            0,
+        )
+        assertEquals(listOf("0"), driver.queryStrings("SELECT COUNT(*) FROM sync_outbox"))
+        driver.execute(
+            null,
+            "UPDATE presupuesto SET updated_at = '$STAMP_NEW' WHERE id = 'p1'",
+            0,
+        )
+        assertEquals(
+            listOf("presupuesto p1"),
+            driver.queryStrings("SELECT table_name || ' ' || row_id FROM sync_outbox ORDER BY 1"),
+        )
+        val repository =
+            MonedaPrincipalRepositoryImpl(
+                TallybookDatabase(driver),
+                Dispatchers.Unconfined,
+                TestChangeClock(),
+            )
+        runBlocking {
+          assertEquals(DataOutcome.Success(Unit), repository.initialize { Moneda.COP })
+          assertEquals(DataOutcome.Success(Moneda.COP), repository.monedaPrincipal.first())
+        }
+        assertNull(SyncStateStore(TallybookDatabase(driver), Dispatchers.Unconfined).current())
+        val store = SyncStateStore(TallybookDatabase(driver), Dispatchers.Unconfined)
+        runBlocking {
+          store.create("subject-1", AssociationState.Ready)
+          assertNull(checkNotNull(store.read()).convergenceBlock)
+        }
       }
 
   @Test
@@ -901,17 +992,114 @@ class DatabaseSchemaTest {
                 "categoria",
                 "correccion_frase",
                 "cuenta",
+                "dataset_preference",
                 "etiqueta",
                 "movimiento",
                 "movimiento_etiqueta",
                 "presupuesto",
                 "recurrencia",
                 "recurrencia_etiqueta",
+                "sync_applied_file",
+                "sync_base_manifest",
+                "sync_cleanup",
+                "sync_outbox",
+                "sync_quarantine",
+                "sync_staged",
+                "sync_staged_plan",
+                "sync_state",
                 "transferencia",
             ),
             driver.queryStrings(
                 "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
             ),
+        )
+      }
+
+  /** One or two rows in every table of the released schema 13, with values no default produces. */
+  private fun SqlDriver.seedReleasedRows() {
+    listOf(
+            "INSERT INTO cuenta(id, nombre, tipo, moneda, saldo_inicial_minor, dia_corte, color, " +
+                "archivada, created_at, updated_at, deleted_at) VALUES " +
+                "('cue-1', 'Nequi', 'BANCO', 'COP', 150000, NULL, 'blue', 0, " +
+                "'2026-01-01T00:00:00Z', '$STAMP_OLD', NULL), " +
+                "('cue-2', 'NU', 'CREDITO', 'USD', -5000, 15, 'red', 1, " +
+                "'2026-01-02T00:00:00Z', '$STAMP_OLD', '$STAMP_OLD')",
+            "INSERT INTO categoria(id, nombre, padre_id, icono, color, descripcion, origen, " +
+                "oculta, updated_at, deleted_at) VALUES " +
+                "('cat_x', 'Mercado', NULL, 'cart', 'green', 'weekly', 'usuario', 1, " +
+                "'$STAMP_OLD', NULL), " +
+                "('cat_y', 'Frutas', 'cat_x', 'apple', 'red', NULL, 'sistema', 0, " +
+                "'$STAMP_OLD', '$STAMP_OLD')",
+            "INSERT INTO etiqueta(id, nombre, descripcion, created_at, updated_at, deleted_at) " +
+                "VALUES ('tag-1', 'viaje', 'trip', '2026-01-03T00:00:00Z', '$STAMP_OLD', NULL), " +
+                "('tag-2', 'regalo', NULL, '2026-01-04T00:00:00Z', '$STAMP_OLD', '$STAMP_OLD')",
+            "INSERT INTO recurrencia(id, tipo, monto_minor, titulo, descripcion, categoria_id, " +
+                "cuenta_id, medio_pago, frecuencia, fecha_ancla, proxima_fecha, created_at, " +
+                "updated_at, deleted_at) VALUES ('rec-1', 'GASTO', 30000, 'Netflix', 'plan', " +
+                "'cat_x', 'cue-1', 'DEBITO', 'MENSUAL', '2026-01-05', '2026-02-05', " +
+                "'2026-01-05T00:00:00Z', '$STAMP_OLD', NULL)",
+            "INSERT INTO recurrencia_etiqueta(recurrencia_id, etiqueta_id, posicion) " +
+                "VALUES ('rec-1', 'tag-1', 0)",
+            "INSERT INTO movimiento(id, tipo, monto_minor, fecha, descripcion, created_at, " +
+                "titulo, categoria_id, cuenta_id, medio_pago, recurrencia_id, updated_at, " +
+                "deleted_at) VALUES ('mov-1', 'GASTO', 1000, '2026-01-15', 'note', " +
+                "'2026-01-15T12:00:00Z', 'title', 'cat_x', 'cue-1', 'EFECTIVO', 'rec-1', " +
+                "'$STAMP_OLD', NULL), ('mov-2', 'INGRESO', 2500, '2026-01-16', NULL, " +
+                "'2026-01-16T12:00:00Z', NULL, 'cat_x', 'cue-1', 'DEBITO', NULL, " +
+                "'$STAMP_OLD', '$STAMP_OLD')",
+            "INSERT INTO movimiento_etiqueta(movimiento_id, etiqueta_id, posicion) " +
+                "VALUES ('mov-1', 'tag-1', 0), ('mov-1', 'tag-2', 1)",
+            "INSERT INTO transferencia(id, cuenta_origen_id, cuenta_destino_id, " +
+                "monto_origen_minor, monto_destino_minor, fecha, descripcion, created_at, " +
+                "updated_at, deleted_at) VALUES ('tr-1', 'cue-1', 'cue-2', 40000, 10, " +
+                "'2026-02-01', 'memo', '2026-02-01T10:00:00Z', '$STAMP_OLD', NULL)",
+            "INSERT INTO correccion_frase(id, origen, palabras, campo, leido, propuesto, " +
+                "guardado, created_at, updated_at, deleted_at) VALUES ('cf-1', 'voz', " +
+                "'dos mil', 'monto', '2', '2000', '2000', '2026-02-02T00:00:00Z', " +
+                "'$STAMP_OLD', NULL)",
+            "INSERT INTO presupuesto(id, categoria_id, moneda, monto_minor, created_at, " +
+                "updated_at, deleted_at) VALUES ('p1', 'cat_x', 'COP', 5000, " +
+                "'2026-01-01T00:00:00Z', '$STAMP_OLD', NULL)",
+        )
+        .forEach { execute(null, it, 0) }
+  }
+
+  /** Every column of every table as SQLite reports it: name, type, not-null, default and key. */
+  private fun SqlDriver.columnDetails(): List<String> =
+      queryStrings(
+          "SELECT m.name || '.' || p.name || ' ' || p.type || ' ' || p.\"notnull\" || ' ' || " +
+              "COALESCE(p.dflt_value, '-') || ' ' || p.pk FROM sqlite_master m, " +
+              "pragma_table_info(m.name) p WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' " +
+              "ORDER BY m.name, p.cid"
+      )
+
+  private fun freshColumnDetails(): List<String> {
+    val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+    try {
+      TallybookDatabase.Schema.create(driver)
+      return driver.columnDetails()
+    } finally {
+      driver.close()
+    }
+  }
+
+  /** The columns of every table, so a dump after a migration reads only what was there before. */
+  private fun SqlDriver.columnsByTable(): Map<String, List<String>> =
+      queryStrings(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' " +
+                  "ORDER BY name"
+          )
+          .associateWith { table ->
+            queryStrings("SELECT name FROM pragma_table_info('$table') ORDER BY cid")
+          }
+
+  /** Every row of every table in [columns] as `quote()`d text. */
+  private fun SqlDriver.dumpTables(columns: Map<String, List<String>>): Map<String, List<String>> =
+      columns.mapValues { (table, names) ->
+        queryStrings(
+            "SELECT " +
+                names.joinToString(" || '|' || ") { "quote($it)" } +
+                " FROM $table ORDER BY 1"
         )
       }
 

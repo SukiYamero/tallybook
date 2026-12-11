@@ -1,11 +1,9 @@
 package com.kurobello.tallybook.feature.recurrentes.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -17,10 +15,9 @@ import androidx.compose.ui.semantics.semantics
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
 import com.kurobello.tallybook.core.model.Categoria
-import com.kurobello.tallybook.core.ui.component.TallybookButton
+import com.kurobello.tallybook.core.ui.component.TallybookBusyButton
 import com.kurobello.tallybook.core.ui.component.TallybookButtonDefaults
 import com.kurobello.tallybook.core.ui.component.TallybookIconButton
-import com.kurobello.tallybook.core.ui.component.TallybookProgressIndicator
 import com.kurobello.tallybook.core.ui.component.TallybookSheetForm
 import com.kurobello.tallybook.core.ui.component.TallybookSheetTitle
 import com.kurobello.tallybook.core.ui.component.TallybookText
@@ -42,7 +39,6 @@ import com.kurobello.tallybook.feature.recurrentes.viewmodel.asMovimiento
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
-import tallybook.shared.generated.resources.loading
 import tallybook.shared.generated.resources.recurrencia_confirm_body
 import tallybook.shared.generated.resources.recurrencia_confirm_error
 import tallybook.shared.generated.resources.recurrencia_confirm_template_error
@@ -134,12 +130,13 @@ private fun OccurrenceHeader(
 private fun OccurrenceFooter(sheet: OccurrenceSheet, actions: RecurrentesActions) {
   val enabled = sheet.isEditable
   Column(verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space8)) {
-    TallybookButton(
+    TallybookBusyButton(
         onClick = actions::onPaid,
+        busy = sheet.busy == OccurrenceAction.CONFIRM,
         modifier = Modifier.fillMaxWidth(),
         enabled = enabled,
     ) {
-      BusyLabel(Res.string.recurrencia_paid, sheet.busy == OccurrenceAction.CONFIRM)
+      TallybookText(stringResource(Res.string.recurrencia_paid))
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -152,27 +149,16 @@ private fun OccurrenceFooter(sheet: OccurrenceSheet, actions: RecurrentesActions
       ) {
         TallybookText(stringResource(Res.string.recurrencia_not_yet))
       }
-      TallybookButton(
+      TallybookBusyButton(
           onClick = actions::onSkip,
+          busy = sheet.busy == OccurrenceAction.SKIP,
           modifier = Modifier.weight(1f),
           enabled = enabled,
           colors = TallybookButtonDefaults.secondaryColors(),
       ) {
-        BusyLabel(Res.string.recurrencia_skip, sheet.busy == OccurrenceAction.SKIP)
+        TallybookText(stringResource(Res.string.recurrencia_skip))
       }
     }
-  }
-}
-
-@Composable
-private fun BusyLabel(label: StringResource, busy: Boolean) {
-  Box(contentAlignment = Alignment.Center) {
-    if (busy)
-        TallybookProgressIndicator(
-            contentDescription = stringResource(Res.string.loading),
-            modifier = Modifier.size(TallybookTheme.dimensions.iconLarge),
-        )
-    else TallybookText(stringResource(label))
   }
 }
 

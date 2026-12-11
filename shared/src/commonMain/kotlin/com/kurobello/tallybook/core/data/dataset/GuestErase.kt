@@ -1,0 +1,158 @@
+package com.kurobello.tallybook.core.data.dataset
+
+import com.kurobello.tallybook.core.data.DataFailureReporter
+import com.kurobello.tallybook.core.model.DataOperation
+import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.sync.AssociationState
+import com.kurobello.tallybook.core.model.sync.SyncAggregate
+import com.kurobello.tallybook.core.model.sync.SyncMerge
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.consumeEach
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/** Told by a sync coordinator that one of its cycles ran to its end. */
+internal fun interface GuestEraseCheck {
+  fun cycleCompleted()
+
+  companion object {
+    val None = GuestEraseCheck {}
+  }
+}
+
+private class KeptGuestWithMoreDataException :
+    IllegalStateException("Kept a guest that holds data the Google dataset lacks")
+
+/**
+ * Deletes the guest database once the Google dataset of the account that holds the guest claim
+ * provably backs up its data. The guest file is deleted only on positive evidence: a readable
+ * `sync_state` that is `ready`, owned by the record's account, with a base (its own, or one a
+ * joined device listed) and nothing left to upload, and a guest that holds nothing the dataset
+ * would still change by merging it. Anything else, including a failed read, keeps it.
+ *
+ * A guest that holds more than the dataset can only come from a fallback that opened it despite the
+ * claim. It is kept and the claim is released, so the guest data is offered for a merge instead of
+ * waiting for an erase that would lose it.
+ *
+ * Nothing is deleted while the claiming record carries an erase lock, its marker or the intent of
+ * an erase made elsewhere: the guest copy of moved data is erased by that erase itself.
+ *
+ * Callers hold the transition lock, so no session opens or closes meanwhile.
+ */
+internal class GuestEraser(
+    private val retained: RetainedDatasetRepository,
+    private val datasets: ActiveDatasetController,
+    private val storage: AssociationStorage,
+    private val failures: DataFailureReporter,
+) {
+  @Suppress("TooGenericExceptionCaught")
+  suspend fun eraseIfBackedUp() {
+    try {
+      val record = movedRecord()
+      if (record != null && isBackedUp(record.dataset)) {
+        if (guestHoldsMoreThan(record.dataset)) {
+          retained.clearGuestPendingErase(record.dataset.subject).orThrow()
+          failures.onFailure(DataOperation.DATASET_ERASE_GUEST, KeptGuestWithMoreDataException())
+        } else {
+          // Delete first: a crash in between leaves a set flag that the next check clears.
+          storage.delete(Dataset.Guest)
+          retained.clearGuestPendingErase(record.dataset.subject).orThrow()
+        }
+      }
+    } catch (error: CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      failures.onFailure(DataOperation.DATASET_ERASE_GUEST, error)
+    }
+  }
+
+  /** An unreadable store counts as no claim, as it does for the erase itself. */
+  suspend fun hasPendingErase(): Boolean = movedRecord() != null
+
+  /**
+   * The only record that may erase the guest: the one holding the claim. Any other account's backup
+   * says nothing about the guest's data.
+   */
+  private suspend fun movedRecord(): RetainedRecord? =
+      (retained.state.first() as? DataOutcome.Success)?.data?.claimed?.takeIf { !it.eraseLocked }
+
+  private suspend fun isBackedUp(google: Dataset.Google): Boolean =
+      readGoogle(google) { it.backsUp(google) } == true
+
+  /**
+   * Whether merging the guest into the Google dataset would change it. A moved copy never does: its
+   * rows carry the stamps the dataset holds, and `SEED` never wins.
+   */
+  private suspend fun guestHoldsMoreThan(google: Dataset.Google): Boolean {
+    val guest = storage.captureGuest().orThrow()
+    if (guest.isEmpty()) return false
+    val held =
+        checkNotNull(readGoogle(google) { storage.capture(it).orThrow() }) {
+          "The Google dataset stopped being readable during the guest erase check"
+        }
+    return holdsMore(guest, held)
+  }
+
+  private fun holdsMore(guest: List<SyncAggregate>, held: List<SyncAggregate>): Boolean =
+      SyncMerge.merge(held.associateBy { it.key }, guest.asSequence()).changed.isNotEmpty()
+
+  /**
+   * `null` when [google] cannot be read now: not the open dataset, closing, or its file is gone.
+   */
+  private suspend fun <T> readGoogle(
+      google: Dataset.Google,
+      block: suspend (AssociationDb) -> T,
+  ): T? =
+      when (val active = datasets.active.value) {
+        // An open guest or a closing session means the guest file may be in use.
+        is ActiveDataset.Closing -> null
+        is ActiveDataset.Open ->
+            if (active.session.dataset == google) {
+              block(storage.of(active.session.scope.get()))
+            } else {
+              null
+            }
+        ActiveDataset.None ->
+            if (storage.exists(google)) storage.withDatabase(google, block) else null
+      }
+
+  private suspend fun AssociationDb.backsUp(google: Dataset.Google): Boolean {
+    val (state, outbox) = this.state.readTransaction { current() to outboxSize() }
+    return state != null &&
+        state.ownerSubject == google.subject &&
+        state.association == AssociationState.Ready &&
+        state.hasBase &&
+        state.staged == null &&
+        outbox == 0
+  }
+}
+
+/**
+ * Runs the guest erase check after a coordinator cycle, outside any session and transition. Cycles
+ * that complete while a transition holds the lock coalesce into one more check, and a cycle that
+ * finds no erase pending never takes the lock.
+ */
+internal class GuestEraseTrigger(
+    private val transitions: DatasetTransitions,
+    private val eraser: GuestEraser,
+    scope: CoroutineScope,
+) : GuestEraseCheck {
+  private val completedCycles = Channel<Unit>(Channel.CONFLATED)
+
+  // Collected on the app scope: the coordinator's session may close while the check waits for the
+  // transition lock, and the check must neither block that close nor be cancelled by it.
+  init {
+    scope.launch {
+      completedCycles.consumeEach {
+        if (eraser.hasPendingErase()) transitions.exclusively { eraser.eraseIfBackedUp() }
+      }
+    }
+  }
+
+  override fun cycleCompleted() {
+    completedCycles.trySend(Unit)
+  }
+}

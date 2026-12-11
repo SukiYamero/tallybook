@@ -2,9 +2,10 @@ package com.kurobello.tallybook.feature.categories.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.entry.CategoryAppearanceSuggester
+import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.CATEGORIA_OTROS_ID
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.CategoriaDelete
@@ -12,7 +13,6 @@ import com.kurobello.tallybook.core.model.CategoriaWrite
 import com.kurobello.tallybook.core.model.CategoryIcon
 import com.kurobello.tallybook.core.model.CategoryTint
 import com.kurobello.tallybook.core.model.DataOutcome
-import com.kurobello.tallybook.core.model.primaryMoneda
 import com.kurobello.tallybook.core.ui.category.categoryBlocks
 import com.kurobello.tallybook.core.ui.category.categoryGroups
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class CategoriesViewModel(
     private val categorias: CategoriaRepository,
-    private val preferences: AppPreferencesRepository,
+    private val monedaPrincipal: MonedaPrincipalRepository,
     private val suggester: CategoryAppearanceSuggester,
     scope: CoroutineScope? = null,
 ) : ViewModel(), CategoriesActions {
@@ -289,8 +289,8 @@ internal class CategoriesViewModel(
 
   private fun observeSource(): Flow<CategoriesSource> {
     val counts =
-        preferences.preferences
-            .map { it.primaryMoneda() }
+        monedaPrincipal.monedaPrincipal
+            .map { it.requireMonedaPrincipal() }
             .distinctUntilChanged()
             .flatMapLatest { moneda ->
               when (moneda) {

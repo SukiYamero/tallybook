@@ -2,20 +2,17 @@ package com.kurobello.tallybook.core.data
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.kurobello.tallybook.core.database.TallybookDatabase
-import com.kurobello.tallybook.core.model.AppLocale
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.CATEGORIA_OTROS_ID
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataError
+import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.MedioPago
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.Movimiento
-import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.Transferencia
@@ -26,25 +23,26 @@ import kotlin.test.assertIs
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import okio.IOException
 
 class LocalDataBootstrapperTest {
 
   @Test
-  fun `initialize resolves locale once then initializes preferences and categories`() = runTest {
-    val localeProvider = FakeDeviceLocaleProvider("en-US")
-    val preferencesRepository = FakePreferencesRepository(DataOutcome.Success(Unit))
-    val categoriaRepository = FakeCategoriaRepository(DataOutcome.Success(Unit))
+  fun `initialize stores the initial currency before seeding categories`() = runTest {
+    val events = mutableListOf<String>()
+    val monedas = recordingMonedas(events)
+    val categoriaRepository = FakeCategoriaRepository(DataOutcome.Success(Unit), events)
     var resolvedResourceCount = 0
     val bootstrapper =
         bootstrapper(
-            localeProvider = localeProvider,
-            preferencesRepository = preferencesRepository,
+            monedaPrincipal = monedas,
+            initialMoneda = { Moneda.USD },
             categoriaRepository = categoriaRepository,
             categorySeedProvider =
                 CategorySeedProvider { resource ->
@@ -54,26 +52,103 @@ class LocalDataBootstrapperTest {
         )
 
     assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
-    assertEquals(1, localeProvider.calls)
-    assertEquals(listOf(Moneda.USD), preferencesRepository.initializedWith)
+    assertEquals(listOf(Moneda.USD), monedas.initialValues)
+    assertEquals(listOf("moneda", "seed"), events)
     assertEquals(1, categoriaRepository.seedCalls)
     assertEquals(59, categoriaRepository.seededCategorias.single().size)
     assertEquals(59, resolvedResourceCount)
   }
 
   @Test
-  fun `initialize stops before category seeding when preferences initialization fails`() = runTest {
-    val failure = DataOutcome.Failure(DataError.Local(IllegalStateException("preferences failed")))
+  fun `initialize stops before category seeding when the currency initialization fails`() =
+      runTest {
+        val failure = DataOutcome.Failure(DataError.Local(IllegalStateException("currency failed")))
+        val categoriaRepository = FakeCategoriaRepository(DataOutcome.Success(Unit))
+        val bootstrapper =
+            bootstrapper(
+                monedaPrincipal = FakeMonedaPrincipalRepository(onInitialize = { failure }),
+                categoriaRepository = categoriaRepository,
+            )
+
+        assertEquals(failure, bootstrapper.initialize())
+        assertEquals(0, categoriaRepository.seedCalls)
+      }
+
+  @Test
+  fun `initialize fails instead of throwing when reading the initial currency fails`() = runTest {
     val categoriaRepository = FakeCategoriaRepository(DataOutcome.Success(Unit))
     val bootstrapper =
         bootstrapper(
-            preferencesRepository = FakePreferencesRepository(failure),
+            monedaPrincipal = FakeMonedaPrincipalRepository(),
+            initialMoneda = { throw IOException("legacy store unreadable") },
             categoriaRepository = categoriaRepository,
         )
 
-    assertEquals(failure, bootstrapper.initialize())
+    val outcome = bootstrapper.initialize()
+
+    assertIs<DataError.Local>(assertIs<DataOutcome.Failure>(outcome).error)
     assertEquals(0, categoriaRepository.seedCalls)
   }
+
+  @Test
+  fun `initialize removes the legacy currency after storing the dataset currency`() = runTest {
+    val events = mutableListOf<String>()
+    val bootstrapper =
+        bootstrapper(
+            monedaPrincipal = recordingMonedas(events),
+            removeLegacyMoneda = { events += "removeLegacy" },
+            categoriaRepository = FakeCategoriaRepository(DataOutcome.Success(Unit), events),
+        )
+
+    assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
+    assertEquals(listOf("moneda", "removeLegacy", "seed"), events)
+  }
+
+  @Test
+  fun `initialize keeps the legacy currency when the dataset currency is not stored`() = runTest {
+    val failure = DataOutcome.Failure(DataError.Local(IllegalStateException("currency failed")))
+    var removals = 0
+    val bootstrapper =
+        bootstrapper(
+            monedaPrincipal = FakeMonedaPrincipalRepository(onInitialize = { failure }),
+            removeLegacyMoneda = { removals += 1 },
+        )
+
+    assertEquals(failure, bootstrapper.initialize())
+    assertEquals(0, removals)
+  }
+
+  @Test
+  fun `a failed legacy removal is reported without failing startup and retried next time`() =
+      runTest {
+        val reporter = RecordingFailureReporter()
+        val error = IOException("legacy store unwritable")
+        var removals = 0
+        val categoriaRepository = FakeCategoriaRepository(DataOutcome.Success(Unit))
+        val bootstrapper =
+            bootstrapper(
+                monedaPrincipal = FakeMonedaPrincipalRepository(),
+                removeLegacyMoneda = {
+                  removals += 1
+                  if (removals == 1) throw error
+                },
+                failures = reporter,
+                categoriaRepository = categoriaRepository,
+            )
+
+        assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
+        assertEquals(
+            listOf<Pair<DataOperation, Throwable>>(
+                DataOperation.PREFERENCES_REMOVE_LEGACY_MONEDA_PRINCIPAL to error
+            ),
+            reporter.failures,
+        )
+        assertEquals(1, categoriaRepository.seedCalls)
+
+        assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
+        assertEquals(2, removals)
+        assertEquals(1, reporter.failures.size)
+      }
 
   @Test
   fun `initialize returns a category seed failure`() = runTest {
@@ -112,11 +187,11 @@ class LocalDataBootstrapperTest {
     JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
       TallybookDatabase.Schema.create(driver)
       val database = TallybookDatabase(driver)
-      val preferences = FakePreferencesRepository(DataOutcome.Success(Unit), stored = Moneda.USD)
+      val monedas = FakeMonedaPrincipalRepository(stored = Moneda.USD)
 
       assertEquals(
           DataOutcome.Success(Unit),
-          databaseBootstrapper(database, preferences).initialize(),
+          databaseBootstrapper(database, monedas).initialize(),
       )
 
       assertEquals(listOf(Cuenta.defaultCashId(Moneda.USD)), database.liveCuentaIds())
@@ -152,11 +227,11 @@ class LocalDataBootstrapperTest {
       database.insertCuentaRow(cashCuenta(Moneda.COP), ChangeStamp.SEED)
       driver.tombstone("cuenta", cashId)
       val tombstone = driver.storedStamps("cuenta", cashId)
-      val preferences = FakePreferencesRepository(DataOutcome.Success(Unit), stored = Moneda.COP)
+      val monedas = FakeMonedaPrincipalRepository(stored = Moneda.COP)
 
       assertEquals(
           DataOutcome.Success(Unit),
-          databaseBootstrapper(database, preferences).initialize(),
+          databaseBootstrapper(database, monedas).initialize(),
       )
 
       val live = database.cuentaQueries.selectAllCuentas().executeAsList().map { it.toDomain() }
@@ -171,12 +246,12 @@ class LocalDataBootstrapperTest {
     JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
       TallybookDatabase.Schema.create(driver)
       val database = TallybookDatabase(driver)
-      val preferences = FakePreferencesRepository(DataOutcome.Success(Unit), stored = Moneda.COP)
-      val bootstrapper = databaseBootstrapper(database, preferences)
+      val monedas = FakeMonedaPrincipalRepository(stored = Moneda.COP)
+      val bootstrapper = databaseBootstrapper(database, monedas)
 
       bootstrapper.initialize()
       assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
-      preferences.setMonedaPrincipal(Moneda.MXN)
+      monedas.set(Moneda.MXN)
       assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
 
       assertEquals(listOf(Cuenta.defaultCashId(Moneda.COP)), database.liveCuentaIds())
@@ -189,11 +264,11 @@ class LocalDataBootstrapperTest {
       TallybookDatabase.Schema.create(driver)
       val database = TallybookDatabase(driver)
       database.insertCuentaRow(cashCuenta(Moneda.USD), ChangeStamp.SEED)
-      val preferences = FakePreferencesRepository(DataOutcome.Success(Unit), stored = Moneda.COP)
+      val monedas = FakeMonedaPrincipalRepository(stored = Moneda.COP)
 
       assertEquals(
           DataOutcome.Success(Unit),
-          databaseBootstrapper(database, preferences).initialize(),
+          databaseBootstrapper(database, monedas).initialize(),
       )
 
       assertEquals(listOf(Cuenta.defaultCashId(Moneda.USD)), database.liveCuentaIds())
@@ -215,7 +290,7 @@ class LocalDataBootstrapperTest {
       val changeClock = RecordingChangeClock(events)
       val bootstrapper =
           bootstrapper(
-              preferencesRepository = FakePreferencesRepository(DataOutcome.Success(Unit), events),
+              monedaPrincipal = recordingMonedas(events),
               categoriaRepository = FakeCategoriaRepository(DataOutcome.Success(Unit), events),
               changeClock = changeClock,
               seedDefaultCuenta = {
@@ -228,7 +303,7 @@ class LocalDataBootstrapperTest {
           )
 
       assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
-      assertEquals(listOf("preferences", "seed", "cuenta", "prepare"), events)
+      assertEquals(listOf("moneda", "seed", "cuenta", "prepare"), events)
       assertEquals(
           listOf<DataOutcome<ChangeStamp?>>(DataOutcome.Success(tombstoneStamp)),
           changeClock.storedMaxima,
@@ -316,11 +391,61 @@ class LocalDataBootstrapperTest {
     }
   }
 
+  @Test
+  fun `a legacy stored currency becomes the dataset currency and seeds the cash cuenta`() =
+      runTest {
+        withMonedaStorage { database, monedas ->
+          val bootstrapper =
+              storedBootstrapper(database, monedas, legacy = { Moneda.MXN }, languageTag = "en-US")
+
+          assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
+
+          assertEquals(DataOutcome.Success(Moneda.MXN), monedas.monedaPrincipal.first())
+          assertEquals(listOf(Cuenta.defaultCashId(Moneda.MXN)), database.liveCuentaIds())
+        }
+      }
+
+  @Test
+  fun `without a legacy currency the dataset currency follows the device region`() = runTest {
+    withMonedaStorage { database, monedas ->
+      val bootstrapper =
+          storedBootstrapper(database, monedas, legacy = { null }, languageTag = "en-US")
+
+      assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
+
+      assertEquals(DataOutcome.Success(Moneda.USD), monedas.monedaPrincipal.first())
+    }
+  }
+
+  @Test
+  fun `an existing dataset currency is kept and the legacy value is not read`() = runTest {
+    withMonedaStorage { database, monedas ->
+      monedas.set(Moneda.CLP)
+      var legacyReads = 0
+      val bootstrapper =
+          storedBootstrapper(
+              database,
+              monedas,
+              legacy = {
+                legacyReads += 1
+                Moneda.MXN
+              },
+              languageTag = "en-US",
+          )
+
+      assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
+
+      assertEquals(DataOutcome.Success(Moneda.CLP), monedas.monedaPrincipal.first())
+      assertEquals(0, legacyReads)
+    }
+  }
+
   @Suppress("LongParameterList")
   private fun bootstrapper(
-      localeProvider: DeviceLocaleProvider = FakeDeviceLocaleProvider("es-CO"),
-      preferencesRepository: AppPreferencesRepository =
-          FakePreferencesRepository(DataOutcome.Success(Unit)),
+      monedaPrincipal: MonedaPrincipalRepository = FakeMonedaPrincipalRepository(),
+      initialMoneda: suspend () -> Moneda = { Moneda.COP },
+      removeLegacyMoneda: suspend () -> Unit = {},
+      failures: DataFailureReporter = DataFailureReporter.None,
       categoriaRepository: CategoriaRepository = FakeCategoriaRepository(DataOutcome.Success(Unit)),
       categorySeedProvider: CategorySeedProvider = CategorySeedProvider { resource ->
         resource.key
@@ -330,23 +455,65 @@ class LocalDataBootstrapperTest {
       storedMaxChangeStamp: suspend () -> DataOutcome<ChangeStamp?> = { DataOutcome.Success(null) },
   ) =
       LocalDataBootstrapper(
-          localeProvider = localeProvider,
-          preferencesRepository = preferencesRepository,
+          monedaPrincipal = monedaPrincipal,
+          initialMoneda = initialMoneda,
+          removeLegacyMoneda = removeLegacyMoneda,
           categoriaRepository = categoriaRepository,
           categorySeedProvider = categorySeedProvider,
           cuentaSeedProvider = CuentaSeedProvider(FixedClock) { resource -> resource.key },
           seedDefaultCuenta = seedDefaultCuenta,
           changeClock = changeClock,
           storedMaxChangeStamp = storedMaxChangeStamp,
+          failures = failures,
       )
 
   private fun TestScope.databaseBootstrapper(
       database: TallybookDatabase,
-      preferences: AppPreferencesRepository,
+      monedas: MonedaPrincipalRepository,
   ): LocalDataBootstrapper {
     val dispatcher = UnconfinedTestDispatcher(testScheduler)
     return bootstrapper(
-        preferencesRepository = preferences,
+        monedaPrincipal = monedas,
+        seedDefaultCuenta = {
+          database.seedDefaultCuenta(it, IdGenerator { SEEDED_CASH_ID }, dispatcher)
+        },
+        storedMaxChangeStamp = { database.maxStoredChangeStamp(dispatcher) },
+    )
+  }
+
+  private suspend fun TestScope.withMonedaStorage(
+      block: suspend (TallybookDatabase, MonedaPrincipalRepository) -> Unit
+  ) {
+    JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+      TallybookDatabase.Schema.create(driver)
+      val database = TallybookDatabase(driver)
+      block(
+          database,
+          MonedaPrincipalRepositoryImpl(
+              database,
+              UnconfinedTestDispatcher(testScheduler),
+              TestChangeClock(),
+          ),
+      )
+    }
+  }
+
+  private fun TestScope.storedBootstrapper(
+      database: TallybookDatabase,
+      monedas: MonedaPrincipalRepository,
+      legacy: suspend () -> Moneda?,
+      languageTag: String,
+  ): LocalDataBootstrapper {
+    val dispatcher = UnconfinedTestDispatcher(testScheduler)
+    return bootstrapper(
+        monedaPrincipal = monedas,
+        initialMoneda =
+            initialMonedaPrincipal(
+                legacy,
+                object : DeviceLocaleProvider {
+                  override fun currentLanguageTag() = languageTag
+                },
+            ),
         seedDefaultCuenta = {
           database.seedDefaultCuenta(it, IdGenerator { SEEDED_CASH_ID }, dispatcher)
         },
@@ -388,6 +555,12 @@ class LocalDataBootstrapperTest {
     }
 
     override fun next(): ChangeStamp = error("Bootstrap never issues a stamp")
+
+    override suspend fun resetTo(now: Instant, floor: ChangeStamp?) =
+        error("Bootstrap never resets the clock")
+
+    override fun observe(stamp: ChangeStamp, bound: Instant): Boolean =
+        error("Bootstrap never observes a stamp")
   }
 
   private object FixedClock : Clock {
@@ -400,54 +573,23 @@ class LocalDataBootstrapperTest {
     const val SEEDED_CASH_ID: String = "cuenta-generated"
   }
 
-  private class FakeDeviceLocaleProvider(
-      private val languageTag: String,
-  ) : DeviceLocaleProvider {
-    var calls = 0
+  private class RecordingFailureReporter : DataFailureReporter {
+    val failures = mutableListOf<Pair<DataOperation, Throwable>>()
 
-    override fun currentLanguageTag(): String {
-      calls += 1
-      return languageTag
+    override fun onWrite(operation: DataOperation) = Unit
+
+    override fun onFailure(operation: DataOperation, cause: Throwable) {
+      failures += operation to cause
     }
   }
 
-  private class FakePreferencesRepository(
-      private val initializeResult: DataOutcome<Unit>,
-      private val events: MutableList<String> = mutableListOf(),
-      private var stored: Moneda? = null,
-  ) : AppPreferencesRepository {
-    override val preferences: Flow<DataOutcome<AppPreferencesState>> = flow {
-      val moneda = stored
-      emit(
-          DataOutcome.Success(
-              if (moneda == null) AppPreferencesState.Uninitialized
-              else AppPreferencesState.Ready(AppPreferences(moneda))
-          )
+  private fun recordingMonedas(events: MutableList<String>) =
+      FakeMonedaPrincipalRepository(
+          onInitialize = {
+            events += "moneda"
+            DataOutcome.Success(Unit)
+          }
       )
-    }
-    val initializedWith = mutableListOf<Moneda>()
-
-    override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> {
-      events += "preferences"
-      initializedWith += monedaPrincipal
-      if (initializeResult is DataOutcome.Success && stored == null) stored = monedaPrincipal
-      return initializeResult
-    }
-
-    override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
-        DataOutcome.Success(Unit)
-
-    override suspend fun setErrorReportsEnabled(enabled: Boolean): DataOutcome<Unit> =
-        DataOutcome.Success(Unit)
-
-    override suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit> =
-        DataOutcome.Success(Unit)
-
-    override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> {
-      stored = moneda
-      return DataOutcome.Success(Unit)
-    }
-  }
 
   private class FakeCategoriaRepository(
       private val seedResult: DataOutcome<Unit>,

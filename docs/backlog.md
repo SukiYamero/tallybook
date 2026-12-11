@@ -9,7 +9,7 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
 1. Accesibilidad y verificaciones pendientes en Android → *Accounts acceptance gaps*, *Management
    and Statistics accessibility*, *Profile polish*, *Budgets follow-ups* (TalkBack).
 2. Google + Drive, entrega B (backup y restore; la vinculación A ya está en `main`) →
-   [plan](tasks/google-drive-persistence.md), *Google linking follow-ups*.
+   [spec](tasks/google-drive-backup/README.md), *Google linking follow-ups*.
 3. Avisos de recurrentes por confirmar → *Producto*.
 4. Vocabulario de la frase más rico en todos los idiomas → *Richer sentence vocabulary*.
 5. Pulido chico → *Several movimientos follow-ups*, *Learning from corrections follow-ups*,
@@ -17,7 +17,7 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
    *Sentence amount above the cap*,
    *`ioDispatcher` en iOS*, *Unified Custom date-range picker*, *Recurrentes copy*.
 6. Resto de *Accounts follow-ups* (transferencias desde la frase, FX, inversiones, excluir del total).
-7. Infra → *Taxonomía de errores* (con Drive), *Sync engine* (después de Drive), *Detekt con Gradle 10*, *CI*.
+7. Infra → *Taxonomía de errores* (con Drive), *Sync follow-ups* (después de Drive), *Detekt con Gradle 10*, *CI*.
 8. Prueba completa en iPhone físico, en una sola pasada cuando Android esté terminado (Android es el
    objetivo primero; cada feature mantiene compilando iOS mientras tanto) → *iOS physical end-to-end*.
 
@@ -87,7 +87,11 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   about 8 GB). Check first that the static Kotlin framework links Speech and AVFAudio: a missing
   link fails the whole app build, not only dictation (fix with `OTHER_LDFLAGS` in
   `iosApp/Configuration/Config.xcconfig`). Confirm the authorized connected iPhone and developer
-  services, then run the app from Xcode using the existing shared `TEAM_ID`. Validate Home/History/Search, filters, creation (sentence dialog keyboard
+  services, then run the app from Xcode using the existing shared `TEAM_ID`. Deferred here by the user
+  (2026-12-09) from increment B stage 4: run `NativeDatabasePathTest` (iosTest; needs the simulator runtime the
+  iOS 26.5 platform bundles), then on the iPhone add guest data, erase it from Profile ("Borrar datos de
+  invitado"), check Xcode › Devices and Simulators › Download Container shows no `tallybook.db`, `-wal` or
+  `-shm` before the reopen and one fresh `tallybook.db` after, and that the relaunch shows an empty guest. Validate Home/History/Search, filters, creation (sentence dialog keyboard
   placement, review sheet, the Category section switch and single-select
   picker, the Tags section and tag picker with create), lifecycle and safe areas,
   including management scene teardown, edit/delete/Undo and VoiceOver action-window usability, and
@@ -146,9 +150,8 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
 
 ## Baja
 
-- **Google linking follow-ups** — Signing out does not wait for a Drive authorization still in
-  flight, so a late grant could land after sign-out. `AndroidGoogleAccessClient` has no unit tests; its
-  flows were verified only by hand on the Xiaomi. The Testing OAuth client shows Google's unverified-app
+- **Google linking follow-ups** — `AndroidGoogleAccessClient` has no unit tests beyond the silent
+  authorization mapping; its flows were verified only by hand on the Xiaomi. The Testing OAuth client shows Google's unverified-app
   warning and expires test-user grants after seven days until branding is verified at Play readiness.
 
 - **Error reporting follow-ups** — Production repositories default `failures` to
@@ -158,7 +161,13 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   50-event hold queue during a slow first start are dropped. See [Error reporting](features/error-reporting.md).
 
 - **Flaky `AccountsViewModelTest`** — Failed once in a full host run and passed on rerun; the failure
-  pointed at a Koin scope leaking from `LocalDataBootstrapper`.
+  pointed at a Koin scope leaking from `LocalDataBootstrapper`. Seen again once (`UncaughtExceptionsBeforeTest`)
+  during Drive increment B stage 1, never reproduced.
+
+- **Filtered host runs mixing Robolectric and JDBC tests** — A `--tests` filter that runs a plain-JVM
+  JDBC test after a Robolectric class can fail with "No suitable driver found for jdbc:sqlite:"
+  (`DriverManager` under Robolectric's class loader); the full suite is green. Register the driver
+  explicitly in the JDBC test helpers or isolate the Robolectric classes.
 
 - **Search query-change scroll** — `SearchRoute` resets the list with `scrollToItem(0)` when the
   query changes; like the first-entry focus bug, it can wait forever if the list was never measured
@@ -188,9 +197,36 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   - Investment and asset accounts.
   - Excluding an account from totals.
 
-- **Sync engine** — Tombstones are never purged and stamps are issued without an outbox. Tombstone
-  compaction and the HLC/outbox/conflict engine itself are a separate feature after the Google + Drive
-  backup ([plan](tasks/google-drive-persistence.md)).
+- **Sync follow-ups** — After the Google + Drive increment B
+  ([spec](tasks/google-drive-backup/README.md)), which builds the outbox and row-level merge:
+  - Tombstone compaction (tombstones are never purged today).
+  - Per-year archive bases, without locking past years (merge stays independent of file grouping).
+  - Resumable upload for bases; trigger: a measured base above 4 MiB (the multipart cap is 5 MB;
+    the generated 10k/20k/50k run measured about 91 B per movimiento, so 4 MiB is about 46k
+    movimientos and the cap about 54k).
+  - Background upload with WorkManager (today: foreground, ON_STOP flush and reopen).
+  - A local redacted sync log for "Report a problem"; trigger: a sync problem report that the
+    breadcrumbs could not explain.
+  - Erase marker housekeeping. Markers are never deleted (about 600 bytes each, so an offline phone can
+    return after months and still find one); trigger: a measured account with more than a few hundred
+    markers. Never delete before then.
+  - A closed-app Drive erase (WorkManager) so an interrupted erase does not wait for the app to reopen;
+    trigger: people interrupting erases often.
+  - A "data on this phone" screen listing hidden accounts' datasets with a per-account local removal, and a
+    masked email hint for each retained account (only the subject is kept today); trigger: a person with
+    a hidden account they cannot sign in to, or storage growth (about 91 B per movimiento, 10k movimientos
+    about 0.9 MB per account).
+  - Erasing an account's Drive data from a phone that has no local dataset for it (not offered today).
+  - An optional, explicit "revoke Tallybook's Drive access" action with its account-wide warning (the erase
+    never revokes it); the production deletion page for Play readiness reusing the erase pathway.
+  - Native-speaker review of the new es-AR and pt-BR copy of the erasure, the notices and the lock messages.
+  - The iPhone's user-assigned device name needs an entitlement, so the notice on other devices reads
+    "iPhone"; trigger: that proves too vague.
+  - Low priority — recurrencia template moving back after a stale offline confirm (accepted in
+    stage 3; see [Recurrentes](business-logic.md#recurrentes)). Proposed fix: a merge repair
+    "`proximaFecha` ≥ the day after the latest occurrence whose derived movimiento exists (live or
+    tombstoned)", deterministic from merged rows like the other repairs; trigger: a person confused by
+    a paid occurrence asking to be paid again.
 
 - **Sentence amount above the cap** — The phrase parser still detects amounts above
   `Money.MAX_MINOR_UNITS`; only Save routes them to the form's amount error. Reject or flag them at

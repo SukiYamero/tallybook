@@ -24,12 +24,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.kurobello.tallybook.core.ui.component.TallybookViewportOverlayHost
 import com.kurobello.tallybook.core.ui.testing.withKeyboardInputMode
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import com.kurobello.tallybook.di.KoinDatasetContext
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.junit.Rule
 import org.junit.Test
-import org.koin.compose.KoinIsolatedContext
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.home_search_placeholder
 import tallybook.shared.generated.resources.movimiento_amount_expense_prompt
@@ -175,7 +175,7 @@ internal class SearchNavigationTest {
       composeRule.setContent {
         if (fixture.mounted.value) {
           val owner = fixture.owner.value
-          KoinIsolatedContext(fixture.context) {
+          KoinDatasetContext(fixture.context) {
             CompositionLocalProvider(
                 LocalLifecycleOwner provides owner,
                 LocalViewModelStoreOwner provides owner.viewModelOwner,

@@ -32,6 +32,8 @@ import com.kurobello.tallybook.core.data.FakePresupuestoRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
@@ -52,8 +54,6 @@ import com.kurobello.tallybook.core.data.seedDefaultCuenta
 import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
 import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.TallybookDatabase
-import com.kurobello.tallybook.core.model.AppPreferences
-import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.Categoria
 import com.kurobello.tallybook.core.model.CategoryIcon
 import com.kurobello.tallybook.core.model.CategoryTint
@@ -70,7 +70,9 @@ import com.kurobello.tallybook.core.model.MovimientoSummary
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.ui.state.RetainedLoadState
 import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.datasetScopeModule
 import com.kurobello.tallybook.di.entryModule
+import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
 import com.kurobello.tallybook.feature.history.ui.HistoryMovimientoRowUi
 import com.kurobello.tallybook.feature.history.ui.HistoryRowUi
@@ -84,8 +86,6 @@ import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoEffect
 import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoViewModel
 import com.kurobello.tallybook.feature.movimientos.viewmodel.MovimientoFormError
 import java.nio.file.Path
-import java.sql.Driver
-import java.sql.DriverManager
 import kotlin.io.path.createTempDirectory
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -349,20 +349,6 @@ class HistoryIntegrationTest {
   private suspend fun TestScope.withDiskFixture(block: suspend DiskFixture.() -> Unit) {
     val dispatcher = StandardTestDispatcher(testScheduler)
     Dispatchers.setMain(dispatcher)
-    // DriverManager discovery must also retain the parent loader's driver for later plain JVM
-    // tests.
-    val sandboxLoader = requireNotNull(javaClass.classLoader)
-    val parentLoader = requireNotNull(sandboxLoader.parent)
-    val parentJdbc = Class.forName("org.sqlite.JDBC", true, parentLoader)
-    println(
-        "History JDBC fixture loader=${sandboxLoader.javaClass.name} parentDriver=${requireNotNull(parentJdbc.classLoader).javaClass.name}"
-    )
-    val jdbc =
-        Class.forName("org.sqlite.JDBC")
-            .asSubclass(Driver::class.java)
-            .getDeclaredConstructor()
-            .newInstance()
-    DriverManager.registerDriver(jdbc)
     val fixture =
         DiskFixture(this, createTempDirectory("tallybook-history-integration-"), dispatcher)
     try {
@@ -372,7 +358,6 @@ class HistoryIntegrationTest {
         fixture.graphs.forEach { it.close() }
       } finally {
         fixture.directory.toFile().deleteRecursively()
-        DriverManager.deregisterDriver(jdbc)
         Dispatchers.resetMain()
       }
     }
@@ -404,6 +389,8 @@ class HistoryIntegrationTest {
             },
             fixture.dispatcher,
         )
+    private val monedaPrincipal =
+        MonedaPrincipalRepositoryImpl(database, fixture.dispatcher, TestChangeClock())
     private val preferences = AppPreferencesRepositoryImpl(factory.create())
     val categorias =
         CategoriaRepositoryImpl(
@@ -446,6 +433,7 @@ class HistoryIntegrationTest {
       context = koinApplication {
         modules(
             viewModelModule,
+            datasetScopeModule,
             entryModule,
             module {
               single<DeviceLocaleProvider> {
@@ -454,6 +442,7 @@ class HistoryIntegrationTest {
                 }
               }
               single<AppPreferencesRepository> { preferences }
+              single<MonedaPrincipalRepository> { monedaPrincipal }
               single<MovimientoRepository> { movimientos }
               single<SaldoRepository> { SaldoRepositoryImpl(database, fixture.dispatcher) }
               single<RecurrenciaRepository> { FakeRecurrenciaRepository() }
@@ -487,10 +476,9 @@ class HistoryIntegrationTest {
     suspend fun start() {
       val bootstrap =
           LocalDataBootstrapper(
-              object : DeviceLocaleProvider {
-                override fun currentLanguageTag() = "es-CO"
-              },
-              preferences,
+              monedaPrincipal,
+              { Moneda.COP },
+              {},
               categorias,
               CategorySeedProvider { it.key },
               CuentaSeedProvider(fixture.clock) { it.key },
@@ -500,8 +488,8 @@ class HistoryIntegrationTest {
           )
       assertEquals(DataOutcome.Success(Unit), bootstrap.initialize())
       assertEquals(
-          DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.COP))),
-          preferences.preferences.first(),
+          DataOutcome.Success<Moneda?>(Moneda.COP),
+          monedaPrincipal.monedaPrincipal.first(),
       )
       assertEquals(59, assertSuccess(categorias.getAll()).size)
       history.onPresentationChanged("Unknown category")
@@ -519,7 +507,7 @@ class HistoryIntegrationTest {
           T::class,
           owner.viewModelStore,
           extras = defaultExtras(owner.viewModelOwner),
-          scope = context.koin.scopeRegistry.rootScope,
+          scope = context.koin.testDatasetScope(),
           parameters = { parametersOf("Unknown category") },
       )
     }

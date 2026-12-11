@@ -66,6 +66,7 @@ import com.kurobello.tallybook.feature.profile.viewmodel.ProfilePreferences
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSetting
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSheetKind
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileUiState
+import kotlin.time.Instant
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
@@ -100,11 +101,14 @@ import tallybook.shared.generated.resources.profile_version_label
 import tallybook.shared.generated.resources.retry
 
 @Composable
+@Suppress("LongParameterList")
 internal fun ProfileScreen(
     uiState: ProfileUiState,
     actions: ProfileActions,
     onOpenSecondary: (Destination) -> Unit,
     bottomBarClearance: Dp,
+    entries: AccountEntries,
+    now: Instant,
     modifier: Modifier = Modifier,
 ) {
   TallybookScreenFrame(
@@ -131,6 +135,10 @@ internal fun ProfileScreen(
       ProfileSection(stringResource(Res.string.profile_section_data)) {
         AccountCard(
             account = uiState.account,
+            backup = uiState.backup,
+            now = now,
+            entries = entries,
+            backupActions = actions,
             onLink = { onOpenSecondary(GoogleLink) },
             onSignOut = actions::onSignOut,
         )
@@ -143,6 +151,7 @@ internal fun ProfileScreen(
           )
         }
         ExportCard(uiState.export, actions)
+        if (uiState.guestErase.isOffered) GuestEraseCard()
       }
       ProfileSection(stringResource(Res.string.profile_section_preferences)) {
         PreferenceFields(uiState, actions)
@@ -317,7 +326,7 @@ private fun PreferenceFields(uiState: ProfileUiState, actions: ProfileActions) {
   TallybookSelectionField(
       label = stringResource(Res.string.profile_language_label),
       value =
-          stored?.let { languageLabel(it.appLocale) }
+          stored?.let { languageLabel(it.device.appLocale) }
               ?: unavailable.takeIf { uiState.preferences == ProfilePreferences.Unavailable },
       placeholder = "",
       onClick = { actions.onOpenSheet(ProfileSheetKind.LANGUAGE) },
@@ -347,7 +356,7 @@ private fun ThemeField(
             ThemeMode.entries.map {
               TallybookSegmentOption(it, stringResource(it.labelResource()))
             },
-        selected = uiState.stored?.themeMode ?: ThemeMode.SYSTEM,
+        selected = uiState.stored?.device?.themeMode ?: ThemeMode.SYSTEM,
         onSelect = actions::onSelectTheme,
         modifier = Modifier.fillMaxWidth(),
         enabled = uiState.canEdit,
@@ -405,7 +414,7 @@ private fun ProfileSheetHost(uiState: ProfileUiState, actions: ProfileActions) {
               title = stringResource(Res.string.profile_language_label),
               note = stringResource(Res.string.profile_language_note),
               options = languageOptions(),
-              selected = stored.appLocale,
+              selected = stored.device.appLocale,
               onSelect = actions::onSelectLanguage,
               onDismiss = actions::onDismissSheet,
               onHidden = actions::onSheetHidden,

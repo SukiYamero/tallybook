@@ -14,6 +14,7 @@ import com.kurobello.tallybook.core.data.FakePresupuestoRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
 import com.kurobello.tallybook.core.data.LocalDataBootstrapper
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepositoryImpl
 import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
@@ -88,6 +89,8 @@ class FirstMovimientoIntegrationTest {
 
         try {
           firstPreferencesFactory = PreferencesDataStoreFactory(preferencesPath, dispatcher)
+          val monedaPrincipal =
+              MonedaPrincipalRepositoryImpl(database, dispatcher, TestChangeClock())
           val preferences = AppPreferencesRepositoryImpl(firstPreferencesFactory.create())
           val categorias =
               CategoriaRepositoryImpl(
@@ -116,8 +119,9 @@ class FirstMovimientoIntegrationTest {
               )
           val bootstrapper =
               LocalDataBootstrapper(
-                  localeProvider = FixedDeviceLocaleProvider("es-CO"),
-                  preferencesRepository = preferences,
+                  monedaPrincipal = monedaPrincipal,
+                  initialMoneda = { Moneda.COP },
+                  removeLegacyMoneda = {},
                   categoriaRepository = categorias,
                   categorySeedProvider =
                       CategorySeedProvider { resource ->
@@ -135,7 +139,11 @@ class FirstMovimientoIntegrationTest {
 
           assertEquals(DataOutcome.Success(Unit), bootstrapper.initialize())
           assertEquals(
-              DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.COP))),
+              DataOutcome.Success<Moneda?>(Moneda.COP),
+              monedaPrincipal.monedaPrincipal.first(),
+          )
+          assertEquals(
+              DataOutcome.Success(AppPreferencesState.Ready(AppPreferences())),
               preferences.preferences.first(),
           )
           assertEquals(59, assertSuccess(categorias.getAll()).size)
@@ -144,7 +152,7 @@ class FirstMovimientoIntegrationTest {
               HomeViewModel(
                   repositories =
                       HomeRepositories(
-                          preferences,
+                          monedaPrincipal,
                           movimientos,
                           categorias,
                           SaldoRepositoryImpl(database, dispatcher),
@@ -166,6 +174,7 @@ class FirstMovimientoIntegrationTest {
               createMovimientoViewModel(
                   repositories =
                       AddMovimientoRepositories(
+                          monedaPrincipal,
                           preferences,
                           categorias,
                           movimientos,
@@ -199,6 +208,7 @@ class FirstMovimientoIntegrationTest {
               createMovimientoViewModel(
                   repositories =
                       AddMovimientoRepositories(
+                          monedaPrincipal,
                           preferences,
                           categorias,
                           movimientos,
@@ -263,6 +273,12 @@ class FirstMovimientoIntegrationTest {
           recreatedPreferencesFactory = PreferencesDataStoreFactory(preferencesPath, dispatcher)
           val recreatedPreferences =
               AppPreferencesRepositoryImpl(recreatedPreferencesFactory.create())
+          val recreatedMonedaPrincipal =
+              MonedaPrincipalRepositoryImpl(
+                  TallybookDatabase(databaseDriver),
+                  dispatcher,
+                  TestChangeClock(),
+              )
           val recreatedCategorias =
               CategoriaRepositoryImpl(
                   TallybookDatabase(databaseDriver),
@@ -278,7 +294,11 @@ class FirstMovimientoIntegrationTest {
               )
 
           assertEquals(
-              DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.COP))),
+              DataOutcome.Success<Moneda?>(Moneda.COP),
+              recreatedMonedaPrincipal.monedaPrincipal.first(),
+          )
+          assertEquals(
+              DataOutcome.Success(AppPreferencesState.Ready(AppPreferences())),
               recreatedPreferences.preferences.first(),
           )
           assertEquals(59, assertSuccess(recreatedCategorias.getAll()).size)
@@ -311,6 +331,8 @@ class FirstMovimientoIntegrationTest {
             )
 
         try {
+          val monedaPrincipal =
+              MonedaPrincipalRepositoryImpl(database, dispatcher, TestChangeClock())
           val preferences = AppPreferencesRepositoryImpl(preferencesFactory.create())
           val categorias =
               CategoriaRepositoryImpl(
@@ -339,8 +361,9 @@ class FirstMovimientoIntegrationTest {
               )
           val bootstrapper =
               LocalDataBootstrapper(
-                  localeProvider = FixedDeviceLocaleProvider("es-CO"),
-                  preferencesRepository = preferences,
+                  monedaPrincipal = monedaPrincipal,
+                  initialMoneda = { Moneda.COP },
+                  removeLegacyMoneda = {},
                   categoriaRepository = categorias,
                   categorySeedProvider = CategorySeedProvider { resource -> resource.key },
                   cuentaSeedProvider = CuentaSeedProvider(FixedClock(FIXED_INSTANT)) { it.key },
@@ -354,6 +377,7 @@ class FirstMovimientoIntegrationTest {
 
           val repositories =
               AddMovimientoRepositories(
+                  monedaPrincipal,
                   preferences,
                   categorias,
                   movimientos,

@@ -8,11 +8,23 @@ owns the destination set and modal admission.
 
 ## Sections
 
-- **Your data.** A one-sentence card stating that records stay on this device, the Accounts, Categories and Tags
+- **Your data.** The account card (a guest sees that records stay on this device and can link Google), the Accounts, Categories and Tags
   cards (secondary destinations described in [Accounts](accounts.md),
-  [Custom categories](custom-categories.md) and [Tags](tags.md)), and CSV export. The first card is the slot the
-  [Google + Drive plan](../tasks/google-drive-persistence.md) replaces with account, access mode and
-  backup status.
+  [Custom categories](custom-categories.md) and [Tags](tags.md)), and CSV export.
+- **Account and backup.** The card shows the guest or the linked Google account with its backup status and
+  "Back up now" (rules in
+  [Access, association and backup](../business-logic.md#access-association-and-backup); the engine in the
+  [Google + Drive spec](../tasks/google-drive-backup/README.md)). A guest sees "Borrar datos de invitado"; a
+  linked account sees "Cerrar sesión" and "Borrar datos".
+  - "Cerrar sesión" goes to the welcome screen. While moved guest data has no verified backup it is refused with a
+    message chosen from the network at the tap ("Conéctate a internet para terminar de pasar tus datos a tu cuenta…"
+    offline, "Todavía no terminamos de pasar tus datos a tu cuenta…" otherwise), and an online refusal also tries a
+    backup.
+  - "Borrar datos" is a button while the phone is online; offline it is a non-interactive row with an information icon
+    and "Requiere conexión a internet" (read by TalkBack as one text). It opens two confirmation dialogs, then the
+    account chooser. A failure shows a snackbar and leaves "Borrar" available. A finished erase ends on the welcome screen
+    and an interrupted one resumes by itself, with nothing to press (see the rules).
+  - While this phone reacts to an erase made from another device, the backup status reads "Actualizando tus datos.".
 - **Preferences.** Main currency and language open one shared option sheet; theme (System, Light,
   Dark) is an inline segmented control. All three persist in DataStore and the screen renders the
   stored values, never an optimistic copy. A failed write shows an error under its own row; a read
@@ -38,8 +50,8 @@ owns the destination set and modal admission.
 - CSV export reads one database snapshot and builds an RFC 4180 document (UTF-8 BOM, CRLF,
   formula-injection guard, unsigned amounts with `Moneda.scale` decimals, localized headers) on the
   computation dispatcher and opens the platform
-  share sheet: Android `FileProvider` scoped to `cache/exports/` (cleared before each export) with an
-  `ACTION_SEND` chooser, iOS `UIActivityViewController`.
+  share sheet: Android `FileProvider` scoped to `cache/exports/<owner>/` (the newest copy per owner, `guest` or the
+  account's tag, replaced before each export) with an `ACTION_SEND` chooser, iOS `UIActivityViewController`.
 
 ## Verification boundaries
 
@@ -55,5 +67,4 @@ test, TalkBack and enlarged-text passes on this screen.
 
 ## Pending in Profile
 
-Account, access mode, backup and erase belong to the Google + Drive feature. Biometric/PIN lock is
-deferred until that work settles. First day of week was rejected because History weeks are month-bound.
+Biometric/PIN lock is deferred. First day of week was rejected because History weeks are month-bound.

@@ -86,7 +86,8 @@ private val primaryDestinations: Set<Destination> =
 
 private fun Destination.opensOver(primary: Destination): Boolean =
     when (this) {
-      UiCatalog -> true
+      UiCatalog,
+      SyncTools -> true
       Categories,
       Tags,
       GoogleLink -> primary == Profile
@@ -107,7 +108,8 @@ internal fun initialPrimaryNavigation(start: Destination): PrimaryNavigationStat
       Search -> PrimaryNavigationState(Search, searchVisited = true)
       Statistics -> PrimaryNavigationState(Statistics, statisticsVisited = true)
       Profile -> PrimaryNavigationState(Profile, profileVisited = true)
-      UiCatalog -> PrimaryNavigationState(secondary = UiCatalog)
+      UiCatalog,
+      SyncTools -> PrimaryNavigationState(secondary = start)
       Categories,
       Tags,
       GoogleLink,

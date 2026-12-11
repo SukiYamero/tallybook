@@ -3,6 +3,10 @@ package com.kurobello.tallybook.di
 import com.kurobello.tallybook.core.data.auth.AndroidGoogleAccessClient
 import com.kurobello.tallybook.core.data.auth.DriveAccessVerifier
 import com.kurobello.tallybook.core.data.auth.GoogleAccessClient
+import com.kurobello.tallybook.core.data.sync.SyncRemote
+import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
+import com.kurobello.tallybook.core.network.google.DriveSyncRemote
+import com.kurobello.tallybook.core.network.google.GoogleApiTransport
 import com.kurobello.tallybook.core.network.google.GoogleDriveAccessVerifier
 import com.kurobello.tallybook.core.network.google.createGoogleHttpClient
 import io.ktor.client.engine.android.Android
@@ -24,5 +28,9 @@ internal actual val googleAccessModule: Module = module {
   }
   single<DriveAccessVerifier> {
     GoogleDriveAccessVerifier(createGoogleHttpClient(Android.create()))
+  }
+  single { GoogleApiTransport(createGoogleHttpClient(Android.create())) }
+  single<SyncRemote> {
+    DriveSyncRemote(createGoogleHttpClient(Android.create()), SYNC_FILE_FORMAT_VERSION)
   }
 }

@@ -421,7 +421,12 @@ stored (see [Balances and credit-card estimate](#balances-and-credit-card-estima
   transfer references the account, and always for a default cash account, whose ID names its currency
   (`CuentaWrite.CurrencyLocked`); the type is locked while referenced, because stored medios were
   validated against it (`CuentaWrite.TypeLocked`). The account sheet shows locked type and currency as
-  read-only before Save.
+  read-only before Save. In a Google account's data both are locked from creation, referenced or not:
+  another device may already have recorded movimientos against them, and a merged change would
+  reinterpret their amounts. The repository refuses the change (`CurrencyLocked`, `TypeLocked`) and the
+  sheet shows both read-only before Save with a reason that does not mention movimientos, since it holds
+  for an unused account too. A different currency or type means a new account. Everything else
+  (name, opening balance, statement day, color, archiving, deletion) edits as before.
 - Archiving removes the account from pickers and sentence detection; its balance still counts in
   totals and it stays under Archived in Accounts. Unarchiving is allowed. The last non-archived
   account cannot be archived or deleted.
@@ -595,6 +600,24 @@ Home total, History, Search, Statistics or CSV export until it becomes a movimie
   does not move it into another month, because its fecha starts at the due date, not today. **Todavía no** closes and leaves
   it pending. **Saltar** skips that occurrence without money. Pagado and Saltar each advance
   `proximaFecha` by one occurrence in one transaction and one stamp, and offer Undo.
+- **Occurrence identity.** Pagado gives the movimiento an ID derived from the occurrence:
+  `occ-` plus the first 32 hex characters of SHA-256 over `recurrencia_id`, `fechaAncla` and the
+  occurrence date. Every device confirming the same occurrence writes the same row, so a merge keeps
+  one movimiento; the anchor keeps a re-dated series from colliding with an earlier confirm. The
+  derivation is fixed across devices, platforms and releases. If that ID already belongs to a live
+  movimiento (another device confirmed first), Pagado writes nothing to it: the first writer's amount
+  and fecha stay, the amount typed here is not applied (nor made the template's), only `proximaFecha`
+  advances, a neutral notice says the date was already confirmed, and there is no Undo (it would
+  delete the other device's entry). If it belongs to a tombstone (deleted on another device, or
+  undone), Pagado revives it with the content confirmed here and offers Undo as usual. Pagado on one
+  device and Saltar on another merge to the Pagado's movimiento. Movimientos confirmed before this
+  rule keep their random IDs.
+- **Stale confirm from an offline device (accepted limit).** `proximaFecha` follows the last write,
+  not the furthest date: if one device confirmed several occurrences while another was offline, and
+  the offline one then confirms an occurrence that is already paid, its later write moves the template
+  back on every device and an occurrence already paid shows as pending again. Confirming it again is
+  harmless: it is `AlreadyConfirmed`, adds no movimiento and advances the date. No movimiento is lost
+  or duplicated.
 - **Undo** of Pagado or Saltar restores `proximaFecha` and the amount and tombstones the created
   movimiento, only while neither the recurrencia nor that movimiento changed since (compared by
   stamp); otherwise nothing is written and the conflict feedback says so.
@@ -618,7 +641,8 @@ is calm (no "alerta", exclamation marks or warning icons; see [wording](wording.
   [Change stamps and tombstones](#change-stamps-and-tombstones)) with `categoria_id`, `moneda` and
   `monto_minor` (> 0, capped by `Money.MAX_MINOR_UNITS`). At most one live budget per
   `(categoria, moneda)`, checked by the repository; creating one that exists offers the existing
-  budget instead of a duplicate. A budget exists on any category except Otros: predefined roots and
+  budget instead of a duplicate. A merge can leave two until its repair keeps the later one; reads
+  and the creation check use the later-stamped one meanwhile. A budget exists on any category except Otros: predefined roots and
   children and custom categories. The currency is chosen at creation (the primary one by default; the
   selector appears only while live accounts exist in more than one currency) and is locked
   afterwards. A hidden category keeps its budget and keeps counting; deleting a custom category
@@ -695,7 +719,8 @@ is calm (no "alerta", exclamation marks or warning icons; see [wording](wording.
 
 The export from Profile reads every live movimiento, transfer, account, category and tag in one
 snapshot and writes all currencies, newest first (`fecha`, `createdAt`, `id`). Sharing the file does not
-modify data.
+modify data. The app keeps only the newest copy per owner (the guest and each Google account have their
+own), so erasing one owner's data deletes that owner's export and never another's.
 
 - Columns: fecha, tipo, categoría, categoría principal (a root category repeats its own name), tags
   joined by " · ", título, descripción, monto, moneda, then cuenta, medio, cuenta destino, monto
@@ -1008,9 +1033,10 @@ migration.
   ignores them.
 - Deleting sets `deleted_at = updated_at = next stamp`; the row keeps its fields and owned child rows
   are removed. Every read, count, aggregate, uniqueness check, export and suggestion source excludes
-  tombstones. Tombstones are never purged; compaction belongs to the sync engine.
+  tombstones. Tombstones are never purged (tombstone compaction is a backlog item).
 - Inserts are strict: an ID that exists, live or tombstoned, fails instead of reviving the row. Only
-  Undo revives, on the tombstone it captured (see [Editing and deletion](#editing-and-deletion)).
+  Undo revives, on the tombstone it captured (see [Editing and deletion](#editing-and-deletion)), plus
+  the sync merge and its repairs (see [Access, association and backup](#access-association-and-backup)).
 
 ## Error reporting
 
@@ -1025,6 +1051,11 @@ silence, and a person can report a problem in their own words. Integration and v
   produces, named by the operation (`movimiento.create`, `presupuesto.history`) and whether it was a
   read or a write. Failing to write a movimiento or a transferencia (create, edit, delete, Undo,
   recurrence confirm or skip) is tagged critical so it can be alerted on first.
+- **Backup and sync signals**: a content check that fails before old backups are replaced, an
+  aborted compaction, a merge rule violation, an upload that fails verification, an unreadable or
+  newer-format backup file, a base growing past 2 MiB and 4 MiB, the same failure three times in a
+  row and Drive full. They carry reason codes, counts and size or duration ranges only, with
+  breadcrumbs of the sync steps reached; never data, names, emails, account identifiers or file IDs.
 - **Not reported**: expected outcomes (`DataError.InvalidInput`, an amount above the cap, a duplicate
   budget, an unknown categoria, a rejected cuenta, cancellation).
 - **Breadcrumbs** are the screen names and the operation names of writes, never their arguments.
@@ -1081,43 +1112,198 @@ De dónde salen los colores/tokens concretos: ver `docs/stack.md`.
 The MVP includes a local-only guest mode and an optional Google-connected mode. Cloud backup requires
 Google authentication and explicit Drive permission; guest data never uploads before association.
 The connected acceptance flow is sign in, grant Drive, create a movimiento, and verify local plus
-Drive persistence. The complete HLC/outbox/conflict-merge engine is a separate feature.
+Drive persistence; a second device linked to the same account merges the same data.
 
 ### Access, association and backup
 
-- One primary device publishes the account's accepted backup. Retained Google-owned data can be
-  created, edited, deleted and restored with Undo locally without connectivity, regardless of the
-  cached primary role. Upload requires connectivity, authentication as the owner, Drive permission
-  and a fresh primary-device check. A secondary must explicitly become primary before publishing.
-  Taking that role preserves pending local data; it does not restore a cloud copy over it.
-- Guest data and retained Google-owned data are isolated. The MVP exposes no multiple-account/profile
-  switcher. Its storage ownership must nevertheless support these two access modes without mixing data.
-- A Google-account setting controls local access after explicit sign-out. When enabled, the same
-  retained account dataset remains locally readable and editable without login. Backup requires
-  signing in again to the same account and checking current cloud ownership. When disabled, Google-owned data
-  stays inaccessible until authentication; entering guest mode opens separate local data.
-- Association or recovery previews available copies and requires confirmation of the complete dataset
-  to keep. Apply that copy by replacement, not additive merging. Preserve a recovery copy before
-  destructive replacement; new data from another stale installation must not silently overwrite the
-  choice. Cancelling leaves existing data and ownership unchanged.
-- Guest and accessible Google-owned datasets persist mutations without connectivity or cloud checks.
-  Eligible connected sessions
-  retry pending backup when connectivity returns while the app is foregrounded or on reopen;
-  signed-out local access and guest mode never upload automatically. No closed-app upload is promised.
-  Cloud failure does not reverse a successful local mutation or report a false backup success.
-- Before publication, compare pending local data and the current accepted Drive copy against the
-  last acknowledged baseline. If both changed, require confirmation of which complete copy to keep;
-  replace the other only after protecting it. No automatic field/record merging or newest-wins choice.
-  A new primary checks this divergence before uploading. Changed candidates invalidate a stale choice.
-- Drive copies use hidden app-specific storage. Retain two normal verified backups and one protected
-  recovery copy before a restoration that replaces nonempty data. Permission and local mode govern
-  whether the protective copy belongs in Drive or remains only on the device.
-- Guest/local-only erasure can run offline after confirmation. Erasing Google-associated local and
-  Drive data requires authentication as its owner, Drive authorization, connectivity and confirmation.
-  Partial deletion stays visibly incomplete and cannot be followed by automatic re-upload. The exact
-  deletion boundary includes only Tallybook data; legacy Moneta data and the Google account itself
-  are excluded.
+- **No primary device.** Every device linked to the account publishes its own changes and merges
+  everyone else's. Retained Google-owned data can be created, edited, deleted and restored with Undo
+  locally without connectivity. Upload requires connectivity, authentication as the owner and Drive
+  permission. Cloud failure never reverses a successful local mutation or reports a false backup
+  success.
+- **Merge by row.** For each entity (a row with the child rows it owns), the version with the later
+  change stamp wins on every device, deletions included: an edit made after a deletion brings the row
+  back, a deletion made after an edit removes it. There is no whole-copy choice in normal use. When
+  two devices together break a rule one device enforces, the merge applies what that rule offers
+  locally: a deleted account still used by a movimiento or transfer comes back archived; a deleted
+  custom category still used by a movimiento or a budget comes back hidden; links to a deleted tag
+  are removed; of two budgets for the same category and currency, the later one stays; if no active
+  account is left, the most recently changed archived one is unarchived. The same name created on
+  two devices gives two entries the user can rename or delete. A recurrencia occurrence confirmed on
+  two devices creates one movimiento; editing a same-named entry without renaming it is allowed. A device whose clock differs from Google's by more than ten
+  minutes does not publish and asks to check the date and time.
+- **Association moves the data.** When a guest links Google and the account has no Tallybook backup,
+  a guest with only predefined data gets the Google dataset directly; otherwise the app asks
+  "¿Pasar tus datos a tu cuenta de Google?" — "Tus movimientos, cuentas y categorías de este teléfono
+  pasan a {email} y se respaldan en tu Drive. El modo invitado queda vacío." — "Pasar a mi cuenta" /
+  "Ahora no". Moving empties the guest dataset once the account has its first verified backup (until
+  then the guest copy is kept as a safety copy, see the migration lock below); "Ahora no" changes nothing and the move stays available from
+  Profile. A dataset too large to back up is not offered the move. Guest data created after signing
+  out is offered to move into the retained account data when the same account signs in again.
+- **Joining an account that already has data.** When the account already has a Tallybook dataset, the
+  device joins it and its guest data is moved into it by the same merge. A guest with only predefined
+  data joins directly, with no question. Otherwise the app asks "¿Unir este teléfono a tu cuenta de
+  Google?" — "{email} ya tiene datos de Tallybook. Los movimientos, cuentas y categorías de este
+  teléfono se suman a esos datos y se respaldan en tu Drive. El modo invitado queda vacío." — "Unir a
+  mi cuenta" / "Ahora no", and shows what would move. "Ahora no" leaves the guest data untouched and the
+  join stays available from Profile. Joining empties the guest dataset only once the moved rows are in
+  an acknowledged change file. A guest too large to back up is not offered the join. If the account's
+  files were written by a newer app the sheet says "Actualiza Tallybook para unir tus datos" with the
+  store action; if they cannot be read it says so, keeps the guest data and offers "Reintentar" — a
+  joining device never gets the whole-copy choice.
+- **Several accounts on one phone.** Each Google account that has signed in on this phone keeps its own
+  local dataset: its own file, protected copies and unsent changes. Signing in with another account never
+  deletes, merges or shows the first account's data: it stays hidden and, when that account signs in
+  again, it reopens and publishes its unsent changes. There is no account switcher and no account
+  replacement: the signed-in account decides which dataset opens, and signed out the welcome screen shows
+  with the guest dataset behind it. Guest data and each account's data are isolated.
+- **What opens when an account signs in.** In this order: that account's own local dataset, if this phone
+  has one; otherwise the dataset in its Drive, which the device joins (its guest data is moved in by the
+  same merge); otherwise a new empty dataset for that account, with the guest offer when the guest holds
+  data. A fresh start with an account that was erased is a new dataset: the old erase marker (below) never
+  affects it, and the app never offers it as erased.
+- **Signing out.** "Cerrar sesión" always lands on the welcome screen, with "Continuar con Google" and
+  "Continuar como invitado". The account's data stays on this phone, hidden and untouched, and the
+  app does not show it or mention it; it is back when the same account signs in again, with nothing
+  uploaded twice. No other account and no guest session opens it. Signing out never deletes anything.
+  A completed Google erasure lands on the same screen (after an offline wait it ends differently, see
+  below), and so does a restart that interrupted either sign-out. "Continuar como invitado" opens the
+  existing guest data, or a fresh empty one when it was erased.
+- **Guest data moved into an account: the migration lock.** When guest data moves into an account's
+  dataset, the guest copy stays only as a safety copy of that account's data until its first backup is
+  verified. The claim is either none or moved; there is no in-between state. While a claim is held,
+  "Cerrar sesión" and signing in with another account are refused and nothing changes, and the guest
+  cannot be used, so new guest data never mixes with the safety copy. The message is chosen when the person
+  taps: offline, "Conéctate a internet para terminar de pasar tus datos a tu cuenta. Después podrás cerrar
+  sesión."; any other cause (Drive full, file too large, update required), "Todavía no terminamos de pasar
+  tus datos a tu cuenta. Revisa el respaldo en Perfil; después podrás cerrar sesión." (Profile already shows
+  the cause and its action), and an online refusal also tries the backup at once; signing in with another
+  account shows the first message. When the first backup verifies, the claim clears and the guest copy is deleted.
+  The lock never blocks "Back up now" or an erasure of the account. No other account is offered the moved
+  data. If the account's dataset file is gone, the guest copy is the only copy: it opens as the guest and
+  the claim goes with the record, losing nothing.
+
+- Eligible connected sessions back up changes a few seconds after the last edit (at most once every
+  few minutes), when the app leaves the foreground, when connectivity returns while it is open, on
+  reopen and on "Back up now"; guest mode and the welcome screen never upload. No closed-app
+  upload is promised.
+- **Backups disappeared (no erase marker).** Only when this device's backups are no longer in Drive
+  and no erase marker names its data (for example the person deleted the app's hidden data in Google's
+  settings), it asks: "Volver a respaldar", "No por ahora" or "Borrar de este teléfono"; erasing asks
+  again: "Esto borra tus datos de este teléfono y no se puede deshacer". It never uploads again on its
+  own. "Borrar de este teléfono" is never refused: it deletes this account's data from this phone only,
+  and the guest copy of moved data too, if one exists.
+- **Drive full.** When Google Drive has no space, Profile says "Tu Google Drive no tiene espacio.
+  Tus datos siguen guardados en este teléfono." with "Liberar espacio", which opens Google's storage
+  page. The app does not retry in a loop or check free space in advance; it tries again when it
+  returns to the foreground, when connectivity returns and on "Back up now".
+- **Two copies from the same moment.** If two devices link the same empty Drive at the same moment,
+  each creates its own copy; the one with the lower identifier wins on both, the other device moves
+  its data into it with the same merge, and its own copy in Drive is deleted only after the winner's
+  next verified backup holds that data.
+- **Exceptional whole-copy choice.** Only for unreadable files or files of another owner in the
+  account: the sheet "No pudimos leer una copia en Drive" shows both complete copies (when each
+  was updated, how many movimientos, cuentas and categorías, its currencies and, for Drive's, the
+  last four characters of the writing phone's installation ID, "····ab12") and the user picks the
+  one to keep; nothing is merged additively across the unreadable boundary. "Conservar este
+  teléfono" is the primary, default action and asks nothing more: this phone's data stays and
+  syncing resumes, and the unreadable files stay in Drive, ignored from then on. "Usar la copia de
+  Drive" is secondary and asks again — "Se reemplazarán los datos de este teléfono por los de Drive.
+  Tu copia actual se queda guardada dentro de la app, pero no podrás abrirla ni recuperarla tú.":
+  that copy is kept in an internal file that nothing in the app opens, exports or restores (there is
+  no export step and the sheet never says the user saved anything), and the data is then replaced by
+  the readable files of Drive. When no Drive copy can be read only "Conservar este teléfono" is
+  offered; if Drive cannot be read or this phone's copy cannot be kept first, nothing changes and the
+  sheet says so. "Ahora no"
+  closes the sheet until the next time the app opens, and Profile offers "Elegir copia" while the
+  dataset is paused. A file written by a newer app version stops this device until it is updated; it
+  never publishes over it.
+- Drive copies use hidden app-specific storage: a compressed base plus small change files. A base
+  replaces older files only after it is verified to contain exactly what they held; the previous base
+  is kept until the next one is verified.
+- **Erasing the guest data.** Profile offers "Borrar datos de invitado" in guest use. The confirmation
+  says "Borrar datos de invitado" — "Se borrará todo lo que registraste como invitado. No se puede
+  deshacer." — "Borrar" / "Cancelar"; it mentions neither other accounts nor what the erase cannot
+  reach, and it works offline. Erasing deletes the guest data and clears the account link, so the app
+  starts again like a first launch, on the welcome screen with "Continuar con Google" and "Continuar
+  como invitado". Retained Google data and records stay untouched and hidden. Files the person already
+  shared from the CSV sheet and the system's own copies (Android's backup service) are outside the
+  app and are not erased. While it runs the dialog stays open with its button busy and cannot be
+  dismissed; a failure keeps the dialog open and says "No pudimos borrar los datos de invitado.
+  Inténtalo de nuevo." A restart at any point once the erase has started finishes it and lands on the
+  welcome screen; the old guest data never comes back.
+- **Erasing Google data.** "Borrar datos" in Profile, on a linked account whose dataset is on this phone,
+  erases only that account's data. It needs the network: offline the row is not a button but an
+  information icon with "Para borrar tus datos se requiere conexión a internet". It asks "¿Borrar tus datos de Drive y de este
+  teléfono?" — "Vamos a eliminar tus movimientos, cuentas y categorías, y las copias de seguridad que
+  guardamos." — "Continuar" / "Cancelar", then "Esta acción no se puede deshacer. ¿Estás seguro?" —
+  "Borrar" / "Cancelar", then a fresh sign-in with that account (a different account is refused and
+  nothing changes). The confirmations name nothing else. Then, in this order: it checks Drive and the
+  owner first and changes nothing if that fails (a connection that dropped says "Requiere conexión a
+  internet para borrar tus datos."; an account with more than 60 datasets in Drive says "No pudimos
+  empezar el borrado. No se borró nada y tus respaldos siguen funcionando."); it stops that account's
+  backups; it deletes the guest copy of data that was moved into the account and not yet backed up, even
+  an unreadable one, because it is account data; it writes the erase marker in the hidden Drive folder
+  (below); it deletes every Tallybook backup it can find in that account's Drive (all its devices and
+  datasets, never other Drive files, the Google account or Moneta) and checks none is left; it deletes
+  that account's data on this phone (its dataset, former-dataset leftovers, protected copies and last
+  CSV export); and it signs out onto the welcome screen, with no completion message. A failure on the
+  first run shows "No pudimos terminar de borrar tus datos. Inténtalo de nuevo." as a snackbar and leaves
+  "Borrar" available. Tallybook's Drive permission is not revoked (it covers the whole account, and the
+  person can remove it in their Google account's permissions page).
+- **An interrupted erase finishes by itself.** After a kill or a dropped connection the app resumes the
+  erase from where it stopped, with no question and no account chooser, once the network is up and the
+  app is in the foreground. Reopened online it shows "Estamos borrando tus datos de este teléfono y de tu
+  Drive." and ends on the welcome screen. If the phone is offline, nothing is shown: the guest opens and
+  works normally, the account's dataset does not open or sync, and when the network returns the erase
+  finishes silently in the background without leaving the guest; the link then becomes a guest link (no
+  welcome screen), and the next time the person signs in with that same account, before Drive access, a
+  notice says "Tus datos fueron borrados" — "Terminamos de borrar tus datos de este teléfono y de tu
+  Drive." — "Entendido". It stays until "Entendido", even across restarts, and never shows for another
+  account. A resume that fails for another reason shows a snackbar "No pudimos terminar de borrar tus
+  datos. Inténtalo de nuevo." with "Reintentar", which may ask for the account once; in the silent case it
+  shows nothing and retries at the next foreground with the network. An erase of an account that is not
+  the linked one waits until that account signs in; other accounts are unaffected. During the offline wait
+  "Cerrar sesión" stays allowed (user decision, 2026-12-10): signing out leaves the erase pending, so the
+  account's Drive backups stay until that account signs in on this phone again, and the erase then resumes
+  in its visible form ("Estamos borrando…", then the welcome screen). Nothing of the account opens or syncs
+  meanwhile, and no other account is affected.
+- **The erase marker.** Before deleting anything from Drive the erase leaves a small file in the hidden
+  folder that says which datasets were erased on purpose. It holds no data, only the dataset identifiers,
+  the time and the erasing device's name (at most 40 characters: the name set in the device's settings,
+  or its manufacturer and model; "iPhone" on iOS), and it is kept forever: an offline phone may return
+  after months and must still find it. Only deleting the app's hidden data in Google's settings removes
+  it, and phones that missed it then fall back to "Backups disappeared". A marker that cannot be read is
+  reported once per process (counts and a reason code only) and never erases anything, and sync goes on.
+- **Other devices with the same account.** The next time another phone or tablet with that account syncs
+  or opens its data (a hidden account's data reacts when that account signs in), it finds the marker,
+  erases its own data for that account, including unsent edits, which are lost, signs the account out and
+  shows, on the welcome screen, "Tus datos fueron borrados" — "Se borraron desde tu otro dispositivo
+  ({device})." ("Se borraron desde otro de tus dispositivos." when the device has no name) — "Entendido",
+  until the person taps it, even across restarts. Meanwhile Profile says "Actualizando tus datos." and no
+  progress screen shows. A phone that was offline does this whenever it comes back. If the erase fails it
+  says "No pudimos terminar de borrar tus datos. Inténtalo de nuevo." with "Reintentar" and tries again
+  at the next start. Other accounts on that phone are untouched; so is the guest data, except a guest copy
+  of moved data, which is account data. The notice does not name the account, and a second one replaces
+  the first. Signing in again with the same account starts a new dataset (or joins one another device
+  created): the old marker never affects it.
+- **What an erasure never touches.** Files the person already shared from the CSV sheet; the system's own
+  copies (Android's backup service); other Drive files; other accounts, their data and their exports; the
+  Google account itself; phones that are offline (until they return); and the OAuth grant, which is not
+  revoked. The confirmations do not mention these. CSV exports belong to their owner: an erasure or
+  reaction deletes only that account's last export, never the guest's or another account's.
+- **What the erase guarantees.** It removes every Tallybook backup it can find and checks that none is
+  left; Drive cannot lock a folder, so there is a residual: a device that was uploading at the very
+  moment of the erase can have its file accepted after the last check. That file is invisible to every
+  device, cannot bring data back, and is deleted by the next device of the account that syncs. If that
+  device is killed or offline and no other device of the account ever syncs again, the file stays. There
+  is no guarantee beyond that.
+- **No local exit.** The app offers no way to remove an account's data from this phone except erasing it
+  while signed in with that account or, when its backups disappeared, "Borrar de este teléfono". An account
+  the person can no longer sign in to keeps its hidden data until they clear the app's data in Android
+  settings (Settings → Apps → Tallybook → Storage → Clear data), which also removes every other account's
+  data and the guest data from this phone; Drive is not touched.
 
 Implementation contracts, unresolved device/deletion gates and delivery evidence live in the active
-[Google + Drive plan](tasks/google-drive-persistence.md). These rules describe accepted scope, not
+[Google + Drive backup spec](tasks/google-drive-backup/README.md). These rules describe accepted scope, not
 already implemented behavior.

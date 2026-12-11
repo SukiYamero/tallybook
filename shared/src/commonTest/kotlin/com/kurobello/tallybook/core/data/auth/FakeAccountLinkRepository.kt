@@ -51,9 +51,25 @@ internal class FakeAccountLinkRepository(
     return DataOutcome.Success(Unit)
   }
 
+  var signOutCalls = 0
+    private set
+
+  var clearCredentialsCalls = 0
+    private set
+
+  var clearCredentialsResult: suspend () -> GoogleAccessResult<Unit> = {
+    GoogleAccessResult.Success(Unit)
+  }
+
+  override suspend fun clearCredentials(): GoogleAccessResult<Unit> {
+    clearCredentialsCalls++
+    return clearCredentialsResult()
+  }
+
   override suspend fun signOut(): DataOutcome<Unit> {
+    signOutCalls++
     val result = signOutResult()
-    if (result is DataOutcome.Success) state.value = DataOutcome.Success(AccountLink.Guest)
+    if (result is DataOutcome.Success) state.value = DataOutcome.Success(AccountLink.Undecided)
     return result
   }
 }

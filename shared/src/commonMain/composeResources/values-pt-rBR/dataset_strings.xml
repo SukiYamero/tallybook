@@ -1,0 +1,16 @@
+<resources>
+    <string name="dataset_working_switch">Abrindo seus dados. O que você registrou continua salvo neste telefone.</string>
+    <string name="dataset_working_sign_out">Saindo da sua conta. O que você registrou continua salvo neste telefone.</string>
+    <string name="dataset_failed_title">Não foi possível abrir seus dados</string>
+    <string name="dataset_failed_sign_out_title">Não foi possível sair da sua conta</string>
+    <string name="dataset_failed_body">O que você registrou continua salvo neste telefone. Tente novamente.</string>
+    <string name="dataset_guest_error_title">Não foi possível ler sua conta</string>
+    <string name="dataset_guest_error_body">O que você registrou continua salvo neste telefone. Até conseguirmos ler sua conta, o app funciona sem cópias no Drive. Tente novamente.</string>
+    <string name="dataset_store_error_body">Não foi possível ler as contas salvas neste telefone. O que você registrou continua lá, mas não conseguimos abrir. Se continuar acontecendo, limpe os dados do app nas Configurações do Android (Configurações → Apps → Tallybook → Armazenamento → Limpar dados); isso também apaga os dados de todas as contas e do modo convidado deste telefone.</string>
+    <string name="dataset_working_join">Unindo seu telefone à sua conta. O que você registrou continua salvo neste telefone.</string>
+    <string name="dataset_failed_join_title">Não foi possível unir seus dados</string>
+    <string name="dataset_working_converge">Unindo seus dados do Drive. O que você registrou continua salvo neste telefone.</string>
+    <string name="dataset_failed_converge_title">Não foi possível unir seus dados do Drive</string>
+    <string name="dataset_working_whole_copy">Aplicando sua escolha. Seus dados ficam seguros enquanto isso.</string>
+    <string name="dataset_failed_whole_copy_title">Não foi possível aplicar sua escolha</string>
+</resources>

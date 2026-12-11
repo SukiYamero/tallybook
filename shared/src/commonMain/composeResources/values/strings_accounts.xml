@@ -42,8 +42,10 @@
     <string name="account_type_label">Tipo</string>
     <string name="account_color_label">Color</string>
     <string name="account_type_locked">Para que tus movimientos sigan cuadrando, el tipo no cambia mientras la cuenta los tenga.</string>
+    <string name="account_type_locked_synced">Para que tus saldos cuadren en todos tus dispositivos, el tipo no cambia una vez creada la cuenta. Si necesitas otro, crea una cuenta nueva.</string>
     <string name="account_currency_label">Moneda</string>
     <string name="account_currency_locked">Para que tus saldos sigan cuadrando, la moneda no cambia mientras la cuenta tenga movimientos o sea tu efectivo inicial.</string>
+    <string name="account_currency_locked_synced">Para que tus saldos cuadren en todos tus dispositivos, la moneda no cambia una vez creada la cuenta. Si necesitas otra, crea una cuenta nueva.</string>
     <string name="account_opening_balance">Saldo inicial</string>
     <string name="account_opening_debt">Deuda inicial</string>
     <string name="account_amount_malformed">Usa solo números y “%1$s” para los decimales</string>

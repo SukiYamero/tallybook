@@ -90,6 +90,40 @@ class SentryReportPolicyTest {
   }
 
   @Test
+  fun `a sync event while reports are on arrives with its key allow-listed tags and sync breadcrumbs`() {
+    start()
+    Sentry.addBreadcrumb(appBreadcrumb("sync:cycle.start"))
+    Sentry.addBreadcrumb(Breadcrumb("1AbC_driveFileId").apply { category = "http" })
+
+    Sentry.captureMessage("sync.compaction.aborted") { scope ->
+      scope.setTag("reason", "outbox_changed")
+      scope.setTag("count.files", "4")
+      scope.setTag("subject", "109876543210987654321")
+      scope.setTag("step", "ada@example.com")
+    }
+
+    val event = transport.singleEvent()
+    assertEquals("sync.compaction.aborted", event.message?.formatted)
+    assertEquals(
+        mapOf("reason" to "outbox_changed", "count.files" to "4"),
+        event.tags?.filterKeys { it in setOf("reason", "count.files", "subject", "step") },
+    )
+    assertEquals(listOf("sync:cycle.start"), event.breadcrumbs?.map { it.message })
+    assertFalse("ada@example.com" in transport.json(), transport.json())
+    assertFalse("109876543210987654321" in transport.json(), transport.json())
+  }
+
+  @Test
+  fun `a sync event while reports are off never reaches the transport`() {
+    enabled = false
+    start()
+
+    Sentry.captureMessage("sync.drive.full") { scope -> scope.setTag("reason", "unknown") }
+
+    assertTrue(transport.envelopes.isEmpty())
+  }
+
+  @Test
   fun `discarding cached reports keeps only problem reports`() {
     val directory = createTempDirectory("sentry-cache-").toFile()
     try {

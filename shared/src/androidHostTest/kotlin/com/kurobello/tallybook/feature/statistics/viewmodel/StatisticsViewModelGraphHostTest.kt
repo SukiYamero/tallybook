@@ -10,12 +10,12 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.savedState
 import com.kurobello.tallybook.core.data.ActividadRepository
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CategoriaRepository
 import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.StatisticsRepository
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
@@ -28,6 +28,8 @@ import com.kurobello.tallybook.core.model.MovimientoReadCriteria
 import com.kurobello.tallybook.core.model.MovimientoSearchSnapshot
 import com.kurobello.tallybook.core.ui.state.RetainedLoadState
 import com.kurobello.tallybook.di.DispatcherQualifier
+import com.kurobello.tallybook.di.datasetScopeModule
+import com.kurobello.tallybook.di.testDatasetScope
 import com.kurobello.tallybook.di.viewModelModule
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -69,8 +71,9 @@ internal class StatisticsViewModelGraphHostTest {
         val context = koinApplication {
           modules(
               viewModelModule,
+              datasetScopeModule,
               module {
-                single<AppPreferencesRepository> { StatisticsPreferences() }
+                single<MonedaPrincipalRepository> { StatisticsMonedaPrincipal() }
                 single<StatisticsRepository> { statistics }
                 single<ActividadRepository> { NoYears }
                 single<CategoriaRepository> { NoCategorias }
@@ -130,7 +133,7 @@ private fun KoinApplication.statistics(owner: StatisticsRegistryOwner): Statisti
         vmClass = StatisticsViewModel::class,
         viewModelStore = owner.viewModelStore,
         extras = defaultExtras(owner.viewModelOwner),
-        scope = koin.scopeRegistry.rootScope,
+        scope = koin.testDatasetScope(),
     )
 
 private class StatisticsRegistryOwner(restored: SavedState?) :

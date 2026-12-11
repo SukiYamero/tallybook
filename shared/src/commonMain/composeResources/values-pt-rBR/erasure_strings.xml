@@ -1,0 +1,18 @@
+<resources>
+    <string name="erasure_guest_failed">Não foi possível apagar os dados de convidado. Tente novamente.</string>
+    <string name="erasure_google_working">Estamos apagando seus dados deste telefone e do seu Drive.</string>
+    <string name="erasure_offline">É preciso estar conectado à internet para apagar seus dados.</string>
+    <string name="erasure_profile_action">Apagar dados</string>
+    <string name="erasure_requires_connection">Para apagar seus dados é preciso conexão com a internet</string>
+    <string name="erasure_confirm_title">Apagar seus dados do Drive e deste telefone?</string>
+    <string name="erasure_confirm_body">Vamos excluir seus movimentos, contas e categorias, e os backups que guardamos.</string>
+    <string name="erasure_confirm_continue">Continuar</string>
+    <string name="erasure_final_title">Esta ação não pode ser desfeita. Você tem certeza?</string>
+    <string name="erasure_final_confirm">Apagar</string>
+    <string name="erasure_not_signed_in">Entre com a conta dona desses dados para apagá-los.</string>
+    <string name="erasure_no_retained">Esta conta não tem dados neste telefone para apagar.</string>
+    <string name="erasure_problem_wrong_account">Essa não é a conta dona desses dados. Escolha a mesma conta.</string>
+    <string name="erasure_problem_cleanup_pending">Não foi possível terminar a verificação. Tente novamente.</string>
+    <string name="erasure_message_could_not_start">Não foi possível iniciar a exclusão. Nada foi apagado e seus backups continuam funcionando.</string>
+    <string name="erased_elsewhere_failed">Não conseguimos terminar de apagar seus dados. Tente novamente.</string>
+</resources>

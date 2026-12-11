@@ -2,17 +2,17 @@ package com.kurobello.tallybook.feature.transfers.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CuentaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
+import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.Transferencia
 import com.kurobello.tallybook.core.model.TransferenciaUpdateResult
-import com.kurobello.tallybook.core.model.primaryMoneda
 import com.kurobello.tallybook.core.ui.component.DismissalDecision
 import com.kurobello.tallybook.core.ui.component.dismissalDecision
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
@@ -35,7 +35,7 @@ import kotlinx.datetime.todayIn
 internal data class ManageTransferenciaRepositories(
     val transferencias: TransferenciaRepository,
     val cuentas: CuentaRepository,
-    val preferences: AppPreferencesRepository,
+    val monedaPrincipal: MonedaPrincipalRepository,
 )
 
 /**
@@ -54,7 +54,7 @@ internal class ManageTransferenciaViewModel(
 ) : ViewModel(), TransferActions {
   private val transferencias = repositories.transferencias
   private val cuentas = repositories.cuentas
-  private val preferences = repositories.preferences
+  private val monedaPrincipal = repositories.monedaPrincipal
   private val coroutineScope = scope ?: viewModelScope
   private var nextToken = 0L
   private var readGeneration = 0L
@@ -249,7 +249,9 @@ internal class ManageTransferenciaViewModel(
   }
 
   private suspend fun read(entry: TransferEntry): ReadResult {
-    val primary = (preferences.preferences.first().primaryMoneda() as? DataOutcome.Success)?.data
+    val primary =
+        (monedaPrincipal.monedaPrincipal.first().requireMonedaPrincipal() as? DataOutcome.Success)
+            ?.data
     val live = (cuentas.observeAll().first() as? DataOutcome.Success)?.data
     return if (primary == null || live == null) ReadResult.Failed
     else

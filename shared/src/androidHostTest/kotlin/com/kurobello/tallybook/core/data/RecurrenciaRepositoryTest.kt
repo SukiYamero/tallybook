@@ -3,6 +3,8 @@ package com.kurobello.tallybook.core.data
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.kurobello.tallybook.core.data.sync.selectAllAggregates
+import com.kurobello.tallybook.core.data.sync.upsertAggregateRaw
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.ChangeStamp
 import com.kurobello.tallybook.core.model.Cuenta
@@ -22,9 +24,13 @@ import com.kurobello.tallybook.core.model.RecurrenciaWithPending
 import com.kurobello.tallybook.core.model.RecurrenciaWrite
 import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
+import com.kurobello.tallybook.core.model.sync.AggregateKey
+import com.kurobello.tallybook.core.model.sync.SyncAggregate
+import com.kurobello.tallybook.core.model.sync.SyncMerge
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -199,10 +205,10 @@ class RecurrenciaRepositoryTest {
 
           val undo = assertIs<OccurrenceResult.Done>(assertSuccess(outcome)).undo
           assertEquals(FEB_28, undo.occurrence)
-          assertEquals("id-2", undo.movimientoId)
+          assertEquals(FEB_OCCURRENCE_ID, undo.movimientoId)
           assertEquals(
               Movimiento(
-                  id = "id-2",
+                  id = FEB_OCCURRENCE_ID,
                   tipo = TipoMovimiento.GASTO,
                   monto = Money(130_000, Moneda.COP),
                   fecha = paidOn,
@@ -214,9 +220,9 @@ class RecurrenciaRepositoryTest {
                   medio = MedioPago.EFECTIVO,
                   etiquetaIds = listOf("tag_b", "tag_a"),
               ),
-              fixture.movimientos.getById("id-2").successData(),
+              fixture.movimientos.getById(FEB_OCCURRENCE_ID).successData(),
           )
-          assertEquals("id-1", fixture.driver.recurrenciaIdOf("id-2"))
+          assertEquals("id-1", fixture.driver.recurrenciaIdOf(FEB_OCCURRENCE_ID))
           val stored = fixture.stored("id-1")
           assertEquals(LocalDate(2026, 3, 31), stored.proximaFecha)
           assertEquals(Money(130_000, Moneda.COP), stored.monto)
@@ -224,7 +230,7 @@ class RecurrenciaRepositoryTest {
           val stamp = fixture.changeClock.issuedStamps.last().value
           assertEquals(2, fixture.changeClock.issuedStamps.size)
           assertEquals(stamp to null, fixture.driver.storedStamps("recurrencia", "id-1"))
-          assertEquals(stamp to null, fixture.driver.storedStamps("movimiento", "id-2"))
+          assertEquals(stamp to null, fixture.driver.storedStamps("movimiento", FEB_OCCURRENCE_ID))
         }
       }
 
@@ -290,12 +296,140 @@ class RecurrenciaRepositoryTest {
       val stamp = fixture.changeClock.issuedStamps.last().value
       assertEquals(3, fixture.changeClock.issuedStamps.size)
       assertEquals(stamp to null, fixture.driver.storedStamps("recurrencia", "id-1"))
-      assertEquals(stamp to stamp, fixture.driver.storedStamps("movimiento", "id-2"))
-      assertEquals(DataOutcome.Success(null), fixture.movimientos.getById("id-2"))
+      assertEquals(stamp to stamp, fixture.driver.storedStamps("movimiento", FEB_OCCURRENCE_ID))
+      assertEquals(DataOutcome.Success(null), fixture.movimientos.getById(FEB_OCCURRENCE_ID))
       assertEquals(
           DataOutcome.Success(OccurrenceUndoResult.Conflict),
           fixture.repository.undo(undo),
       )
+    }
+  }
+
+  @Test
+  fun `the same occurrence confirmed on two devices leaves one movimiento and one advance`() =
+      runTest {
+        withTwoDevices { first, second ->
+          first.created(today = JAN_31)
+          first.copyAllTo(second)
+          val firstUndo = first.confirmed(Money(130_000, Moneda.COP))
+          val secondUndo = second.confirmed(Money(125_000, Moneda.COP))
+          assertEquals(FEB_OCCURRENCE_ID, firstUndo.movimientoId)
+          assertEquals(FEB_OCCURRENCE_ID, secondUndo.movimientoId)
+
+          val intoFirst = first.mergeFrom(second)
+          val intoSecond = second.mergeFrom(first)
+
+          assertEquals(intoFirst, intoSecond)
+          assertEquals(listOf(FEB_OCCURRENCE_ID, "rent"), first.driver.movimientoIds())
+          assertEquals(listOf(FEB_OCCURRENCE_ID, "rent"), second.driver.movimientoIds())
+          assertEquals(LocalDate(2026, 3, 31), first.stored("id-1").proximaFecha)
+          assertEquals(
+              DataOutcome.Success(OccurrenceUndoResult.Conflict),
+              first.repository.undo(firstUndo),
+          )
+        }
+      }
+
+  @Test
+  fun `a live movimiento for the occurrence only advances the template`() = runTest {
+    withTwoDevices { first, second ->
+      first.created(today = JAN_31)
+      first.copyAllTo(second)
+      first.confirmed(Money(130_000, Moneda.COP))
+      first.copyTo(second, AggregateKey("movimiento", FEB_OCCURRENCE_ID))
+      val movimiento = second.movimientos.getById(FEB_OCCURRENCE_ID).successData()
+      val movimientoStamp = second.driver.storedStamps("movimiento", FEB_OCCURRENCE_ID)
+      val stamps = second.changeClock.issuedStamps.size
+
+      val outcome =
+          second.repository.confirm(
+              "id-1",
+              today = FEB_28,
+              monto = Money(999_000, Moneda.COP),
+              fecha = LocalDate(2026, 2, 20),
+          )
+
+      assertEquals(DataOutcome.Success(OccurrenceResult.AlreadyConfirmed), outcome)
+      assertEquals(movimiento, second.movimientos.getById(FEB_OCCURRENCE_ID).successData())
+      assertEquals(movimientoStamp, second.driver.storedStamps("movimiento", FEB_OCCURRENCE_ID))
+      assertEquals(listOf(FEB_OCCURRENCE_ID, "rent"), second.driver.movimientoIds())
+      val template = second.stored("id-1")
+      assertEquals(LocalDate(2026, 3, 31), template.proximaFecha)
+      assertEquals(Money(120_000, Moneda.COP), template.monto)
+      assertEquals(stamps + 1, second.changeClock.issuedStamps.size)
+      assertEquals(
+          second.changeClock.issuedStamps.last().value to null,
+          second.driver.storedStamps("recurrencia", "id-1"),
+      )
+    }
+  }
+
+  @Test
+  fun `a tombstoned occurrence movimiento is revived with the new content`() = runTest {
+    withTwoDevices { first, second ->
+      first.created(today = JAN_31)
+      first.copyAllTo(second)
+      first.confirmed(Money(130_000, Moneda.COP))
+      first.movimientos.deleteAndCapture(FEB_OCCURRENCE_ID)
+      first.copyTo(second, AggregateKey("movimiento", FEB_OCCURRENCE_ID))
+      assertEquals(DataOutcome.Success(null), second.movimientos.getById(FEB_OCCURRENCE_ID))
+      val paidOn = LocalDate(2026, 2, 20)
+
+      val outcome =
+          second.repository.confirm("id-1", FEB_28, Money(140_000, Moneda.COP), fecha = paidOn)
+
+      val undo = assertIs<OccurrenceResult.Done>(assertSuccess(outcome)).undo
+      assertEquals(FEB_OCCURRENCE_ID, undo.movimientoId)
+      assertEquals(
+          rent(FEB_OCCURRENCE_ID)
+              .copy(monto = Money(140_000, Moneda.COP), fecha = paidOn, createdAt = NOW),
+          second.movimientos.getById(FEB_OCCURRENCE_ID).successData(),
+      )
+      assertEquals("id-1", second.driver.recurrenciaIdOf(FEB_OCCURRENCE_ID))
+      val stamp = second.changeClock.issuedStamps.last().value
+      assertEquals(stamp to null, second.driver.storedStamps("movimiento", FEB_OCCURRENCE_ID))
+      assertEquals(stamp to null, second.driver.storedStamps("recurrencia", "id-1"))
+      assertEquals(LocalDate(2026, 3, 31), second.stored("id-1").proximaFecha)
+      assertEquals(
+          DataOutcome.Success(OccurrenceUndoResult.Undone),
+          second.repository.undo(undo),
+      )
+      assertEquals(DataOutcome.Success(null), second.movimientos.getById(FEB_OCCURRENCE_ID))
+    }
+  }
+
+  @Test
+  fun `confirming again after an undo revives the same movimiento id`() = runTest {
+    withRepository { fixture ->
+      fixture.created(today = JAN_31)
+      fixture.repository.undo(fixture.confirmed(Money(130_000, Moneda.COP)))
+
+      val undo = fixture.confirmed(Money(150_000, Moneda.COP))
+
+      assertEquals(FEB_OCCURRENCE_ID, undo.movimientoId)
+      assertEquals(
+          Money(150_000, Moneda.COP),
+          fixture.movimientos.getById(FEB_OCCURRENCE_ID).successData()?.monto,
+      )
+      assertEquals(listOf(FEB_OCCURRENCE_ID, "rent"), fixture.driver.movimientoIds())
+    }
+  }
+
+  @Test
+  fun `a re-dated series never collides with an earlier confirm`() = runTest {
+    withRepository { fixture ->
+      val created = fixture.created(today = JAN_31)
+      fixture.confirmed(Money(120_000, Moneda.COP))
+      val redated = created.draft.copy(proximaFecha = FEB_28)
+      assertIs<RecurrenciaWrite.Saved>(
+          assertSuccess(fixture.repository.update("id-1", redated, today = FEB_28))
+      )
+
+      val undo = fixture.confirmed(Money(120_000, Moneda.COP))
+
+      assertNotEquals(FEB_OCCURRENCE_ID, undo.movimientoId)
+      assertEquals(occurrenceMovimientoId("id-1", FEB_28, FEB_28), undo.movimientoId)
+      assertEquals(3, fixture.driver.movimientoIds().size)
     }
   }
 
@@ -336,11 +470,14 @@ class RecurrenciaRepositoryTest {
           fixture.repository.undo(editedRecurrencia),
       )
       assertEquals(afterEdit, fixture.driver.storedStamps("recurrencia", "id-1"))
-      assertEquals("id-2", fixture.movimientos.getById("id-2").successData()?.id)
+      assertEquals(
+          FEB_OCCURRENCE_ID,
+          fixture.movimientos.getById(FEB_OCCURRENCE_ID).successData()?.id,
+      )
 
       val editedMovimiento = fixture.confirmed(Money(130_000, Moneda.COP), today = MAR_31)
-      val movimiento = checkNotNull(fixture.movimientos.getById("id-3").successData())
-      fixture.movimientos.update("id-3", movimiento.changes().copy(titulo = "Marzo"))
+      val movimiento = checkNotNull(fixture.movimientos.getById(MAR_OCCURRENCE_ID).successData())
+      fixture.movimientos.update(MAR_OCCURRENCE_ID, movimiento.changes().copy(titulo = "Marzo"))
 
       assertEquals(
           DataOutcome.Success(OccurrenceUndoResult.Conflict),
@@ -403,8 +540,8 @@ class RecurrenciaRepositoryTest {
       val stamp = fixture.changeClock.issuedStamps.last().value
       assertEquals(stamp to stamp, fixture.driver.storedStamps("recurrencia", "id-1"))
       assertEquals(emptyList(), fixture.driver.recurrenciaLinks())
-      assertEquals(listOf("id-2", "rent"), fixture.driver.movimientoIds())
-      assertEquals("id-1", fixture.driver.recurrenciaIdOf("id-2"))
+      assertEquals(listOf(FEB_OCCURRENCE_ID, "rent"), fixture.driver.movimientoIds())
+      assertEquals("id-1", fixture.driver.recurrenciaIdOf(FEB_OCCURRENCE_ID))
       assertEquals(DataOutcome.Success(emptyList()), fixture.repository.observeLive(MAR_31).first())
       assertEquals(DataOutcome.Success(0), fixture.repository.observePendingCount(MAR_31).first())
       assertInvalid(fixture.repository.skip("id-1", today = MAR_31))
@@ -500,6 +637,23 @@ class RecurrenciaRepositoryTest {
         assertSuccess(repository.observeLive(JAN_31).first())
             .single { it.recurrencia.id == id }
             .recurrencia
+
+    fun copyAllTo(other: Fixture) =
+        database.selectAllAggregates().forEach(other.database::upsertAggregateRaw)
+
+    fun copyTo(other: Fixture, key: AggregateKey) =
+        database
+            .selectAllAggregates()
+            .single { it.key == key }
+            .let(other.database::upsertAggregateRaw)
+
+    /** Merges [other]'s rows into this database and returns every aggregate it holds afterwards. */
+    fun mergeFrom(other: Fixture): Map<AggregateKey, SyncAggregate> {
+      val local = database.selectAllAggregates().associateBy { it.key }
+      val merged = SyncMerge.merge(local, other.database.selectAllAggregates().asSequence())
+      merged.changed.forEach { database.upsertAggregateRaw(merged.aggregates.getValue(it)) }
+      return merged.aggregates.toSortedMap()
+    }
   }
 
   private suspend fun TestScope.withRepository(
@@ -507,31 +661,55 @@ class RecurrenciaRepositoryTest {
       block: suspend (Fixture) -> Unit,
   ) {
     JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
-      val database = createSchemaWithReferences(driver, extraCategoriaIds, listOf("tag_a", "tag_b"))
-      database.insertCuentaRow(
-          cashCuenta(Moneda.COP).copy(id = "nequi", nombre = "Nequi", tipo = TipoCuenta.BANCO),
-          ChangeStamp.SEED,
-      )
-      val changeClock = TestChangeClock()
-      val dispatcher = StandardTestDispatcher(testScheduler)
-      var nextId = 0
-      block(
-          Fixture(
-              driver = driver,
-              database = database,
-              changeClock = changeClock,
-              repository =
-                  RecurrenciaRepositoryImpl(
-                      database = database,
-                      dispatcher = dispatcher,
-                      idGenerator = IdGenerator { "id-${++nextId}" },
-                      clock = FixedClock,
-                      changeClock = changeClock,
-                  ),
-              movimientos = MovimientoRepositoryImpl(database, dispatcher, changeClock),
-          )
-      )
+      block(fixtureOf(driver, extraCategoriaIds, TestChangeClock()))
     }
+  }
+
+  /** Two installations of one dataset: their stamps carry different nodes, the second's later. */
+  private suspend fun TestScope.withTwoDevices(block: suspend (Fixture, Fixture) -> Unit) {
+    JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { firstDriver ->
+      JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { secondDriver ->
+        val first = fixtureOf(firstDriver, emptyList(), TestChangeClock())
+        val second =
+            fixtureOf(
+                secondDriver,
+                emptyList(),
+                TestChangeClock(
+                    startEpochMillis = TestChangeClock.DEFAULT_START_EPOCH_MILLIS + 1_000_000,
+                    node = "00000000000000bb",
+                ),
+            )
+        block(first, second)
+      }
+    }
+  }
+
+  private fun TestScope.fixtureOf(
+      driver: SqlDriver,
+      extraCategoriaIds: List<String>,
+      changeClock: TestChangeClock,
+  ): Fixture {
+    val database = createSchemaWithReferences(driver, extraCategoriaIds, listOf("tag_a", "tag_b"))
+    database.insertCuentaRow(
+        cashCuenta(Moneda.COP).copy(id = "nequi", nombre = "Nequi", tipo = TipoCuenta.BANCO),
+        ChangeStamp.SEED,
+    )
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    var nextId = 0
+    return Fixture(
+        driver = driver,
+        database = database,
+        changeClock = changeClock,
+        repository =
+            RecurrenciaRepositoryImpl(
+                database = database,
+                dispatcher = dispatcher,
+                idGenerator = IdGenerator { "id-${++nextId}" },
+                clock = FixedClock,
+                changeClock = changeClock,
+            ),
+        movimientos = MovimientoRepositoryImpl(database, dispatcher, changeClock),
+    )
   }
 
   private object FixedClock : Clock {
@@ -589,5 +767,7 @@ private val COP_CASH = Cuenta.defaultCashId(Moneda.COP)
 private val JAN_31 = LocalDate(2026, 1, 31)
 private val FEB_28 = LocalDate(2026, 2, 28)
 private val MAR_31 = LocalDate(2026, 3, 31)
+private val FEB_OCCURRENCE_ID = occurrenceMovimientoId("id-1", JAN_31, FEB_28)
+private val MAR_OCCURRENCE_ID = occurrenceMovimientoId("id-1", JAN_31, MAR_31)
 private val CREATED = Instant.parse("2026-01-31T15:00:00Z")
 private val NOW = Instant.parse("2026-02-28T18:00:00Z")

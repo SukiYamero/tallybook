@@ -38,12 +38,19 @@ performance, coroutines/Flow, Gradle), `android-skills` (KMP: `kmp-boundaries`, 
 - Build debug Android: `./gradlew :androidApp:assembleDebug`
 - Test unitario compartido (JVM/Android host): `./gradlew :shared:testAndroidHostTest`
 - Test compartido en simulador iOS: `./gradlew :shared:iosSimulatorArm64Test`
-- Tests de dispositivo Android (instrumentados, `shared/src/androidDeviceTest`), en este orden:
+- Tests de dispositivo Android (instrumentados, `shared/src/androidDeviceTest` y los de UI en
+  `commonTest/.../ui/test`), en este orden:
+  `./gradlew :shared:assembleAndroidDeviceTest` (confirmar que la fecha de
+  `shared/build/outputs/apk/androidTest/shared-androidTest.apk` es la de ahora) →
   `ANDROID_SERIAL=<serial> ./gradlew :shared:installAndroidDeviceTest` →
   `adb shell appops set com.kurobello.tallybook.shared.test 10021 allow` →
   `adb shell am instrument -w -r [-e class <fqcn>[#método]] com.kurobello.tallybook.shared.test/androidx.test.runner.AndroidJUnitRunner`.
   MIUI rechaza los arranques de actividad en segundo plano del APK de test salvo con la op 10021
   (reinstalar la puede resetear), y `connectedAndroidDeviceTest` reinstala y se cuelga: no usarlo.
+  Si el dexing del APK de test falla, `installAndroidDeviceTest` reinstala en silencio un APK viejo
+  y los tests nuevos aparecen como `ClassNotFoundException`: por eso se ensambla primero. Un nombre
+  de test con caracteres que dex no admite (p. ej. un apóstrofo en backticks) rompe el dexing; en
+  `commonTest` los nombres van en camelCase.
 - Instalar + lanzar en el Android físico conectado:
   `adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk && adb shell am start -n com.kurobello.tallybook/.MainActivity`
 - iOS: abrir `iosApp/iosApp.xcodeproj` en Xcode y correr con Cmd+R sobre el iPhone físico
@@ -136,7 +143,9 @@ Los nombres de test siguen el estilo de su source set — camelCase en `commonTe
 ## 6. Loop de verificación
 
 `./gradlew detekt ktfmtCheck` antes de dar por terminado cualquier cambio de Kotlin — no es opcional,
-es lo que separa "compila" de "cumple la convención del repo". Build angosto primero:
+es lo que separa "compila" de "cumple la convención del repo". Si el cambio toca `commonTest` o
+`androidDeviceTest`, también `./gradlew :shared:assembleAndroidDeviceTest`: compilar los tests de
+dispositivo no los dexea, y solo ensamblar el APK detecta lo que dex rechaza. Build angosto primero:
 `./gradlew :androidApp:assembleDebug` o el módulo tocado, antes de un build completo. Evidencia final
 sobre el dispositivo físico real confirmado (no emulador): `adb install` + `adb shell am start` en
 Android, Cmd+R en Xcode sobre el iPhone en iOS — o vía MCP `mobile-mcp`

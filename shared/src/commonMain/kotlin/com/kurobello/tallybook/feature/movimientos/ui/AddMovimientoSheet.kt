@@ -32,6 +32,7 @@ import com.kurobello.tallybook.core.ui.component.TallybookConfirmationDialogCopy
 import com.kurobello.tallybook.core.ui.component.TallybookModalBottomSheet
 import com.kurobello.tallybook.core.ui.component.TallybookModalDialog
 import com.kurobello.tallybook.core.ui.component.rememberDismissGuard
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.permission.DictationPermissionLauncher
 import com.kurobello.tallybook.core.ui.permission.rememberDictationPermissionLauncher
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
@@ -300,7 +301,7 @@ internal fun AddMovimientoSheetRoute(
     onHidden: () -> Unit = {},
     onBudgetNotice: (BudgetNotice) -> Unit = {},
     modifier: Modifier = Modifier,
-    viewModel: AddMovimientoViewModel = koinViewModel(),
+    viewModel: AddMovimientoViewModel = koinViewModel(scope = LocalDatasetScope.current),
     quickCategoryViewModel: QuickCategoryViewModel =
         rememberQuickCategoryViewModel(QUICK_CATEGORY_ADD_KEY),
     quickCuentaViewModel: QuickCuentaViewModel = rememberQuickCuentaViewModel(QUICK_CUENTA_ADD_KEY),

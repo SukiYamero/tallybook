@@ -8,6 +8,7 @@ internal enum class ManagementSubject {
   Recurrencia,
   Presupuesto,
   ProblemReport,
+  SignOut,
 }
 
 internal enum class ManagementFeedbackKind {
@@ -16,12 +17,15 @@ internal enum class ManagementFeedbackKind {
   Missing,
   Confirmed,
   Skipped,
+  AlreadyConfirmed,
   Restored,
   RestoreFailed,
   RestoreConflict,
   RestoreMissingCuenta,
   BudgetNotice,
   Sent,
+  SignOutBlockedOffline,
+  SignOutBlockedPending,
 }
 
 /**

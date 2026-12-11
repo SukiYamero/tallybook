@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
+import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
@@ -14,6 +15,8 @@ import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.auth.GoogleScopes
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -50,6 +53,40 @@ class AccountLinkRepositoryTest {
   }
 
   @Test
+  fun `linking an account ends the sign-out an erasure owed, in the same write`() = runTest {
+    withDeviceStore { store ->
+      repository(store).connectDrive(account)
+      store.edit { it[stringPreferencesKey("retained_sign_out_pending")] = account.subject }
+      val another = GoogleAccount("subject-B", "b@example.com", null)
+
+      listOf(account, another).forEach { target ->
+        store.edit { it[stringPreferencesKey("retained_sign_out_pending")] = account.subject }
+
+        assertEquals(GoogleAccessResult.Success(target), repository(store).connectDrive(target))
+
+        assertEquals(DataOutcome.Success(null), retained(store).signOutPending.first())
+        assertEquals(
+            DataOutcome.Success(AccountLink.Google(target)),
+            repository(store).link.first(),
+        )
+      }
+    }
+  }
+
+  @Test
+  fun `a failed link keeps the owed sign-out`() = runTest {
+    withDeviceStore { store ->
+      store.edit { it[stringPreferencesKey("retained_sign_out_pending")] = account.subject }
+      val repository =
+          repository(store) { _, _ -> GoogleAccessResult.Failure(GoogleAccessError.Network) }
+
+      repository.connectDrive(account)
+
+      assertEquals(DataOutcome.Success(account.subject), retained(store).signOutPending.first())
+    }
+  }
+
+  @Test
   fun `a failed verification links nothing`() = runTest {
     withDeviceStore { store ->
       val repository =
@@ -64,6 +101,105 @@ class AccountLinkRepositoryTest {
   }
 
   @Test
+  fun `any account links whatever datasets the phone retains`() = runTest {
+    withDeviceStore { store ->
+      retained(store).retain(retainedDataset("subject-A"), guestPendingErase = false)
+      retained(store).retain(retainedDataset("subject-B", "dataset-other"), false)
+      val before = store.data.first().asMap()[stringPreferencesKey("retained_datasets")]
+      val another = GoogleAccount("subject-C", "c@example.com", null)
+
+      assertEquals(GoogleAccessResult.Success(another), repository(store).connectDrive(another))
+      assertEquals(GoogleAccessResult.Success(account), repository(store).connectDrive(account))
+
+      assertEquals(
+          DataOutcome.Success(AccountLink.Google(account)),
+          repository(store).link.first(),
+      )
+      assertEquals(before, store.data.first().asMap()[stringPreferencesKey("retained_datasets")])
+    }
+  }
+
+  @Test
+  fun `linking never reads the retained store`() = runTest {
+    withDeviceStore { store ->
+      store.edit { it[stringPreferencesKey("retained_datasets")] = "not a document" }
+
+      assertEquals(GoogleAccessResult.Success(account), repository(store).connectDrive(account))
+
+      assertEquals(
+          DataOutcome.Success(AccountLink.Google(account)),
+          repository(store).link.first(),
+      )
+    }
+  }
+
+  @Test
+  fun `another account is refused while the linked account holds a moved claim`() = runTest {
+    withDeviceStore { store ->
+      val client = RecordingClient()
+      val repository = repository(store, client = client)
+      repository.connectDrive(account)
+      retained(store).retain(retainedDataset(account.subject), guestPendingErase = true)
+      val before = store.data.first().asMap()
+      val another = GoogleAccount("subject-B", "b@example.com", null)
+
+      assertEquals(
+          GoogleAccessResult.Failure(GoogleAccessError.MigrationPending),
+          repository.connectDrive(another),
+      )
+
+      assertEquals(DataOutcome.Success(AccountLink.Google(account)), repository.link.first())
+      assertEquals(before, store.data.first().asMap())
+      assertEquals(1, client.authorizations)
+    }
+  }
+
+  @Test
+  fun `the same account reconnects and an unclaimed account switches while a claim is elsewhere`() =
+      runTest {
+        withDeviceStore { store ->
+          val repository = repository(store)
+          repository.connectDrive(account)
+          retained(store).retain(retainedDataset(account.subject), guestPendingErase = true)
+
+          assertEquals(GoogleAccessResult.Success(account), repository.connectDrive(account))
+
+          retained(store).clearGuestPendingErase(account.subject)
+          val another = GoogleAccount("subject-B", "b@example.com", null)
+          assertEquals(GoogleAccessResult.Success(another), repository.connectDrive(another))
+          assertEquals(DataOutcome.Success(AccountLink.Google(another)), repository.link.first())
+        }
+      }
+
+  @Test
+  fun `a claim held by an account that is not linked does not block a link`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      val another = GoogleAccount("subject-B", "b@example.com", null)
+      retained(store).retain(retainedDataset(another.subject), guestPendingErase = true)
+      repository.connectDrive(account)
+
+      assertEquals(GoogleAccessResult.Success(another), repository.connectDrive(another))
+    }
+  }
+
+  @Test
+  fun `an unreadable retained store refuses a switch away from the linked account`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      repository.connectDrive(account)
+      store.edit { it[stringPreferencesKey("retained_datasets")] = "not a document" }
+      val another = GoogleAccount("subject-B", "b@example.com", null)
+
+      assertEquals(
+          GoogleAccessResult.Failure(GoogleAccessError.LocalStorage),
+          repository.connectDrive(another),
+      )
+      assertEquals(DataOutcome.Success(AccountLink.Google(account)), repository.link.first())
+    }
+  }
+
+  @Test
   fun `signing out clears the account and the native credential state`() = runTest {
     withDeviceStore { store ->
       val client = RecordingClient()
@@ -73,7 +209,20 @@ class AccountLinkRepositoryTest {
       repository.signOut()
 
       assertEquals(1, client.signOuts)
-      assertEquals(DataOutcome.Success(AccountLink.Guest), repository.link.first())
+      assertEquals(DataOutcome.Success(AccountLink.Undecided), repository.link.first())
+      assertTrue(store.data.first().asMap().keys.none { it.name.startsWith("account_link") })
+    }
+  }
+
+  @Test
+  fun `signing out of a guest link asks again how to continue`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      repository.continueAsGuest()
+
+      repository.signOut()
+
+      assertEquals(DataOutcome.Success(AccountLink.Undecided), repository.link.first())
     }
   }
 
@@ -129,6 +278,11 @@ class AccountLinkRepositoryTest {
       },
   ) = AccountLinkRepositoryImpl(store, client, verifier)
 
+  private fun retained(store: DataStore<Preferences>) = RetainedDatasetRepositoryImpl(store)
+
+  private fun retainedDataset(subject: String, id: String = "dataset-retained") =
+      Dataset.Google(DatasetId.parse(id)!!, subject)
+
   private suspend fun TestScope.withDeviceStore(block: suspend (DataStore<Preferences>) -> Unit) {
     val directory = createTempDirectory("tallybook-account-link-")
     val factory =
@@ -146,6 +300,7 @@ class AccountLinkRepositoryTest {
 
   private class RecordingClient : GoogleAccessClient {
     var signOuts = 0
+    var authorizations = 0
 
     override val isAvailable: Boolean = true
 
@@ -154,8 +309,15 @@ class AccountLinkRepositoryTest {
 
     override suspend fun authorizeDrive(
         account: GoogleAccount
-    ): GoogleAccessResult<DriveAccessGrant> =
-        GoogleAccessResult.Success(DriveAccessGrant("token", GoogleScopes.driveAccess))
+    ): GoogleAccessResult<DriveAccessGrant> {
+      authorizations++
+      return GoogleAccessResult.Success(DriveAccessGrant("token", GoogleScopes.driveAccess))
+    }
+
+    override suspend fun driveToken(account: GoogleAccount): GoogleAccessResult<DriveAccessGrant> =
+        GoogleAccessResult.Failure(GoogleAccessError.ConsentRequired)
+
+    override suspend fun invalidate(grant: DriveAccessGrant) = Unit
 
     override suspend fun signOut(): GoogleAccessResult<Unit> {
       signOuts++

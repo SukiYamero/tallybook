@@ -12,6 +12,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
 import com.kurobello.tallybook.core.ui.navigation.DestinationModalController
 import com.kurobello.tallybook.core.ui.navigation.PrimaryModalCoordinator
@@ -30,7 +31,7 @@ internal fun RecurrentesRoute(
     feedback: ManagementFeedbackQueue,
     modifier: Modifier = Modifier,
 ) {
-  val viewModel: RecurrentesViewModel = koinViewModel()
+  val viewModel: RecurrentesViewModel = koinViewModel(scope = LocalDatasetScope.current)
   val state = viewModel.uiState.collectAsStateWithLifecycle()
   val uiState by state
   val controller = remember(viewModel, state) { RecurrentesSheetController(viewModel, state) }

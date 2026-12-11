@@ -20,6 +20,7 @@ class DestinationSerializationTest {
                 Search.serializer(),
                 Statistics.serializer(),
                 UiCatalog.serializer(),
+                SyncTools.serializer(),
                 Categories.serializer(),
                 Tags.serializer(),
             )
@@ -32,6 +33,7 @@ class DestinationSerializationTest {
             "com.kurobello.tallybook.core.ui.navigation.Search",
             "com.kurobello.tallybook.core.ui.navigation.Statistics",
             "com.kurobello.tallybook.core.ui.navigation.UiCatalog",
+            "com.kurobello.tallybook.core.ui.navigation.SyncTools",
             "com.kurobello.tallybook.core.ui.navigation.Categories",
             "com.kurobello.tallybook.core.ui.navigation.Tags",
         ),

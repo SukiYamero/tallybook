@@ -22,6 +22,16 @@ interface AccountLinkRepository {
 
   suspend fun continueAsGuest(): DataOutcome<Unit>
 
-  /** Clears the platform credential state and returns this installation to guest use. */
+  /**
+   * Clears the platform credential state and the stored link, so the app asks again how it is used;
+   * no dataset is touched.
+   */
   suspend fun signOut(): DataOutcome<Unit>
+
+  /**
+   * Clears only the platform credential state and the tokens it issued; the stored link is left as
+   * it is. It is local-only, and a failure is not an error for the app, which honors the stored
+   * link; the result tells a caller that owes the clear whether to retry.
+   */
+  suspend fun clearCredentials(): GoogleAccessResult<Unit>
 }

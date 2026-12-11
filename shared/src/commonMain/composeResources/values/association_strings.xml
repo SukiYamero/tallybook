@@ -1,0 +1,38 @@
+<resources>
+    <string name="association_offer_title">¿Pasar tus datos a tu cuenta de Google?</string>
+    <string name="association_offer_body">Tus movimientos, cuentas y categorías de este teléfono pasan a %1$s y se respaldan en tu Drive. El modo invitado queda vacío.</string>
+    <string name="association_offer_confirm">Pasar a mi cuenta</string>
+    <string name="association_not_now">Ahora no</string>
+    <string name="association_merge_title">Pasar los datos del modo invitado a tu cuenta</string>
+    <string name="association_merge_body">Lo que registraste como invitado desde que cerraste sesión se suma a los datos de tu cuenta y se respalda en tu Drive. El modo invitado queda vacío.</string>
+    <plurals name="association_count_movimientos">
+        <item quantity="one">%1$d movimiento</item>
+        <item quantity="other">%1$d movimientos</item>
+    </plurals>
+    <plurals name="association_count_cuentas">
+        <item quantity="one">%1$d cuenta</item>
+        <item quantity="other">%1$d cuentas</item>
+    </plurals>
+    <plurals name="association_count_categorias">
+        <item quantity="one">%1$d categoría</item>
+        <item quantity="other">%1$d categorías</item>
+    </plurals>
+    <string name="association_join_title">¿Unir este teléfono a tu cuenta de Google?</string>
+    <string name="association_join_body">%1$s ya tiene datos de Tallybook. Los movimientos, cuentas y categorías de este teléfono se suman a esos datos y se respaldan en tu Drive. El modo invitado queda vacío.</string>
+    <string name="association_join_confirm">Unir a mi cuenta</string>
+    <string name="association_update_required_title">Actualiza Tallybook para unir tus datos</string>
+    <string name="association_update_required_body">Los datos de tu cuenta los guardó una versión más nueva de la app. Lo que registraste sigue guardado en este teléfono.</string>
+    <string name="association_unreadable_title">No pudimos leer los datos de tu cuenta ahora</string>
+    <string name="association_unreadable_body">Tus datos siguen guardados en este teléfono.</string>
+    <string name="association_too_large_title">Tus datos son demasiado grandes para respaldarlos por ahora</string>
+    <string name="association_too_large_body">Para que no se pierda nada, no pasamos nada a tu cuenta. Lo que registraste sigue guardado en este teléfono.</string>
+    <string name="association_understood">Entendido</string>
+    <string name="association_inspect_failed_title">No pudimos revisar tu cuenta de Google</string>
+    <string name="association_inspect_failed_body">Lo que registraste sigue guardado en este teléfono. Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="association_working_create">Preparando tu cuenta de Google. Lo que registraste sigue guardado en este teléfono.</string>
+    <string name="association_working_move">Pasando tus datos a tu cuenta de Google. Lo que registraste sigue guardado en este teléfono.</string>
+    <string name="association_working_merge">Sumando los datos del modo invitado a tu cuenta. Lo que registraste sigue guardado en este teléfono.</string>
+    <string name="association_failed_create_title">No pudimos preparar tu cuenta de Google</string>
+    <string name="association_failed_move_title">No pudimos pasar tus datos a tu cuenta</string>
+    <string name="association_failed_body">Lo que registraste sigue guardado en este teléfono. Inténtalo de nuevo.</string>
+</resources>

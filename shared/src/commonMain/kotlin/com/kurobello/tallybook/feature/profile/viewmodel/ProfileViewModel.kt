@@ -5,15 +5,20 @@ import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.AppInfo
 import com.kurobello.tallybook.core.data.AppPreferencesRepository
 import com.kurobello.tallybook.core.data.CivilToday
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.ProblemReportRepository
+import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.data.dataset.SignOutRefusal
+import com.kurobello.tallybook.core.data.dataset.SignOutResult
+import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
 import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
 import com.kurobello.tallybook.core.data.export.buildMovimientoCsv
+import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.model.AppLocale
-import com.kurobello.tallybook.core.model.AppPreferences
 import com.kurobello.tallybook.core.model.AppPreferencesState
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
@@ -21,6 +26,9 @@ import com.kurobello.tallybook.core.model.ProblemReport
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.model.andThen
 import com.kurobello.tallybook.core.model.auth.AccountLink
+import com.kurobello.tallybook.core.model.auth.GoogleAccessError
+import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
+import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import com.kurobello.tallybook.core.model.canSendProblemReport
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
@@ -33,8 +41,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -52,7 +61,7 @@ internal interface ProblemReportActions {
   fun onSendProblemReport()
 }
 
-internal interface ProfileActions : ProblemReportActions {
+internal interface ProfileActions : ProblemReportActions, BackupActions {
   fun onOpenSheet(kind: ProfileSheetKind): Boolean
 
   fun onDismissSheet()
@@ -74,7 +83,13 @@ internal interface ProfileActions : ProblemReportActions {
   fun onSignOut()
 }
 
+/** The app-level sign-out, narrow enough to fake; `null` is a sign-out transition that failed. */
+internal fun interface ProfileSignOut {
+  suspend fun signOut(): SignOutResult?
+}
+
 internal class ProfileExportDependencies(
+    val owner: ExportOwner,
     val source: MovimientoExportSource,
     val sharer: MovimientoExportSharer,
     val clock: Clock,
@@ -92,17 +107,24 @@ internal class ProfileProblemReportDependencies(
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ProfileViewModel(
     private val preferencesRepository: AppPreferencesRepository,
+    private val monedaPrincipal: MonedaPrincipalRepository,
     private val export: ProfileExportDependencies,
     private val problemReport: ProfileProblemReportDependencies,
     appInfo: AppInfo,
     private val accountLinks: AccountLinkRepository,
+    private val signOut: ProfileSignOut,
+    private val network: NetworkMonitor,
     private val computationDispatcher: CoroutineDispatcher,
+    private val backupSource: ProfileBackupSource? = null,
+    private val storeLink: StoreLink? = null,
+    guestEraseOffered: Flow<Boolean> = flowOf(false),
     scope: CoroutineScope? = null,
 ) : ViewModel(), ProfileActions {
 
   private val coroutineScope = scope ?: viewModelScope
   private val retryRequests = MutableStateFlow(0L)
   private var pendingOutcome: ManagementOutcome? = null
+  private var linkedAccount: GoogleAccount? = null
   private val effectChannel = Channel<ProfileEffect>(Channel.BUFFERED)
 
   val effects: Flow<ProfileEffect> = effectChannel.receiveAsFlow()
@@ -113,20 +135,37 @@ internal class ProfileViewModel(
             ProfileUiState(
                 appVersion = appInfo.versionName(),
                 canReportProblem = problemReport.canSend,
+                backup = ProfileBackup(canOpenStore = storeUri() != null),
             )
         )
 
   init {
     coroutineScope.launch {
       accountLinks.link.collect { link ->
+        linkedAccount = ((link as? DataOutcome.Success)?.data as? AccountLink.Google)?.account
         uiState.update { it.copy(account = link.toProfileAccount(accountLinks.googleAvailable)) }
+      }
+    }
+    coroutineScope.launch {
+      guestEraseOffered.collect { offered ->
+        uiState.update { it.copy(guestErase = ProfileGuestErase(isOffered = offered)) }
+      }
+    }
+    backupSource?.let { source ->
+      coroutineScope.launch {
+        source.status.collect { status ->
+          uiState.update { it.copy(backup = it.backup.copy(status = status)) }
+        }
       }
     }
     coroutineScope.launch {
       retryRequests
           .flatMapLatest {
-            preferencesRepository.preferences
-                .map { it.toProfilePreferences() }
+            combine(preferencesRepository.preferences, monedaPrincipal.monedaPrincipal) {
+                    preferences,
+                    moneda ->
+                  toProfilePreferences(preferences, moneda)
+                }
                 .onStart { emit(ProfilePreferences.Loading) }
           }
           .collect { preferences ->
@@ -172,12 +211,12 @@ internal class ProfileViewModel(
   override fun onSelectCurrency(moneda: Moneda) {
     val stored = selectFromSheet(ProfileSheetKind.CURRENCY) ?: return
     if (moneda == stored.monedaPrincipal) return
-    write(ProfileSetting.CURRENCY) { preferencesRepository.setMonedaPrincipal(moneda) }
+    write(ProfileSetting.CURRENCY) { monedaPrincipal.set(moneda) }
   }
 
   override fun onSelectLanguage(appLocale: AppLocale?) {
     val stored = selectFromSheet(ProfileSheetKind.LANGUAGE) ?: return
-    if (appLocale == stored.appLocale) return
+    if (appLocale == stored.device.appLocale) return
     write(ProfileSetting.LANGUAGE) { preferencesRepository.setAppLocale(appLocale) }
   }
 
@@ -185,7 +224,7 @@ internal class ProfileViewModel(
     val current = uiState.value
     val stored = current.stored
     if (!current.canEdit || current.sheet != null || stored == null) return
-    if (themeMode == stored.themeMode) return
+    if (themeMode == stored.device.themeMode) return
     write(ProfileSetting.THEME) { preferencesRepository.setThemeMode(themeMode) }
   }
 
@@ -193,7 +232,7 @@ internal class ProfileViewModel(
     val current = uiState.value
     val stored = current.stored
     if (!current.canEdit || current.sheet != null || stored == null) return
-    if (enabled == stored.errorReportsEnabled) return
+    if (enabled == stored.device.errorReportsEnabled) return
     write(ProfileSetting.ERROR_REPORTS) { preferencesRepository.setErrorReportsEnabled(enabled) }
   }
 
@@ -256,13 +295,82 @@ internal class ProfileViewModel(
     if (account.isSigningOut) return
     uiState.update { it.copy(account = account.copy(isSigningOut = true, signOutFailed = false)) }
     coroutineScope.launch {
-      if (accountLinks.signOut() is DataOutcome.Failure) {
-        uiState.update {
-          val current = it.account as? ProfileAccount.Google ?: return@update it
-          it.copy(account = current.copy(isSigningOut = false, signOutFailed = true))
-        }
+      // Read at the tap: the refusal explains what to do, and that depends on the phone right now.
+      val isOnline = network.currentlyAvailable()
+      when (val result = signOut.signOut()) {
+        SignOutResult.SignedOut -> Unit
+        is SignOutResult.Refused ->
+            when (result.reason) {
+              SignOutRefusal.MigrationPending -> {
+                updateGoogleAccount { it.copy(isSigningOut = false) }
+                effectChannel.trySend(ProfileEffect.Feedback(signOutBlocked(isOnline)))
+                // An online phone may verify the first backup now, which lifts the refusal.
+                onBackUpNow()
+              }
+              SignOutRefusal.StorageUnreadable ->
+                  updateGoogleAccount { it.copy(isSigningOut = false, signOutFailed = true) }
+            }
+        null -> updateGoogleAccount { it.copy(isSigningOut = false, signOutFailed = true) }
       }
     }
+  }
+
+  private fun updateGoogleAccount(change: (ProfileAccount.Google) -> ProfileAccount.Google) {
+    uiState.update {
+      val current = it.account as? ProfileAccount.Google ?: return@update it
+      it.copy(account = change(current))
+    }
+  }
+
+  override fun onBackUpNow() {
+    val source = backupSource ?: return
+    if (uiState.value.backup.isBusy) return
+    updateBackup { it.copy(isRequesting = true) }
+    coroutineScope.launch {
+      try {
+        source.backUpNow()
+      } finally {
+        updateBackup { it.copy(isRequesting = false) }
+      }
+    }
+  }
+
+  override fun onReconnect() {
+    val source = backupSource
+    val account = linkedAccount
+    if (source == null || account == null || uiState.value.backup.isBusy) return
+    updateBackup { it.copy(isReconnecting = true, reconnectError = null) }
+    coroutineScope.launch {
+      try {
+        when (val result = accountLinks.connectDrive(account)) {
+          is GoogleAccessResult.Success -> source.backUpNow()
+          is GoogleAccessResult.Failure ->
+              updateBackup {
+                it.copy(
+                    reconnectError = result.error.takeIf { e -> e != GoogleAccessError.Cancelled }
+                )
+              }
+        }
+      } finally {
+        updateBackup { it.copy(isReconnecting = false) }
+      }
+    }
+  }
+
+  override fun onFreeUpSpace() {
+    effectChannel.trySend(ProfileEffect.OpenUri(GOOGLE_STORAGE_URL))
+  }
+
+  override fun onOpenStore() {
+    val uri = storeUri() ?: return
+    val fallback = storeLink?.webUri()?.takeIf { it != uri }
+    effectChannel.trySend(ProfileEffect.OpenUri(uri, fallback))
+  }
+
+  private fun storeUri(): String? = storeLink?.let { it.detailsUri() ?: it.webUri() }
+
+  private fun updateBackup(change: (ProfileBackup) -> ProfileBackup) {
+    uiState.update { it.copy(backup = change(it.backup)) }
   }
 
   private fun updateProblemReport(change: (ProblemReportForm) -> ProblemReportForm) {
@@ -295,7 +403,7 @@ internal class ProfileViewModel(
   }
 
   /** Closes the open sheet of [kind] and returns the stored values the selection compares with. */
-  private fun selectFromSheet(kind: ProfileSheetKind): AppPreferences? {
+  private fun selectFromSheet(kind: ProfileSheetKind): ProfileSettings? {
     val current = uiState.value
     val sheet = current.sheet?.takeIf { it.kind == kind && !it.isClosing }
     if (sheet == null || !current.canEdit) return null
@@ -315,19 +423,19 @@ internal class ProfileViewModel(
       export.source.read().andThen { content ->
         val csv = withContext(computationDispatcher) { buildMovimientoCsv(content, labels) }
         val today = export.clock.now().toLocalDateTime(export.timeZoneProvider.current()).date
-        export.sharer.share("tallybook-$today.csv", csv)
+        export.sharer.share(export.owner, "tallybook-$today.csv", csv)
       }
 }
 
-private fun DataOutcome<AppPreferencesState>.toProfilePreferences(): ProfilePreferences =
-    when (this) {
-      is DataOutcome.Success ->
-          when (val state = data) {
-            is AppPreferencesState.Ready -> ProfilePreferences.Ready(state.value)
-            AppPreferencesState.Uninitialized -> ProfilePreferences.Unavailable
-          }
-      is DataOutcome.Failure -> ProfilePreferences.Unavailable
-    }
+private fun toProfilePreferences(
+    device: DataOutcome<AppPreferencesState>,
+    moneda: DataOutcome<Moneda?>,
+): ProfilePreferences {
+  val state = (device as? DataOutcome.Success)?.data as? AppPreferencesState.Ready
+  val primary = (moneda as? DataOutcome.Success)?.data
+  return if (state == null || primary == null) ProfilePreferences.Unavailable
+  else ProfilePreferences.Ready(ProfileSettings(primary, state.value))
+}
 
 // An unreadable link reads as guest, as startup treats it.
 private fun DataOutcome<AccountLink>.toProfileAccount(googleAvailable: Boolean): ProfileAccount =
@@ -337,3 +445,10 @@ private fun DataOutcome<AccountLink>.toProfileAccount(googleAvailable: Boolean):
       AccountLink.Undecided,
       null -> ProfileAccount.Guest(canLink = googleAvailable)
     }
+
+private fun signOutBlocked(online: Boolean): ManagementOutcome =
+    ManagementOutcome(
+        ManagementSubject.SignOut,
+        if (online) ManagementFeedbackKind.SignOutBlockedPending
+        else ManagementFeedbackKind.SignOutBlockedOffline,
+    )

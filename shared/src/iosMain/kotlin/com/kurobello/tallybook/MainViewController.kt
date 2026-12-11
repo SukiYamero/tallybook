@@ -10,10 +10,11 @@ fun MainViewController(
     developmentToolsEnabled: Boolean,
     uiCatalogRequested: Boolean,
 ): UIViewController {
-  initKoin()
+  initKoin(developmentToolsEnabled)
   val launchMode = resolveAppLaunchMode(developmentToolsEnabled, uiCatalogRequested)
   lateinit var controller: UIViewController
   controller = ComposeUIViewController {
+    IosAppForegroundEffect()
     App(
         launchMode = launchMode,
         developmentToolsEnabled = developmentToolsEnabled,

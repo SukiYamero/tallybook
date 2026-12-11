@@ -39,13 +39,13 @@ import com.kurobello.tallybook.core.model.MovimientoUpdateResult
 import com.kurobello.tallybook.core.model.RestoreResult
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
+import com.kurobello.tallybook.di.KoinDatasetContext
+import com.kurobello.tallybook.di.datasetScopeModule
 import com.kurobello.tallybook.di.viewModelModule
 import com.kurobello.tallybook.feature.movimientos.viewmodel.ManageMovimientoViewModel
 import com.kurobello.tallybook.feature.movimientos.viewmodel.MovimientoManagementPhase
 import com.kurobello.tallybook.feature.movimientos.viewmodel.managementCategoria
 import com.kurobello.tallybook.feature.movimientos.viewmodel.managementMovimiento
-import java.sql.Driver
-import java.sql.DriverManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -67,7 +67,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.TimeZone
 import org.junit.runner.RunWith
-import org.koin.compose.KoinIsolatedContext
 import org.koin.core.KoinApplication
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -176,13 +175,6 @@ private suspend fun TestScope.withManagementOwner(block: suspend ManagementOwner
 @OptIn(ExperimentalCoroutinesApi::class)
 private class ManagementOwnerSuite(val scope: TestScope) {
   private val dispatcher = StandardTestDispatcher(scope.testScheduler)
-  // DriverManager can already be initialized by tests using a different Robolectric loader.
-  private val jdbc =
-      Class.forName("org.sqlite.JDBC")
-          .asSubclass(Driver::class.java)
-          .getDeclaredConstructor()
-          .newInstance()
-          .also(DriverManager::registerDriver)
   private val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
   private val database = TallybookDatabase(driver)
   val repository: OwnerMutationRepository
@@ -199,6 +191,7 @@ private class ManagementOwnerSuite(val scope: TestScope) {
     koin = koinApplication {
       modules(
           viewModelModule,
+          datasetScopeModule,
           module {
             single<MovimientoRepository> { repository }
             single<EtiquetaRepository> { FakeEtiquetaRepository() }
@@ -271,11 +264,7 @@ private class ManagementOwnerSuite(val scope: TestScope) {
         try {
           driver.close()
         } finally {
-          try {
-            DriverManager.deregisterDriver(jdbc)
-          } finally {
-            Dispatchers.resetMain()
-          }
+          Dispatchers.resetMain()
         }
       }
     }
@@ -320,7 +309,7 @@ private class ManagementOwnerHarness(
 
   init {
     composition.setContent {
-      KoinIsolatedContext(koin) {
+      KoinDatasetContext(koin) {
         CompositionLocalProvider(
             LocalLifecycleOwner provides activity,
             LocalViewModelStoreOwner provides activity,

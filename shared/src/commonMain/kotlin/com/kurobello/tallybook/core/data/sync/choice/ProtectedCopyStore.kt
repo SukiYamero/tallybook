@@ -1,0 +1,103 @@
+package com.kurobello.tallybook.core.data.sync.choice
+
+import com.kurobello.tallybook.core.data.OwnerTag
+import com.kurobello.tallybook.core.model.DataOutcome
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
+import kotlin.time.Instant
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
+
+/** What the protected-copies folder holds, as [ProtectedCopyStore.list] reads the names back. */
+sealed interface ProtectedCopy {
+  /** [ownerTag] is a hash of the account's subject, never the subject; see [ProtectedCopyName]. */
+  data class Owned(val ownerTag: String, val datasetId: DatasetId, val timestamp: Instant) :
+      ProtectedCopy
+
+  /** A file whose name this app did not write: it is listed, and nothing deletes it by name. */
+  data object Unrecognized : ProtectedCopy
+}
+
+/**
+ * The copies of this phone that a whole-copy replacement kept before it replaced them. They are
+ * internal: nothing opens, shares or restores them, and the app's backup never copies them. The
+ * interface has no bulk delete on purpose: the copies are the only record of rows a replacement
+ * overwrote, so a removal must name one owner.
+ */
+interface ProtectedCopyStore {
+  /** Writes [bytes], an encoded base of [owner]'s dataset, named after [owner] and [at]. */
+  suspend fun save(
+      owner: Dataset.Google,
+      bytes: ByteArray,
+      at: Instant,
+  ): DataOutcome<ProtectedCopy.Owned>
+
+  suspend fun list(): DataOutcome<List<ProtectedCopy>>
+
+  /**
+   * Deletes every copy tagged with [subject]'s tag, whatever its dataset ID, and the unfinished
+   * write of one; any other file stays. A failure is returned after every deletable file was tried,
+   * so a retry finishes it.
+   */
+  suspend fun deleteFor(subject: String): DataOutcome<Unit>
+}
+
+/**
+ * `<ownerTag>-<datasetId>-<yyyyMMdd'T'HHmmss>.tallybook.gz`, the time in UTC. The tag is the first
+ * 16 hex characters of SHA-256 of the UTF-8 subject, so a copy stays attributable to its account
+ * after the dataset converged or its record was cleared, without the name carrying the subject.
+ */
+internal object ProtectedCopyName {
+  const val DIRECTORY = "protected-copies"
+  private const val SUFFIX = ".tallybook.gz"
+  private const val FIELD_WIDTH = 2
+  private const val YEAR_WIDTH = 4
+  private const val TEMP_SUFFIX = ".tmp"
+  private val FORMAT = Regex("""^([0-9a-f]{16})-(.+)-(\d{8})T(\d{6})\.tallybook\.gz$""")
+
+  fun ownerTag(subject: String): String = OwnerTag.of(subject)
+
+  fun format(owner: Dataset.Google, at: Instant): String {
+    val time = at.toLocalDateTime(TimeZone.UTC)
+    val date = "${time.year.pad(YEAR_WIDTH)}${(time.month.ordinal + 1).pad()}${time.day.pad()}"
+    val clock = "${time.hour.pad()}${time.minute.pad()}${time.second.pad()}"
+    return "${ownerTag(owner.subject)}-${owner.id}-${date}T$clock$SUFFIX"
+  }
+
+  /** `null` for any name [format] could not have produced. */
+  fun parse(name: String): ProtectedCopy.Owned? {
+    val fields = FORMAT.matchEntire(name)?.groupValues ?: return null
+    val id = DatasetId.parse(fields[2])
+    val timestamp = instantOf(date = fields[3], clock = fields[4])
+    return if (id == null || timestamp == null) null
+    else ProtectedCopy.Owned(fields[1], id, timestamp)
+  }
+
+  fun classify(name: String): ProtectedCopy = parse(name) ?: ProtectedCopy.Unrecognized
+
+  /**
+   * Whether the file [name] is a copy tagged [tag] or its unfinished write (the store writes
+   * `<name>.tmp` and renames it).
+   */
+  fun isOwnedBy(name: String, tag: String): Boolean =
+      (classify(name.removeSuffix(TEMP_SUFFIX)) as? ProtectedCopy.Owned)?.ownerTag == tag
+
+  // An impossible date such as month 13 is a name this app did not write.
+  private fun instantOf(date: String, clock: String): Instant? =
+      runCatching {
+            LocalDateTime(
+                    year = date.take(YEAR_WIDTH).toInt(),
+                    month = date.substring(YEAR_WIDTH, YEAR_WIDTH + FIELD_WIDTH).toInt(),
+                    day = date.takeLast(FIELD_WIDTH).toInt(),
+                    hour = clock.take(FIELD_WIDTH).toInt(),
+                    minute = clock.substring(FIELD_WIDTH, FIELD_WIDTH + FIELD_WIDTH).toInt(),
+                    second = clock.takeLast(FIELD_WIDTH).toInt(),
+                )
+                .toInstant(TimeZone.UTC)
+          }
+          .getOrNull()
+
+  private fun Int.pad(width: Int = FIELD_WIDTH): String = toString().padStart(width, '0')
+}

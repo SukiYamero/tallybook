@@ -4,6 +4,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,12 +40,18 @@ import com.composeunstyled.UnstyledModalBottomSheet
 import com.composeunstyled.rememberModalBottomSheetState
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 
+/**
+ * [overlay] draws inside the sheet's window, above the scrim and the sheet, so a message stays
+ * visible over it (a screen-level snackbar sits under the window).
+ */
 @Composable
+@Suppress("LongParameterList")
 fun TallybookModalBottomSheet(
     visible: Boolean,
     paneTitle: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) =
     TallybookModalBottomSheet(
@@ -52,15 +59,18 @@ fun TallybookModalBottomSheet(
         paneTitle = paneTitle,
         callbacks = ModalBottomSheetCallbacks(onDismiss = onDismiss),
         layout = ModalBottomSheetLayout(modifier = modifier),
+        overlay = overlay,
         content = content,
     )
 
 @Composable
+@Suppress("LongParameterList")
 internal fun TallybookModalBottomSheet(
     visible: Boolean,
     paneTitle: String,
     callbacks: ModalBottomSheetCallbacks,
     layout: ModalBottomSheetLayout = ModalBottomSheetLayout(),
+    overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
   val currentCallbacks = rememberUpdatedState(callbacks)
@@ -119,6 +129,7 @@ internal fun TallybookModalBottomSheet(
           content = content,
       )
     }
+    Box(modifier = Modifier.fillMaxSize(), content = overlay)
   }
 }
 

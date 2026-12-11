@@ -16,6 +16,7 @@ import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import okio.IOException
 
@@ -26,8 +27,8 @@ class AppPreferencesRepositoryImpl(
 
   override val preferences: Flow<DataOutcome<AppPreferencesState>> =
       dataStore.data
-          .map<Preferences, DataOutcome<AppPreferencesState>> { storedPreferences ->
-            DataOutcome.Success(storedPreferences.toAppPreferencesState())
+          .map<Preferences, DataOutcome<AppPreferencesState>> {
+            DataOutcome.Success(it.toAppPreferencesState())
           }
           .catch { error ->
             if (error is IOException) {
@@ -37,18 +38,6 @@ class AppPreferencesRepositoryImpl(
               throw error
             }
           }
-
-  override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> =
-      edit(DataOperation.PREFERENCES_INITIALIZE) { preferences ->
-        if (preferences[MONEDA_PRINCIPAL_KEY] == null) {
-          preferences[MONEDA_PRINCIPAL_KEY] = monedaPrincipal.name
-        }
-      }
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> =
-      edit(DataOperation.PREFERENCES_SET_MONEDA_PRINCIPAL) {
-        it[MONEDA_PRINCIPAL_KEY] = moneda.name
-      }
 
   override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
       edit(DataOperation.PREFERENCES_SET_THEME_MODE) { it[THEME_MODE_KEY] = themeMode.name }
@@ -77,29 +66,39 @@ class AppPreferencesRepositoryImpl(
         DataOutcome.Failure(DataError.Local(error))
       }
 
-  private fun Preferences.toAppPreferencesState(): AppPreferencesState {
-    val monedaName = this[MONEDA_PRINCIPAL_KEY] ?: return AppPreferencesState.Uninitialized
-    return AppPreferencesState.Ready(
-        AppPreferences(
-            monedaPrincipal = decode(monedaName, Moneda.entries) { it.name },
-            // Display values fall back so an unknown one never hides the money preference.
-            themeMode =
-                ThemeMode.entries.firstOrNull { it.name == this[THEME_MODE_KEY] }
-                    ?: ThemeMode.SYSTEM,
-            appLocale = AppLocale.entries.firstOrNull { it.languageTag == this[APP_LOCALE_KEY] },
-            errorReportsEnabled = this[ERROR_REPORTS_ENABLED_KEY] ?: true,
-        )
-    )
-  }
+  private fun Preferences.toAppPreferencesState(): AppPreferencesState =
+      AppPreferencesState.Ready(
+          AppPreferences(
+              themeMode =
+                  ThemeMode.entries.firstOrNull { it.name == this[THEME_MODE_KEY] }
+                      ?: ThemeMode.SYSTEM,
+              appLocale = AppLocale.entries.firstOrNull { it.languageTag == this[APP_LOCALE_KEY] },
+              errorReportsEnabled = this[ERROR_REPORTS_ENABLED_KEY] ?: true,
+          )
+      )
 
   private companion object {
-    val MONEDA_PRINCIPAL_KEY = stringPreferencesKey("moneda_principal")
     val THEME_MODE_KEY = stringPreferencesKey("theme_mode")
     val APP_LOCALE_KEY = stringPreferencesKey("app_locale")
     val ERROR_REPORTS_ENABLED_KEY = booleanPreferencesKey("error_reports_enabled")
   }
 }
 
-private fun <T> decode(stored: String, entries: List<T>, key: (T) -> String): T =
-    entries.firstOrNull { key(it) == stored }
-        ?: throw IOException("Unknown persisted preference value: $stored")
+private val LEGACY_MONEDA_PRINCIPAL_KEY = stringPreferencesKey("moneda_principal")
+
+/**
+ * The currency an install stored in DataStore before it moved into the dataset, or `null` when none
+ * is stored. A stored code this build does not know throws [IOException], so the bootstrapper fails
+ * retryably and keeps the key instead of silently replacing the currency with the region's. Only
+ * the bootstrapper migration reads it.
+ */
+internal suspend fun DataStore<Preferences>.legacyMonedaPrincipal(): Moneda? =
+    data.first()[LEGACY_MONEDA_PRINCIPAL_KEY]?.let { code ->
+      Moneda.entries.firstOrNull { it.name == code }
+          ?: throw IOException("Unknown legacy primary currency code")
+    }
+
+/** Drops the legacy key so a dataset created later never inherits an old currency. */
+internal suspend fun DataStore<Preferences>.removeLegacyMonedaPrincipal() {
+  edit { it.remove(LEGACY_MONEDA_PRINCIPAL_KEY) }
+}

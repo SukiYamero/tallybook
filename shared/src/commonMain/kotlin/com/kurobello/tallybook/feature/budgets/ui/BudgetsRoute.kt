@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.MovimientoDateRange
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.navigation.DestinationModalController
 import com.kurobello.tallybook.core.ui.navigation.PrimaryModalCoordinator
 import com.kurobello.tallybook.feature.budgets.viewmodel.BudgetsActions
@@ -33,7 +34,7 @@ internal fun BudgetsRoute(
     onViewMovements: (categoriaId: String, moneda: Moneda, range: MovimientoDateRange) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-  val viewModel: BudgetsViewModel = koinViewModel()
+  val viewModel: BudgetsViewModel = koinViewModel(scope = LocalDatasetScope.current)
   val state = viewModel.uiState.collectAsStateWithLifecycle()
   val uiState by state
   val controller = remember(viewModel, state) { BudgetSheetController(viewModel, state) }

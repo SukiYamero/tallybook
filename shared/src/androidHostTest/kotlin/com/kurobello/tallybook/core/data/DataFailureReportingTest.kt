@@ -1,9 +1,12 @@
 package com.kurobello.tallybook.core.data
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
+import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.voice.UnavailableVoiceDictation
 import com.kurobello.tallybook.core.data.voice.VoiceDictation
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
+import com.kurobello.tallybook.core.database.InMemoryDatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.Cuenta
 import com.kurobello.tallybook.core.model.DataError
@@ -16,6 +19,8 @@ import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.model.Movimiento
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.Transferencia
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.di.DispatcherQualifier
 import com.kurobello.tallybook.di.appModules
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -26,9 +31,11 @@ import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import org.koin.core.qualifier.named
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 
@@ -124,11 +131,17 @@ class DataFailureReportingTest {
     TallybookDatabase.Schema.create(driver)
     val failures = RecordingFailureReporter()
     val testModule = module {
-      single<DatabaseDriverFactory> { DatabaseDriverFactory { driver } }
+      single<DatabaseDriverFactory> { InMemoryDatabaseDriverFactory(driver) }
       single<PreferencesPathProvider> { FailuresPathProvider(directory.toString()) }
       single<DeviceLocaleProvider> { FailuresDeviceLocaleProvider() }
       single<VoiceDictation> { UnavailableVoiceDictation }
       single<DataFailureReporter> { failures }
+      // The real bootstrapper would seed through the repositories under test.
+      single {
+        ActiveDatasetController(getKoin(), get(named(DispatcherQualifier.IO))) {
+          DataOutcome.Success(Unit)
+        }
+      }
     }
     val application = koinApplication {
       allowOverride(true)
@@ -136,9 +149,17 @@ class DataFailureReportingTest {
     }
 
     try {
-      val movimientos = application.koin.get<MovimientoRepository>()
-      val transferencias = application.koin.get<TransferenciaRepository>()
-      val recurrencias = application.koin.get<RecurrenciaRepository>()
+      val scope =
+          assertIs<DataOutcome.Success<DatasetSession>>(
+                  runBlocking {
+                    application.koin.get<ActiveDatasetController>().open(Dataset.Guest)
+                  }
+              )
+              .data
+              .scope
+      val movimientos = scope.get<MovimientoRepository>()
+      val transferencias = scope.get<TransferenciaRepository>()
+      val recurrencias = scope.get<RecurrenciaRepository>()
       driver.close()
 
       movimientos.insert(movimiento())

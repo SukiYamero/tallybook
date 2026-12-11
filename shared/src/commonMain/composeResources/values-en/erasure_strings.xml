@@ -1,0 +1,18 @@
+<resources>
+    <string name="erasure_guest_failed">We couldn’t erase the guest data. Try again.</string>
+    <string name="erasure_google_working">We’re erasing your data from this phone and your Drive.</string>
+    <string name="erasure_offline">You need an internet connection to erase your data.</string>
+    <string name="erasure_profile_action">Erase data</string>
+    <string name="erasure_requires_connection">An internet connection is required to erase your data</string>
+    <string name="erasure_confirm_title">Erase your data from Drive and this phone?</string>
+    <string name="erasure_confirm_body">We’ll delete your movements, accounts and categories, and the backups we keep.</string>
+    <string name="erasure_confirm_continue">Continue</string>
+    <string name="erasure_final_title">This can’t be undone. Are you sure?</string>
+    <string name="erasure_final_confirm">Erase</string>
+    <string name="erasure_not_signed_in">Sign in with the account that owns this data to erase it.</string>
+    <string name="erasure_no_retained">This account has no data on this phone to erase.</string>
+    <string name="erasure_problem_wrong_account">That isn’t the account that owns this data. Choose the same account.</string>
+    <string name="erasure_problem_cleanup_pending">We couldn’t finish the check. Try again.</string>
+    <string name="erasure_message_could_not_start">We couldn’t start the erasure. Nothing was erased and your backups keep working.</string>
+    <string name="erased_elsewhere_failed">We couldn’t finish deleting your data. Try again.</string>
+</resources>

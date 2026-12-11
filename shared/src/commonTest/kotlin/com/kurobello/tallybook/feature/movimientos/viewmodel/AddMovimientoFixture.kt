@@ -11,9 +11,11 @@ import com.kurobello.tallybook.core.data.EtiquetaRepository
 import com.kurobello.tallybook.core.data.FakeCorreccionFraseRepository
 import com.kurobello.tallybook.core.data.FakeCuentaRepository
 import com.kurobello.tallybook.core.data.FakeEtiquetaRepository
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakePresupuestoRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
 import com.kurobello.tallybook.core.data.IdGenerator
+import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.PresupuestoRepository
 import com.kurobello.tallybook.core.data.RecurrenciaRepository
@@ -64,6 +66,8 @@ internal val ADD_TEST_NOW: Instant = Instant.parse("2026-09-15T02:30:00Z")
 internal fun createAddViewModel(
     movimientoRepository: MovimientoRepository = AddFakeMovimientos(),
     categoriaRepository: CategoriaRepository = AddFakeCategorias(DataOutcome.Success(emptyList())),
+    monedaPrincipalRepository: MonedaPrincipalRepository =
+        FakeMonedaPrincipalRepository(Moneda.USD),
     preferencesRepository: AppPreferencesRepository = AddFakePreferences(),
     etiquetaRepository: EtiquetaRepository = FakeEtiquetaRepository(),
     cuentaRepository: CuentaRepository = FakeCuentaRepository(addCashCuentas()),
@@ -80,6 +84,7 @@ internal fun createAddViewModel(
     AddMovimientoViewModel(
         repositories =
             AddMovimientoRepositories(
+                monedaPrincipal = monedaPrincipalRepository,
                 preferences = preferencesRepository,
                 categorias = categoriaRepository,
                 movimientos = movimientoRepository,
@@ -105,9 +110,6 @@ internal fun createAddViewModel(
         scope = scope,
     )
 
-internal fun addPreferences(moneda: Moneda) =
-    AddFakePreferences(DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(moneda))))
-
 /** One default cash cuenta per moneda, which is what any primary currency resolves to. */
 internal fun addCashCuentas(): List<Cuenta> = Moneda.entries.map(::cashCuenta)
 
@@ -129,12 +131,9 @@ private object AddFixedLocale : DeviceLocaleProvider {
 
 internal class AddFakePreferences(
     initial: DataOutcome<AppPreferencesState> =
-        DataOutcome.Success(AppPreferencesState.Ready(AppPreferences(Moneda.USD)))
+        DataOutcome.Success(AppPreferencesState.Ready(AppPreferences()))
 ) : AppPreferencesRepository {
   override val preferences = MutableStateFlow<DataOutcome<AppPreferencesState>>(initial)
-
-  override suspend fun initialize(monedaPrincipal: Moneda): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
 
   override suspend fun setThemeMode(themeMode: ThemeMode): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
@@ -143,9 +142,6 @@ internal class AddFakePreferences(
       DataOutcome.Success(Unit)
 
   override suspend fun setAppLocale(appLocale: AppLocale?): DataOutcome<Unit> =
-      DataOutcome.Success(Unit)
-
-  override suspend fun setMonedaPrincipal(moneda: Moneda): DataOutcome<Unit> =
       DataOutcome.Success(Unit)
 }
 

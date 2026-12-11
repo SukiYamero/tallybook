@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.feature.movimientos.viewmodel
 
+import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakePresupuestoRepository
 import com.kurobello.tallybook.core.model.BudgetNotice
 import com.kurobello.tallybook.core.model.BudgetState
@@ -114,7 +115,7 @@ class AddMovimientoBudgetNoticeTest {
         createAddViewModel(
             movimientoRepository = movimientos,
             categoriaRepository = AddFakeCategorias(DataOutcome.Success(CATEGORIAS)),
-            preferencesRepository = addPreferences(Moneda.COP),
+            monedaPrincipalRepository = FakeMonedaPrincipalRepository(Moneda.COP),
             presupuestoRepository = presupuestos,
             scope = backgroundScope,
         )

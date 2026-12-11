@@ -7,6 +7,7 @@ import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.updateAndFetch
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -53,6 +54,19 @@ class HybridChangeClock(
         counter = (packed and COUNTER_MASK).toInt(),
         node = issuingNode,
     )
+  }
+
+  override suspend fun resetTo(now: Instant, floor: ChangeStamp?) {
+    val millis = now.toEpochMilliseconds()
+    require(millis in 0..ChangeStamp.MAX_EPOCH_MILLIS) { "Reset time out of stamp range: $now" }
+    // Under the prepare lock so a reset never interleaves with the advance a prepare is making.
+    prepareMutex.withLock { last.store(maxOf(millis shl COUNTER_BITS, floor?.packed() ?: 0L)) }
+  }
+
+  override fun observe(stamp: ChangeStamp, bound: Instant): Boolean {
+    if (stamp.epochMillis > bound.toEpochMilliseconds()) return false
+    advanceTo(stamp.packed())
+    return true
   }
 
   private fun advanceTo(packed: Long) {

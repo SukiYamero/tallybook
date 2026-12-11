@@ -17,4 +17,54 @@ FROM (
     SELECT updated_at FROM correccion_frase
     UNION ALL
     SELECT updated_at FROM presupuesto
+    UNION ALL
+    SELECT updated_at FROM dataset_preference
 );
+
+-- `bound` is a full stamp text: stamps compare as text, so a bound with the maximum counter and node
+-- for a millisecond splits stamps exactly at that millisecond.
+selectStampsAbove:
+SELECT table_name, row_id, stamp
+FROM (
+    SELECT 'movimiento' AS table_name, id AS row_id, updated_at AS stamp FROM movimiento
+    UNION ALL
+    SELECT 'categoria' AS table_name, id AS row_id, updated_at AS stamp FROM categoria
+    UNION ALL
+    SELECT 'etiqueta' AS table_name, id AS row_id, updated_at AS stamp FROM etiqueta
+    UNION ALL
+    SELECT 'cuenta' AS table_name, id AS row_id, updated_at AS stamp FROM cuenta
+    UNION ALL
+    SELECT 'transferencia' AS table_name, id AS row_id, updated_at AS stamp FROM transferencia
+    UNION ALL
+    SELECT 'recurrencia' AS table_name, id AS row_id, updated_at AS stamp FROM recurrencia
+    UNION ALL
+    SELECT 'correccion_frase' AS table_name, id AS row_id, updated_at AS stamp FROM correccion_frase
+    UNION ALL
+    SELECT 'presupuesto' AS table_name, id AS row_id, updated_at AS stamp FROM presupuesto
+    UNION ALL
+    SELECT 'dataset_preference' AS table_name, CAST(id AS TEXT) AS row_id, updated_at AS stamp FROM dataset_preference
+)
+WHERE stamp > :bound;
+
+selectMaxStampAtOrBelow:
+SELECT max(stamp) AS max_stamp
+FROM (
+    SELECT 'movimiento' AS table_name, id AS row_id, updated_at AS stamp FROM movimiento
+    UNION ALL
+    SELECT 'categoria' AS table_name, id AS row_id, updated_at AS stamp FROM categoria
+    UNION ALL
+    SELECT 'etiqueta' AS table_name, id AS row_id, updated_at AS stamp FROM etiqueta
+    UNION ALL
+    SELECT 'cuenta' AS table_name, id AS row_id, updated_at AS stamp FROM cuenta
+    UNION ALL
+    SELECT 'transferencia' AS table_name, id AS row_id, updated_at AS stamp FROM transferencia
+    UNION ALL
+    SELECT 'recurrencia' AS table_name, id AS row_id, updated_at AS stamp FROM recurrencia
+    UNION ALL
+    SELECT 'correccion_frase' AS table_name, id AS row_id, updated_at AS stamp FROM correccion_frase
+    UNION ALL
+    SELECT 'presupuesto' AS table_name, id AS row_id, updated_at AS stamp FROM presupuesto
+    UNION ALL
+    SELECT 'dataset_preference' AS table_name, CAST(id AS TEXT) AS row_id, updated_at AS stamp FROM dataset_preference
+)
+WHERE stamp <= :bound;

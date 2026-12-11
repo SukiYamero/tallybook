@@ -19,6 +19,7 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.serialization.NavBackStackSerializer
 import androidx.navigation3.ui.NavDisplay
 import com.kurobello.tallybook.core.ui.catalog.UiCatalogRoute
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackRoute
@@ -36,6 +37,7 @@ import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoViewMo
 import com.kurobello.tallybook.feature.profile.ui.ProfileRoute
 import com.kurobello.tallybook.feature.search.ui.SearchRoute
 import com.kurobello.tallybook.feature.statistics.ui.StatisticsRoute
+import com.kurobello.tallybook.feature.synctools.ui.SyncToolsRoute
 import com.kurobello.tallybook.feature.transfers.ui.TransferSheetRoute
 import com.kurobello.tallybook.feature.transfers.viewmodel.TransferEntry
 import kotlinx.serialization.KSerializer
@@ -168,6 +170,7 @@ private fun PrimaryRoute(
             onOpenStatistics = { navigator.select(Statistics) },
             onOpenRecurrentes = { navigator.openSecondary(Recurrentes) },
             onOpenBudgets = { navigator.openSecondary(Presupuestos) },
+            onOpenSyncTools = navigator.openSyncTools,
         )
     History ->
         HistoryRoute(
@@ -199,6 +202,7 @@ private fun PrimaryRoute(
             feedback = feedback,
         )
     UiCatalog -> UiCatalogRoute()
+    SyncTools -> SyncToolsRoute()
     Categories,
     Tags,
     GoogleLink -> ProfileSecondaryDestination(destination, navigator)
@@ -232,6 +236,7 @@ private fun AddMovimientoSessionRoute(
             koinViewModel(
                 key = sheetSession.viewModelKey,
                 viewModelStoreOwner = sheetSession.viewModelStoreOwner,
+                scope = LocalDatasetScope.current,
             )
         AddMovimientoSheetRoute(
             visible = sheetSession.isVisible,
@@ -261,6 +266,7 @@ internal fun primaryContentKey(destination: Destination): String =
       Statistics -> "primary-statistics"
       Profile -> "primary-profile"
       UiCatalog -> "ui-catalog"
+      SyncTools -> "sync-tools"
       Categories -> "secondary-categories"
       Tags -> "secondary-tags"
       GoogleLink -> "secondary-google-link"
@@ -278,6 +284,7 @@ internal fun destinationName(destination: Destination): String =
       Statistics -> "statistics"
       Profile -> "profile"
       UiCatalog -> "ui-catalog"
+      SyncTools -> "sync-tools"
       Categories -> "categories"
       Tags -> "tags"
       GoogleLink -> "google-link"

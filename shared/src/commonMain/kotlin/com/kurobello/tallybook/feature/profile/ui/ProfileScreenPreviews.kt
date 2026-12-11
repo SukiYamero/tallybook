@@ -11,13 +11,20 @@ import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileAccount
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileActions
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileExport
+import com.kurobello.tallybook.feature.profile.viewmodel.ProfileGuestErase
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfilePreferences
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSetting
+import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSettings
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSheetKind
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileUiState
+import kotlin.time.Instant
+
+internal val PREVIEW_NOW = Instant.parse("2027-01-15T08:00:00Z")
 
 private val previewPreferences =
-    ProfilePreferences.Ready(AppPreferences(Moneda.COP, ThemeMode.SYSTEM, AppLocale.ES))
+    ProfilePreferences.Ready(
+        ProfileSettings(Moneda.COP, AppPreferences(ThemeMode.SYSTEM, AppLocale.ES))
+    )
 
 @Preview
 @Composable
@@ -28,6 +35,21 @@ internal fun ProfileLightPreview() =
             appVersion = "1.0",
             canReportProblem = true,
             account = ProfileAccount.Guest(canLink = true),
+        ),
+        dark = false,
+    )
+
+private val guestEraseOffered = ProfileGuestErase(isOffered = true)
+
+@Preview
+@Composable
+internal fun ProfileGuestEraseEntryPreview() =
+    ProfilePreview(
+        ProfileUiState(
+            previewPreferences,
+            appVersion = "1.0",
+            account = ProfileAccount.Guest(canLink = true),
+            guestErase = guestEraseOffered,
         ),
         dark = false,
     )
@@ -74,12 +96,19 @@ internal fun LanguageOptionsPreview() {
 @Composable
 private fun ProfilePreview(uiState: ProfileUiState, dark: Boolean) {
   TallybookTheme(darkTheme = dark) {
-    ProfileScreen(uiState, PreviewProfileActions, {}, TallybookTheme.spacing.space0)
+    ProfileScreen(
+        uiState,
+        PreviewProfileActions,
+        {},
+        TallybookTheme.spacing.space0,
+        AccountEntries(),
+        PREVIEW_NOW,
+    )
   }
 }
 
 @Suppress("TooManyFunctions")
-private object PreviewProfileActions : ProfileActions {
+internal object PreviewProfileActions : ProfileActions {
   override fun onOpenSheet(kind: ProfileSheetKind) = false
 
   override fun onDismissSheet() = Unit
@@ -107,4 +136,12 @@ private object PreviewProfileActions : ProfileActions {
   override fun onRetry() = Unit
 
   override fun onSignOut() = Unit
+
+  override fun onBackUpNow() = Unit
+
+  override fun onReconnect() = Unit
+
+  override fun onFreeUpSpace() = Unit
+
+  override fun onOpenStore() = Unit
 }

@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+@Suppress("LongParameterList")
 internal class CuentaRepositoryImpl(
     private val database: TallybookDatabase,
     private val dispatcher: CoroutineDispatcher,
@@ -26,6 +27,7 @@ internal class CuentaRepositoryImpl(
     private val clock: Clock,
     private val changeClock: ChangeClock,
     private val failures: DataFailureReporter = DataFailureReporter.None,
+    override val locksCurrencyAndType: Boolean = false,
 ) : CuentaRepository {
 
   private val queries
@@ -101,16 +103,18 @@ internal class CuentaRepositoryImpl(
                     diaCorte = clean.diaCorte,
                     color = clean.color,
                 )
-            val duplicate = queries.findDuplicate(clean, excludingId = id)
+            val duplicate = queries.findDuplicateOnEdit(current, clean)
             val referenced by lazy { id in queries.selectReferencedCuentaIds().executeAsList() }
             DataOutcome.Success(
                 when {
                   duplicate != null -> CuentaWrite.Duplicate(duplicate)
-                  updated.moneda != current.moneda && (current.isDefaultCash || referenced) ->
+                  updated.moneda != current.moneda &&
+                      (locksCurrencyAndType || current.isDefaultCash || referenced) ->
                       CuentaWrite.CurrencyLocked
                   // Stored medios were checked against the current tipo, so it cannot move under
                   // them.
-                  updated.tipo != current.tipo && referenced -> CuentaWrite.TypeLocked
+                  updated.tipo != current.tipo && (locksCurrencyAndType || referenced) ->
+                      CuentaWrite.TypeLocked
                   updated == current -> CuentaWrite.Saved(current)
                   else -> {
                     check(
@@ -207,8 +211,19 @@ private fun CuentaQueries.findDuplicate(draft: CuentaDraft, excludingId: String?
   return selectAllCuentas()
       .executeAsList()
       .map { it.toDomain() }
-      .firstOrNull { it.id != excludingId && CuentaRules.nombreKey(it.nombre, it.moneda) == key }
+      .filter { it.id != excludingId && CuentaRules.nombreKey(it.nombre, it.moneda) == key }
+      .minByOrNull { it.id }
 }
+
+private fun CuentaQueries.findDuplicateOnEdit(current: Cuenta, draft: CuentaDraft): Cuenta? =
+    if (
+        CuentaRules.nombreKey(current.nombre, current.moneda) ==
+            CuentaRules.nombreKey(draft.nombre, draft.moneda)
+    ) {
+      null
+    } else {
+      findDuplicate(draft, excludingId = current.id)
+    }
 
 private fun CuentaQueries.references(id: String): Long = countCuentaReferences(id).executeAsOne()
 

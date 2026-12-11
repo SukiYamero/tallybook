@@ -1,41 +1,61 @@
 package com.kurobello.tallybook
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
+import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereReaction
+import com.kurobello.tallybook.core.data.dataset.PendingErasureResumer
+import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
+import com.kurobello.tallybook.core.model.AppLocale
 import com.kurobello.tallybook.core.model.ThemeMode
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.core.ui.auth.GoogleAccessHost
 import com.kurobello.tallybook.core.ui.component.TallybookLoadingState
 import com.kurobello.tallybook.core.ui.component.TallybookRotateNotice
 import com.kurobello.tallybook.core.ui.component.TallybookViewportOverlayHost
+import com.kurobello.tallybook.core.ui.dataset.DatasetSessionShell
+import com.kurobello.tallybook.core.ui.dataset.DatasetTransitionHost
+import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
+import com.kurobello.tallybook.core.ui.dataset.SeedLocalizationEffect
 import com.kurobello.tallybook.core.ui.locale.ProvideAppLocale
 import com.kurobello.tallybook.core.ui.navigation.Destination
 import com.kurobello.tallybook.core.ui.navigation.Home
 import com.kurobello.tallybook.core.ui.navigation.TallybookNavHost
 import com.kurobello.tallybook.core.ui.navigation.UiCatalog
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import com.kurobello.tallybook.feature.association.ui.AssociationSheetHost
+import com.kurobello.tallybook.feature.association.ui.LocalAssociationOfferEntry
+import com.kurobello.tallybook.feature.association.viewmodel.AssociationViewModel
+import com.kurobello.tallybook.feature.erasure.ui.ErasedElsewhereNoticeHost
+import com.kurobello.tallybook.feature.erasure.ui.ErasureDialogHost
+import com.kurobello.tallybook.feature.erasure.ui.LocalErasureEntry
+import com.kurobello.tallybook.feature.erasure.viewmodel.ErasedElsewhereNoticeViewModel
+import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureViewModel
+import com.kurobello.tallybook.feature.guesterase.ui.GuestEraseDialogHost
+import com.kurobello.tallybook.feature.guesterase.ui.LocalGuestEraseEntry
+import com.kurobello.tallybook.feature.guesterase.viewmodel.GuestEraseViewModel
 import com.kurobello.tallybook.feature.onboarding.ui.OnboardingRoute
 import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingEntry
+import com.kurobello.tallybook.feature.sync.ui.BackupsMissingSheetHost
+import com.kurobello.tallybook.feature.sync.ui.LocalBackupsMissingEntry
+import com.kurobello.tallybook.feature.sync.ui.LocalWholeCopyChoiceEntry
+import com.kurobello.tallybook.feature.sync.ui.WholeCopyChoiceSheetHost
+import com.kurobello.tallybook.feature.sync.viewmodel.BackupsMissingViewModel
+import com.kurobello.tallybook.feature.sync.viewmodel.WholeCopyChoiceViewModel
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.loading
-import tallybook.shared.generated.resources.retry
-import tallybook.shared.generated.resources.startup_error_body
-import tallybook.shared.generated.resources.startup_error_title
 
 /** [onThemeModeChanged] lets the platform entry align system chrome with the in-app theme. */
 @Composable
@@ -45,6 +65,12 @@ fun App(
     onThemeModeChanged: (ThemeMode) -> Unit = {},
 ) {
   GoogleAccessHost()
+  val transitions: DatasetTransitions = koinInject()
+  val sessionForeground: SessionForegroundRelay = koinInject()
+  val pendingErasure: PendingErasureResumer = koinInject()
+  LaunchedEffect(transitions) { transitions.start() }
+  LaunchedEffect(pendingErasure) { pendingErasure.start() }
+  LaunchedEffect(sessionForeground) { sessionForeground.start() }
   val display: AppDisplayViewModel = koinViewModel()
   val settings by display.settings.collectAsStateWithLifecycle()
   val resolved = settings
@@ -55,21 +81,57 @@ fun App(
   val currentOnThemeModeChanged by rememberUpdatedState(onThemeModeChanged)
   LaunchedEffect(resolved.themeMode) { currentOnThemeModeChanged(resolved.themeMode) }
   ProvideAppLocale(resolved.appLocale?.languageTag) {
-    LaunchedEffect(resolved.appLocale) { display.onLocaleApplied() }
     TallybookTheme(darkTheme = resolved.themeMode.isDark(isSystemInDarkTheme())) {
       TallybookViewportOverlayHost {
         val viewModel: AppStartupViewModel = koinViewModel()
+        val association: AssociationViewModel = koinViewModel()
+        val backupsMissing: BackupsMissingViewModel = koinViewModel()
+        val wholeCopyChoice: WholeCopyChoiceViewModel = koinViewModel()
+        val guestErase: GuestEraseViewModel = koinViewModel()
+        val erasure: ErasureViewModel = koinViewModel()
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-        AppStartupContent(
-            uiState = uiState,
-            launchMode = launchMode,
-            developmentToolsEnabled = developmentToolsEnabled,
-            onRetry = viewModel::onRetry,
-        )
+        // Not lifecycle-aware: the first frame after a restart must already show the latest state.
+        val transitionState by transitions.state.collectAsState()
+        DatasetTransitionHost(
+            state = transitionState,
+            onRetrySelection = transitions::retrySelection,
+        ) {
+          CompositionLocalProvider(
+              LocalAssociationOfferEntry provides association,
+              LocalBackupsMissingEntry provides backupsMissing,
+              LocalWholeCopyChoiceEntry provides wholeCopyChoice,
+              LocalGuestEraseEntry provides guestErase,
+              LocalErasureEntry provides erasure,
+          ) {
+            AppStartupContent(
+                uiState = uiState,
+                launchMode = launchMode,
+                developmentToolsEnabled = developmentToolsEnabled,
+                appLocale = resolved.appLocale,
+            )
+          }
+          AssociationSheetHost(association)
+          BackupsMissingSheetHost(backupsMissing)
+          WholeCopyChoiceSheetHost(wholeCopyChoice)
+          GuestEraseDialogHost(guestErase)
+          ErasureDialogHost(erasure)
+          ErasedElsewhereHost(onboarding = uiState == AppStartupUiState.Onboarding)
+        }
         TallybookRotateNotice()
       }
     }
   }
+}
+
+@Composable
+private fun ErasedElsewhereHost(onboarding: Boolean) {
+  val reaction: ErasedElsewhereReaction = koinInject()
+  ErasedElsewhereNoticeHost(
+      viewModel = koinViewModel<ErasedElsewhereNoticeViewModel>(),
+      onboarding = onboarding,
+      failures = reaction.failures,
+      onRetry = reaction::retry,
+  )
 }
 
 private fun ThemeMode.isDark(systemDark: Boolean): Boolean =
@@ -84,20 +146,31 @@ private fun AppStartupContent(
     uiState: AppStartupUiState,
     launchMode: AppLaunchMode,
     developmentToolsEnabled: Boolean,
-    onRetry: () -> Unit,
+    appLocale: AppLocale?,
 ) {
   val reporting: ErrorReporting = koinInject()
+  val datasets: ActiveDatasetController = koinInject()
   when (uiState) {
     AppStartupUiState.Initializing -> StartupLoading()
     AppStartupUiState.Onboarding ->
         OnboardingRoute(entry = OnboardingEntry.FirstLaunch, onFinished = {})
-    AppStartupUiState.Ready ->
-        TallybookNavHost(
-            startDestination = startDestinationFor(launchMode),
-            developmentToolsEnabled = developmentToolsEnabled,
-            onNavigated = reporting::navigated,
-        )
-    AppStartupUiState.Error -> StartupError(onRetry)
+    is AppStartupUiState.Ready ->
+        DatasetSessionShell(
+            controller = datasets,
+            sessionKey = uiState.sessionKey,
+            loading = { StartupLoading() },
+        ) {
+          SeedLocalizationEffect(
+              koinInject(scope = LocalDatasetScope.current),
+              appLocale,
+              uiState.sessionKey,
+          )
+          TallybookNavHost(
+              startDestination = startDestinationFor(launchMode),
+              developmentToolsEnabled = developmentToolsEnabled,
+              onNavigated = reporting::navigated,
+          )
+        }
   }
 }
 
@@ -113,20 +186,4 @@ private fun StartupLoading() {
       contentDescription = stringResource(Res.string.loading),
       modifier = Modifier.fillMaxSize(),
   )
-}
-
-@Composable
-private fun StartupError(onRetry: () -> Unit) {
-  Column(
-      modifier = Modifier.fillMaxSize(),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center,
-  ) {
-    Text(
-        text = stringResource(Res.string.startup_error_title),
-        style = MaterialTheme.typography.titleLarge,
-    )
-    Text(text = stringResource(Res.string.startup_error_body))
-    Button(onClick = onRetry) { Text(stringResource(Res.string.retry)) }
-  }
 }
