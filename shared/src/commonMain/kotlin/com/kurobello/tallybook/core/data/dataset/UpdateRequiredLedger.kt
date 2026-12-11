@@ -11,56 +11,82 @@ import com.kurobello.tallybook.core.model.DataOperation
 import com.kurobello.tallybook.core.model.dataset.DatasetId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /**
  * The Drive dataset of each account that a join already found to need a newer app than this one, so
  * the next launch shows the update-required sheet instead of joining it again: every join closes
  * the guest, blocks the screen and downloads everything only to end the same way.
  *
- * An entry holds only while this app's supported schema is the one it was recorded under and Drive
- * still names the same dataset, so it never hides a dataset that has become joinable. No member
- * throws.
+ * An entry is only a hint that must never block a dataset this app can read. It holds only while
+ * this app's schema and version are the ones it was recorded under, Drive still names the same
+ * dataset and every file the join was refused on is still listed: an app update, a replaced base or
+ * an erased dataset all end it, while the files the newer device adds next to them do not. No
+ * member throws.
  */
 internal interface UpdateRequiredLedger {
-  suspend fun remember(subject: String, dataset: DatasetId)
+  /** [files] are the IDs of the target's files in the listing the refused join was made from. */
+  suspend fun remember(subject: String, dataset: DatasetId, files: Set<String>)
 
   /**
-   * Whether a join of [target], the dataset Drive names for [subject] now (`null`: none), already
-   * ended update-required on this app's schema. An entry that no longer matches is dropped. An
-   * unreadable ledger answers `false`: the worst case is a join that ends where it ended before.
+   * Whether a join of [dataset], whose files in Drive's listing now are [listed], already ended
+   * update-required for [subject] on this app. An entry that no longer holds, or that cannot be
+   * read, is dropped and never matches: the worst case is a join that ends where it ended before.
    */
-  suspend fun isRemembered(subject: String, target: DatasetId?): Boolean
+  suspend fun isRemembered(subject: String, dataset: DatasetId, listed: Set<String>): Boolean
 
   suspend fun forget(subject: String)
 
   companion object {
     val None: UpdateRequiredLedger =
         object : UpdateRequiredLedger {
-          override suspend fun remember(subject: String, dataset: DatasetId) = Unit
+          override suspend fun remember(subject: String, dataset: DatasetId, files: Set<String>) =
+              Unit
 
-          override suspend fun isRemembered(subject: String, target: DatasetId?) = false
+          override suspend fun isRemembered(
+              subject: String,
+              dataset: DatasetId,
+              listed: Set<String>,
+          ) = false
 
           override suspend fun forget(subject: String) = Unit
         }
   }
 }
 
+@Serializable
+private class StoredJoin(
+    @SerialName("s") val schema: Int,
+    @SerialName("a") val appVersion: String,
+    @SerialName("d") val dataset: String,
+    @SerialName("f") val files: List<String>,
+)
+
 /**
- * One preference per account in the device DataStore, valued `"<schema>#<dataset ID>"`. It is keyed
- * by subject, so another account never sees it, and it holds no token or content.
+ * One preference per account in the device DataStore, so another account never sees an entry. It
+ * holds dataset and file IDs of Drive and no token or content; it is dropped when the person signs
+ * out of the account, switches away from it, or joins its dataset.
  */
 internal class DeviceUpdateRequiredLedger(
     private val deviceDataStore: DataStore<Preferences>,
+    private val appVersion: String,
     private val supportedSchema: Int = SyncCodec.CURRENT_SCHEMA_VERSION,
     private val failures: DataFailureReporter = DataFailureReporter.None,
 ) : UpdateRequiredLedger {
-  override suspend fun remember(subject: String, dataset: DatasetId) {
-    edit { it[keyOf(subject)] = "$supportedSchema$SEPARATOR${dataset.value}" }
+  override suspend fun remember(subject: String, dataset: DatasetId, files: Set<String>) {
+    val entry = StoredJoin(supportedSchema, appVersion, dataset.value, files.sorted())
+    edit { it[keyOf(subject)] = json.encodeToString(entry) }
   }
 
-  override suspend fun isRemembered(subject: String, target: DatasetId?): Boolean {
-    val stored = stored(subject) ?: return false
-    val holds = target != null && stored == "$supportedSchema$SEPARATOR${target.value}"
+  override suspend fun isRemembered(
+      subject: String,
+      dataset: DatasetId,
+      listed: Set<String>,
+  ): Boolean {
+    val raw = stored(subject) ?: return false
+    val holds = decode(raw)?.holdsFor(dataset, listed) == true
     if (!holds) forget(subject)
     return holds
   }
@@ -68,6 +94,13 @@ internal class DeviceUpdateRequiredLedger(
   override suspend fun forget(subject: String) {
     edit { it.remove(keyOf(subject)) }
   }
+
+  private fun StoredJoin.holdsFor(target: DatasetId, listed: Set<String>): Boolean =
+      schema == supportedSchema &&
+          appVersion == this@DeviceUpdateRequiredLedger.appVersion &&
+          dataset == target.value &&
+          files.isNotEmpty() &&
+          listed.containsAll(files)
 
   /** `null` when nothing is stored or the ledger cannot be read. */
   @Suppress("TooGenericExceptionCaught")
@@ -94,7 +127,15 @@ internal class DeviceUpdateRequiredLedger(
   }
 
   private companion object {
-    const val SEPARATOR = '#'
+    val json = Json
+
+    // A malformed value is never a match.
+    fun decode(raw: String): StoredJoin? =
+        try {
+          json.decodeFromString<StoredJoin>(raw)
+        } catch (_: IllegalArgumentException) {
+          null
+        }
 
     fun keyOf(subject: String) = stringPreferencesKey("update_required_join_$subject")
   }

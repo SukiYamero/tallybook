@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
  * convergence that did not complete nothing is retried until the next foreground or [retryNow]; for
  * a failure that is not held the transition host offers its own Retry meanwhile. While [newerApp]
  * names the winner, only [retryNow] tries again: a foreground cannot change what an app too old for
- * the files can read, until a listing ([listed]) shows that they changed.
+ * the files can read, until a listing ([listed]) shows that one of them is gone.
  */
 internal class DatasetConvergenceTrigger(
     private val converge: (DatasetId) -> Deferred<Boolean?>,

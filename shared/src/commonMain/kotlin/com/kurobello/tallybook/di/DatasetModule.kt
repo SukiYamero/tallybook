@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.di
 
+import com.kurobello.tallybook.core.data.AppInfo
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.auth.OwnerReauthentication
@@ -115,6 +116,7 @@ val datasetModule = module {
   single<UpdateRequiredLedger> {
     DeviceUpdateRequiredLedger(
         deviceDataStore = get(named(PreferencesFile.DEVICE)),
+        appVersion = get<AppInfo>().versionName(),
         failures = get(),
     )
   }
@@ -163,6 +165,7 @@ val datasetModule = module {
         recovery = get(),
         erasedElsewhere = get(),
         owedSignOut = get(),
+        stuckJoins = get(),
     )
   }
   single {

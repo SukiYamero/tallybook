@@ -15,7 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -32,7 +34,8 @@ import kotlinx.coroutines.sync.withLock
  * app is in the background is applied at the next foreground.
  */
 @Suppress("TooManyFunctions", "LongParameterList") // One entry per kind of transition.
-class DatasetTransitions(
+class DatasetTransitions
+internal constructor(
     private val datasets: ActiveDatasetController,
     private val accountLinks: AccountLinkRepository,
     private val sources: StartupSources,
@@ -41,6 +44,7 @@ class DatasetTransitions(
     private val recovery: StartupRecovery = StartupRecovery.None,
     private val erasedElsewhere: ErasedElsewhereFinisher? = null,
     private val owedSignOut: OwedSignOut = OwedSignOut(sources.retained, accountLinks),
+    private val stuckJoins: UpdateRequiredLedger = UpdateRequiredLedger.None,
 ) {
   private val runner = TransitionRunner(datasets, scope)
   private val started = MutableStateFlow(false)
@@ -55,7 +59,10 @@ class DatasetTransitions(
 
   /** Idempotent: the Activity composes it on every start over a live process. */
   fun start() {
-    if (started.compareAndSet(expect = false, update = true)) scope.launch { observeChanges() }
+    if (started.compareAndSet(expect = false, update = true)) {
+      scope.launch { observeChanges() }
+      scope.launch { forgetLeftAccounts() }
+    }
   }
 
   /**
@@ -95,6 +102,7 @@ class DatasetTransitions(
         if (refusal != null) {
           SignOutResult.Refused(refusal)
         } else {
+          linkedSubject()?.let { stuckJoins.forget(it) }
           val outcome = accountLinks.signOut()
           if (outcome is DataOutcome.Failure) throw outcome.error
           owedSignOut.finish()
@@ -103,6 +111,25 @@ class DatasetTransitions(
       }
       runner.run(TransitionKind.SignOut, signOut, signOut)
     }
+  }
+
+  private suspend fun linkedSubject(): String? =
+      ((accountLinks.link.first() as? DataOutcome.Success)?.data as? AccountLink.Google)
+          ?.account
+          ?.subject
+
+  // The entry of an account the person left is not theirs to keep: leaving it would pin a Drive
+  // dataset and its file IDs to an account that no longer signs in on this phone.
+  private suspend fun forgetLeftAccounts() {
+    var previous: String? = null
+    accountLinks.link
+        .filterIsInstance<DataOutcome.Success<AccountLink>>()
+        .map { (it.data as? AccountLink.Google)?.account?.subject }
+        .distinctUntilChanged()
+        .collect { current ->
+          previous?.takeIf { it != current }?.let { stuckJoins.forget(it) }
+          previous = current
+        }
   }
 
   // An unreadable link or store refuses too: a refusal loses nothing, a sign-out over an

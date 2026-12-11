@@ -276,7 +276,7 @@ internal class DatasetConvergence(
           Convergence(
               loser,
               Dataset.Google(it, loser.subject),
-              NewerAppHold.filesOf(listing.files, it),
+              listing.files.fileIdsOf(it),
           )
         }
   }

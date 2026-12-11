@@ -186,8 +186,8 @@ internal constructor(
             stuckJoins.forget(account.subject)
           } catch (_: JoinFailure.TargetChanged) {
             staleTargets.trySend(Unit)
-          } catch (_: JoinFailure.UpdateRequired) {
-            stuckJoins.remember(account.subject, datasetId)
+          } catch (failure: JoinFailure.UpdateRequired) {
+            stuckJoins.remember(account.subject, datasetId, failure.files)
             newerAppSignals.trySend(Unit)
           }
         }

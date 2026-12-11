@@ -16,7 +16,8 @@ internal fun interface ConvergenceCheck {
 
   /**
    * The files of the listing a cycle took, which hides every dataset an erase marker names. What
-   * [needsNewerApp] answered for a winner whose files are no longer listed, or changed, is stale.
+   * [needsNewerApp] answered for a winner that lost a file it was found on is stale. A cycle that
+   * only checks for erase markers lists too but does not report; the next full cycle does.
    */
   fun listed(files: List<SyncFile>) {}
 

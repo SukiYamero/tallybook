@@ -10,12 +10,16 @@ import com.kurobello.tallybook.core.model.fold
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.model.sync.JoinTarget
 import com.kurobello.tallybook.core.model.sync.SYNC_FILE_FORMAT_VERSION
+import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.joinTarget
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
-/** Reads Drive and the guest data to decide what linking offers; changes nothing. */
+/**
+ * Reads Drive and the guest data to decide what linking offers. The only thing it writes is the
+ * drop of a stuck-join entry that no longer holds.
+ */
 @Suppress("LongParameterList")
 internal class AssociationInspector(
     private val accountLinks: AccountLinkRepository,
@@ -52,16 +56,14 @@ internal class AssociationInspector(
       // Only the subject matters to Drive; the dataset ID of an owner that does not exist yet is
       // a placeholder.
       val owner = Dataset.Google(ids.next(), account.subject)
-      when (val target = joinTargetOf(owner)) {
+      val listed = listedFilesOf(owner)
+      when (val target = listed?.let { joinTarget(it, SYNC_FILE_FORMAT_VERSION) }) {
         null -> AssociationInspection.Retry
-        JoinTarget.Empty -> {
-          stuckJoins.forget(account.subject)
-          inspectGuest(owner, account.email, guestClaimed)
-        }
+        JoinTarget.Empty -> inspectGuest(owner, account.email, guestClaimed)
         JoinTarget.UpdateRequired -> AssociationInspection.UpdateRequired
         JoinTarget.Unreadable -> AssociationInspection.Unreadable
         is JoinTarget.Dataset ->
-            if (stuckJoins.isRemembered(account.subject, target.id)) {
+            if (stuckJoins.isRemembered(account.subject, target.id, listed.fileIdsOf(target.id))) {
               AssociationInspection.UpdateRequired
             } else {
               inspectJoin(Dataset.Google(target.id, owner.subject), account.email, guestClaimed)
@@ -123,13 +125,13 @@ internal class AssociationInspector(
           )
 
   /** `null` when the listing could not be read. */
-  private suspend fun joinTargetOf(owner: Dataset.Google): JoinTarget? =
+  private suspend fun listedFilesOf(owner: Dataset.Google): List<SyncFile>? =
       when (val call = driveFor(owner).listing()) {
         is DriveCall.NoToken -> null
         is DriveCall.Completed ->
             when (val result = call.result) {
               is GoogleApiResult.Failure -> null
-              is GoogleApiResult.Success -> joinTarget(result.value.files, SYNC_FILE_FORMAT_VERSION)
+              is GoogleApiResult.Success -> result.value.files
             }
       }
 }

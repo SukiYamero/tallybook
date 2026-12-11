@@ -24,6 +24,7 @@ private val DATASET = checkNotNull(DatasetId.parse("0a0a0a0a-0a0a"))
 private val OTHER_DATASET = checkNotNull(DatasetId.parse("0b0b0b0b-0b0b"))
 private const val SUBJECT = "subject-A"
 private const val OTHER_SUBJECT = "subject-B"
+private val FILES = setOf("base-1", "change-1")
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class UpdateRequiredLedgerTest {
@@ -44,71 +45,106 @@ class UpdateRequiredLedgerTest {
   @Test
   fun `a remembered dataset is found again by a ledger of a new process`() = runTest {
     val rig = rig()
-    rig.ledger().remember(SUBJECT, DATASET)
+    rig.ledger().remember(SUBJECT, DATASET, FILES)
 
-    assertTrue(rig.ledger().isRemembered(SUBJECT, DATASET))
+    assertTrue(rig.ledger().isRemembered(SUBJECT, DATASET, FILES))
   }
 
   @Test
   fun `nothing is remembered before a join ended update required`() = runTest {
-    assertFalse(rig().ledger().isRemembered(SUBJECT, DATASET))
+    assertFalse(rig().ledger().isRemembered(SUBJECT, DATASET, FILES))
+  }
+
+  @Test
+  fun `files the newer device adds next to the recorded ones keep the entry`() = runTest {
+    val ledger = rig().ledger().apply { remember(SUBJECT, DATASET, FILES) }
+
+    assertTrue(ledger.isRemembered(SUBJECT, DATASET, FILES + "change-2"))
+  }
+
+  @Test
+  fun `a recorded file that is no longer listed drops the entry`() = runTest {
+    val ledger = rig().ledger().apply { remember(SUBJECT, DATASET, FILES) }
+
+    assertFalse(ledger.isRemembered(SUBJECT, DATASET, setOf("base-2", "change-1")))
+    assertFalse(ledger.isRemembered(SUBJECT, DATASET, FILES), "A dropped entry stays dropped")
   }
 
   @Test
   fun `another account never sees the stuck state of the first one`() = runTest {
-    val ledger = rig().ledger().apply { remember(SUBJECT, DATASET) }
+    val ledger = rig().ledger().apply { remember(SUBJECT, DATASET, FILES) }
 
-    assertFalse(ledger.isRemembered(OTHER_SUBJECT, DATASET))
-    assertTrue(ledger.isRemembered(SUBJECT, DATASET), "The first account keeps its own")
+    assertFalse(ledger.isRemembered(OTHER_SUBJECT, DATASET, FILES))
+    assertTrue(ledger.isRemembered(SUBJECT, DATASET, FILES), "The first account keeps its own")
   }
 
   @Test
   fun `a different dataset in Drive is not hidden and drops the entry`() = runTest {
-    val ledger = rig().ledger().apply { remember(SUBJECT, DATASET) }
+    val ledger = rig().ledger().apply { remember(SUBJECT, DATASET, FILES) }
 
-    assertFalse(ledger.isRemembered(SUBJECT, OTHER_DATASET))
-    assertFalse(ledger.isRemembered(SUBJECT, DATASET), "A dataset that changed is forgotten")
-  }
-
-  @Test
-  fun `no dataset in Drive drops the entry`() = runTest {
-    val ledger = rig().ledger().apply { remember(SUBJECT, DATASET) }
-
-    assertFalse(ledger.isRemembered(SUBJECT, target = null))
-    assertFalse(ledger.isRemembered(SUBJECT, DATASET))
+    assertFalse(ledger.isRemembered(SUBJECT, OTHER_DATASET, FILES))
+    assertFalse(ledger.isRemembered(SUBJECT, DATASET, FILES))
   }
 
   @Test
   fun `an app that supports a newer schema inspects the dataset again`() = runTest {
     val rig = rig()
-    rig.ledger().remember(SUBJECT, DATASET)
+    rig.ledger().remember(SUBJECT, DATASET, FILES)
 
     val updated = rig.ledger(supportedSchema = SyncCodec.CURRENT_SCHEMA_VERSION + 1)
 
-    assertFalse(updated.isRemembered(SUBJECT, DATASET))
+    assertFalse(updated.isRemembered(SUBJECT, DATASET, FILES))
+  }
+
+  @Test
+  fun `another app version inspects the dataset again`() = runTest {
+    val rig = rig()
+    rig.ledger().remember(SUBJECT, DATASET, FILES)
+
+    assertFalse(rig.ledger(appVersion = "1.0.1").isRemembered(SUBJECT, DATASET, FILES))
+  }
+
+  @Test
+  fun `an entry with no recorded file never matches`() = runTest {
+    val ledger = rig().ledger().apply { remember(SUBJECT, DATASET, emptySet()) }
+
+    assertFalse(ledger.isRemembered(SUBJECT, DATASET, FILES))
+  }
+
+  @Test
+  fun `a malformed stored value is never a match and is dropped`() = runTest {
+    val rig = rig()
+    val ledger = rig.ledger()
+    for (raw in listOf("", "garbage", "{}", "{\"s\":\"x\"}", "1#0a0a0a0a-0a0a")) {
+      rig.write(SUBJECT, raw)
+
+      assertFalse(ledger.isRemembered(SUBJECT, DATASET, FILES), raw)
+    }
+    ledger.remember(SUBJECT, DATASET, FILES)
+    assertTrue(ledger.isRemembered(SUBJECT, DATASET, FILES), "A good entry is written over it")
   }
 
   @Test
   fun `forgetting clears one account only`() = runTest {
     val ledger =
         rig().ledger().apply {
-          remember(SUBJECT, DATASET)
-          remember(OTHER_SUBJECT, DATASET)
+          remember(SUBJECT, DATASET, FILES)
+          remember(OTHER_SUBJECT, DATASET, FILES)
         }
 
     ledger.forget(SUBJECT)
 
-    assertFalse(ledger.isRemembered(SUBJECT, DATASET))
-    assertTrue(ledger.isRemembered(OTHER_SUBJECT, DATASET))
+    assertFalse(ledger.isRemembered(SUBJECT, DATASET, FILES))
+    assertTrue(ledger.isRemembered(OTHER_SUBJECT, DATASET, FILES))
   }
 
   @Test
   fun `a ledger that cannot be read hides nothing and says so`() = runTest {
     val failures = RecordingDataFailures()
-    val ledger = DeviceUpdateRequiredLedger(UnavailableStore, failures = failures)
+    val ledger = DeviceUpdateRequiredLedger(UnavailableStore, APP_VERSION, failures = failures)
 
-    assertFalse(ledger.isRemembered(SUBJECT, DATASET))
-    ledger.remember(SUBJECT, DATASET)
+    assertFalse(ledger.isRemembered(SUBJECT, DATASET, FILES))
+    ledger.remember(SUBJECT, DATASET, FILES)
     ledger.forget(SUBJECT)
 
     assertEquals(

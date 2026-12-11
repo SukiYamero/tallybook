@@ -42,21 +42,29 @@ From the final review of increment B (J1, J2). Builds on task34. No new user cop
 - **J1 mechanism: a per-account ledger in the device DataStore, not a header read.** Inspection reading the
   target base's header would download the base (the listing carries no schema, and the fetcher has no ranged
   read), which is the cost the task removes, and it would repeat on every launch. `UpdateRequiredLedger`
-  (`DeviceUpdateRequiredLedger`) stores one preference per Google subject, valued `<schema>#<dataset ID>`.
-  - `DatasetAssociation.join` records it when the join ends `JoinFailure.UpdateRequired` and forgets it when a
-    join succeeds. `AssociationInspector` answers `AssociationInspection.UpdateRequired` for a listed target the
-    ledger holds, so the view model needs no change: it already shows the sheet and never joins.
-  - It is subject-keyed, so another account never sees it, and it holds only while the app's supported schema
-    (`SyncCodec.CURRENT_SCHEMA_VERSION`) equals the recorded one and Drive names the same dataset. Any other
-    inspection (another dataset, an empty Drive, a newer-schema app) drops the entry. An unreadable ledger reads
-    as "not stuck": the worst case is the join that ended update-required before.
-  - Sign-out does not clear it (it is keyed by subject and still true when the same account signs in again).
-    The Google erasure of an account should call `forget(subject)`; that file belongs to task43, so the hook is
-    left to the orchestrator. Until then the entry of an erased account is a subject and a dataset ID that
-    inspection drops the next time that account is listed with another or no dataset.
+  (`DeviceUpdateRequiredLedger`) stores one JSON preference per Google subject: the app's supported schema, the
+  app version, the dataset ID and the IDs of the target's files in the listing the refused join was made from.
+  - `DatasetJoin` carries those file IDs in `JoinFailure.UpdateRequired` (taken in `requireTarget`, from the
+    listing it already holds). `DatasetAssociation.join` records the entry when the join ends update-required
+    and forgets it when a join succeeds. `AssociationInspector` answers `AssociationInspection.UpdateRequired`
+    for a listed target the ledger holds, so the view model needs no change: it already shows the sheet and
+    never joins.
+  - The entry is only a hint and never blocks a dataset this app can read. It holds only while the schema and
+    the app version are the recorded ones, the dataset ID is the same and every recorded file is still listed.
+    A replaced base (a compaction) or an erased dataset ends it. A file that merely appears next to them (every
+    edit of the newer device adds one) does not, or each edit would cost a join. Schema alone is not enough:
+    an unknown enum value in a row fails at the same schema, and an app update that learns it or a compaction
+    that rewrites the row would otherwise stay hidden forever. A malformed or unreadable value never matches.
+  - It is subject-keyed, so another account never sees it. It is dropped on a successful join, by
+    `DatasetTransitions.signOut` before the client sign-out, and when the linked subject changes (a switch).
+    Stuck accounts have no retained record, so an erase hook would almost never fire and none is planned. An
+    inspection drops an entry that no longer holds, and writes nothing when there is none.
+  - The spec said to clear on sign-out; that is done.
 - **J2: the cycle reports its listing.** `ConvergenceCheck.listed(files)` (default no-op) is called by
-  `ListingInspector.inspect` with the listing it already took. `DatasetConvergence` records the IDs of the
-  winner's files from the listing its `revalidate` read when it holds the winner as needing a newer app, and
-  `listed` clears the finding when a later listing has none of them or a different set. The trigger forwards the
-  listing and, when that cleared a hold, bumps its retry counter so a convergence that was waiting on the hold
-  runs at the next request. No Drive call was added.
+  `ListingInspector.inspect` with the listing it already took (a cycle that only checks for erase markers does
+  not report; the next full cycle does). `NewerAppHold` keeps the winner together with the IDs of its files in
+  the listing `DatasetConvergence.revalidate` read, in one state, and `listed` clears it when a later listing
+  lacks one of them (compaction, erase or replacement). A new file next to them keeps it: clearing on any
+  change would run the blocking convergence again once per round of edits. The trigger forwards the listing
+  and, when that cleared a hold, bumps its retry counter so a convergence that was waiting on the hold runs at
+  the next request. No Drive call was added.
