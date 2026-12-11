@@ -38,6 +38,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -472,6 +473,31 @@ class PendingErasureResumeTest {
   }
 
   @Test
+  fun `a retry refused because a reaction owns the account announces nothing`() = runTest {
+    val drive = newFakeDrive().also { it.seedAccountFiles() }
+    val bed = bed(drive, marked = true)
+    val failures = failuresOf(bed)
+    // The record schema forbids both locks together, so the state is forced in.
+    bed.fixture.retained.set(
+        retainedOf(
+            RetainedRecord(
+                A_DATASET,
+                GuestClaim.None,
+                null,
+                ERASURE_PLAN_A,
+                ErasedElsewhereIntent("Pixel 8"),
+            )
+        )
+    )
+
+    bed.resumer.retry()
+    settleQuietly()
+
+    assertTrue(failures.isEmpty(), "a refusal with no message was announced")
+    assertTrue(drive.audit.none { it is DriveEvent.Deleted })
+  }
+
+  @Test
   fun `the wrong account at the retry is refused and nothing changes`() = runTest {
     val drive = newFakeDrive().also { it.seedAccountFiles() }
     val bed = bed(drive, marked = true)
@@ -666,6 +692,63 @@ class PendingErasureResumeTest {
         )
         assertNotNull(bed.recordOf(ACCOUNT_A)?.googleErasePending)
       }
+
+  @Test
+  fun `a retry queued before a foreground attempt settles how that attempt ends`() = runTest {
+    val drive = newFakeDrive().also { it.seedAccountFiles() }
+    val bed = bed(drive, marked = true, online = false)
+    val failures = failuresOf(bed)
+    val states = statesOf(bed)
+    // A run starts at its Persisted checkpoint and ends at SignedOut or with an incomplete report.
+    var started = 0
+    var mostInFlight = 0
+    bed.atCheckpoint = {
+      if (it == ErasureSteps.checkpoint(ErasureSteps.Persisted)) {
+        val ended =
+            bed.reached.count { reached ->
+              reached == ErasureSteps.checkpoint(ErasureSteps.SignedOut)
+            } + bed.telemetry.events.count { event -> event.key == SyncEventKey.ERASE_INCOMPLETE }
+        started++
+        mostInFlight = maxOf(mostInFlight, started - ended)
+      }
+    }
+    bed.resumer.start()
+    runCurrent()
+    bed.offlineSettled()
+    drive.failNext(DriveOp.List, DriveFault.Fail(GoogleApiError.Network))
+    bed.network.available.value = true
+    bed.settleUntil("the silent try ended offline") {
+      bed.telemetry.events.any { it.key == SyncEventKey.ERASE_INCOMPLETE }
+    }
+    runCurrent()
+    assertTrue(states.none { it is TransitionState.Working }, "$states")
+
+    // Another transition holds the lock, so the retry and the next foreground attempt both queue.
+    val release = CompletableDeferred<Unit>()
+    backgroundScope.launch { bed.transitions.exclusively { release.await() } }
+    runCurrent()
+    bed.resumer.retry()
+    runCurrent()
+    bed.fixture.foreground.set(false)
+    runCurrent()
+    bed.fixture.foreground.set(true)
+    runCurrent()
+    drive.failNext(DriveOp.Delete, DriveFault.Fail(GoogleApiError.PermissionDenied))
+    release.complete(Unit)
+    bed.settleUntil("both attempts ended") { bed.recordOf(ACCOUNT_A) == null }
+    settleQuietly()
+
+    assertEquals(3, started, "silent, retry and the next foreground attempt each ran once")
+    assertEquals(1, mostInFlight, "two resumes were in flight at once")
+    assertEquals(1, failures.size, "the retry's failure was announced once")
+    assertEquals(
+        2,
+        states.workingRuns(),
+        "the failure of the retry ends the silence, so the next attempt is visible: $states",
+    )
+    assertEquals(DataOutcome.Success(AccountLink.Undecided), bed.fixture.links.state.value)
+    bed.assertErased(drive)
+  }
 
   @Test
   fun `a resumed erase whose moved copy cannot be deleted opens no guest and the next run finishes`() =

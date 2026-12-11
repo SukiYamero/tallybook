@@ -22,12 +22,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * How long the network must stay down while an erase is pending before the wait counts: the
  * platform can report a short "unavailable" while it switches networks or registers a callback.
  */
 internal val OFFLINE_SETTLE: Duration = 2.seconds
+
+private val SILENT_REFUSALS = setOf(ErasureRefusal.NoRetained, ErasureRefusal.ErasedElsewhere)
 
 // A fixed message: a report must carry neither an ID nor a name.
 private class PendingErasureFailedException :
@@ -83,7 +87,12 @@ internal constructor(
   private val started = MutableStateFlow(false)
   private val failed = Channel<Unit>(Channel.CONFLATED)
 
-  // Only touched by the single collector below.
+  // Every read and write of the state below happens under it: the collector and a [retry] run on
+  // different threads, and a lost write of [waitedOffline] flips a silent completion into a visible
+  // one or the reverse. The whole decision and its resume are one critical section, so the next
+  // one decides with what the previous resume learned.
+  private val serial = Mutex()
+
   private var waitedOffline = false
   private var offlineSince: Instant? = null
 
@@ -109,7 +118,9 @@ internal constructor(
    * failure was announced, and a retry would only announce a failure of work that is done.
    */
   fun retry() {
-    scope.launch { if (pendingForLinked().first()) resume(interactiveFallback = true) }
+    scope.launch {
+      serial.withLock { if (pendingForLinked().first()) resume(interactiveFallback = true) }
+    }
   }
 
   private suspend fun observe() {
@@ -121,16 +132,18 @@ internal constructor(
             ::Conditions,
         )
         .distinctUntilChanged()
-        .collect { conditions ->
-          val before = previous
-          previous = conditions
-          if (conditions.opensNewAttempt(before)) attempted = false
-          noteNetwork(conditions)
-          if (conditions.canResume && !attempted) {
-            attempted = true
-            if (waitedOffline) resumeSilently() else resume(interactiveFallback = false)
-          }
-        }
+        .collect { conditions -> serial.withLock { onConditions(conditions) } }
+  }
+
+  private suspend fun onConditions(conditions: Conditions) {
+    val before = previous
+    previous = conditions
+    if (conditions.opensNewAttempt(before)) attempted = false
+    noteNetwork(conditions)
+    if (conditions.canResume && !attempted) {
+      attempted = true
+      if (waitedOffline) resumeSilently() else resume(interactiveFallback = false)
+    }
   }
 
   // The network is only observed down while the account is pending, and the wait counts once it
@@ -178,11 +191,10 @@ internal constructor(
     when (outcome) {
       null -> failed.trySend(Unit)
       is ErasureOutcome.Incomplete -> settle(outcome.reason, signal = true)
-      // A wrong account in the interactive fallback is the person's own tap, so it is answered.
+      // A wrong account in the interactive fallback is the person's own tap, so it is answered. The
+      // two refusals with no message have nothing to say: the snackbar would be empty.
       is ErasureOutcome.Refused ->
-          if (interactiveFallback && outcome.reason != ErasureRefusal.NoRetained) {
-            failed.trySend(Unit)
-          }
+          if (interactiveFallback && outcome.reason !in SILENT_REFUSALS) failed.trySend(Unit)
       ErasureOutcome.Erased -> Unit
     }
   }
