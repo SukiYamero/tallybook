@@ -53,7 +53,7 @@ class DatasetConvergenceHoldClearsTest {
   fun `a listing of the same files keeps the hold`() = runTest {
     val bed = heldBed()
 
-    bed.convergence.listed(bed.listing())
+    bed.convergence.newerApp.listed(bed.listing())
 
     assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
   }
@@ -63,7 +63,7 @@ class DatasetConvergenceHoldClearsTest {
     val bed = heldBed()
     bed.remote.stored.remove(WINNER_BASE)
 
-    bed.convergence.listed(bed.listing())
+    bed.convergence.newerApp.listed(bed.listing())
 
     assertNull(bed.convergence.newerAppWinner.value)
   }
@@ -79,7 +79,7 @@ class DatasetConvergenceHoldClearsTest {
             device = null,
         )
 
-    bed.convergence.listed(bed.listing())
+    bed.convergence.newerApp.listed(bed.listing())
 
     assertNull(bed.convergence.newerAppWinner.value)
   }
@@ -91,12 +91,12 @@ class DatasetConvergenceHoldClearsTest {
     newerAppWriter(bed.remote, LOWER_ID, TEST_GOOGLE_ACCOUNT.subject)
         .newerSchemaBase(OTHER_WINNER_BASE, winnerRows())
 
-    bed.convergence.listed(bed.listing())
+    bed.convergence.newerApp.listed(bed.listing())
     assertNull(bed.convergence.newerAppWinner.value)
 
     assertEquals(false, bed.convergence.converge(LOWER_ID).await(), "Still a newer app's files")
     assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
-    bed.convergence.listed(bed.listing())
+    bed.convergence.newerApp.listed(bed.listing())
     assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value, "The new files are the finding")
   }
 
@@ -107,7 +107,7 @@ class DatasetConvergenceHoldClearsTest {
     winnerWriter(bed.remote).winnerDataset()
     bed.publishBase("base-loser")
 
-    bed.convergence.listed(bed.listing())
+    bed.convergence.newerApp.listed(bed.listing())
     assertNull(bed.convergence.newerAppWinner.value)
 
     assertEquals(true, bed.convergence.converge(LOWER_ID).await())
@@ -120,7 +120,7 @@ class DatasetConvergenceHoldClearsTest {
     ForeignWriter(bed.remote, SyncCodec(), HIGHER_ID, LOSER.subject, FOREIGN_NODE)
         .change("change-loser-other-device", movimientoAggregate("mov-other", foreignStamp(50)))
 
-    bed.convergence.listed(bed.listing())
+    bed.convergence.newerApp.listed(bed.listing())
 
     assertEquals(LOWER_ID, bed.convergence.newerAppWinner.value)
   }
@@ -129,7 +129,7 @@ class DatasetConvergenceHoldClearsTest {
   fun `a listing with no hold changes nothing`() = runTest {
     val bed = bed()
 
-    bed.convergence.listed(emptyList())
+    bed.convergence.newerApp.listed(emptyList())
 
     assertNull(bed.convergence.newerAppWinner.value)
   }

@@ -58,17 +58,8 @@ internal class DeviceUpdateRequiredLedger(
     edit { it[keyOf(subject)] = "$supportedSchema$SEPARATOR${dataset.value}" }
   }
 
-  @Suppress("TooGenericExceptionCaught")
   override suspend fun isRemembered(subject: String, target: DatasetId?): Boolean {
-    val stored =
-        try {
-          deviceDataStore.data.first()[keyOf(subject)]
-        } catch (error: CancellationException) {
-          throw error
-        } catch (error: Exception) {
-          failures.onFailure(DataOperation.DATASET_UPDATE_REQUIRED_LEDGER, error)
-          return false
-        } ?: return false
+    val stored = stored(subject) ?: return false
     val holds = target != null && stored == "$supportedSchema$SEPARATOR${target.value}"
     if (!holds) forget(subject)
     return holds
@@ -77,6 +68,18 @@ internal class DeviceUpdateRequiredLedger(
   override suspend fun forget(subject: String) {
     edit { it.remove(keyOf(subject)) }
   }
+
+  /** `null` when nothing is stored or the ledger cannot be read. */
+  @Suppress("TooGenericExceptionCaught")
+  private suspend fun stored(subject: String): String? =
+      try {
+        deviceDataStore.data.first()[keyOf(subject)]
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        failures.onFailure(DataOperation.DATASET_UPDATE_REQUIRED_LEDGER, error)
+        null
+      }
 
   @Suppress("TooGenericExceptionCaught")
   private suspend fun edit(change: (MutablePreferences) -> Unit) {

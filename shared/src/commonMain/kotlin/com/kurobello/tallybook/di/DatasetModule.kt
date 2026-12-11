@@ -249,7 +249,7 @@ val datasetModule = module {
         foreground = get(),
         scope = get(named(ScopeQualifier.APPLICATION)),
         newerApp = get<DatasetConvergence>().newerAppWinner,
-        onListing = get<DatasetConvergence>()::listed,
+        onListing = get<DatasetConvergence>().newerApp::listed,
     )
   }
   single {
