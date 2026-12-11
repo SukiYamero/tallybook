@@ -27,3 +27,16 @@ From the final review of increment B (J3, J8.1, J9 in part). No new user copy.
   - A held cycle whose upload failed does not.
   - Confirm the first test fails before the fix.
 - Sims at 200 (single and world).
+
+## As built
+
+- **J3.** `SyncMemory.markPending()` takes no parameter; an `UpdateRequired` status always returns to `Pending` after
+  an edit (a persisted pause never reaches it: `SyncTriggers` returns early while paused). The unreachable
+  `SyncMemoryTest` case is gone.
+- **J8.1: fixed.** `SyncCoordinator` also asks `guestErase.cycleCompleted()` when the result is
+  `ConvergenceBlocked`, or `UpdateRequired` with no persisted pause. Only `ListingInspector.heldStatus` produces
+  `ConvergenceBlocked`, and only from an `UpToDate` result, which `SyncCycle.finalStatus` yields after the publish
+  succeeded with an empty outbox and a base. A cycle whose upload failed ends `Failed`, and an `UpdateRequired` that
+  is the dataset's own pause (persisted) does not count. `GuestEraser` still re-checks the dataset state itself
+  before deleting anything.
+- **J9 (part).** `@OptIn(ExperimentalCoroutinesApi::class)` on the `Rig` of `SyncCoordinatorTest`.
