@@ -1263,7 +1263,11 @@ Drive persistence; a second device linked to the same account merges the same da
   account. A resume that fails for another reason shows a snackbar "No pudimos terminar de borrar tus
   datos. Inténtalo de nuevo." with "Reintentar", which may ask for the account once; in the silent case it
   shows nothing and retries at the next foreground with the network. An erase of an account that is not
-  the linked one waits until that account signs in; other accounts are unaffected.
+  the linked one waits until that account signs in; other accounts are unaffected. During the offline wait
+  "Cerrar sesión" stays allowed (user decision, 2026-12-10): signing out leaves the erase pending, so the
+  account's Drive backups stay until that account signs in on this phone again, and the erase then resumes
+  in its visible form ("Estamos borrando…", then the welcome screen). Nothing of the account opens or syncs
+  meanwhile, and no other account is affected.
 - **The erase marker.** Before deleting anything from Drive the erase leaves a small file in the hidden
   folder that says which datasets were erased on purpose. It holds no data, only the dataset identifiers,
   the time and the erasing device's name (at most 40 characters: the name set in the device's settings,
