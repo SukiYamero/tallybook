@@ -1179,14 +1179,16 @@ Drive persistence; a second device linked to the same account merges the same da
   tus datos a tu cuenta. Revisa el respaldo en Perfil; después podrás cerrar sesión." (Profile already shows
   the cause and its action), and an online refusal also tries the backup at once; signing in with another
   account shows the first message. When the first backup verifies, the claim clears and the guest copy is deleted.
-  The lock never blocks "Back up now" or an erasure of the account. No other account is offered the moved
+  The lock never blocks a manual "Reintentar" or an erasure of the account. No other account is offered the moved
   data. If the account's dataset file is gone, the guest copy is the only copy: it opens as the guest and
   the claim goes with the record, losing nothing.
 
 - Eligible connected sessions back up changes a few seconds after the last edit (at most once every
   few minutes), when the app leaves the foreground, when connectivity returns while it is open, on
-  reopen and on "Back up now"; guest mode and the welcome screen never upload. No closed-app
-  upload is promised.
+  reopen and on "Reintentar"; guest mode and the welcome screen never upload. No closed-app
+  upload is promised. Backing up needs no action from the person: Profile offers "Reintentar" only
+  where an automatic trigger cannot clear the problem (too large to back up, could not verify the
+  latest backup, unreadable files, a failed merge, a retryable failure).
 - **Backups disappeared (no erase marker).** Only when this device's backups are no longer in Drive
   and no erase marker names its data (for example the person deleted the app's hidden data in Google's
   settings), it asks: "Volver a respaldar", "No por ahora" or "Borrar de este teléfono"; erasing asks
@@ -1196,7 +1198,7 @@ Drive persistence; a second device linked to the same account merges the same da
 - **Drive full.** When Google Drive has no space, Profile says "Tu Google Drive no tiene espacio.
   Tus datos siguen guardados en este teléfono." with "Liberar espacio", which opens Google's storage
   page. The app does not retry in a loop or check free space in advance; it tries again when it
-  returns to the foreground, when connectivity returns and on "Back up now".
+  returns to the foreground and when connectivity returns.
 - **Two copies from the same moment.** If two devices link the same empty Drive at the same moment,
   each creates its own copy; the one with the lower identifier wins on both, the other device moves
   its data into it with the same merge, and its own copy in Drive is deleted only after the winner's

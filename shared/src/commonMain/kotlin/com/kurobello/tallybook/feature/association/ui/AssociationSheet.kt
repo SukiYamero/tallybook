@@ -11,13 +11,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kurobello.tallybook.core.model.sync.AssociationCounts
 import com.kurobello.tallybook.core.ui.component.LastWhileVisible
 import com.kurobello.tallybook.core.ui.component.TallybookModalBottomSheet
 import com.kurobello.tallybook.core.ui.component.TallybookSheetTitle
 import com.kurobello.tallybook.core.ui.component.TallybookText
+import com.kurobello.tallybook.core.ui.navigation.openFirstAvailable
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import com.kurobello.tallybook.feature.association.viewmodel.AssociationActions
 import com.kurobello.tallybook.feature.association.viewmodel.AssociationEffect
@@ -63,18 +63,6 @@ internal fun AssociationSheetHost(viewModel: AssociationViewModel) {
     }
   }
   AssociationSheetHost(uiState, viewModel)
-}
-
-// A phone with no app that opens the link throws; the person can still reach the store themselves.
-private fun UriHandler.openFirstAvailable(uri: String, fallbackUri: String?) {
-  try {
-    openUri(uri)
-  } catch (_: IllegalArgumentException) {
-    if (fallbackUri == null) return
-    try {
-      openUri(fallbackUri)
-    } catch (_: IllegalArgumentException) {}
-  }
 }
 
 @Composable

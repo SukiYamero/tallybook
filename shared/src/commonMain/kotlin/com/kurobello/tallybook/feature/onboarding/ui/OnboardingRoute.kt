@@ -98,12 +98,10 @@ internal fun OnboardingContent(
           state =
               DriveAccessUiState(
                   isBusy = uiState.isBusy,
-                  accountEmail = uiState.account.email,
                   error = uiState.error?.let { googleAccessErrorText(it) },
               ),
           onAuthorize = actions::onAllowDrive,
           onSkip = actions::onSkip,
-          onBack = actions::onBack,
           modifier = modifier,
       )
       TallybookNoticeDialog(

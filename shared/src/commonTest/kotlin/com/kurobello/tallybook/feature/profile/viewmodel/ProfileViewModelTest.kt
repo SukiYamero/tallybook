@@ -958,25 +958,19 @@ class ProfileViewModelTest {
     val expected =
         listOf(
             SyncStatus.UpToDate(Instant.parse("2026-10-15T14:00:00Z")) to
-                BackupLine(BackupMessage.UP_TO_DATE, listOf(BackupAction.BACK_UP_NOW)),
-            SyncStatus.Pending to
-                BackupLine(BackupMessage.PENDING, listOf(BackupAction.BACK_UP_NOW)),
-            SyncStatus.BackingUp to
-                BackupLine(BackupMessage.BACKING_UP, listOf(BackupAction.BACK_UP_NOW)),
+                BackupLine(BackupMessage.UP_TO_DATE, emptyList()),
+            SyncStatus.Pending to BackupLine(BackupMessage.PENDING, emptyList()),
+            SyncStatus.BackingUp to BackupLine(BackupMessage.BACKING_UP, emptyList()),
             SyncStatus.Converging to BackupLine(BackupMessage.CONVERGING, emptyList()),
             SyncStatus.ConvergenceBlocked to
-                BackupLine(
-                    BackupMessage.CONVERGENCE_BLOCKED,
-                    listOf(BackupAction.BACK_UP_NOW),
-                ),
+                BackupLine(BackupMessage.CONVERGENCE_BLOCKED, listOf(BackupAction.RETRY)),
             SyncStatus.ConsentRequired to
                 BackupLine(BackupMessage.CONSENT_REQUIRED, listOf(BackupAction.RECONNECT)),
             SyncStatus.Failed("upload", retryable = true) to
                 BackupLine(BackupMessage.FAILED, listOf(BackupAction.RETRY)),
             SyncStatus.Failed("local", retryable = false) to
                 BackupLine(BackupMessage.FAILED, emptyList()),
-            SyncStatus.Offline to
-                BackupLine(BackupMessage.OFFLINE, listOf(BackupAction.BACK_UP_NOW)),
+            SyncStatus.Offline to BackupLine(BackupMessage.OFFLINE, emptyList()),
             SyncStatus.UpdateRequired to BackupLine(BackupMessage.UPDATE_REQUIRED, emptyList()),
             SyncStatus.ChoiceRequired to
                 BackupLine(BackupMessage.CHOICE_REQUIRED, listOf(BackupAction.SHOW_CHOICE)),
@@ -985,22 +979,20 @@ class ProfileViewModelTest {
                     BackupMessage.BACKUPS_MISSING,
                     listOf(BackupAction.SHOW_BACKUPS_MISSING),
                 ),
-            SyncStatus.TooLarge to
-                BackupLine(BackupMessage.TOO_LARGE, listOf(BackupAction.BACK_UP_NOW)),
+            SyncStatus.TooLarge to BackupLine(BackupMessage.TOO_LARGE, listOf(BackupAction.RETRY)),
             SyncStatus.CouldNotVerify to
                 BackupLine(BackupMessage.COULD_NOT_VERIFY, listOf(BackupAction.RETRY)),
             SyncStatus.SomeFilesUnreadable(2) to
                 BackupLine(
                     BackupMessage.SOME_FILES_UNREADABLE,
-                    listOf(BackupAction.BACK_UP_NOW),
+                    listOf(BackupAction.RETRY),
                     count = 2,
                 ),
-            SyncStatus.CheckDate to
-                BackupLine(BackupMessage.CHECK_DATE, listOf(BackupAction.BACK_UP_NOW)),
+            SyncStatus.CheckDate to BackupLine(BackupMessage.CHECK_DATE, emptyList()),
             SyncStatus.DriveFull to
                 BackupLine(
                     BackupMessage.DRIVE_FULL,
-                    listOf(BackupAction.FREE_UP_SPACE, BackupAction.BACK_UP_NOW),
+                    listOf(BackupAction.FREE_UP_SPACE),
                 ),
             SyncStatus.ErasedElsewhere to BackupLine(BackupMessage.ERASED_ELSEWHERE, emptyList()),
         )
@@ -1113,10 +1105,10 @@ class ProfileViewModelTest {
     runCurrent()
 
     assertEquals(1, source.calls)
-    assertFalse(vm.uiState.value.backup.isEnabled(BackupAction.BACK_UP_NOW))
+    assertFalse(vm.uiState.value.backup.isEnabled(BackupAction.RETRY))
     gate.complete(Unit)
     runCurrent()
-    assertTrue(vm.uiState.value.backup.isEnabled(BackupAction.BACK_UP_NOW))
+    assertTrue(vm.uiState.value.backup.isEnabled(BackupAction.RETRY))
     vm.onBackUpNow()
     runCurrent()
     assertEquals(2, source.calls)
@@ -1132,7 +1124,6 @@ class ProfileViewModelTest {
     runCurrent()
 
     assertEquals(0, source.calls)
-    assertFalse(vm.uiState.value.backup.isEnabled(BackupAction.BACK_UP_NOW))
     assertFalse(vm.uiState.value.backup.isEnabled(BackupAction.RETRY))
   }
 

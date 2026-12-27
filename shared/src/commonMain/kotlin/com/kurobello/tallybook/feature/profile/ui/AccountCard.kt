@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import com.composables.icons.lucide.Cloud
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Smartphone
 import com.kurobello.tallybook.core.ui.component.TallybookFieldMessage
@@ -28,14 +27,17 @@ import com.kurobello.tallybook.feature.onboarding.ui.googleAccessErrorText
 import com.kurobello.tallybook.feature.profile.viewmodel.BackupAction
 import com.kurobello.tallybook.feature.profile.viewmodel.BackupActions
 import com.kurobello.tallybook.feature.profile.viewmodel.BackupLine
+import com.kurobello.tallybook.feature.profile.viewmodel.BackupMessage
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileAccount
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileBackup
 import kotlin.time.Instant
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
+import tallybook.shared.generated.resources.google_drive_logo
+import tallybook.shared.generated.resources.profile_account_drive_title
 import tallybook.shared.generated.resources.profile_account_entry_association
 import tallybook.shared.generated.resources.profile_account_google_body
-import tallybook.shared.generated.resources.profile_account_google_local_body
 import tallybook.shared.generated.resources.profile_account_google_title
 import tallybook.shared.generated.resources.profile_account_guest_body
 import tallybook.shared.generated.resources.profile_account_link
@@ -63,7 +65,8 @@ internal fun AccountCard(
         verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space8),
     ) {
       when (account) {
-        ProfileAccount.Loading -> AccountSummary(guest = true, title = null, body = localBody())
+        ProfileAccount.Loading ->
+            AccountSummary(AccountSummaryIcon.DEVICE, title = null, body = localBody())
         is ProfileAccount.Guest -> GuestAccount(account, onLink)
         is ProfileAccount.Google ->
             GoogleAccount(account, backup, now, entries, backupActions, onSignOut)
@@ -72,21 +75,32 @@ internal fun AccountCard(
   }
 }
 
+// Backups run on their own, so these states need nothing from the person and the card stays quiet.
+private val routineMessages =
+    setOf(
+        BackupMessage.UP_TO_DATE,
+        BackupMessage.PENDING,
+        BackupMessage.BACKING_UP,
+        BackupMessage.OFFLINE,
+    )
+
 @Composable private fun localBody(): String = stringResource(Res.string.profile_local_body)
 
 @Composable
 private fun GuestAccount(account: ProfileAccount.Guest, onLink: () -> Unit) {
   if (!account.canLink) {
-    AccountSummary(guest = true, title = null, body = localBody())
+    AccountSummary(AccountSummaryIcon.DEVICE, title = null, body = localBody())
     return
   }
   AccountSummary(
-      guest = true,
+      AccountSummaryIcon.DEVICE,
       title = null,
       body = stringResource(Res.string.profile_account_guest_body),
   )
-  TallybookTextButton(onClick = onLink) {
-    TallybookText(stringResource(Res.string.profile_account_link))
+  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+    TallybookTextButton(onClick = onLink) {
+      TallybookText(stringResource(Res.string.profile_account_link))
+    }
   }
 }
 
@@ -101,17 +115,22 @@ private fun GoogleAccount(
     onSignOut: () -> Unit,
 ) {
   val line = backup.line
-  AccountSummary(
-      guest = false,
-      title = stringResource(Res.string.profile_account_google_title),
-      body =
-          stringResource(
-              if (line == null) Res.string.profile_account_google_local_body
-              else Res.string.profile_account_google_body,
-              account.email,
-          ),
-  )
-  if (line != null) BackupStatusLine(line, backup, now)
+  if (line == null) {
+    AccountSummary(
+        AccountSummaryIcon.DEVICE,
+        title = stringResource(Res.string.profile_account_google_title),
+        body = localBody(),
+        detail = account.email,
+    )
+  } else {
+    AccountSummary(
+        AccountSummaryIcon.DRIVE,
+        title = stringResource(Res.string.profile_account_drive_title),
+        body = stringResource(Res.string.profile_account_google_body),
+        detail = account.email,
+    )
+  }
+  if (line != null && line.message !in routineMessages) BackupStatusLine(line, backup, now)
   backup.reconnectError?.let {
     TallybookFieldMessageContent(TallybookFieldMessage.Error(googleAccessErrorText(it)))
   }
@@ -120,7 +139,10 @@ private fun GoogleAccount(
         TallybookFieldMessage.Error(stringResource(Res.string.profile_account_sign_out_error))
     )
   }
-  FlowRow(horizontalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space8)) {
+  FlowRow(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space8, Alignment.End),
+  ) {
     line?.actions?.forEach { BackupActionButton(it, backup, entries, backupActions) }
     entries.association?.let { open ->
       TallybookTextButton(onClick = open) {
@@ -136,7 +158,6 @@ private fun GoogleAccount(
       )
     }
   }
-  entries.eraseGoogle?.let { GoogleEraseEntryRow(it) }
 }
 
 @Composable
@@ -160,7 +181,6 @@ private fun BackupActionButton(
 ) {
   val onClick =
       when (action) {
-        BackupAction.BACK_UP_NOW,
         BackupAction.RETRY -> actions::onBackUpNow
         BackupAction.RECONNECT -> actions::onReconnect
         BackupAction.FREE_UP_SPACE -> actions::onFreeUpSpace
@@ -179,19 +199,39 @@ private fun BackupActionButton(
   }
 }
 
+internal enum class AccountSummaryIcon {
+  DEVICE,
+  DRIVE,
+}
+
 @Composable
-internal fun AccountSummary(guest: Boolean, title: String?, body: String) {
+internal fun AccountSummary(
+    icon: AccountSummaryIcon,
+    title: String?,
+    body: String,
+    detail: String? = null,
+) {
   Row(
       modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
       horizontalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space12),
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    Image(
-        imageVector = if (guest) Lucide.Smartphone else Lucide.Cloud,
-        contentDescription = null,
-        modifier = Modifier.size(TallybookTheme.dimensions.iconLarge),
-        colorFilter = ColorFilter.tint(TallybookTheme.colors.brand.primary),
-    )
+    val iconModifier = Modifier.size(TallybookTheme.dimensions.iconLarge)
+    when (icon) {
+      AccountSummaryIcon.DEVICE ->
+          Image(
+              imageVector = Lucide.Smartphone,
+              contentDescription = null,
+              modifier = iconModifier,
+              colorFilter = ColorFilter.tint(TallybookTheme.colors.brand.primary),
+          )
+      AccountSummaryIcon.DRIVE ->
+          Image(
+              painter = painterResource(Res.drawable.google_drive_logo),
+              contentDescription = null,
+              modifier = iconModifier,
+          )
+    }
     Column(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space4),
@@ -202,6 +242,13 @@ internal fun AccountSummary(guest: Boolean, title: String?, body: String) {
           color = TallybookTheme.colors.foreground.secondary,
           style = TallybookTheme.typography.bodySmall,
       )
+      if (detail != null) {
+        TallybookText(
+            detail,
+            color = TallybookTheme.colors.foreground.tertiary,
+            style = TallybookTheme.typography.caption,
+        )
+      }
     }
   }
 }

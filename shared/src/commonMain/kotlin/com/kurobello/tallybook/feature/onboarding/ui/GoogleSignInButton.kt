@@ -1,6 +1,5 @@
 package com.kurobello.tallybook.feature.onboarding.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,11 +15,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
 import com.kurobello.tallybook.core.ui.component.TallybookSurface
 import com.kurobello.tallybook.core.ui.component.TallybookSurfaceStyle
 import com.kurobello.tallybook.core.ui.component.TallybookText
@@ -52,6 +55,15 @@ internal fun GoogleSignInButton(
   TallybookSurface(
       modifier =
           modifier
+              .dropShadow(
+                  shape = RoundedCornerShape(TallybookTheme.radii.radius18),
+                  shadow =
+                      Shadow(
+                          radius = OnboardingTokens.googleShadowRadius,
+                          color = OnboardingTokens.googleShadowColor,
+                          offset = DpOffset(0.dp, OnboardingTokens.googleShadowOffsetY),
+                      ),
+              )
               .defaultMinSize(
                   minWidth = TallybookTheme.dimensions.minimumTouchTarget,
                   minHeight = TallybookTheme.dimensions.minimumTouchTarget,
@@ -91,7 +103,7 @@ private fun googleSignInSurfaceStyle(
             ),
         contentColor = contentColor,
         shape = RoundedCornerShape(TallybookTheme.radii.radius18),
-        border = BorderStroke(TallybookTheme.dimensions.borderThin, OnboardingTokens.googleBorder),
+        border = null,
     )
 
 @Composable

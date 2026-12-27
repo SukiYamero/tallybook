@@ -13,7 +13,6 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.choice_profile_action
-import tallybook.shared.generated.resources.profile_backup_action_back_up_now
 import tallybook.shared.generated.resources.profile_backup_action_free_up_space
 import tallybook.shared.generated.resources.profile_backup_action_reconnect
 import tallybook.shared.generated.resources.profile_backup_action_show_options
@@ -62,7 +61,6 @@ internal val backupMessageStrings: Map<BackupMessage, StringResource> =
 
 internal val backupActionLabels: Map<BackupAction, StringResource> =
     mapOf(
-        BackupAction.BACK_UP_NOW to Res.string.profile_backup_action_back_up_now,
         BackupAction.RETRY to Res.string.retry,
         BackupAction.RECONNECT to Res.string.profile_backup_action_reconnect,
         BackupAction.FREE_UP_SPACE to Res.string.profile_backup_action_free_up_space,

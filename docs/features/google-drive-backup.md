@@ -61,7 +61,7 @@ The plan is persisted so a kill resumes or abandons safely.
 
 **Sync cycle and coordinator.** One cycle at a time: owner token check, reconcile a staged upload, list and classify,
 erase marker check, apply unapplied files in merge transactions, publish, compact, clean up. The coordinator debounces
-table changes 5 s, uploads at most every 5 minutes (Back up now and the ON_STOP flush bypass that), runs on foreground
+table changes 5 s, uploads at most every 5 minutes (Profile's Retry and the ON_STOP flush bypass that), runs on foreground
 and on connectivity only when dirty or stale, and never compacts on ON_STOP. Foreground and ON_STOP come from the
 process lifecycle through `SessionForegroundRelay`, so a rotation triggers nothing. Persisted pauses block automatic
 triggers: Update required, Choice required, Backups missing, Too large, Couldn't verify, Check the date, Drive full.

@@ -29,7 +29,7 @@ import com.kurobello.tallybook.feature.erasure.ui.ErasureDialogs
 import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureActions
 import com.kurobello.tallybook.feature.erasure.viewmodel.ErasureStep
 import com.kurobello.tallybook.feature.profile.ui.EraseGoogleEntry
-import com.kurobello.tallybook.feature.profile.ui.GoogleEraseEntryRow
+import com.kurobello.tallybook.feature.profile.ui.GoogleEraseCard
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.jetbrains.compose.resources.stringResource
@@ -116,7 +116,7 @@ class ErasureDialogsTest {
   private fun ComposeUiTest.showEntry(entry: EraseGoogleEntry) = setContent {
     TallybookTheme {
       Labels()
-      GoogleEraseEntryRow(entry)
+      GoogleEraseCard(entry)
     }
   }
 

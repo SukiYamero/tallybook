@@ -23,7 +23,7 @@ internal fun WelcomeCompactLargeTextPreview() {
 @Composable
 internal fun DriveAccessCompactLargeTextPreview() {
   CompactLargeTextPreview {
-    DriveAccessScreen(state = DriveAccessUiState(), onAuthorize = {}, onSkip = {}, onBack = {})
+    DriveAccessScreen(state = DriveAccessUiState(), onAuthorize = {}, onSkip = {})
   }
 }
 

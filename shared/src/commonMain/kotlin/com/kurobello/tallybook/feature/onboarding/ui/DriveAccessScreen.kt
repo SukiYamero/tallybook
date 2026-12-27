@@ -1,81 +1,69 @@
 package com.kurobello.tallybook.feature.onboarding.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import com.composables.icons.lucide.ArrowLeft
-import com.composables.icons.lucide.Cloud
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.FileText
+import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.ShieldCheck
 import com.kurobello.tallybook.core.ui.component.TallybookButton
 import com.kurobello.tallybook.core.ui.component.TallybookSurface
 import com.kurobello.tallybook.core.ui.component.TallybookSurfaceStyle
 import com.kurobello.tallybook.core.ui.component.TallybookText
 import com.kurobello.tallybook.core.ui.theme.OnboardingTokens
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
-import tallybook.shared.generated.resources.back
+import tallybook.shared.generated.resources.google_drive_logo
 import tallybook.shared.generated.resources.onboarding_drive_allow
-import tallybook.shared.generated.resources.onboarding_drive_busy
-import tallybook.shared.generated.resources.onboarding_drive_description
 import tallybook.shared.generated.resources.onboarding_drive_files_body
 import tallybook.shared.generated.resources.onboarding_drive_files_title
 import tallybook.shared.generated.resources.onboarding_drive_private_body
 import tallybook.shared.generated.resources.onboarding_drive_private_title
-import tallybook.shared.generated.resources.onboarding_drive_revocable
-import tallybook.shared.generated.resources.onboarding_drive_skip_reassurance
 import tallybook.shared.generated.resources.onboarding_drive_title
 import tallybook.shared.generated.resources.onboarding_not_now
-import tallybook.shared.generated.resources.onboarding_selected_account
 
 @Composable
 internal fun DriveAccessScreen(
     state: DriveAccessUiState,
     onAuthorize: () -> Unit,
     onSkip: () -> Unit,
-    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
   OnboardingLayout(
       modifier = modifier,
-      content = {
-        OnboardingTextButton(onClick = onBack, modifier = Modifier.align(Alignment.Start)) {
-          Icon(
-              imageVector = Lucide.ArrowLeft,
-              contentDescription = null,
-              modifier = Modifier.size(TallybookTheme.dimensions.iconMedium),
-          )
-          TallybookText(
-              text = stringResource(Res.string.back),
-              style = TallybookTheme.typography.label,
-          )
-        }
-        DriveExplanation(state = state, modifier = Modifier.fillMaxWidth())
+      content = { viewportHeight ->
+        DriveExplanation(viewportHeight = viewportHeight, modifier = Modifier.fillMaxWidth())
       },
       actions = {
-        OnboardingStatus(
-            isBusy = state.isBusy,
-            busyLabel = stringResource(Res.string.onboarding_drive_busy),
-            error = state.error,
-        )
+        OnboardingError(error = state.error)
         TallybookButton(
             onClick = onAuthorize,
             modifier = Modifier.fillMaxWidth(),
@@ -86,61 +74,34 @@ internal fun DriveAccessScreen(
               style = TallybookTheme.typography.bodyEmphasis.copy(textAlign = TextAlign.Center),
           )
         }
-        OnboardingTextButton(
+        OnboardingTextAction(
+            text = stringResource(Res.string.onboarding_not_now),
             onClick = onSkip,
             modifier = Modifier.fillMaxWidth(),
             enabled = !state.isBusy,
-        ) {
-          TallybookText(
-              text = stringResource(Res.string.onboarding_not_now),
-              style = TallybookTheme.typography.bodyEmphasis,
-          )
-        }
-        TallybookText(
-            text = stringResource(Res.string.onboarding_drive_skip_reassurance),
-            color = TallybookTheme.colors.foreground.secondary,
-            style = TallybookTheme.typography.caption.copy(textAlign = TextAlign.Center),
         )
       },
   )
 }
 
 @Composable
-private fun DriveExplanation(state: DriveAccessUiState, modifier: Modifier = Modifier) {
+private fun DriveExplanation(viewportHeight: Dp, modifier: Modifier = Modifier) {
   Column(
-      modifier = modifier,
-      verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space24),
+      modifier = modifier.heightIn(min = viewportHeight * OnboardingTokens.heroViewportFraction),
+      verticalArrangement =
+          Arrangement.spacedBy(
+              TallybookTheme.spacing.space24,
+              BiasAlignment.Vertical(OnboardingTokens.driveContentVerticalBias),
+          ),
       horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     DriveBrandPair()
-    Column(
-        verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space12),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      TallybookText(
-          text = stringResource(Res.string.onboarding_drive_title),
-          modifier = Modifier.semantics { heading() },
-          style = TallybookTheme.typography.headline.copy(textAlign = TextAlign.Center),
-      )
-      TallybookText(
-          text = stringResource(Res.string.onboarding_drive_description),
-          color = TallybookTheme.colors.foreground.secondary,
-          style = TallybookTheme.typography.body.copy(textAlign = TextAlign.Center),
-      )
-      if (!state.accountEmail.isNullOrBlank()) {
-        TallybookText(
-            text = stringResource(Res.string.onboarding_selected_account, state.accountEmail),
-            color = TallybookTheme.colors.foreground.secondary,
-            style = TallybookTheme.typography.bodySmall.copy(textAlign = TextAlign.Center),
-        )
-      }
-    }
-    DrivePermissionCard(modifier = Modifier.fillMaxWidth())
     TallybookText(
-        text = stringResource(Res.string.onboarding_drive_revocable),
-        color = TallybookTheme.colors.foreground.secondary,
-        style = TallybookTheme.typography.caption.copy(textAlign = TextAlign.Center),
+        text = stringResource(Res.string.onboarding_drive_title),
+        modifier = Modifier.semantics { heading() },
+        style = TallybookTheme.typography.headline.copy(textAlign = TextAlign.Center),
     )
+    DrivePermissionCard(modifier = Modifier.fillMaxWidth())
   }
 }
 
@@ -152,22 +113,41 @@ private fun DriveBrandPair(modifier: Modifier = Modifier) {
       verticalAlignment = Alignment.CenterVertically,
   ) {
     TallybookBrandMark(modifier = Modifier.size(OnboardingTokens.driveMark))
+    val outerDot = TallybookTheme.colors.border.base
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(OnboardingTokens.driveDotSpacing),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      listOf(outerDot, TallybookTheme.colors.foreground.faint, outerDot).forEach { color ->
+        Box(modifier = Modifier.size(OnboardingTokens.driveDot).background(color, CircleShape))
+      }
+    }
+    val driveTileShape = RoundedCornerShape(TallybookTheme.radii.radius20)
     TallybookSurface(
-        modifier = Modifier.size(OnboardingTokens.driveMark),
+        modifier =
+            Modifier.dropShadow(
+                    shape = driveTileShape,
+                    shadow =
+                        Shadow(
+                            radius = OnboardingTokens.googleShadowRadius,
+                            color = OnboardingTokens.googleShadowColor,
+                            offset = DpOffset(0.dp, OnboardingTokens.googleShadowOffsetY),
+                        ),
+                )
+                .size(OnboardingTokens.driveMark),
         style =
             TallybookSurfaceStyle(
-                color = TallybookTheme.colors.surface.raised,
-                contentColor = TallybookTheme.colors.status.info,
-                shape = RoundedCornerShape(TallybookTheme.radii.radius20),
+                color = OnboardingTokens.googleContainer,
+                contentColor = OnboardingTokens.googleContent,
+                shape = driveTileShape,
                 border = null,
                 contentAlignment = Alignment.Center,
             ),
     ) {
-      Icon(
-          imageVector = Lucide.Cloud,
+      Image(
+          painter = painterResource(Res.drawable.google_drive_logo),
           contentDescription = null,
-          modifier = Modifier.size(OnboardingTokens.driveIcon),
-          tint = TallybookTheme.colors.status.info,
+          modifier = Modifier.size(OnboardingTokens.driveLogo),
       )
     }
   }
@@ -179,6 +159,7 @@ private fun DrivePermissionCard(modifier: Modifier = Modifier) {
     Column {
       DrivePermissionRow(
           icon = Lucide.FileText,
+          accent = TallybookTheme.colors.brand.secondary,
           title = stringResource(Res.string.onboarding_drive_files_title),
           description = stringResource(Res.string.onboarding_drive_files_body),
           modifier = Modifier.fillMaxWidth(),
@@ -190,7 +171,8 @@ private fun DrivePermissionCard(modifier: Modifier = Modifier) {
                   .background(TallybookTheme.colors.border.subtle),
       )
       DrivePermissionRow(
-          icon = Lucide.ShieldCheck,
+          icon = Lucide.Lock,
+          accent = TallybookTheme.colors.status.info,
           title = stringResource(Res.string.onboarding_drive_private_title),
           description = stringResource(Res.string.onboarding_drive_private_body),
           modifier = Modifier.fillMaxWidth(),
@@ -202,6 +184,7 @@ private fun DrivePermissionCard(modifier: Modifier = Modifier) {
 @Composable
 private fun DrivePermissionRow(
     icon: ImageVector,
+    accent: Color,
     title: String,
     description: String,
     modifier: Modifier = Modifier,
@@ -212,24 +195,13 @@ private fun DrivePermissionRow(
       horizontalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space12),
       verticalAlignment = Alignment.Top,
   ) {
-    TallybookSurface(
+    OnboardingTintedIcon(
+        icon = icon,
+        accent = accent,
+        shape = RoundedCornerShape(TallybookTheme.radii.radius12),
         modifier = Modifier.size(OnboardingTokens.permissionIconContainer),
-        style =
-            TallybookSurfaceStyle(
-                color = TallybookTheme.colors.surface.raised,
-                contentColor = TallybookTheme.colors.brand.secondary,
-                shape = RoundedCornerShape(TallybookTheme.radii.radius12),
-                border = null,
-                contentAlignment = Alignment.Center,
-            ),
-    ) {
-      Icon(
-          imageVector = icon,
-          contentDescription = null,
-          modifier = Modifier.size(TallybookTheme.dimensions.iconMedium),
-          tint = TallybookTheme.colors.brand.secondary,
-      )
-    }
+        iconSize = TallybookTheme.dimensions.iconMedium,
+    )
     Column(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space4),
@@ -269,7 +241,6 @@ internal fun DriveAccessErrorPreview() {
     DriveAccessPreviewContent(
         state =
             DriveAccessUiState(
-                accountEmail = "person@example.com",
                 error = "The required Drive permission was not granted. You can try again.",
             )
     )
@@ -278,5 +249,5 @@ internal fun DriveAccessErrorPreview() {
 
 @Composable
 private fun DriveAccessPreviewContent(state: DriveAccessUiState = DriveAccessUiState()) {
-  DriveAccessScreen(state = state, onAuthorize = {}, onSkip = {}, onBack = {})
+  DriveAccessScreen(state = state, onAuthorize = {}, onSkip = {})
 }

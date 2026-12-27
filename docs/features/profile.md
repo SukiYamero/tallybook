@@ -11,11 +11,14 @@ owns the destination set and modal admission.
 - **Your data.** The account card (a guest sees that records stay on this device and can link Google), the Accounts, Categories and Tags
   cards (secondary destinations described in [Accounts](accounts.md),
   [Custom categories](custom-categories.md) and [Tags](tags.md)), and CSV export.
-- **Account and backup.** The card shows the guest or the linked Google account with its backup status and
-  "Back up now" (rules in
+- **Account and backup.** The card shows the guest, or the linked Google account as "Google Drive conectado"
+  with the Drive logo and the email under the description (rules in
   [Access, association and backup](../business-logic.md#access-association-and-backup); the engine in the
-  [Google access and Drive backup](google-drive-backup.md)). A guest sees "Borrar datos de invitado"; a
-  linked account sees "Cerrar sesión" and "Borrar datos".
+  [Google access and Drive backup](google-drive-backup.md)). Backups run on their own, so routine states
+  (backed up, waiting, backing up, offline) show nothing; a state that needs the person shows its message and
+  its fix ("Reconectar Drive", "Liberar espacio", "Reintentar"…). Its actions sit at the end of the card,
+  "Cerrar sesión" last. The erase card is the last element of the screen, below the error-report switch: a
+  guest sees "Borrar datos de invitado", a linked account "Borrar datos".
   - "Cerrar sesión" goes to the welcome screen. While moved guest data has no verified backup it is refused with a
     message chosen from the network at the tap ("Conéctate a internet para terminar de pasar tus datos a tu cuenta…"
     offline, "Todavía no terminamos de pasar tus datos a tu cuenta…" otherwise), and an online refusal also tries a
@@ -29,8 +32,8 @@ owns the destination set and modal admission.
   Dark) is an inline segmented control. All three persist in DataStore and the screen renders the
   stored values, never an optimistic copy. A failed write shows an error under its own row; a read
   failure disables editing and offers Retry.
-- **About.** The platform app version and the "Reportar un problema" row; `ErrorReportsSwitch`, the error-report
-  switch, is the last element of the screen. Both are described in [Error reporting](error-reporting.md).
+- **About.** The platform app version and the "Reportar un problema" row, then `ErrorReportsSwitch`, the
+  error-report switch, followed only by the erase card. Both are described in [Error reporting](error-reporting.md).
 
 ## Integration
 
