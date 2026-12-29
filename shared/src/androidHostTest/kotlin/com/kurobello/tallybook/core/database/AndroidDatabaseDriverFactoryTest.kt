@@ -10,6 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -59,6 +60,7 @@ class AndroidDatabaseDriverFactoryTest {
 
   @Test
   fun `deleting a google dataset leaves no file named after it`() {
+    assumeHostCanCreateGoogleLockFile()
     val other = Dataset.Google(DatasetId.parse("9f8e7d6c-5b4a")!!, "other")
     factory.createDriver(google).use { materialize(it) }
     factory.createDriver(other).use { materialize(it) }
@@ -89,6 +91,7 @@ class AndroidDatabaseDriverFactoryTest {
 
   @Test
   fun `a lock file that cannot be removed does not fail the deletion`() {
+    assumeHostCanCreateGoogleLockFile()
     factory.createDriver(google).use { materialize(it) }
     val lock = filesNamed("0a1b2c3d-4e5f").single { it.name.endsWith(".lck") }
     // A non-empty directory in the lock's place makes its delete fail.
@@ -105,6 +108,12 @@ class AndroidDatabaseDriverFactoryTest {
   fun `deleting a missing dataset is a no-op`() {
     factory.deleteDatabase(google)
     factory.deleteDatabase(Dataset.Guest)
+  }
+
+  // The Google lock's name embeds an absolute path, which Windows rejects because of the drive
+  // colon.
+  private fun assumeHostCanCreateGoogleLockFile() {
+    assumeTrue(File.separatorChar == '/')
   }
 
   private fun filesNamed(fragment: String): List<File> =
