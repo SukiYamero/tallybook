@@ -93,7 +93,7 @@ private fun googleSignInSurfaceStyle(
     TallybookSurfaceStyle(
         color =
             resolveTallybookSurfaceContainerColor(
-                containerColor = OnboardingTokens.googleContainer,
+                containerColor = OnboardingTokens.googleButtonContainer,
                 pressedOverlay =
                     OnboardingTokens.googleContent.copy(
                         alpha = TallybookTheme.colors.interaction.pressedOverlay.alpha

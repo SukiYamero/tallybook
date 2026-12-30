@@ -40,6 +40,7 @@ import tallybook.shared.generated.resources.profile_account_entry_association
 import tallybook.shared.generated.resources.profile_account_google_body
 import tallybook.shared.generated.resources.profile_account_google_title
 import tallybook.shared.generated.resources.profile_account_guest_body
+import tallybook.shared.generated.resources.profile_account_guest_title
 import tallybook.shared.generated.resources.profile_account_link
 import tallybook.shared.generated.resources.profile_account_sign_out
 import tallybook.shared.generated.resources.profile_account_sign_out_error
@@ -87,14 +88,17 @@ private val routineMessages =
 @Composable private fun localBody(): String = stringResource(Res.string.profile_local_body)
 
 @Composable
+private fun guestTitle(): String = stringResource(Res.string.profile_account_guest_title)
+
+@Composable
 private fun GuestAccount(account: ProfileAccount.Guest, onLink: () -> Unit) {
   if (!account.canLink) {
-    AccountSummary(AccountSummaryIcon.DEVICE, title = null, body = localBody())
+    AccountSummary(AccountSummaryIcon.DEVICE, title = guestTitle(), body = localBody())
     return
   }
   AccountSummary(
       AccountSummaryIcon.DEVICE,
-      title = null,
+      title = guestTitle(),
       body = stringResource(Res.string.profile_account_guest_body),
   )
   Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

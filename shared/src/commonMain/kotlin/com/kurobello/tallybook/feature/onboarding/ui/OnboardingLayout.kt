@@ -17,9 +17,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -134,33 +131,5 @@ internal fun OnboardingError(error: String?, modifier: Modifier = Modifier) {
           style = TallybookTheme.typography.bodySmall.copy(textAlign = TextAlign.Center),
       )
     }
-  }
-}
-
-@Composable
-internal fun OnboardingTintedIcon(
-    icon: ImageVector,
-    accent: Color,
-    shape: Shape,
-    iconSize: Dp,
-    modifier: Modifier = Modifier,
-) {
-  TallybookSurface(
-      modifier = modifier,
-      style =
-          TallybookSurfaceStyle(
-              color = accent.copy(alpha = OnboardingTokens.permissionTintAlpha),
-              contentColor = accent,
-              shape = shape,
-              border = null,
-              contentAlignment = Alignment.Center,
-          ),
-  ) {
-    Icon(
-        imageVector = icon,
-        contentDescription = null,
-        modifier = Modifier.size(iconSize),
-        tint = accent,
-    )
   }
 }

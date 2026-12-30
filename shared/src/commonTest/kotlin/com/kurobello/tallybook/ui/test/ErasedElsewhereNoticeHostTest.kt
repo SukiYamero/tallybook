@@ -42,6 +42,8 @@ private class RecordingOnboardingActions : OnboardingActions {
 
   override fun onAllowDrive() = Unit
 
+  override fun onUseAnotherAccount() = Unit
+
   override fun onSkip() = Unit
 
   override fun onBack() = Unit

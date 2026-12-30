@@ -8,7 +8,9 @@ owns the destination set and modal admission.
 
 ## Sections
 
-- **Your data.** The account card (a guest sees that records stay on this device and can link Google), the Accounts, Categories and Tags
+- **Your data.** The account card (a guest sees the title "Cuenta de invitado" and that records stay on the phone, with
+  "Conectar Google Drive" where Google is available, which goes straight to the Drive screen of a remembered
+  account), the Accounts, Categories and Tags
   cards (secondary destinations described in [Accounts](accounts.md),
   [Custom categories](custom-categories.md) and [Tags](tags.md)), and CSV export.
 - **Account and backup.** The card shows the guest, or the linked Google account as "Google Drive conectado"

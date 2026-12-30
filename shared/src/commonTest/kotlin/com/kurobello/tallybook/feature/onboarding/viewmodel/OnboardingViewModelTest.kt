@@ -2,7 +2,10 @@ package com.kurobello.tallybook.feature.onboarding.viewmodel
 
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
+import com.kurobello.tallybook.core.data.dataset.DriveConnectedNotice
 import com.kurobello.tallybook.core.data.dataset.FakeRetainedDatasetRepository
+import com.kurobello.tallybook.core.data.dataset.TransitionState
+import com.kurobello.tallybook.core.data.dataset.unwatchedDriveNotice
 import com.kurobello.tallybook.core.data.platform.FakeNetworkMonitor
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -10,17 +13,23 @@ import com.kurobello.tallybook.core.model.auth.AccountLink
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
 import com.kurobello.tallybook.core.model.auth.GoogleAccount
+import com.kurobello.tallybook.core.model.dataset.Dataset
+import com.kurobello.tallybook.core.model.dataset.DatasetId
 import com.kurobello.tallybook.feature.onboarding.ui.googleAccessErrorStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -154,6 +163,7 @@ internal class OnboardingViewModelTest {
     runCurrent()
 
     assertEquals(DataOutcome.Success(AccountLink.Guest), links.state.value)
+    assertEquals(TEST_GOOGLE_ACCOUNT, links.suggested)
     assertEquals(OnboardingEffect.Finished, viewModel.effects.first())
   }
 
@@ -176,6 +186,7 @@ internal class OnboardingViewModelTest {
   fun skippingFromProfileClosesWithoutTouchingTheLink() = runTest {
     val links = FakeAccountLinkRepository(AccountLink.Guest)
     val viewModel = viewModel(links, OnboardingEntry.Profile)
+    runCurrent()
 
     viewModel.onSkip()
     runCurrent()
@@ -192,6 +203,7 @@ internal class OnboardingViewModelTest {
     assertEquals(OnboardingUiState.Welcome(), firstLaunch.uiState.value)
 
     val profile = viewModel(FakeAccountLinkRepository(), OnboardingEntry.Profile)
+    runCurrent()
     profile.onBack()
     assertEquals(OnboardingEffect.Finished, profile.effects.first())
   }
@@ -360,6 +372,184 @@ internal class OnboardingViewModelTest {
     assertEquals(GoogleAccessError.MigrationPending, viewModel.uiState.value.error)
   }
 
+  @Test
+  fun skippingTheDriveScreenFromProfileRemembersTheAccountAndCloses() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Guest)
+    val viewModel = viewModel(links, OnboardingEntry.Profile)
+    runCurrent()
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+
+    viewModel.onSkip()
+    runCurrent()
+
+    assertEquals(TEST_GOOGLE_ACCOUNT, links.suggested)
+    assertEquals(0, links.guestCalls)
+    assertEquals(OnboardingEffect.Finished, viewModel.effects.first())
+  }
+
+  @Test
+  fun profileOpensTheDriveScreenOfTheRememberedAccountWithoutPassingThroughWelcome() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Guest)
+    val read = CompletableDeferred<GoogleAccount?>()
+    links.suggestionRead = { read.await() }
+    val viewModel = viewModel(links, OnboardingEntry.Profile)
+    runCurrent()
+    assertEquals(OnboardingUiState.RestoringAccount, viewModel.uiState.value)
+
+    read.complete(TEST_GOOGLE_ACCOUNT)
+    runCurrent()
+
+    assertEquals(
+        OnboardingUiState.DriveAccess(TEST_GOOGLE_ACCOUNT, closesOnBack = true),
+        viewModel.uiState.value,
+    )
+    assertEquals(0, links.signInCalls)
+    viewModel.onBack()
+    assertEquals(OnboardingEffect.Finished, viewModel.effects.first())
+  }
+
+  @Test
+  fun aRememberedAccountStillGetsItsEraseNoticeFirst() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Guest)
+    links.suggested = TEST_GOOGLE_ACCOUNT
+    val retained = FakeRetainedDatasetRepository()
+    retained.eraseCompletedNotices += TEST_GOOGLE_ACCOUNT.subject
+    val viewModel = viewModel(links, OnboardingEntry.Profile, retained = retained)
+    runCurrent()
+
+    viewModel.onAllowDrive()
+    viewModel.onUseAnotherAccount()
+    viewModel.onBack()
+    runCurrent()
+
+    assertEquals(
+        OnboardingUiState.DriveAccess(
+            TEST_GOOGLE_ACCOUNT,
+            eraseNoticePending = true,
+            closesOnBack = true,
+        ),
+        viewModel.uiState.value,
+    )
+    assertTrue(links.connectedAccounts.isEmpty())
+    assertEquals(0, links.signInCalls)
+  }
+
+  @Test
+  fun backFromADriveScreenReachedThroughWelcomeReturnsToWelcomeInProfileToo() = runTest {
+    val viewModel = viewModel(FakeAccountLinkRepository(), OnboardingEntry.Profile)
+    runCurrent()
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+
+    viewModel.onBack()
+
+    assertEquals(OnboardingUiState.Welcome(), viewModel.uiState.value)
+  }
+
+  @Test
+  fun anotherAccountReplacesTheCurrentOneAndKeepsWhereBackGoes() = runTest {
+    val other = GoogleAccount("subject-B", "b@example.com", null)
+    val links = FakeAccountLinkRepository(AccountLink.Guest)
+    links.suggested = TEST_GOOGLE_ACCOUNT
+    val picked = CompletableDeferred<GoogleAccessResult<GoogleAccount>>()
+    links.signInResult = { picked.await() }
+    val viewModel = viewModel(links, OnboardingEntry.Profile)
+    runCurrent()
+
+    viewModel.onUseAnotherAccount()
+    viewModel.onUseAnotherAccount()
+    viewModel.onAllowDrive()
+    viewModel.onSkip()
+    runCurrent()
+    assertEquals(OnboardingTask.ChoosingAccount, viewModel.uiState.value.task)
+    assertEquals(1, links.signInCalls)
+    assertTrue(links.connectedAccounts.isEmpty())
+
+    picked.complete(GoogleAccessResult.Success(other))
+    runCurrent()
+
+    assertEquals(
+        OnboardingUiState.DriveAccess(other, closesOnBack = true),
+        viewModel.uiState.value,
+    )
+  }
+
+  @Test
+  fun cancellingAnotherAccountKeepsTheCurrentOneWithoutAnError() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val viewModel = viewModel(links)
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+
+    links.signInResult = { GoogleAccessResult.Failure(GoogleAccessError.Cancelled) }
+    viewModel.onUseAnotherAccount()
+    runCurrent()
+    assertEquals(OnboardingUiState.DriveAccess(TEST_GOOGLE_ACCOUNT), viewModel.uiState.value)
+
+    links.signInResult = { GoogleAccessResult.Failure(GoogleAccessError.Network) }
+    viewModel.onUseAnotherAccount()
+    runCurrent()
+    assertEquals(
+        OnboardingUiState.DriveAccess(TEST_GOOGLE_ACCOUNT, error = GoogleAccessError.Network),
+        viewModel.uiState.value,
+    )
+  }
+
+  @Test
+  fun connectingDriveOwesTheConfirmationUntilTheAccountDatasetOpens() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val open = MutableStateFlow<Dataset?>(Dataset.Guest)
+    val notice = driveNotice(links, open)
+    var shown = 0
+    backgroundScope.launch { notice.due.collect { shown++ } }
+    val viewModel = viewModel(links, notice = notice)
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+
+    viewModel.onAllowDrive()
+    runCurrent()
+    assertEquals(0, shown)
+    open.value = accountDataset()
+    runCurrent()
+
+    assertEquals(1, shown)
+  }
+
+  @Test
+  fun aRefusedOrAbandonedConnectionOwesNoConfirmation() = runTest {
+    val links = FakeAccountLinkRepository(AccountLink.Undecided)
+    val open = MutableStateFlow<Dataset?>(Dataset.Guest)
+    val notice = driveNotice(links, open)
+    var shown = 0
+    backgroundScope.launch { notice.due.collect { shown++ } }
+    val viewModel = viewModel(links, notice = notice)
+    viewModel.onContinueWithGoogle()
+    runCurrent()
+    links.connectResult = { GoogleAccessResult.Failure(GoogleAccessError.PermissionDenied) }
+    viewModel.onAllowDrive()
+    runCurrent()
+    links.connectResult = { CompletableDeferred<GoogleAccessResult<GoogleAccount>>().await() }
+    viewModel.onAllowDrive()
+    runCurrent()
+    viewModel.onBack()
+    runCurrent()
+    assertFalse(viewModel.uiState.value.isBusy)
+
+    links.state.value = DataOutcome.Success(AccountLink.Google(TEST_GOOGLE_ACCOUNT))
+    open.value = accountDataset()
+    runCurrent()
+
+    assertEquals(0, shown)
+    assertNull(links.suggested)
+  }
+
+  private fun driveNotice(links: FakeAccountLinkRepository, open: MutableStateFlow<Dataset?>) =
+      DriveConnectedNotice(links.link, open, flowOf(TransitionState.Idle(null)))
+
+  private fun accountDataset() =
+      Dataset.Google(DatasetId.parse("dataset-a")!!, TEST_GOOGLE_ACCOUNT.subject)
+
   private suspend fun TestScope.refusedSwitchError(online: Boolean): GoogleAccessError {
     val links = FakeAccountLinkRepository(AccountLink.Undecided)
     links.connectResult = { GoogleAccessResult.Failure(GoogleAccessError.MigrationPending) }
@@ -376,5 +566,6 @@ internal class OnboardingViewModelTest {
       entry: OnboardingEntry = OnboardingEntry.FirstLaunch,
       retained: FakeRetainedDatasetRepository = FakeRetainedDatasetRepository(),
       network: NetworkMonitor = FakeNetworkMonitor(true),
-  ) = OnboardingViewModel(entry, links, retained, network, backgroundScope)
+      notice: DriveConnectedNotice = unwatchedDriveNotice(),
+  ) = OnboardingViewModel(entry, links, retained, network, notice, backgroundScope)
 }

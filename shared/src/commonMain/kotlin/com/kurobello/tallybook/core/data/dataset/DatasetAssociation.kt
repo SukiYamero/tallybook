@@ -2,6 +2,7 @@ package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.ChangeClock
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.data.sync.CycleControl
 import com.kurobello.tallybook.core.data.sync.SyncRepairs
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataError
@@ -207,8 +208,9 @@ internal constructor(
   /**
    * Merges the guest data into the open Google [dataset] of the linked account and arms the guest
    * erase; it is refused while another account holds the claim on the guest data. The session stays
-   * open, and its change triggers enqueue the moved rows, which can bring a duplicate presupuesto
-   * or a cuenta the dataset deleted: the repairs run before the transition ends.
+   * open, so it asks for one backup of the moved rows instead of leaving them to the upload
+   * throttle. Its change triggers enqueue those rows, which can bring a duplicate presupuesto or a
+   * cuenta the dataset deleted: the repairs run before the transition ends.
    */
   fun mergeGuestInto(dataset: Dataset.Google): Deferred<Unit?> =
       transitions.runTransition(TransitionKind.AssociationMerge) {
@@ -228,6 +230,10 @@ internal constructor(
         google.local.restampForSync(changeClock).orThrow()
         google.local.runRepairs(changeClock, SyncRepairs::run).orThrow()
         retained.markGuestPendingErase(dataset.subject).orThrow()
+        // A request clears a pause, and a paused dataset may be waiting on the person.
+        if (google.state.read()?.pause == null) {
+          session.scope.getOrNull<CycleControl>()?.requestCycle()
+        }
       }
 
   private suspend fun TransitionScope.moveInto(owner: Dataset.Google) {

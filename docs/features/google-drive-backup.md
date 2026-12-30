@@ -34,6 +34,11 @@ alone opens and closes sessions in two phases (the shell leaves composition, job
 closes). `DatasetTransitions` runs every switch (startup, sign-out, link, association, erasure) on an app-level
 scope above the shell, with a blocking screen that screen readers, Back and keyboard focus cannot get behind.
 
+**Onboarding.** `AccountLinkRepository` keeps the account declined at the Drive screen under its own device keys, apart
+from the link; only Profile's entry into the flow reads it. `DriveConnectedNotice` holds, in memory, the confirmation
+owed to the account connected from onboarding and releases it once that dataset is open with no transition running; it
+is queued as shell feedback, which also waits under app-level sheets and dialogs.
+
 **Merge.** Per `(table, id)` the root with the higher `ChangeStamp` wins whole, child rows included; tombstones are
 aggregates, so a later edit revives and a later delete removes. `SEED` rows never travel and are excluded from the
 canonical hash (system categorias contribute everything but `nombre`). The merge is commutative, associative and
@@ -68,6 +73,9 @@ triggers: Update required, Choice required, Backups missing, Too large, Couldn't
 Clock bounds: a device more than 10 minutes off Google's `Date` header does not publish, own future-stamped rows are
 restamped once the clock is right, and a received stamp more than 15 minutes ahead is quarantined and released by a
 later listing.
+A session opened in the foreground runs a cycle at once, so a new dataset uploads its first base with no edit. A guest
+merge into an open dataset keeps the session, so it requests that cycle itself, unless the dataset is paused (a request
+clears the pause).
 
 **Association, join, convergence.** Linking moves the guest data into the Google dataset after confirmation; the
 guest file stays until a base is verified (`Moved` claim, which blocks sign-out and another account's sign-in).

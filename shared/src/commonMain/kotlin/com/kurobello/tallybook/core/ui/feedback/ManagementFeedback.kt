@@ -9,6 +9,7 @@ internal enum class ManagementSubject {
   Presupuesto,
   ProblemReport,
   SignOut,
+  DriveConnection,
 }
 
 internal enum class ManagementFeedbackKind {
@@ -26,6 +27,7 @@ internal enum class ManagementFeedbackKind {
   Sent,
   SignOutBlockedOffline,
   SignOutBlockedPending,
+  DriveConnected,
 }
 
 /**

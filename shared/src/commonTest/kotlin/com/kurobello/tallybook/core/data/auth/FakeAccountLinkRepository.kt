@@ -20,6 +20,8 @@ internal class FakeAccountLinkRepository(
     GoogleAccessResult.Success(it)
   }
   var guestFails = false
+  var suggested: GoogleAccount? = null
+  var suggestionRead: suspend () -> GoogleAccount? = { suggested }
   var signOutResult: suspend () -> DataOutcome<Unit> = { DataOutcome.Success(Unit) }
   var signInCalls = 0
     private set
@@ -29,6 +31,13 @@ internal class FakeAccountLinkRepository(
     private set
 
   override val link: Flow<DataOutcome<AccountLink>> = state
+
+  override suspend fun suggestedAccount(): GoogleAccount? = suggestionRead()
+
+  override suspend fun suggestAccount(account: GoogleAccount): DataOutcome<Unit> {
+    suggested = account
+    return DataOutcome.Success(Unit)
+  }
 
   override suspend fun signIn(): GoogleAccessResult<GoogleAccount> {
     signInCalls++
@@ -44,9 +53,10 @@ internal class FakeAccountLinkRepository(
     return result
   }
 
-  override suspend fun continueAsGuest(): DataOutcome<Unit> {
+  override suspend fun continueAsGuest(suggested: GoogleAccount?): DataOutcome<Unit> {
     guestCalls++
     if (guestFails) return DataOutcome.Failure(DataError.Local(IllegalStateException()))
+    this.suggested = suggested
     state.value = DataOutcome.Success(AccountLink.Guest)
     return DataOutcome.Success(Unit)
   }

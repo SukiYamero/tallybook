@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.ChangeClock
+import com.kurobello.tallybook.core.data.sync.CycleControl
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
 import com.kurobello.tallybook.core.data.sync.SyncCodec
 import com.kurobello.tallybook.core.data.sync.SyncLocalStore
@@ -28,6 +29,7 @@ import com.kurobello.tallybook.core.model.sync.StagedFile
 import com.kurobello.tallybook.core.model.sync.SyncAggregate
 import com.kurobello.tallybook.core.model.sync.SyncCheckpoint
 import com.kurobello.tallybook.core.model.sync.SyncFileKind
+import com.kurobello.tallybook.core.model.sync.SyncPause
 import com.kurobello.tallybook.core.network.google.GoogleApiError
 import java.io.File
 import java.nio.file.Files
@@ -374,6 +376,38 @@ class DatasetAssociationTest {
     assertEquals(owner, harness.fixture.openDataset())
     assertEquals(RetainedRecord(owner, guestClaim = GuestClaim.Moved), harness.retainedRecord())
   }
+
+  @Test
+  fun `a merge asks for one backup of the moved rows, and none while the dataset is paused`() =
+      runTest {
+        val harness = harness()
+        val owner = TEST_GOOGLE_DATASET
+        harness.fixture.retained.retain(owner, guestPendingErase = false)
+        val session = (harness.fixture.controller.open(owner) as DataOutcome.Success).data
+        val state = SyncStateStore(session.scope.get<TallybookDatabase>(), Dispatchers.Unconfined)
+        state.create(owner.subject, AssociationState.Ready)
+        var requests = 0
+        session.scope.declare<CycleControl>(
+            object : CycleControl {
+              override suspend fun <T> exclusive(block: suspend () -> T): T = block()
+
+              override fun requestCycle() {
+                requests++
+              }
+            }
+        )
+        harness.seedGuest(ALL_GUEST_ROWS)
+
+        assertNotNull(harness.association.mergeGuestInto(owner).await())
+        assertEquals(1, requests)
+
+        SyncPause.entries.forEach { pause ->
+          state.pause(pause)
+          assertNotNull(harness.association.mergeGuestInto(owner).await())
+          assertEquals(pause, state.current()?.pause)
+        }
+        assertEquals(1, requests)
+      }
 
   @Test
   fun `guest rows stamped by an old node stay in the outbox and publish until acknowledged`() =

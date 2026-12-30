@@ -16,6 +16,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.budget_notice_view
+import tallybook.shared.generated.resources.drive_connected_message
 import tallybook.shared.generated.resources.movimiento_undo
 import tallybook.shared.generated.resources.movimiento_updated
 import tallybook.shared.generated.resources.recurrencia_confirmed
@@ -39,6 +40,7 @@ class ManagementFeedbackMessagesTest {
             occurrenceKinds -
             ManagementFeedbackKind.BudgetNotice -
             ManagementFeedbackKind.Sent -
+            ManagementFeedbackKind.DriveConnected -
             signOutKinds
     assertEquals(
         recordKinds,
@@ -70,9 +72,13 @@ class ManagementFeedbackMessagesTest {
         ManagementSubject.entries.toSet() -
             ManagementSubject.Presupuesto -
             ManagementSubject.ProblemReport -
+            ManagementSubject.DriveConnection -
             ManagementSubject.SignOut
     assertEquals(
-        recordSubjects + ManagementSubject.ProblemReport + ManagementSubject.SignOut,
+        recordSubjects +
+            ManagementSubject.ProblemReport +
+            ManagementSubject.SignOut +
+            ManagementSubject.DriveConnection,
         managementFeedbackMessages.keys,
     )
     recordKinds.forEach { kind ->
@@ -177,6 +183,18 @@ class ManagementFeedbackMessagesTest {
     assertNull(presentation.budget)
     assertNull(presentation.action)
     assertEquals(TallybookSnackbarDuration.Short, presentation.duration)
+  }
+
+  @Test
+  fun theDriveConfirmationIsNeutralAndStaysLongEnoughToRead() {
+    val presentation =
+        feedback(ManagementSubject.DriveConnection, ManagementFeedbackKind.DriveConnected)
+            .presentation()
+
+    assertEquals(Res.string.drive_connected_message, presentation.message)
+    assertNull(presentation.action)
+    assertEquals(TallybookSnackbarDuration.Long, presentation.duration)
+    assertEquals(TallybookSnackbarStatus.Info, presentation.status)
   }
 
   @Test

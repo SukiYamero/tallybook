@@ -34,6 +34,7 @@ internal val viewModelModule = module {
         accountLinks = get(),
         retained = get(),
         network = get(),
+        driveConnected = get(),
     )
   }
   viewModel {

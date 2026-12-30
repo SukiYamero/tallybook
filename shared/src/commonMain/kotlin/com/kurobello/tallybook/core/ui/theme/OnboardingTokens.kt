@@ -21,7 +21,6 @@ internal object OnboardingTokens {
   val brandMarkGlowRadius = 28.dp
   val brandMarkGlowOffsetY = 8.dp
 
-  const val permissionTintAlpha = 0.15f
   val driveDot = 6.dp
   val driveDotSpacing = 6.dp
 
@@ -30,7 +29,6 @@ internal object OnboardingTokens {
   val driveMark = 78.dp
   val driveLogo = 40.dp
   const val driveContentVerticalBias = 0.35f
-  val permissionIconContainer = 40.dp
 
   val welcomeTitle: TextStyle
     @Composable
@@ -42,7 +40,8 @@ internal object OnboardingTokens {
         )
 
   // Google's button and Drive logo keep their approved colors independently of the app palette.
-  val googleContainer = Color(0xFFFFFFFF)
+  val googleButtonContainer = Color(0xFFF2F2F2)
+  val driveTileContainer = Color(0xFFFFFFFF)
   val googleContent = Color(0xFF1F1F1F)
   val googleShadowColor = Color(0x14000000)
   val googleShadowRadius = 12.dp

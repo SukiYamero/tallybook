@@ -184,6 +184,7 @@ class OwedSignOutWindowTest {
             restarted.fixture.links,
             restarted.fixture.retained,
             FakeNetworkMonitor(),
+            unwatchedDriveNotice(),
             backgroundScope,
         )
         .onSkip()
