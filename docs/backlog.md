@@ -7,7 +7,7 @@ Una fuente por ítem — se borra de acá en cuanto se resuelve. No es historial
 Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
 
 1. Accesibilidad y verificaciones pendientes en Android → *Accounts acceptance gaps*, *Management
-   and Statistics accessibility*, *Profile polish*, *Budgets follow-ups* (TalkBack).
+   and Statistics accessibility*, *Onboarding device check*, *Profile polish*, *Budgets follow-ups* (TalkBack).
 2. Google + Drive (A y B ya están en `main`, [feature](features/google-drive-backup.md)) → *Sync follow-ups*,
    *Google linking follow-ups*.
 3. Avisos de recurrentes por confirmar → *Producto*.
@@ -118,6 +118,16 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
   Compilation does not establish runtime behavior; follow the physical-device policy in `AGENTS.md`.
 
 ## Media
+
+- **Legal links are placeholders** — The welcome screen's Terms and Privacy Policy open
+  `https://example.com/tallybook/...` (`LegalLinks` in `LegalNotice.kt`). Publish both pages and set the
+  real URLs before any release.
+
+- **Onboarding device check** — On the Xiaomi, signed out: the guest account card, the Drive screen with
+  its loading button, the neutral Google button, a remembered account opened from Profile, and the "Google
+  Drive connected" snackbar, in light and dark, with enlarged text and TalkBack. Watch whether that
+  snackbar flashes before the sheet that offers to add guest data to an account already on the phone. See
+  [Access, association and backup](business-logic.md#access-association-and-backup).
 
 - **Search scale budgets** — The instrumented suite runs on the Xiaomi (runner recipe in
   [AGENTS.md](../AGENTS.md#2-comandos--exactos-con-flags)): 1228/1228 pass. `SearchVolumeDeviceTest`

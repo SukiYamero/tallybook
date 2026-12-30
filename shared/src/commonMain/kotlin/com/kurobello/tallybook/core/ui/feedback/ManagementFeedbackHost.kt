@@ -39,6 +39,7 @@ import tallybook.shared.generated.resources.budget_notice_over
 import tallybook.shared.generated.resources.budget_notice_pace
 import tallybook.shared.generated.resources.budget_notice_reached
 import tallybook.shared.generated.resources.budget_notice_view
+import tallybook.shared.generated.resources.drive_connected_message
 import tallybook.shared.generated.resources.movimiento_deleted
 import tallybook.shared.generated.resources.movimiento_missing
 import tallybook.shared.generated.resources.movimiento_notification_close
@@ -82,12 +83,18 @@ internal fun ManagementFeedbackRoute(
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val lifecycleState by lifecycle.currentStateFlow.collectAsState()
   val viewport = LocalTallybookViewportOverlayState.current
+  val isUnderAppModal = LocalAppModalCover.current
   val canDeliver = {
-    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && viewport?.isScrimVisible != true
+    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+        viewport?.isScrimVisible != true &&
+        !isUnderAppModal
   }
   // The queue's own admission count covers the frame before a recreated controller re-attaches.
   val isUncovered =
-      state.openSessions == 0 && !modals.isContentCovered && viewport?.isScrimVisible != true
+      state.openSessions == 0 &&
+          !modals.isContentCovered &&
+          viewport?.isScrimVisible != true &&
+          !isUnderAppModal
   ManagementFeedbackHost(
       feedbackQueue = state.feedbackQueue,
       isActive = lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && isUncovered,
@@ -171,7 +178,10 @@ internal fun ManagementFeedback.presentation(): ManagementFeedbackPresentation {
   val action =
       if (opensBudgets) Res.string.budget_notice_view
       else managementFeedbackActions[kind]?.takeIf { undo != null }
-  val isLong = undo != null || (budget != null && message != null)
+  val isLong =
+      undo != null ||
+          kind == ManagementFeedbackKind.DriveConnected ||
+          (budget != null && message != null)
   return ManagementFeedbackPresentation(
       message = message,
       budget = budget.takeUnless { isRestoring },
@@ -258,6 +268,7 @@ internal val managementFeedbackStatuses: Map<ManagementFeedbackKind, TallybookSn
         ManagementFeedbackKind.BudgetNotice to TallybookSnackbarStatus.Info,
         ManagementFeedbackKind.SignOutBlockedOffline to TallybookSnackbarStatus.Warning,
         ManagementFeedbackKind.SignOutBlockedPending to TallybookSnackbarStatus.Warning,
+        ManagementFeedbackKind.DriveConnected to TallybookSnackbarStatus.Info,
     )
 
 private val movimientoMessages: Map<ManagementFeedbackKind, StringResource> =
@@ -310,6 +321,8 @@ internal val managementFeedbackMessages:
                 ManagementFeedbackKind.SignOutBlockedPending to
                     Res.string.sign_out_blocked_migration_pending,
             ),
+        ManagementSubject.DriveConnection to
+            mapOf(ManagementFeedbackKind.DriveConnected to Res.string.drive_connected_message),
     )
 
 /** A budget notice carries no snapshot, so it is never restored. */

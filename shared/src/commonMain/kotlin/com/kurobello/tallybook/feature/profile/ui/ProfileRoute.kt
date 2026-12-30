@@ -20,6 +20,7 @@ import com.kurobello.tallybook.core.ui.feedback.ManagementOutcome
 import com.kurobello.tallybook.core.ui.navigation.Destination
 import com.kurobello.tallybook.core.ui.navigation.DestinationModalController
 import com.kurobello.tallybook.core.ui.navigation.PrimaryModalCoordinator
+import com.kurobello.tallybook.core.ui.navigation.openFirstAvailable
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileActions
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileEffect
 import com.kurobello.tallybook.feature.profile.viewmodel.ProfileSheetKind
@@ -84,18 +85,6 @@ internal suspend fun Flow<ProfileEffect>.collectProfileEffects(
   when (effect) {
     is ProfileEffect.Feedback -> onFeedback(effect.outcome)
     is ProfileEffect.OpenUri -> uriHandler.openFirstAvailable(effect.uri, effect.fallbackUri)
-  }
-}
-
-// A phone with no app that opens the link throws; the status line already says what to do.
-private fun UriHandler.openFirstAvailable(uri: String, fallbackUri: String?) {
-  try {
-    openUri(uri)
-  } catch (_: IllegalArgumentException) {
-    if (fallbackUri == null) return
-    try {
-      openUri(fallbackUri)
-    } catch (_: IllegalArgumentException) {}
   }
 }
 

@@ -20,6 +20,7 @@ import androidx.navigation3.runtime.serialization.NavBackStackSerializer
 import androidx.navigation3.ui.NavDisplay
 import com.kurobello.tallybook.core.ui.catalog.UiCatalogRoute
 import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
+import com.kurobello.tallybook.core.ui.feedback.DriveConnectedFeedback
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackRoute
@@ -40,6 +41,8 @@ import com.kurobello.tallybook.feature.statistics.ui.StatisticsRoute
 import com.kurobello.tallybook.feature.synctools.ui.SyncToolsRoute
 import com.kurobello.tallybook.feature.transfers.ui.TransferSheetRoute
 import com.kurobello.tallybook.feature.transfers.viewmodel.TransferEntry
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.KSerializer
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -48,6 +51,7 @@ fun TallybookNavHost(
     startDestination: Destination = Home,
     developmentToolsEnabled: Boolean = false,
     onNavigated: (String) -> Unit = {},
+    driveConnected: Flow<Unit> = emptyFlow(),
 ) {
   val navigation = rememberPrimaryNavigation(startDestination)
   val visible = navigation.value.secondary ?: navigation.value.selected
@@ -63,6 +67,7 @@ fun TallybookNavHost(
   val managementOwner = rememberManagementOwner()
   val feedback = managementFeedbackQueue(managementOwner)
   val feedbackState by feedback.state.collectAsStateWithLifecycle()
+  DriveConnectedFeedback(driveConnected, feedback)
   val management = rememberManageMovimientoViewModel(modals, managementOwner, feedback)
   val managementState by management.uiState.collectAsStateWithLifecycle()
   val transfers = rememberManageTransferenciaViewModel(modals, managementOwner, feedback)

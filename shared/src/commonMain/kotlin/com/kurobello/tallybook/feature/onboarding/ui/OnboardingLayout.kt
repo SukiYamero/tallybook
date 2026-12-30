@@ -1,11 +1,10 @@
 package com.kurobello.tallybook.feature.onboarding.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -22,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import com.composables.icons.lucide.Coins
@@ -38,11 +37,12 @@ import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 @Composable
 internal fun OnboardingLayout(
     modifier: Modifier = Modifier,
+    backdrop: Modifier = Modifier,
     content: @Composable ColumnScope.(Dp) -> Unit,
     actions: @Composable ColumnScope.() -> Unit,
 ) {
   TallybookScreenFrame(modifier = modifier) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().then(backdrop)) {
       val viewportHeight = maxHeight
       Column(
           modifier =
@@ -59,7 +59,7 @@ internal fun OnboardingLayout(
           content(viewportHeight)
         }
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(bottom = TallybookTheme.spacing.space10),
             verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space8),
             horizontalAlignment = Alignment.CenterHorizontally,
             content = actions,
@@ -70,11 +70,11 @@ internal fun OnboardingLayout(
 }
 
 @Composable
-internal fun OnboardingTextButton(
+internal fun OnboardingTextAction(
+    text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    content: @Composable RowScope.() -> Unit,
 ) {
   TallybookButton(
       onClick = onClick,
@@ -83,8 +83,16 @@ internal fun OnboardingTextButton(
       colors =
           TallybookButtonDefaults.textColors()
               .copy(content = TallybookTheme.colors.foreground.secondary),
-      content = content,
-  )
+  ) {
+    TallybookText(
+        text = text,
+        style =
+            TallybookTheme.typography.cardTitle.copy(
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            ),
+    )
+  }
 }
 
 @Composable
@@ -110,30 +118,12 @@ internal fun TallybookBrandMark(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun OnboardingStatus(
-    isBusy: Boolean,
-    busyLabel: String,
-    error: String?,
-    modifier: Modifier = Modifier,
-) {
-  Column(
+internal fun OnboardingError(error: String?, modifier: Modifier = Modifier) {
+  // The live region stays in the tree so an error that appears later is still announced.
+  Box(
       modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
-      verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space8),
-      horizontalAlignment = Alignment.CenterHorizontally,
+      contentAlignment = Alignment.Center,
   ) {
-    if (isBusy) {
-      Row(
-          horizontalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space10),
-          verticalAlignment = Alignment.CenterVertically,
-      ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(TallybookTheme.dimensions.iconMedium),
-            color = TallybookTheme.colors.brand.secondary,
-            strokeWidth = TallybookTheme.dimensions.borderThin,
-        )
-        TallybookText(text = busyLabel, style = TallybookTheme.typography.bodySmall)
-      }
-    }
     if (!error.isNullOrBlank()) {
       TallybookText(
           text = error,

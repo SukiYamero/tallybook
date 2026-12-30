@@ -26,7 +26,7 @@ private fun EntryPreview(available: Boolean, largeText: Boolean = false) {
       listOf(false, true).forEach { dark ->
         TallybookTheme(darkTheme = dark) {
           Box(Modifier.background(TallybookTheme.colors.surface.card).padding(16.dp)) {
-            GoogleEraseEntryRow(EraseGoogleEntry(available, onClick = {}))
+            GoogleEraseCard(EraseGoogleEntry(available, onClick = {}))
           }
         }
       }

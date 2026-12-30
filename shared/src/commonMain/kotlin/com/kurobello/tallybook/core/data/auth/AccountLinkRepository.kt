@@ -15,12 +15,22 @@ interface AccountLinkRepository {
 
   val link: Flow<DataOutcome<AccountLink>>
 
+  /**
+   * The account the person picked and then left unlinked, so Profile can go straight back to it. It
+   * is never a link; an unreadable one reads as none.
+   */
+  suspend fun suggestedAccount(): GoogleAccount?
+
+  /** Remembers [account] as picked but not linked; the link is left as it is. */
+  suspend fun suggestAccount(account: GoogleAccount): DataOutcome<Unit>
+
   suspend fun signIn(): GoogleAccessResult<GoogleAccount>
 
   /** Requests Drive access for [account], verifies it end to end and only then links it. */
   suspend fun connectDrive(account: GoogleAccount): GoogleAccessResult<GoogleAccount>
 
-  suspend fun continueAsGuest(): DataOutcome<Unit>
+  /** Stores the guest choice and replaces the suggestion with [suggested] in one write. */
+  suspend fun continueAsGuest(suggested: GoogleAccount? = null): DataOutcome<Unit>
 
   /**
    * Clears the platform credential state and the stored link, so the app asks again how it is used;

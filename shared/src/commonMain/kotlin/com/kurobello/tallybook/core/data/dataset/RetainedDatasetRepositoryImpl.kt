@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.kurobello.tallybook.core.data.DataFailureReporter
 import com.kurobello.tallybook.core.data.asLocalDataOutcome
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepositoryImpl.Companion.forgetSuggestionOf
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepositoryImpl.Companion.landAsGuestIfLinkedTo
 import com.kurobello.tallybook.core.data.sync.ErasePlan
 import com.kurobello.tallybook.core.model.DataError
@@ -208,6 +209,9 @@ class RetainedDatasetRepositoryImpl(
       authority: ClearAuthority,
       erasedElsewhereDevice: String,
   ) {
+    // A local erase keeps the account's Drive data, so only an account erasure drops the
+    // suggestion.
+    if (authority != ClearAuthority.LocalErase) preferences.forgetSuggestionOf(subject)
     when (authority) {
       ClearAuthority.LocalErase -> Unit
       ClearAuthority.ErasureCompleted ->

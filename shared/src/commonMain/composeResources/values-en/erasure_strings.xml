@@ -3,6 +3,7 @@
     <string name="erasure_google_working">We’re erasing your data from this phone and your Drive.</string>
     <string name="erasure_offline">You need an internet connection to erase your data.</string>
     <string name="erasure_profile_action">Erase data</string>
+    <string name="erasure_profile_body">Erase your data from this device and your Google Drive. This can’t be undone.</string>
     <string name="erasure_requires_connection">An internet connection is required to erase your data</string>
     <string name="erasure_confirm_title">Erase your data from Drive and this phone?</string>
     <string name="erasure_confirm_body">We’ll delete your movements, accounts and categories, and the backups we keep.</string>

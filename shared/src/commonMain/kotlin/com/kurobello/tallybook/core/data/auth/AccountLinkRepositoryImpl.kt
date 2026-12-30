@@ -39,6 +39,17 @@ class AccountLinkRepositoryImpl(
           .distinctUntilChanged()
           .asLocalDataOutcome(failures, DataOperation.ACCOUNT_LINK_OBSERVE)
 
+  override suspend fun suggestedAccount(): GoogleAccount? =
+      try {
+        SUGGESTED.read(deviceDataStore.data.first())
+      } catch (error: IOException) {
+        failures.onFailure(DataOperation.ACCOUNT_LINK_OBSERVE, error)
+        null
+      }
+
+  override suspend fun suggestAccount(account: GoogleAccount): DataOutcome<Unit> =
+      edit(DataOperation.ACCOUNT_LINK_SET_SUGGESTION) { SUGGESTED.write(it, account) }
+
   override suspend fun signIn(): GoogleAccessResult<GoogleAccount> = client.signIn()
 
   override suspend fun connectDrive(account: GoogleAccount): GoogleAccessResult<GoogleAccount> {
@@ -60,21 +71,6 @@ class AccountLinkRepositoryImpl(
         GoogleAccessResult.Failure(GoogleAccessError.LocalStorage)
       }
 
-  private fun migrationRefusal(
-      account: GoogleAccount,
-      stored: Preferences,
-  ): GoogleAccessResult.Failure? {
-    val linked = (stored.toAccountLink() as? AccountLink.Google)?.account
-    if (linked == null || linked.subject == account.subject) return null
-    return when (val retained = RetainedDocument.read(stored)) {
-      is DataOutcome.Failure -> GoogleAccessResult.Failure(GoogleAccessError.LocalStorage)
-      is DataOutcome.Success ->
-          GoogleAccessResult.Failure(GoogleAccessError.MigrationPending).takeIf {
-            retained.data.recordOf(linked.subject)?.guestClaim == GuestClaim.Moved
-          }
-    }
-  }
-
   private suspend fun verifyDrive(account: GoogleAccount): GoogleAccessResult.Failure? {
     val verification =
         when (val authorization = client.authorizeDrive(account)) {
@@ -84,8 +80,11 @@ class AccountLinkRepositoryImpl(
     return verification as? GoogleAccessResult.Failure
   }
 
-  override suspend fun continueAsGuest(): DataOutcome<Unit> =
-      edit(DataOperation.ACCOUNT_LINK_SET_GUEST) { it.storeGuest() }
+  override suspend fun continueAsGuest(suggested: GoogleAccount?): DataOutcome<Unit> =
+      edit(DataOperation.ACCOUNT_LINK_SET_GUEST) {
+        it.storeGuest()
+        if (suggested == null) SUGGESTED.remove(it) else SUGGESTED.write(it, suggested)
+      }
 
   // A failed native clear must not keep the person linked: the stored link is what the app honors.
   override suspend fun signOut(): DataOutcome<Unit> {
@@ -110,11 +109,25 @@ class AccountLinkRepositoryImpl(
 
   internal companion object {
     private val MODE_KEY = stringPreferencesKey("account_link_mode")
-    private val SUBJECT_KEY = stringPreferencesKey("account_link_google_subject")
-    private val EMAIL_KEY = stringPreferencesKey("account_link_google_email")
-    private val DISPLAY_NAME_KEY = stringPreferencesKey("account_link_google_display_name")
+    private val LINKED = StoredAccountKeys("account_link_google")
+    private val SUGGESTED = StoredAccountKeys("account_link_suggested")
     private const val MODE_GUEST = "guest"
     private const val MODE_GOOGLE = "google"
+
+    private fun migrationRefusal(
+        account: GoogleAccount,
+        stored: Preferences,
+    ): GoogleAccessResult.Failure? {
+      val linked = (stored.toAccountLink() as? AccountLink.Google)?.account
+      if (linked == null || linked.subject == account.subject) return null
+      return when (val retained = RetainedDocument.read(stored)) {
+        is DataOutcome.Failure -> GoogleAccessResult.Failure(GoogleAccessError.LocalStorage)
+        is DataOutcome.Success ->
+            GoogleAccessResult.Failure(GoogleAccessError.MigrationPending).takeIf {
+              retained.data.recordOf(linked.subject)?.guestClaim == GuestClaim.Moved
+            }
+      }
+    }
 
     // An unreadable Google record falls back to guest: the local data is guest-owned until a
     // verified link exists, and asking again at every launch would hide that data behind
@@ -122,31 +135,22 @@ class AccountLinkRepositoryImpl(
     private fun Preferences.toAccountLink(): AccountLink =
         when (this[MODE_KEY]) {
           null -> AccountLink.Undecided
-          MODE_GOOGLE -> storedAccount()?.let(AccountLink::Google) ?: AccountLink.Guest
+          MODE_GOOGLE -> LINKED.read(this)?.let(AccountLink::Google) ?: AccountLink.Guest
           else -> AccountLink.Guest
         }
-
-    private fun Preferences.storedAccount(): GoogleAccount? {
-      val subject = this[SUBJECT_KEY]?.takeIf(String::isNotBlank)
-      val email = this[EMAIL_KEY]?.takeIf(String::isNotBlank)
-      return if (subject == null || email == null) null
-      else GoogleAccount(subject, email, this[DISPLAY_NAME_KEY])
-    }
 
     // A new sign-in supersedes the sign-out an erasure owed, in the same write as the link: a
     // later recovery must not sign the new link out, and a failed link must not drop the flag.
     private fun MutablePreferences.storeGoogle(account: GoogleAccount) {
       remove(RetainedDocument.SIGN_OUT_PENDING_KEY)
+      SUGGESTED.remove(this)
       this[MODE_KEY] = MODE_GOOGLE
-      this[SUBJECT_KEY] = account.subject
-      this[EMAIL_KEY] = account.email
-      val displayName = account.displayName
-      if (displayName == null) remove(DISPLAY_NAME_KEY) else this[DISPLAY_NAME_KEY] = displayName
+      LINKED.write(this, account)
     }
 
     private fun MutablePreferences.storeGuest() {
       this[MODE_KEY] = MODE_GUEST
-      clearAccount()
+      LINKED.remove(this)
     }
 
     /**
@@ -155,18 +159,18 @@ class AccountLinkRepositoryImpl(
      * subject's record, so no state shows the account linked without its data.
      */
     fun MutablePreferences.landAsGuestIfLinkedTo(subject: String) {
-      if (this[MODE_KEY] == MODE_GOOGLE && this[SUBJECT_KEY] == subject) storeGuest()
+      if (this[MODE_KEY] == MODE_GOOGLE && LINKED.holds(this, subject)) storeGuest()
+    }
+
+    /** An erased account is never suggested again, whoever is linked when its erasure lands. */
+    fun MutablePreferences.forgetSuggestionOf(subject: String) {
+      if (SUGGESTED.holds(this, subject)) SUGGESTED.remove(this)
     }
 
     private fun MutablePreferences.clearLink() {
       remove(MODE_KEY)
-      clearAccount()
-    }
-
-    private fun MutablePreferences.clearAccount() {
-      remove(SUBJECT_KEY)
-      remove(EMAIL_KEY)
-      remove(DISPLAY_NAME_KEY)
+      LINKED.remove(this)
+      SUGGESTED.remove(this)
     }
   }
 }

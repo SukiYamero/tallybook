@@ -8,7 +8,10 @@ internal interface OnboardingActions {
 
   fun onAllowDrive()
 
-  /** Declines Google for now: guest on first launch, a plain close from Profile. */
+  /** Opens the account picker from the Drive screen; cancelling keeps the current account. */
+  fun onUseAnotherAccount()
+
+  /** Declines Google for now and remembers the account: guest at first launch, a close later. */
   fun onSkip()
 
   fun onBack()

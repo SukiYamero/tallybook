@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
+import com.kurobello.tallybook.core.data.dataset.DriveConnectedNotice
 import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereReaction
 import com.kurobello.tallybook.core.data.dataset.PendingErasureResumer
 import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
@@ -26,6 +27,7 @@ import com.kurobello.tallybook.core.ui.dataset.DatasetSessionShell
 import com.kurobello.tallybook.core.ui.dataset.DatasetTransitionHost
 import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.dataset.SeedLocalizationEffect
+import com.kurobello.tallybook.core.ui.feedback.LocalAppModalCover
 import com.kurobello.tallybook.core.ui.locale.ProvideAppLocale
 import com.kurobello.tallybook.core.ui.navigation.Destination
 import com.kurobello.tallybook.core.ui.navigation.Home
@@ -102,6 +104,7 @@ fun App(
               LocalWholeCopyChoiceEntry provides wholeCopyChoice,
               LocalGuestEraseEntry provides guestErase,
               LocalErasureEntry provides erasure,
+              LocalAppModalCover provides isCoveredByAppModal(transitionState),
           ) {
             AppStartupContent(
                 uiState = uiState,
@@ -150,6 +153,7 @@ private fun AppStartupContent(
 ) {
   val reporting: ErrorReporting = koinInject()
   val datasets: ActiveDatasetController = koinInject()
+  val driveConnected: DriveConnectedNotice = koinInject()
   when (uiState) {
     AppStartupUiState.Initializing -> StartupLoading()
     AppStartupUiState.Onboarding ->
@@ -169,6 +173,7 @@ private fun AppStartupContent(
               startDestination = startDestinationFor(launchMode),
               developmentToolsEnabled = developmentToolsEnabled,
               onNavigated = reporting::navigated,
+              driveConnected = driveConnected.due,
           )
         }
   }

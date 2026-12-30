@@ -61,7 +61,6 @@ internal enum class BackupMessage(val needsAttention: Boolean) {
 }
 
 internal enum class BackupAction {
-  BACK_UP_NOW,
   RETRY,
   RECONNECT,
   FREE_UP_SPACE,
@@ -79,29 +78,26 @@ internal data class BackupLine(
 
 private val singletonLines: Map<SyncStatus, BackupLine> =
     mapOf(
-        SyncStatus.Pending to BackupLine(BackupMessage.PENDING, listOf(BackupAction.BACK_UP_NOW)),
-        SyncStatus.BackingUp to
-            BackupLine(BackupMessage.BACKING_UP, listOf(BackupAction.BACK_UP_NOW)),
+        SyncStatus.Pending to BackupLine(BackupMessage.PENDING, emptyList()),
+        SyncStatus.BackingUp to BackupLine(BackupMessage.BACKING_UP, emptyList()),
         SyncStatus.Converging to BackupLine(BackupMessage.CONVERGING, emptyList()),
         SyncStatus.ConvergenceBlocked to
-            BackupLine(BackupMessage.CONVERGENCE_BLOCKED, listOf(BackupAction.BACK_UP_NOW)),
-        SyncStatus.Offline to BackupLine(BackupMessage.OFFLINE, listOf(BackupAction.BACK_UP_NOW)),
+            BackupLine(BackupMessage.CONVERGENCE_BLOCKED, listOf(BackupAction.RETRY)),
+        SyncStatus.Offline to BackupLine(BackupMessage.OFFLINE, emptyList()),
         SyncStatus.ConsentRequired to
             BackupLine(BackupMessage.CONSENT_REQUIRED, listOf(BackupAction.RECONNECT)),
         SyncStatus.ChoiceRequired to
             BackupLine(BackupMessage.CHOICE_REQUIRED, listOf(BackupAction.SHOW_CHOICE)),
         SyncStatus.BackupsMissing to
             BackupLine(BackupMessage.BACKUPS_MISSING, listOf(BackupAction.SHOW_BACKUPS_MISSING)),
-        SyncStatus.TooLarge to
-            BackupLine(BackupMessage.TOO_LARGE, listOf(BackupAction.BACK_UP_NOW)),
+        SyncStatus.TooLarge to BackupLine(BackupMessage.TOO_LARGE, listOf(BackupAction.RETRY)),
         SyncStatus.CouldNotVerify to
             BackupLine(BackupMessage.COULD_NOT_VERIFY, listOf(BackupAction.RETRY)),
-        SyncStatus.CheckDate to
-            BackupLine(BackupMessage.CHECK_DATE, listOf(BackupAction.BACK_UP_NOW)),
+        SyncStatus.CheckDate to BackupLine(BackupMessage.CHECK_DATE, emptyList()),
         SyncStatus.DriveFull to
             BackupLine(
                 BackupMessage.DRIVE_FULL,
-                listOf(BackupAction.FREE_UP_SPACE, BackupAction.BACK_UP_NOW),
+                listOf(BackupAction.FREE_UP_SPACE),
             ),
         SyncStatus.ErasedElsewhere to BackupLine(BackupMessage.ERASED_ELSEWHERE, emptyList()),
     )
@@ -117,10 +113,9 @@ internal fun SyncStatus.toBackupLine(canOpenStore: Boolean = false): BackupLine 
               BackupMessage.UPDATE_REQUIRED,
               if (canOpenStore) listOf(BackupAction.OPEN_STORE) else emptyList(),
           )
-      is SyncStatus.UpToDate ->
-          BackupLine(BackupMessage.UP_TO_DATE, listOf(BackupAction.BACK_UP_NOW))
+      is SyncStatus.UpToDate -> BackupLine(BackupMessage.UP_TO_DATE, emptyList())
       is SyncStatus.SomeFilesUnreadable ->
-          BackupLine(BackupMessage.SOME_FILES_UNREADABLE, listOf(BackupAction.BACK_UP_NOW), count)
+          BackupLine(BackupMessage.SOME_FILES_UNREADABLE, listOf(BackupAction.RETRY), count)
       is SyncStatus.Failed ->
           BackupLine(
               BackupMessage.FAILED,
@@ -152,7 +147,6 @@ internal data class ProfileBackup(
 
   fun isEnabled(action: BackupAction): Boolean =
       when (action) {
-        BackupAction.BACK_UP_NOW,
         BackupAction.RETRY,
         BackupAction.RECONNECT -> !isBusy
         BackupAction.FREE_UP_SPACE,

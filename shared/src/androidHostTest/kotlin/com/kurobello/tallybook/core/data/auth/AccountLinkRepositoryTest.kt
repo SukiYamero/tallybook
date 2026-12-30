@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
+import com.kurobello.tallybook.core.data.dataset.ClearAuthority
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepositoryImpl
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
@@ -21,13 +22,17 @@ import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import okio.IOException
 
 class AccountLinkRepositoryTest {
   private val account = GoogleAccount("subject-A", "a@example.com", null)
@@ -233,6 +238,104 @@ class AccountLinkRepositoryTest {
 
       assertEquals(DataOutcome.Success(AccountLink.Guest), repository(store).link.first())
     }
+  }
+
+  @Test
+  fun `a guest choice stores the declined account in the same write and never as a link`() =
+      runTest {
+        withDeviceStore { store ->
+          var edits = 0
+          val counting =
+              object : DataStore<Preferences> by store {
+                override suspend fun updateData(
+                    transform: suspend (Preferences) -> Preferences
+                ): Preferences {
+                  edits++
+                  return store.updateData(transform)
+                }
+              }
+
+          repository(counting).continueAsGuest(account)
+
+          assertEquals(1, edits)
+          assertEquals(DataOutcome.Success(AccountLink.Guest), repository(store).link.first())
+          assertEquals(account, repository(store).suggestedAccount())
+        }
+      }
+
+  @Test
+  fun `the suggestion is dropped once it stops being a pending choice`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      val endings =
+          listOf<suspend () -> Unit>(
+              { repository.connectDrive(account) },
+              { repository.signOut() },
+              { repository.continueAsGuest() },
+          )
+
+      endings.forEach { ending ->
+        repository.suggestAccount(account)
+
+        ending()
+
+        assertNull(repository.suggestedAccount())
+      }
+    }
+  }
+
+  @Test
+  fun `an erased account is never suggested again, whoever is linked`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      val subject = account.subject
+      listOf(
+              ClearAuthority.ErasureCompleted,
+              ClearAuthority.ErasureCompletedSilently,
+              ClearAuthority.ErasedElsewhere,
+          )
+          .forEach { authority ->
+            val dataset = retainedDataset(subject)
+            retained(store).retain(dataset, guestPendingErase = false)
+            if (authority == ClearAuthority.ErasedElsewhere) {
+              retained(store).markErasedElsewhere(subject, setOf(dataset.id), null)
+            }
+            repository.suggestAccount(account)
+
+            assertEquals(DataOutcome.Success(Unit), retained(store).clear(subject, authority))
+
+            assertNull(repository.suggestedAccount(), "$authority")
+          }
+    }
+  }
+
+  @Test
+  fun `erasing another account or only this phone's copy keeps the suggestion`() = runTest {
+    withDeviceStore { store ->
+      val repository = repository(store)
+      retained(store).retain(retainedDataset(account.subject), guestPendingErase = false)
+      retained(store).retain(retainedDataset("subject-B", "dataset-other"), false)
+      repository.suggestAccount(account)
+
+      retained(store).clear("subject-B", ClearAuthority.ErasureCompletedSilently)
+      retained(store).clear(account.subject, ClearAuthority.LocalErase)
+
+      assertEquals(account, repository.suggestedAccount())
+    }
+  }
+
+  @Test
+  fun `an unreadable suggestion counts as none`() = runTest {
+    val unreadable =
+        object : DataStore<Preferences> {
+          override val data: Flow<Preferences> = flow { throw IOException("disk") }
+
+          override suspend fun updateData(
+              transform: suspend (Preferences) -> Preferences
+          ): Preferences = throw IOException("disk")
+        }
+
+    assertNull(repository(unreadable).suggestedAccount())
   }
 
   @Test

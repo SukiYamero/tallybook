@@ -3,12 +3,12 @@ package com.kurobello.tallybook.feature.onboarding.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
+import com.kurobello.tallybook.core.data.dataset.DriveConnectedNotice
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
-import com.kurobello.tallybook.core.model.auth.GoogleAccount
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -24,6 +24,7 @@ internal class OnboardingViewModel(
     private val accountLinks: AccountLinkRepository,
     private val retained: RetainedDatasetRepository,
     private val network: NetworkMonitor,
+    private val driveConnected: DriveConnectedNotice,
     scope: CoroutineScope? = null,
 ) : ViewModel(), OnboardingActions {
 
@@ -36,29 +37,52 @@ internal class OnboardingViewModel(
   val effects: Flow<OnboardingEffect> = effectChannel.receiveAsFlow()
 
   val uiState: StateFlow<OnboardingUiState>
-    field = MutableStateFlow<OnboardingUiState>(OnboardingUiState.Welcome())
+    field =
+        MutableStateFlow(
+            when (entry) {
+              OnboardingEntry.FirstLaunch -> OnboardingUiState.Welcome()
+              OnboardingEntry.Profile -> OnboardingUiState.RestoringAccount
+            }
+        )
+
+  init {
+    if (entry == OnboardingEntry.Profile) restoreSuggestedAccount()
+  }
 
   override fun onContinueWithGoogle() {
     val state = uiState.value as? OnboardingUiState.Welcome ?: return
     if (state.isBusy || finished) return
-    uiState.value = OnboardingUiState.Welcome(isBusy = true)
+    uiState.value = OnboardingUiState.Welcome(task = OnboardingTask.ChoosingAccount)
     launchOperation {
       uiState.value =
           when (val result = accountLinks.signIn()) {
-            is GoogleAccessResult.Success -> driveAccessFor(result.value)
+            is GoogleAccessResult.Success -> retained.driveAccessFor(result.value)
             is GoogleAccessResult.Failure -> OnboardingUiState.Welcome(error = result.error)
           }
     }
   }
 
-  // The notice is told before Drive is linked: linking is what lets the association start. An
-  // unreadable store stops here instead of skipping a notice the person is owed.
-  private suspend fun driveAccessFor(account: GoogleAccount): OnboardingUiState =
-      when (val pending = retained.eraseCompletedNoticePending(account.subject)) {
-        is DataOutcome.Success ->
-            OnboardingUiState.DriveAccess(account, eraseNoticePending = pending.data)
-        is DataOutcome.Failure -> OnboardingUiState.Welcome(error = GoogleAccessError.LocalStorage)
-      }
+  override fun onUseAnotherAccount() {
+    val state = uiState.value as? OnboardingUiState.DriveAccess ?: return
+    if (state.isBusy || state.eraseNoticePending || finished) return
+    uiState.value = state.copy(task = OnboardingTask.ChoosingAccount, error = null)
+    launchOperation {
+      uiState.value =
+          when (val result = accountLinks.signIn()) {
+            is GoogleAccessResult.Success ->
+                retained.driveAccessFor(result.value, state.closesOnBack)
+            is GoogleAccessResult.Failure ->
+                state.copy(error = result.error.takeIf { it != GoogleAccessError.Cancelled })
+          }
+    }
+  }
+
+  private fun restoreSuggestedAccount() = launchOperation {
+    val suggested = accountLinks.suggestedAccount()
+    uiState.value =
+        if (suggested == null) OnboardingUiState.Welcome()
+        else retained.driveAccessFor(suggested, closesOnBack = true)
+  }
 
   override fun onEraseNoticeUnderstood() {
     val state = uiState.value as? OnboardingUiState.DriveAccess ?: return
@@ -85,20 +109,14 @@ internal class OnboardingViewModel(
   override fun onAllowDrive() {
     val state = uiState.value as? OnboardingUiState.DriveAccess ?: return
     if (state.isBusy || state.eraseNoticePending || finished) return
-    uiState.value = state.copy(isBusy = true, error = null)
+    uiState.value = state.copy(task = OnboardingTask.ConnectingDrive, error = null)
+    driveConnected.expect(state.account.subject)
     launchOperation {
       when (val result = accountLinks.connectDrive(state.account)) {
         is GoogleAccessResult.Success -> finish()
         is GoogleAccessResult.Failure -> {
-          // The refusal explains what to do, and that depends on the phone right now.
-          val offlineRefusal =
-              result.error == GoogleAccessError.MigrationPending && !network.currentlyAvailable()
-          uiState.value =
-              state.copy(
-                  error =
-                      if (offlineRefusal) GoogleAccessError.MigrationPendingOffline
-                      else result.error
-              )
+          driveConnected.forget()
+          uiState.value = state.copy(error = network.refusalFor(result.error))
         }
       }
     }
@@ -107,27 +125,47 @@ internal class OnboardingViewModel(
   override fun onSkip() {
     val state = uiState.value
     if (state.isBusy || state.blocksExit || finished) return
-    if (entry == OnboardingEntry.Profile) {
-      finish()
-      return
+    when (state) {
+      is OnboardingUiState.RestoringAccount -> Unit
+      is OnboardingUiState.Welcome ->
+          if (entry == OnboardingEntry.Profile) {
+            finish()
+          } else {
+            decline(state.copy(task = OnboardingTask.SavingGuestChoice, error = null))
+          }
+      is OnboardingUiState.DriveAccess ->
+          decline(state.copy(task = OnboardingTask.SavingGuestChoice, error = null))
     }
-    uiState.value = setBusy(state)
+  }
+
+  // From Profile the person is a guest already: a suggestion that cannot be stored is no reason to
+  // keep them here.
+  private fun decline(saving: OnboardingUiState) {
+    uiState.value = saving
+    val account = (saving as? OnboardingUiState.DriveAccess)?.account
     launchOperation {
-      when (accountLinks.continueAsGuest()) {
-        is DataOutcome.Success -> finish()
-        is DataOutcome.Failure -> uiState.value = setError(state, GoogleAccessError.LocalStorage)
-      }
+      val isSaved =
+          if (entry == OnboardingEntry.Profile) {
+            account?.let { accountLinks.suggestAccount(it) }
+            true
+          } else {
+            accountLinks.continueAsGuest(account) is DataOutcome.Success
+          }
+      if (isSaved) finish() else uiState.value = saving.failed(GoogleAccessError.LocalStorage)
     }
   }
 
   override fun onBack() {
-    if (finished || uiState.value.blocksExit) return
-    when (uiState.value) {
+    val state = uiState.value
+    if (finished || state.blocksExit) return
+    when (state) {
       is OnboardingUiState.DriveAccess -> {
         operation?.cancel()
-        uiState.value = OnboardingUiState.Welcome()
+        driveConnected.forget()
+        if (state.closesOnBack) finish() else uiState.value = OnboardingUiState.Welcome()
       }
       is OnboardingUiState.Welcome -> if (entry == OnboardingEntry.Profile) finish()
+      is OnboardingUiState.RestoringAccount -> finish()
     }
   }
 
@@ -141,19 +179,4 @@ internal class OnboardingViewModel(
     operation?.cancel()
     effectChannel.trySend(OnboardingEffect.Finished)
   }
-
-  private fun setBusy(state: OnboardingUiState): OnboardingUiState =
-      when (state) {
-        is OnboardingUiState.Welcome -> state.copy(isBusy = true, error = null)
-        is OnboardingUiState.DriveAccess -> state.copy(isBusy = true, error = null)
-      }
-
-  private fun setError(state: OnboardingUiState, error: GoogleAccessError): OnboardingUiState =
-      when (state) {
-        is OnboardingUiState.Welcome -> state.copy(isBusy = false, error = error)
-        is OnboardingUiState.DriveAccess -> state.copy(isBusy = false, error = error)
-      }
-
-  private val OnboardingUiState.blocksExit: Boolean
-    get() = this is OnboardingUiState.DriveAccess && eraseNoticePending
 }

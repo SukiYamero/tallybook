@@ -15,6 +15,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.kurobello.tallybook.core.ui.component.TallybookNoticeDialog
 import com.kurobello.tallybook.core.ui.dataset.rememberScopedViewModelStoreOwner
+import com.kurobello.tallybook.core.ui.layout.TallybookScreenFrame
 import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingActions
 import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingEffect
 import com.kurobello.tallybook.feature.onboarding.viewmodel.OnboardingEntry
@@ -81,6 +82,7 @@ internal fun OnboardingContent(
     modifier: Modifier = Modifier,
 ) {
   when (uiState) {
+    is OnboardingUiState.RestoringAccount -> TallybookScreenFrame(modifier = modifier) {}
     is OnboardingUiState.Welcome ->
         WelcomeScreen(
             state =
@@ -97,13 +99,13 @@ internal fun OnboardingContent(
       DriveAccessScreen(
           state =
               DriveAccessUiState(
-                  isBusy = uiState.isBusy,
-                  accountEmail = uiState.account.email,
+                  email = uiState.account.email,
+                  task = uiState.task,
                   error = uiState.error?.let { googleAccessErrorText(it) },
               ),
           onAuthorize = actions::onAllowDrive,
           onSkip = actions::onSkip,
-          onBack = actions::onBack,
+          onUseAnotherAccount = actions::onUseAnotherAccount,
           modifier = modifier,
       )
       TallybookNoticeDialog(

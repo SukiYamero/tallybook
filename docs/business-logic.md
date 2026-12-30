@@ -1132,6 +1132,20 @@ Drive persistence; a second device linked to the same account merges the same da
   two devices gives two entries the user can rename or delete. A recurrencia occurrence confirmed on
   two devices creates one movimiento; editing a same-named entry without renaming it is allowed. A device whose clock differs from Google's by more than ten
   minutes does not publish and asks to check the date and time.
+- **Declining Drive.** After choosing a Google account, "Ahora no, continuar como invitado" on the
+  Drive screen links nothing: the app stays a guest (from Profile the screen just closes). The chosen
+  account is remembered on this phone only as a suggestion, never as a signed-in account. With a
+  suggestion, "Conectar Google Drive" in Profile opens the Drive screen for that account directly, and
+  Back returns to Profile. The Drive screen shows the account's email and "Usar otra cuenta", which
+  opens the account picker; cancelling it keeps the current account. The suggestion is forgotten when an
+  account is linked, on sign-out, when that account is erased and when "Continuar como invitado" is
+  chosen on the welcome screen.
+- **Connection confirmed.** After Drive is connected from the welcome screen or from Profile, "Google
+  Drive conectado. Tus movimientos se respaldarán automáticamente." shows once, and only when that
+  account's data is what is open and no switch is running. After "Ahora no" to the move or join question
+  it waits, while the app stays open, until the data is moved. Reconnecting a linked account shows
+  nothing, and nothing reports the outcome of the first backup here: Profile shows the states that need
+  attention.
 - **Association moves the data.** When a guest links Google and the account has no Tallybook backup,
   a guest with only predefined data gets the Google dataset directly; otherwise the app asks
   "¿Pasar tus datos a tu cuenta de Google?" — "Tus movimientos, cuentas y categorías de este teléfono
@@ -1179,14 +1193,17 @@ Drive persistence; a second device linked to the same account merges the same da
   tus datos a tu cuenta. Revisa el respaldo en Perfil; después podrás cerrar sesión." (Profile already shows
   the cause and its action), and an online refusal also tries the backup at once; signing in with another
   account shows the first message. When the first backup verifies, the claim clears and the guest copy is deleted.
-  The lock never blocks "Back up now" or an erasure of the account. No other account is offered the moved
+  The lock never blocks a manual "Reintentar" or an erasure of the account. No other account is offered the moved
   data. If the account's dataset file is gone, the guest copy is the only copy: it opens as the guest and
   the claim goes with the record, losing nothing.
 
-- Eligible connected sessions back up changes a few seconds after the last edit (at most once every
-  few minutes), when the app leaves the foreground, when connectivity returns while it is open, on
-  reopen and on "Back up now"; guest mode and the welcome screen never upload. No closed-app
-  upload is promised.
+- Eligible connected sessions back up as soon as an account's data is created or joined, and once right
+  after guest data is merged into it (unless its backup is paused). They then back up changes a few
+  seconds after the last edit (at most once every few minutes), when the app leaves the foreground, when
+  connectivity returns while it is open, on reopen and on "Reintentar"; guest mode and the welcome
+  screen never upload. No closed-app upload is promised. Backing up needs no action from the person:
+  Profile offers "Reintentar" only where an automatic trigger cannot clear the problem (too large to
+  back up, could not verify the latest backup, unreadable files, a failed merge, a retryable failure).
 - **Backups disappeared (no erase marker).** Only when this device's backups are no longer in Drive
   and no erase marker names its data (for example the person deleted the app's hidden data in Google's
   settings), it asks: "Volver a respaldar", "No por ahora" or "Borrar de este teléfono"; erasing asks
@@ -1196,7 +1213,7 @@ Drive persistence; a second device linked to the same account merges the same da
 - **Drive full.** When Google Drive has no space, Profile says "Tu Google Drive no tiene espacio.
   Tus datos siguen guardados en este teléfono." with "Liberar espacio", which opens Google's storage
   page. The app does not retry in a loop or check free space in advance; it tries again when it
-  returns to the foreground, when connectivity returns and on "Back up now".
+  returns to the foreground and when connectivity returns.
 - **Two copies from the same moment.** If two devices link the same empty Drive at the same moment,
   each creates its own copy; the one with the lower identifier wins on both, the other device moves
   its data into it with the same merge, and its own copy in Drive is deleted only after the winner's

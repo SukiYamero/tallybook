@@ -3,8 +3,10 @@ package com.kurobello.tallybook.di
 import com.kurobello.tallybook.core.data.AppInfo
 import com.kurobello.tallybook.core.data.InstallationIdRepository
 import com.kurobello.tallybook.core.data.PreferencesFile
+import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.OwnerReauthentication
 import com.kurobello.tallybook.core.data.auth.VerifiedDriveTokens
+import com.kurobello.tallybook.core.data.dataset.ActiveDataset
 import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.AppForeground
 import com.kurobello.tallybook.core.data.dataset.AssociationInspector
@@ -20,6 +22,7 @@ import com.kurobello.tallybook.core.data.dataset.DatasetRecovery
 import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.DeviceOrphanReportLedger
 import com.kurobello.tallybook.core.data.dataset.DeviceUpdateRequiredLedger
+import com.kurobello.tallybook.core.data.dataset.DriveConnectedNotice
 import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereFinisher
 import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereReaction
 import com.kurobello.tallybook.core.data.dataset.ErasedElsewhereSink
@@ -45,6 +48,7 @@ import com.kurobello.tallybook.core.data.dataset.SessionForegroundRelay
 import com.kurobello.tallybook.core.data.dataset.StartupRecovery
 import com.kurobello.tallybook.core.data.dataset.StartupSources
 import com.kurobello.tallybook.core.data.dataset.UpdateRequiredLedger
+import com.kurobello.tallybook.core.data.dataset.effectiveLink
 import com.kurobello.tallybook.core.data.sync.DriveErasure
 import com.kurobello.tallybook.core.data.sync.EraseMarkerReportGate
 import com.kurobello.tallybook.core.data.sync.OwnerDrive
@@ -54,6 +58,7 @@ import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.core.reporting.OrphanReporter
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.map
 import org.koin.core.qualifier.named
 import org.koin.core.scope.Scope
 import org.koin.dsl.module
@@ -175,6 +180,18 @@ val datasetModule = module {
         finisher = get(),
         transitions = get(),
         scope = get(named(ScopeQualifier.APPLICATION)),
+    )
+  }
+  single {
+    val datasets = get<ActiveDatasetController>()
+    DriveConnectedNotice(
+        link =
+            effectiveLink(
+                get<AccountLinkRepository>().link,
+                get<RetainedDatasetRepository>().signOutPending,
+            ),
+        openDataset = datasets.active.map { (it as? ActiveDataset.Open)?.session?.dataset },
+        transition = get<DatasetTransitions>().state,
     )
   }
   single<ErasedElsewhereSink> { get<ErasedElsewhereReaction>() }

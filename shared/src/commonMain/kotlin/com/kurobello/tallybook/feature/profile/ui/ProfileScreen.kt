@@ -1,37 +1,26 @@
 package com.kurobello.tallybook.feature.profile.ui
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Hash
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.PiggyBank
@@ -50,7 +39,6 @@ import com.kurobello.tallybook.core.ui.component.TallybookSelectionField
 import com.kurobello.tallybook.core.ui.component.TallybookSurface
 import com.kurobello.tallybook.core.ui.component.TallybookText
 import com.kurobello.tallybook.core.ui.component.TallybookTextButton
-import com.kurobello.tallybook.core.ui.component.rememberTallybookTapFeedback
 import com.kurobello.tallybook.core.ui.layout.TallybookScreenFrame
 import com.kurobello.tallybook.core.ui.navigation.Accounts
 import com.kurobello.tallybook.core.ui.navigation.Categories
@@ -143,7 +131,7 @@ internal fun ProfileScreen(
             onSignOut = actions::onSignOut,
         )
         dataDestinations.forEach { card ->
-          NavigationCard(
+          ProfileNavigationCard(
               icon = card.icon,
               title = stringResource(card.title),
               body = stringResource(card.body),
@@ -151,7 +139,6 @@ internal fun ProfileScreen(
           )
         }
         ExportCard(uiState.export, actions)
-        if (uiState.guestErase.isOffered) GuestEraseCard()
       }
       ProfileSection(stringResource(Res.string.profile_section_preferences)) {
         PreferenceFields(uiState, actions)
@@ -163,6 +150,8 @@ internal fun ProfileScreen(
         }
       }
       ErrorReportsSwitch(uiState, actions)
+      entries.eraseGoogle?.let { GoogleEraseCard(it) }
+      if (uiState.guestErase.isOffered) GuestEraseCard()
     }
   }
   ProfileSheetHost(uiState, actions)
@@ -218,49 +207,6 @@ private fun ProfileSection(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun NavigationCard(icon: ImageVector, title: String, body: String, onClick: () -> Unit) {
-  val interactionSource = remember { MutableInteractionSource() }
-  val isPressed by interactionSource.collectIsPressedAsState()
-  val tapFeedback = rememberTallybookTapFeedback()
-  TallybookSurface(
-      modifier =
-          Modifier.fillMaxWidth()
-              .defaultMinSize(minHeight = TallybookTheme.dimensions.minimumTouchTarget)
-              .clickable(
-                  interactionSource = interactionSource,
-                  indication = null,
-                  role = Role.Button,
-                  onClick = {
-                    tapFeedback.trigger()
-                    onClick()
-                  },
-              ),
-      isPressed = isPressed,
-      hasTapFeedback = tapFeedback.isActive,
-  ) {
-    Row(
-        modifier = Modifier.padding(TallybookTheme.spacing.space16),
-        horizontalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space12),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Image(
-          imageVector = icon,
-          contentDescription = null,
-          modifier = Modifier.size(TallybookTheme.dimensions.iconLarge),
-          colorFilter = ColorFilter.tint(TallybookTheme.colors.brand.primary),
-      )
-      Box(modifier = Modifier.weight(1f)) { CardText(title, body) }
-      Image(
-          imageVector = Lucide.ChevronRight,
-          contentDescription = null,
-          modifier = Modifier.size(TallybookTheme.dimensions.fieldIconSize),
-          colorFilter = ColorFilter.tint(TallybookTheme.colors.foreground.tertiary),
-      )
-    }
-  }
-}
-
-@Composable
 private fun ExportCard(export: ProfileExport, actions: ProfileActions) {
   val labels = movimientoCsvLabels()
   TallybookSurface(modifier = Modifier.fillMaxWidth()) {
@@ -268,9 +214,10 @@ private fun ExportCard(export: ProfileExport, actions: ProfileActions) {
         modifier = Modifier.padding(TallybookTheme.spacing.space16),
         verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space8),
     ) {
-      CardText(
+      ProfileCardText(
           stringResource(Res.string.profile_export_title),
           stringResource(Res.string.profile_export_body),
+          modifier = Modifier.semantics(mergeDescendants = true) {},
       )
       if (export == ProfileExport.FAILED) {
         TallybookFieldMessageContent(
@@ -289,21 +236,6 @@ private fun ExportCard(export: ProfileExport, actions: ProfileActions) {
         )
       }
     }
-  }
-}
-
-@Composable
-private fun CardText(title: String, body: String) {
-  Column(
-      modifier = Modifier.semantics(mergeDescendants = true) {},
-      verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space4),
-  ) {
-    TallybookText(title, style = TallybookTheme.typography.bodyEmphasis)
-    TallybookText(
-        body,
-        color = TallybookTheme.colors.foreground.secondary,
-        style = TallybookTheme.typography.bodySmall,
-    )
   }
 }
 

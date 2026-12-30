@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.savedstate.compose.LocalSavedStateRegistryOwner
 import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.dataset.FakeRetainedDatasetRepository
+import com.kurobello.tallybook.core.data.dataset.unwatchedDriveNotice
 import com.kurobello.tallybook.core.data.platform.FakeNetworkMonitor
 import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.auth.AccountLink
@@ -68,7 +69,13 @@ class OnboardingViewModelScopeHostTest {
       modules(
           module {
             viewModel { parameters ->
-              OnboardingViewModel(parameters.get(), links, retained, network)
+              OnboardingViewModel(
+                  parameters.get(),
+                  links,
+                  retained,
+                  network,
+                  unwatchedDriveNotice(),
+              )
             }
           }
       )

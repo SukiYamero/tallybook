@@ -193,6 +193,17 @@ private fun coordinatorTest(block: suspend Rig.(TestScope) -> Unit) = withCycle 
 class SyncCoordinatorTest {
 
   @Test
+  fun `a freshly opened dataset uploads its first base on foreground without any edit`() =
+      coordinatorTest {
+        open()
+
+        foreground()
+
+        assertEquals(listOf(SyncFileKind.Base), kinds)
+        assertIs<SyncStatus.UpToDate>(coordinator.status.value)
+      }
+
+  @Test
   fun `a repository write wakes the debounce and a cycle follows five seconds later`() =
       coordinatorTest {
         edit()
