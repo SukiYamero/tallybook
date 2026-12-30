@@ -1,12 +1,15 @@
 package com.kurobello.tallybook.ui.test
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -23,7 +26,7 @@ class TallybookBusyButtonTest {
 
   @OptIn(ExperimentalTestApi::class)
   @Test
-  fun busyShowsTheIndicatorBesideTheLabelAndIgnoresClicks() = runComposeUiTest {
+  fun busyShowsTheIndicatorKeepsTheLabelReadableAndIgnoresClicks() = runComposeUiTest {
     var clicks = 0
     setContent {
       TallybookTheme {
@@ -51,6 +54,28 @@ class TallybookBusyButtonTest {
 
     onNode(isIndicator).assertDoesNotExist()
     runOnIdle { assertEquals(1, clicks) }
+  }
+
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun theLabelAndTheIndicatorAreCenteredInAFullWidthButton() = runComposeUiTest {
+    var busy by mutableStateOf(false)
+    setContent {
+      TallybookTheme {
+        TallybookBusyButton(onClick = {}, busy = busy, modifier = Modifier.fillMaxWidth()) {
+          TallybookText("Pay")
+        }
+      }
+    }
+    val button = onNode(hasText("Pay") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+    val label = onNodeWithText("Pay", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    assertEquals(button.center.x, label.center.x, absoluteTolerance = 1f)
+
+    busy = true
+    waitForIdle()
+
+    val indicator = onNode(isIndicator, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    assertEquals(button.center.x, indicator.center.x, absoluteTolerance = 1f)
   }
 
   @OptIn(ExperimentalTestApi::class)
