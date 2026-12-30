@@ -119,6 +119,14 @@ kotlin {
 
 dependencies { androidRuntimeClasspath(libs.compose.uiTooling) }
 
+val windowsHostTestShim =
+    tasks.register<JavaCompile>("compileWindowsHostTestShim") {
+      source("src/windowsHostTestShim/java")
+      classpath = files()
+      destinationDirectory.set(layout.buildDirectory.dir("classes/windowsHostTestShim"))
+      options.release.set(11)
+    }
+
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
   if (name == "testAndroidHostTest") {
     // Compose Multiplatform common UI tests need a device or native UI host; Robolectric cannot
@@ -161,5 +169,14 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         "--add-opens=java.desktop/java.awt.font=ALL-UNNAMED",
         "--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
     )
+  }
+}
+
+if (System.getProperty("os.name").startsWith("Windows")) {
+  // AGP assigns the classpath when it creates the task, so the shim is prepended after evaluation.
+  afterEvaluate {
+    tasks.named<org.gradle.api.tasks.testing.Test>("testAndroidHostTest") {
+      classpath = files(windowsHostTestShim.map { it.destinationDirectory }) + classpath
+    }
   }
 }
