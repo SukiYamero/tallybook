@@ -21,9 +21,9 @@ import androidx.compose.ui.unit.Dp
 import com.kurobello.tallybook.core.ui.component.TallybookButton
 import com.kurobello.tallybook.core.ui.component.TallybookText
 import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
+import com.kurobello.tallybook.core.ui.devtools.SYNC_TOOLS_TITLE
 import com.kurobello.tallybook.core.ui.layout.TallybookScreenFrame
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
-import com.kurobello.tallybook.feature.synctools.ui.SYNC_TOOLS_TITLE
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import tallybook.shared.generated.resources.Res

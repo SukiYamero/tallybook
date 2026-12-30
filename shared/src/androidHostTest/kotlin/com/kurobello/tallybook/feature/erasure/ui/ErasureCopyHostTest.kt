@@ -115,7 +115,7 @@ class ErasureCopyHostTest {
           getString(Res.string.erasure_requires_connection),
       )
       assertEquals(
-          "¿Borrar tus datos de Drive y de este teléfono?",
+          "¿Borrar tus datos de Google Drive y de este teléfono?",
           getString(Res.string.erasure_confirm_title),
       )
       assertEquals(

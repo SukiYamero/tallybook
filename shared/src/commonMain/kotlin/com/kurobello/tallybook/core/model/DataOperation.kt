@@ -86,7 +86,7 @@ enum class DataOperation(
   STATISTICS_OBSERVE_CATEGORY("statistics.observeCategory", OperationKind.READ),
   CHANGE_STAMP_READ_MAX("changeStamp.readMax", OperationKind.READ),
   EXPORT_READ("export.read", OperationKind.READ),
-  EXPORT_SHARE("export.share", OperationKind.WRITE),
+  EXPORT_WRITE("export.write", OperationKind.WRITE),
   EXPORT_CLEAR("export.clear", OperationKind.WRITE),
   PREFERENCES_OBSERVE("preferences.observe", OperationKind.READ),
   PREFERENCES_SET_THEME_MODE("preferences.setThemeMode", OperationKind.WRITE),

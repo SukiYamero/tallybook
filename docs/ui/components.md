@@ -130,7 +130,7 @@ only; callers format every visible amount. Each chart is a single accessibility 
 
 `UiCatalogScreen` is the in-app debug catalog used to inspect component states, themes, and interaction
 variants on physical devices. It is a verification surface; production screens should consume the shared
-components directly.
+components directly. It is a development tool: an Android release build does not reference it.
 
 The current creation flow and retained category capabilities are documented in
 [Add movimiento](../features/add-movimiento.md).

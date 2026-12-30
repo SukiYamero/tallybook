@@ -3,11 +3,17 @@ package com.kurobello.tallybook.core.data.auth
 import android.app.Activity
 import android.app.Application
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResult
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.test.core.app.ApplicationProvider
 import com.google.android.gms.auth.api.identity.AuthorizationClient
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -21,6 +27,8 @@ import com.google.android.gms.common.api.Status
 import com.google.android.gms.common.api.internal.ApiKey
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
+import com.kurobello.tallybook.core.data.platform.FakeNetworkMonitor
+import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
@@ -309,6 +317,69 @@ class AndroidGoogleAccessClientTest {
         signOut.cancel()
       }
 
+  @Test
+  fun `a consent that is cancelled while offline is a network failure`() =
+      runWaitTest(
+          FakeAuthorization(Tasks.forResult(resolutionResult())),
+          network = FakeNetworkMonitor(initial = false),
+      ) { _, client, controller ->
+        ShadowLog.clear()
+        client.attach(controller.get()) {}
+
+        val call = async { client.authorizeDrive(account) }
+        settle()
+        client.onAuthorizationResult(ActivityResult(Activity.RESULT_CANCELED, null))
+        settle()
+
+        assertEquals(GoogleAccessResult.Failure(GoogleAccessError.Network), call.getCompleted())
+        assertLogCarries("op=authorizeDrive", "error=Network")
+      }
+
+  @Test
+  fun `a consent that is cancelled while online stays cancelled`() =
+      runWaitTest(FakeAuthorization(Tasks.forResult(resolutionResult()))) { _, client, controller ->
+        client.attach(controller.get()) {}
+
+        val call = async { client.authorizeDrive(account) }
+        settle()
+        client.onAuthorizationResult(ActivityResult(Activity.RESULT_CANCELED, null))
+        settle()
+
+        assertEquals(GoogleAccessResult.Failure(GoogleAccessError.Cancelled), call.getCompleted())
+      }
+
+  @Test
+  fun `a sign in that Credential Manager cancels while offline is a network failure`() =
+      runWaitTest(
+          network = FakeNetworkMonitor(initial = false),
+          credentials = CancellingCredentials(),
+      ) { _, client, controller ->
+        client.attach(controller.get()) {}
+
+        val call = async { client.signIn() }
+        settle()
+
+        assertEquals(GoogleAccessResult.Failure(GoogleAccessError.Network), call.getCompleted())
+      }
+
+  @Test
+  fun `signing out during a pending consent stays cancelled while offline`() =
+      runWaitTest(
+          FakeAuthorization(Tasks.forResult(resolutionResult())),
+          network = FakeNetworkMonitor(initial = false),
+          credentials = CancellingCredentials(),
+      ) { _, client, controller ->
+        client.attach(controller.get()) {}
+
+        val call = async { client.authorizeDrive(account) }
+        settle()
+        val signOut = async { client.signOut() }
+        settle()
+
+        assertEquals(GoogleAccessResult.Failure(GoogleAccessError.Cancelled), call.getCompleted())
+        assertIs<GoogleAccessResult.Success<Unit>>(signOut.getCompleted())
+      }
+
   private fun resolutionResult(): AuthorizationResult =
       AuthorizationResult(
           null,
@@ -327,6 +398,9 @@ class AndroidGoogleAccessClientTest {
 
   private fun runWaitTest(
       authorization: FakeAuthorization = FakeAuthorization(),
+      network: NetworkMonitor = FakeNetworkMonitor(),
+      credentials: CredentialManager =
+          CredentialManager.create(ApplicationProvider.getApplicationContext<Application>()),
       body:
           suspend TestScope.(
               FakeAuthorization,
@@ -342,6 +416,8 @@ class AndroidGoogleAccessClientTest {
               context = ApplicationProvider.getApplicationContext<Application>(),
               webClientId = "web$CLIENT_SUFFIX",
               mainDispatcher = dispatcher,
+              network = network,
+              credentials = credentials,
               authorization = authorization,
           )
       val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -363,6 +439,7 @@ class AndroidGoogleAccessClientTest {
           context = ApplicationProvider.getApplicationContext<Application>(),
           webClientId = "web$CLIENT_SUFFIX",
           mainDispatcher = UnconfinedTestDispatcher(testScheduler),
+          network = FakeNetworkMonitor(),
           authorization = authorization,
       )
 
@@ -393,6 +470,18 @@ class AndroidGoogleAccessClientTest {
     listOf(SUBJECT, EMAIL, DISPLAY_NAME, TOKEN, "example.com").forEach {
       assertFalse(log.contains(it), "log leaks $it: $log")
     }
+  }
+
+  private class CancellingCredentials :
+      CredentialManager by CredentialManager.create(
+          ApplicationProvider.getApplicationContext<Application>()
+      ) {
+    override suspend fun getCredential(
+        context: Context,
+        request: GetCredentialRequest,
+    ): GetCredentialResponse = throw GetCredentialCancellationException()
+
+    override suspend fun clearCredentialState(request: ClearCredentialStateRequest) = Unit
   }
 
   private class FakeAuthorization(

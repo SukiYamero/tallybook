@@ -459,7 +459,8 @@ hoisted above the active display, in that order, with stable content keys and pa
 Snapshotting extras for each parent lifetime prevents Activity Intent Bundles from resetting stores.
 Tabs select existing entries; History root Back selects Home, Home root delegates platform exit, and
 Search, Statistics and Profile root Back select Home. One `secondary` slot shows a secondary
-destination over the selected primary with the bottom bar hidden: the UI catalog over any primary,
+destination over the selected primary with the bottom bar hidden: the UI catalog and Sync tools over any
+primary (only when the platform entry passes `DevelopmentTools`; without them a restored one is dropped),
 Categories and Tags only over Profile, Accounts, Recurrentes and Presupuestos over Home or Profile (`PrimaryNavigator.openSecondary`).
 A snackbar's "Ver" reaches Presupuestos from anywhere through `PrimaryNavigator.showSecondary`, which
 replaces an open secondary and falls back to Home when the selected primary cannot hold it. Back closes the

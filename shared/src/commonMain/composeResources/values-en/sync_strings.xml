@@ -1,5 +1,5 @@
 <resources>
-    <string name="sync_backups_missing_title">Your backups are no longer in Drive</string>
+    <string name="sync_backups_missing_title">Your backups are no longer in Google Drive</string>
     <string name="sync_backups_missing_body">Your data is still on this phone.</string>
     <string name="sync_backups_missing_back_up_again">Back up again</string>
     <string name="sync_backups_missing_not_now">Not now</string>

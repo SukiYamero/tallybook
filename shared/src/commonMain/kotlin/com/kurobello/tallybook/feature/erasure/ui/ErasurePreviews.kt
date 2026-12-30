@@ -113,7 +113,7 @@ internal fun NoticeDialogPreview() {
       TallybookNoticeDialog(
           visible = true,
           title = "Tus datos fueron borrados",
-          message = "Terminamos de borrar tus datos de este teléfono y de tu Drive.",
+          message = "Terminamos de borrar tus datos de este teléfono y de tu Google Drive.",
           buttonLabel = "Entendido",
           onConfirm = {},
       )

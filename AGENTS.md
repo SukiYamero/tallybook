@@ -137,7 +137,7 @@ Los nombres de test siguen el estilo de su source set — camelCase en `commonTe
 - `TEAM_ID` en `iosApp/Configuration/Config.xcconfig` es el identificador compartido del equipo de
   firma y se versiona para que todos los worktrees usen la misma configuración. Certificados,
   perfiles `*.mobileprovision`, cuentas y credenciales siguen siendo locales y nunca se versionan.
-- `local.properties`, `*.keystore`, `.env` si se agregan más adelante.
+- `local.properties`, `*.keystore`, `*.jks`, `keystore.properties`, `.env` si se agregan más adelante.
 - Contenido interno de `iosApp.xcodeproj/project.pbxproj` — editar desde Xcode, no a mano.
 
 ## 6. Loop de verificación

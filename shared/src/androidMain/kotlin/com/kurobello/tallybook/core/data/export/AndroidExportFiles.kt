@@ -3,21 +3,13 @@ package com.kurobello.tallybook.core.data.export
 import java.io.File
 import java.io.IOException
 
+internal const val EXPORTS_DIRECTORY = "exports"
+
 /**
- * The export folder, `<root>/<owner key>/<file>`. An export written before the folders existed sits
- * directly under [root] and was always the guest's, so only a [ExportOwner.Guest] touches it.
+ * The app-private export copies, `<root>/<owner key>/<file>`. A copy sitting directly under [root]
+ * was always the guest's, so only a [ExportOwner.Guest] touches it.
  */
 internal class AndroidExportFiles(private val root: File) {
-
-  /** Replaces [owner]'s previous export with [csv] and returns the new file. */
-  fun write(owner: ExportOwner, fileName: String, csv: String): File {
-    val directory = root.resolve(owner.key)
-    // Only the newest copy of the person's financial data stays on disk.
-    if (directory.exists()) deleteAll(listOf(directory)).throwIfKept()
-    if (owner == ExportOwner.Guest) deleteAll(legacyEntries()).throwIfKept()
-    if (!directory.mkdirs() && !directory.isDirectory) throw IOException("No exports folder")
-    return directory.resolve(fileName).apply { writeText(csv, Charsets.UTF_8) }
-  }
 
   /** Tries every entry of [owner], so one stubborn file never keeps the rest on disk. */
   fun clear(owner: ExportOwner) {

@@ -2,6 +2,7 @@ package com.kurobello.tallybook
 
 import com.kurobello.tallybook.core.ui.navigation.Home
 import com.kurobello.tallybook.core.ui.navigation.UiCatalog
+import com.kurobello.tallybook.devtools.TallybookDevelopmentTools
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -11,14 +12,14 @@ class AppLaunchModeTest {
   fun launchModeMatrixRequiresBothDevelopmentAndRequest() {
     val cases =
         listOf(
-            Triple(false, false, AppLaunchMode.Standard),
-            Triple(false, true, AppLaunchMode.Standard),
-            Triple(true, false, AppLaunchMode.Standard),
-            Triple(true, true, AppLaunchMode.UiCatalog),
+            Triple(null, false, AppLaunchMode.Standard),
+            Triple(null, true, AppLaunchMode.Standard),
+            Triple(TallybookDevelopmentTools, false, AppLaunchMode.Standard),
+            Triple(TallybookDevelopmentTools, true, AppLaunchMode.UiCatalog),
         )
 
-    cases.forEach { (development, requested, expected) ->
-      assertEquals(expected, resolveAppLaunchMode(development, requested))
+    cases.forEach { (tools, requested, expected) ->
+      assertEquals(expected, resolveAppLaunchMode(tools, requested))
     }
   }
 
@@ -26,7 +27,7 @@ class AppLaunchModeTest {
   fun releaseModeIgnoresCatalogRequest() {
     assertEquals(
         AppLaunchMode.Standard,
-        resolveAppLaunchMode(developmentToolsEnabled = false, uiCatalogRequested = true),
+        resolveAppLaunchMode(developmentTools = null, uiCatalogRequested = true),
     )
   }
 
@@ -34,7 +35,7 @@ class AppLaunchModeTest {
   fun developmentModeHonorsCatalogRequest() {
     assertEquals(
         AppLaunchMode.UiCatalog,
-        resolveAppLaunchMode(developmentToolsEnabled = true, uiCatalogRequested = true),
+        resolveAppLaunchMode(TallybookDevelopmentTools, uiCatalogRequested = true),
     )
   }
 

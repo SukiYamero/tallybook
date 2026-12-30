@@ -7,6 +7,7 @@ import com.kurobello.tallybook.core.model.MovimientoDateRange
 import com.kurobello.tallybook.core.model.SearchTipo
 import com.kurobello.tallybook.core.model.StatisticsKey
 import com.kurobello.tallybook.core.ui.movimiento.AddMovimientoSheetSession
+import com.kurobello.tallybook.devtools.TallybookDevelopmentTools
 import com.kurobello.tallybook.feature.search.ui.SearchFilterRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -247,10 +248,10 @@ internal class PrimaryNavigationTest {
         PrimaryNavigator(
             mutableStateOf(PrimaryNavigationState()),
             modals,
-            developmentToolsEnabled = false,
+            developmentTools = null,
         )
     val navigation = mutableStateOf(PrimaryNavigationState())
-    val debug = PrimaryNavigator(navigation, modals, developmentToolsEnabled = true)
+    val debug = PrimaryNavigator(navigation, modals, TallybookDevelopmentTools)
 
     assertNull(release.openSyncTools)
     assertNull(release.openCatalog)
@@ -262,10 +263,25 @@ internal class PrimaryNavigationTest {
   }
 
   @Test
+  fun restoredDevelopmentDestinationsCloseOnTheSelectedPrimary() {
+    val history = PrimaryNavigationState().select(History)
+
+    listOf(UiCatalog, SyncTools).forEach { tool ->
+      assertEquals(history, history.openSecondary(tool).withoutDevelopmentTools())
+      assertEquals(
+          PrimaryNavigationState(),
+          initialPrimaryNavigation(tool).withoutDevelopmentTools(),
+      )
+    }
+    val tags = history.select(Profile).openSecondary(Tags)
+    assertSame(tags, tags.withoutDevelopmentTools())
+  }
+
+  @Test
   fun viewingATagsMovimientosLeavesTagsForSearchWithAPendingTagFilter() {
     val navigation = mutableStateOf(PrimaryNavigationState())
     val modals = PrimaryModalCoordinator(AddMovimientoSheetSession()) { false }
-    val navigator = PrimaryNavigator(navigation, modals, developmentToolsEnabled = false)
+    val navigator = PrimaryNavigator(navigation, modals, developmentTools = null)
     navigator.select(Profile)
     navigator.openSecondary(Tags)
     assertEquals(Tags, navigator.state.secondary)
@@ -283,7 +299,7 @@ internal class PrimaryNavigationTest {
   fun aFilterRequestCarriesItsRangeAndTipoToSearch() {
     val navigation = mutableStateOf(PrimaryNavigationState())
     val modals = PrimaryModalCoordinator(AddMovimientoSheetSession()) { false }
-    val navigator = PrimaryNavigator(navigation, modals, developmentToolsEnabled = false)
+    val navigator = PrimaryNavigator(navigation, modals, developmentTools = null)
     val range = MovimientoDateRange(LocalDate(2026, 9, 1), LocalDate(2026, 9, 30))
 
     navigator.showSearchFilter(
@@ -318,7 +334,7 @@ internal class PrimaryNavigationTest {
   fun aStatisticsGroupOpensSearchOverItsGastosWhileItsSelectionStays() {
     val navigation = mutableStateOf(PrimaryNavigationState())
     val modals = PrimaryModalCoordinator(AddMovimientoSheetSession()) { false }
-    val navigator = PrimaryNavigator(navigation, modals, developmentToolsEnabled = false)
+    val navigator = PrimaryNavigator(navigation, modals, developmentTools = null)
     val range = MovimientoDateRange(LocalDate(2026, 10, 1), LocalDate(2026, 10, 24))
     navigator.select(Statistics)
 
@@ -369,7 +385,7 @@ internal class PrimaryNavigationTest {
   fun aMedioOpensNoSearch() {
     val navigation = mutableStateOf(PrimaryNavigationState().select(Statistics))
     val modals = PrimaryModalCoordinator(AddMovimientoSheetSession()) { false }
-    val navigator = PrimaryNavigator(navigation, modals, developmentToolsEnabled = false)
+    val navigator = PrimaryNavigator(navigation, modals, developmentTools = null)
     val range = MovimientoDateRange(LocalDate(2026, 10, 1), LocalDate(2026, 10, 24))
 
     navigator.showStatisticsFilter(StatisticsKey.Medio(MedioPago.EFECTIVO), Moneda.COP, range)

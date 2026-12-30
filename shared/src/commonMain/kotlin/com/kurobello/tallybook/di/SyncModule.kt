@@ -55,8 +55,8 @@ import org.koin.dsl.module
 private val syncLifecycleQualifier = named("SyncLifecycle")
 
 /**
- * The seams a debug build replaces (see [syncDebugModule]); a release build keeps these, which do
- * nothing and change no threshold.
+ * The seams the development tools replace when a build carries them; on their own these do nothing
+ * and change no threshold.
  */
 internal val syncHooksModule = module {
   single<SyncCheckpoints> { SyncCheckpoints.None }

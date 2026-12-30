@@ -10,8 +10,9 @@ feedback limit and the known gaps live in business logic:
 ## Scope
 
 Android crashes and storage failures, the Profile switch and "Reportar un problema". Not included: ordinary
-logs, analytics, tracing, replay, screenshots, a remote banner, replying from inside the app, symbol upload
-for minified builds (minification is off) and anything on iOS (see the backlog's iOS item).
+logs, analytics, tracing, replay, screenshots, a remote banner, replying from inside the app, mapping upload to
+Sentry and anything on iOS (see the backlog's iOS item). Release builds run R8 without obfuscation: class and method
+names in a report are readable, but line numbers are remapped and need that build's `mapping.txt` to retrace.
 
 ## Integration
 

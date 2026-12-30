@@ -1,10 +1,10 @@
 <resources>
     <string name="association_offer_title">Passar seus dados para sua conta do Google?</string>
-    <string name="association_offer_body">Seus movimentos, contas e categorias deste telefone passam para %1$s e ficam salvos no seu Drive. O modo convidado fica vazio.</string>
+    <string name="association_offer_body">Seus movimentos, contas e categorias deste telefone passam para %1$s e ficam salvos no seu Google Drive. O modo convidado fica vazio.</string>
     <string name="association_offer_confirm">Passar para minha conta</string>
     <string name="association_not_now">Agora não</string>
     <string name="association_merge_title">Passar os dados do modo convidado para sua conta</string>
-    <string name="association_merge_body">O que você registrou como convidado desde que saiu da conta é somado aos dados da sua conta e salvo no seu Drive. O modo convidado fica vazio.</string>
+    <string name="association_merge_body">O que você registrou como convidado desde que saiu da conta é somado aos dados da sua conta e salvo no seu Google Drive. O modo convidado fica vazio.</string>
     <plurals name="association_count_movimientos">
         <item quantity="one">%1$d movimento</item>
         <item quantity="other">%1$d movimentos</item>
@@ -18,7 +18,7 @@
         <item quantity="other">%1$d categorias</item>
     </plurals>
     <string name="association_join_title">Unir este telefone à sua conta do Google?</string>
-    <string name="association_join_body">%1$s já tem dados do Tallybook. Os movimentos, contas e categorias deste telefone são somados a esses dados e ficam salvos no seu Drive. O modo convidado fica vazio.</string>
+    <string name="association_join_body">%1$s já tem dados do Tallybook. Os movimentos, contas e categorias deste telefone são somados a esses dados e ficam salvos no seu Google Drive. O modo convidado fica vazio.</string>
     <string name="association_join_confirm">Unir à minha conta</string>
     <string name="association_update_required_title">Atualize o Tallybook para unir seus dados</string>
     <string name="association_update_required_body">Os dados da sua conta foram salvos por uma versão mais nova do app. O que você registrou continua salvo neste telefone.</string>

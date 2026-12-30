@@ -1,9 +1,9 @@
 package com.kurobello.tallybook.core.data.sync.simulation
 
-import com.kurobello.tallybook.core.data.export.AndroidExportFiles
 import com.kurobello.tallybook.core.data.export.AndroidLocalArtifacts
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.LocalArtifacts
+import com.kurobello.tallybook.core.data.export.seedExport
 import com.kurobello.tallybook.core.model.DataOutcome
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
@@ -31,9 +31,9 @@ internal class SimLocalArtifacts(
     return production.clearExports(owner)
   }
 
-  /** Writes [owner]'s export as the sharer does, replacing its previous one. */
+  /** Leaves an app-private export copy of [owner] on the simulated device. */
   fun writeExport(owner: ExportOwner, csv: String, fileName: String = EXPORT_NAME) {
-    AndroidExportFiles(exportsDirectory).write(owner, fileName, csv)
+    seedExport(exportsDirectory, owner, fileName, csv)
   }
 
   /** Every file under the exports folder, by relative path, with its bytes. */

@@ -25,7 +25,6 @@ internal object OnboardingTokens {
   val driveDotSpacing = 6.dp
 
   val brandMark = 84.dp
-  val brandIcon = 40.dp
   val driveMark = 78.dp
   val driveLogo = 40.dp
   const val driveContentVerticalBias = 0.35f

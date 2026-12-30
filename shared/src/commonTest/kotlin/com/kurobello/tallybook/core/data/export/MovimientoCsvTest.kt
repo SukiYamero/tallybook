@@ -137,6 +137,43 @@ class MovimientoCsvTest {
   }
 
   @Test
+  fun aCommaDecimalRegionSeparatesFieldsWithSemicolonsAndWritesCommaDecimals() {
+    val movimiento =
+        movimiento(
+            id = "a",
+            categoriaId = "sueldo",
+            titulo = "Pan, leche",
+            descripcion = "uno; dos",
+            monto = Money(4_500_000, Moneda.COP),
+        )
+
+    val csv =
+        exportCsv(
+            listOf(movimiento),
+            emptyList(),
+            cuentas,
+            categorias,
+            etiquetas,
+            CsvFormat.SEMICOLON_SEPARATED,
+        )
+
+    assertTrue(csv.startsWith(BOM + HEADER.replace(',', ';') + CRLF), csv)
+    assertEquals(
+        listOf(
+            "2026-01-15;Gasto;Sueldo;Sueldo;;Pan, leche;\"uno; dos\";45000,00;COP;Caja COP;Efectivo;;;"
+        ),
+        dataRows(csv),
+    )
+  }
+
+  @Test
+  fun onlyACommaDecimalSeparatorSwitchesToSemicolons() {
+    assertEquals(CsvFormat.SEMICOLON_SEPARATED, CsvFormat.forDecimalSeparator(','))
+    assertEquals(CsvFormat.COMMA_SEPARATED, CsvFormat.forDecimalSeparator('.'))
+    assertEquals(CsvFormat.COMMA_SEPARATED, CsvFormat.forDecimalSeparator('\u066B'))
+  }
+
+  @Test
   fun formatsAmountsWithExactlyTheMonedaScaleAndNoSign() {
     val amounts =
         listOf(
@@ -467,8 +504,10 @@ private fun exportCsv(
     cuentas: List<Cuenta>,
     categorias: List<Categoria>,
     etiquetas: List<Etiqueta>,
+    format: CsvFormat = CsvFormat.COMMA_SEPARATED,
 ): String =
     buildMovimientoCsv(
         MovimientoExportContent(movimientos, transferencias, cuentas, categorias, etiquetas),
         labels,
+        format,
     )

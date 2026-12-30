@@ -24,6 +24,7 @@ internal actual val googleAccessModule: Module = module {
         context = androidContext(),
         webClientId = getOrNull<GoogleAccessConfig>()?.webClientId.orEmpty(),
         mainDispatcher = get(named(DispatcherQualifier.MAIN)),
+        network = get(),
     )
   }
   single<DriveAccessVerifier> {

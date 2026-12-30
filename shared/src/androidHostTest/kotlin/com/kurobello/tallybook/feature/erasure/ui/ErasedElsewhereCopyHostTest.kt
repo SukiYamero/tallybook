@@ -74,7 +74,7 @@ class ErasedElsewhereCopyHostTest {
         )
         assertEquals("Entendido", getString(Res.string.erased_elsewhere_ok))
         assertEquals(
-            "Terminamos de borrar tus datos de este teléfono y de tu Drive.",
+            "Terminamos de borrar tus datos de este teléfono y de tu Google Drive.",
             getString(Res.string.erase_completed_body),
         )
       }

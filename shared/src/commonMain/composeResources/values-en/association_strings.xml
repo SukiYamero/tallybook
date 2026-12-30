@@ -1,10 +1,10 @@
 <resources>
     <string name="association_offer_title">Move your data to your Google account?</string>
-    <string name="association_offer_body">The movements, accounts and categories on this phone move to %1$s and are backed up to your Drive. Guest mode is left empty.</string>
+    <string name="association_offer_body">The movements, accounts and categories on this phone move to %1$s and are backed up to your Google Drive. Guest mode is left empty.</string>
     <string name="association_offer_confirm">Move to my account</string>
     <string name="association_not_now">Not now</string>
     <string name="association_merge_title">Move your guest data to your account</string>
-    <string name="association_merge_body">What you recorded as a guest since you signed out is added to your account’s data and backed up to your Drive. Guest mode is left empty.</string>
+    <string name="association_merge_body">What you recorded as a guest since you signed out is added to your account’s data and backed up to your Google Drive. Guest mode is left empty.</string>
     <plurals name="association_count_movimientos">
         <item quantity="one">%1$d movement</item>
         <item quantity="other">%1$d movements</item>
@@ -18,7 +18,7 @@
         <item quantity="other">%1$d categories</item>
     </plurals>
     <string name="association_join_title">Join this phone to your Google account?</string>
-    <string name="association_join_body">%1$s already has Tallybook data. The movements, accounts and categories on this phone are added to that data and backed up to your Drive. Guest mode is left empty.</string>
+    <string name="association_join_body">%1$s already has Tallybook data. The movements, accounts and categories on this phone are added to that data and backed up to your Google Drive. Guest mode is left empty.</string>
     <string name="association_join_confirm">Join my account</string>
     <string name="association_update_required_title">Update Tallybook to join your data</string>
     <string name="association_update_required_body">Your account’s data was saved by a newer version of the app. What you recorded is still saved on this phone.</string>

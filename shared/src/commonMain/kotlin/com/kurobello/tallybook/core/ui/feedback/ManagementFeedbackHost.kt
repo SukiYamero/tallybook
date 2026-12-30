@@ -51,6 +51,7 @@ import tallybook.shared.generated.resources.movimiento_restoring
 import tallybook.shared.generated.resources.movimiento_undo
 import tallybook.shared.generated.resources.movimiento_updated
 import tallybook.shared.generated.resources.problem_report_sent
+import tallybook.shared.generated.resources.profile_export_saved
 import tallybook.shared.generated.resources.recurrencia_confirmed
 import tallybook.shared.generated.resources.recurrencia_deleted
 import tallybook.shared.generated.resources.recurrencia_skipped
@@ -260,6 +261,7 @@ internal val managementFeedbackStatuses: Map<ManagementFeedbackKind, TallybookSn
         ManagementFeedbackKind.Skipped to TallybookSnackbarStatus.Success,
         ManagementFeedbackKind.Restored to TallybookSnackbarStatus.Success,
         ManagementFeedbackKind.Sent to TallybookSnackbarStatus.Success,
+        ManagementFeedbackKind.SavedToDownloads to TallybookSnackbarStatus.Success,
         ManagementFeedbackKind.AlreadyConfirmed to TallybookSnackbarStatus.Info,
         ManagementFeedbackKind.Missing to TallybookSnackbarStatus.Warning,
         ManagementFeedbackKind.RestoreConflict to TallybookSnackbarStatus.Warning,
@@ -323,6 +325,8 @@ internal val managementFeedbackMessages:
             ),
         ManagementSubject.DriveConnection to
             mapOf(ManagementFeedbackKind.DriveConnected to Res.string.drive_connected_message),
+        ManagementSubject.Export to
+            mapOf(ManagementFeedbackKind.SavedToDownloads to Res.string.profile_export_saved),
     )
 
 /** A budget notice carries no snapshot, so it is never restored. */

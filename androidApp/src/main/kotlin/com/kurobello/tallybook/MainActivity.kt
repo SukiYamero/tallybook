@@ -23,14 +23,14 @@ class MainActivity : ComponentActivity() {
 
         val launchMode =
             resolveAppLaunchMode(
-                developmentToolsEnabled = BuildConfig.DEBUG,
+                developmentTools = developmentTools,
                 uiCatalogRequested = intent.getBooleanExtra(UI_CATALOG_EXTRA, false),
             )
 
         setContent {
             App(
                 launchMode = launchMode,
-                developmentToolsEnabled = BuildConfig.DEBUG,
+                developmentTools = developmentTools,
                 onThemeModeChanged = ::applySystemBars,
             )
         }

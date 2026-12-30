@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -29,6 +30,18 @@ val googleWebClientId =
 val sentryInDebug =
     providers.gradleProperty("tallybook.sentry.debug").map(String::toBoolean).getOrElse(false)
 
+// Release builds stay unsigned when the untracked keystore.properties is absent.
+val keystoreProperties =
+    providers
+        .fileContents(rootProject.layout.projectDirectory.file("keystore.properties"))
+        .asText
+        .map { text -> Properties().apply { load(text.reader()) } }
+        .orNull
+
+// Only the credential-provider APIs of androidx.credentials use it, and its manifest declares two
+// permissions.
+configurations.configureEach { exclude(group = "androidx.biometric", module = "biometric") }
+
 dependencies {
   implementation(project(":shared"))
 
@@ -51,6 +64,20 @@ android {
     buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
   }
   packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+  signingConfigs {
+    keystoreProperties?.let { properties ->
+      fun required(key: String) =
+          requireNotNull(properties.getProperty(key)?.takeIf(String::isNotBlank)) {
+            "keystore.properties is missing $key"
+          }
+      create("release") {
+        storeFile = rootProject.file(required("storeFile"))
+        storePassword = required("storePassword")
+        keyAlias = required("keyAlias")
+        keyPassword = required("keyPassword")
+      }
+    }
+  }
   buildTypes {
     debug {
       buildConfigField("String", "SENTRY_ENVIRONMENT", "\"development\"")
@@ -59,7 +86,9 @@ android {
     release {
       buildConfigField("String", "SENTRY_ENVIRONMENT", "\"production\"")
       buildConfigField("boolean", "SENTRY_ENABLED", "true")
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
+      signingConfig = signingConfigs.findByName("release")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }

@@ -27,6 +27,7 @@ import com.google.android.gms.tasks.Task
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
+import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.model.auth.DriveAccessGrant
 import com.kurobello.tallybook.core.model.auth.GoogleAccessError
 import com.kurobello.tallybook.core.model.auth.GoogleAccessResult
@@ -61,6 +62,7 @@ internal class AndroidGoogleAccessClient(
     context: Context,
     private val webClientId: String,
     private val mainDispatcher: CoroutineDispatcher,
+    private val network: NetworkMonitor,
     private val credentials: CredentialManager = CredentialManager.create(context),
     private val authorization: AuthorizationClient = Identity.getAuthorizationClient(context),
 ) : GoogleAccessClient {
@@ -191,7 +193,8 @@ internal class AndroidGoogleAccessClient(
                     if (activity == null || signingOut) {
                       GoogleAccessResult.Failure(GoogleAccessError.Unavailable)
                     } else {
-                      mapNativeFailures({ apiStatus = it }) { block(activity) }
+                      val outcome = mapNativeFailures({ apiStatus = it }) { block(activity) }
+                      explainCancellation(outcome, network, bySignOut = signingOut)
                     }
                   } finally {
                     operation.unlock()
@@ -226,6 +229,17 @@ private inline fun <T> mapNativeFailures(
       onApiStatus(error.statusCode)
       GoogleAccessResult.Failure(googleApiError(error.statusCode))
     }
+
+// Play services reports a lost connection as a cancellation.
+private suspend fun <T> explainCancellation(
+    result: GoogleAccessResult<T>,
+    network: NetworkMonitor,
+    bySignOut: Boolean,
+): GoogleAccessResult<T> {
+  val cancelled = GoogleAccessResult.Failure(GoogleAccessError.Cancelled)
+  if (result != cancelled || bySignOut || network.currentlyAvailable()) return result
+  return GoogleAccessResult.Failure(GoogleAccessError.Network)
+}
 
 /**
  * One Info line per failed interactive operation, so a device log shows why Google was never

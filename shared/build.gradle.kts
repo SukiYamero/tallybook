@@ -54,7 +54,6 @@ kotlin {
   sourceSets {
     androidMain.dependencies {
       implementation(libs.compose.uiToolingPreview)
-      implementation(libs.compose.uiTooling)
       implementation(libs.koin.android)
       implementation(libs.sqldelight.androidDriver)
       implementation(libs.androidx.activity.compose)
@@ -129,6 +128,11 @@ val windowsHostTestShim =
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
   if (name == "testAndroidHostTest") {
+    // DebugOnlyReferencesTest scans these sources, which are not otherwise an input of this task.
+    inputs
+        .dir(rootProject.layout.projectDirectory.dir("androidApp/src"))
+        .withPropertyName("androidAppSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // Compose Multiplatform common UI tests need a device or native UI host; Robolectric cannot
     // initialize their v2 test environment. Pure common tests still run in this host task.
     exclude("**/ui/test/**")

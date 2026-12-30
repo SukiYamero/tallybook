@@ -24,15 +24,14 @@ import com.kurobello.tallybook.core.network.google.GoogleApiTransport
 import com.kurobello.tallybook.core.network.google.createRaw
 import com.kurobello.tallybook.core.reporting.ErrorReporting
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsViewModel
-import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 /**
- * Everything the Sync tools screen needs, bound only when the platform entry says development tools
- * are on. It replaces the release no-ops of [syncHooksModule] with the debug checkpoints and
- * tuning, and logs the sync telemetry; [appModules] alone never contains any of it.
+ * Everything the Sync tools screen needs, bound only when the platform entry passes development
+ * tools. It replaces the release no-ops of [syncHooksModule] with the debug checkpoints and tuning,
+ * and logs the sync telemetry; [appModules] alone never contains any of it.
  */
 internal val syncDebugModule = module {
   single { SyncDebugControls() }
@@ -101,7 +100,3 @@ internal val syncDebugModule = module {
     }
   }
 }
-
-/** The modules of an app run; the debug sync tools join only when [developmentToolsEnabled]. */
-internal fun appModulesFor(developmentToolsEnabled: Boolean): List<Module> =
-    if (developmentToolsEnabled) appModules + syncDebugModule else appModules

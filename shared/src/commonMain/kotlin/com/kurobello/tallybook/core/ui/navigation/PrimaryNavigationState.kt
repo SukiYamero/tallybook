@@ -73,6 +73,10 @@ internal data class PrimaryNavigationState(
         else -> this
       }
 
+  /** A restored snapshot may hold a tool that this build cannot show. */
+  fun withoutDevelopmentTools(): PrimaryNavigationState =
+      if (secondary == UiCatalog || secondary == SyncTools) copy(secondary = null) else this
+
   fun back(): PrimaryNavigationState =
       when {
         secondary != null -> copy(secondary = null)

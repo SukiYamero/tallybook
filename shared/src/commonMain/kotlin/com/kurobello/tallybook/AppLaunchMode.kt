@@ -1,15 +1,17 @@
 package com.kurobello.tallybook
 
+import com.kurobello.tallybook.core.ui.devtools.DevelopmentTools
+
 enum class AppLaunchMode {
   Standard,
   UiCatalog,
 }
 
 fun resolveAppLaunchMode(
-    developmentToolsEnabled: Boolean,
+    developmentTools: DevelopmentTools?,
     uiCatalogRequested: Boolean,
 ): AppLaunchMode =
-    if (developmentToolsEnabled && uiCatalogRequested) {
+    if (developmentTools != null && uiCatalogRequested) {
       AppLaunchMode.UiCatalog
     } else {
       AppLaunchMode.Standard

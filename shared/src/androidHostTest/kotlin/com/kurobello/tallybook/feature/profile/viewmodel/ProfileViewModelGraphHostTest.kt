@@ -32,10 +32,12 @@ import com.kurobello.tallybook.core.data.dataset.DatasetTransitions
 import com.kurobello.tallybook.core.data.dataset.FakeRetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.StartupSources
 import com.kurobello.tallybook.core.data.dataset.UpdateRequiredLedger
+import com.kurobello.tallybook.core.data.export.DeviceDecimalSeparatorProvider
+import com.kurobello.tallybook.core.data.export.ExportDestination
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
-import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
+import com.kurobello.tallybook.core.data.export.MovimientoExporter
 import com.kurobello.tallybook.core.data.export.RepositoryExportSource
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.database.TallybookDatabase
@@ -100,7 +102,7 @@ internal class ProfileViewModelGraphHostTest {
     val monedaPrincipal =
         MonedaPrincipalRepositoryImpl(TallybookDatabase(driver), dispatcher, TestChangeClock())
     val preferences = AppPreferencesRepositoryImpl(factory.create())
-    val sharer = RecordingSharer()
+    val exporter = RecordingExporter()
     val context = koinApplication {
       modules(
           viewModelModule,
@@ -116,7 +118,8 @@ internal class ProfileViewModelGraphHostTest {
             single<MovimientoExportSource> {
               RepositoryExportSource(get(), get(), get(), get(), get())
             }
-            single<MovimientoExportSharer> { sharer }
+            single<MovimientoExporter> { exporter }
+            single { DeviceDecimalSeparatorProvider { '.' } }
             single<ProblemReportRepository> {
               ProblemReportRepositoryImpl(factory.create(PreferencesFile.DEVICE))
             }
@@ -201,7 +204,7 @@ internal class ProfileViewModelGraphHostTest {
       vm.onExport(LABELS)
       runCurrent()
       assertEquals(ProfileExport.IDLE, vm.uiState.value.export)
-      assertEquals(listOf("tallybook-2026-10-15.csv"), sharer.fileNames)
+      assertEquals(listOf("tallybook-2026-10-15.csv"), exporter.fileNames)
     } finally {
       owner.viewModelStore.clear()
       runCurrent()
@@ -236,11 +239,15 @@ private val LABELS =
         MedioPago.entries.associateWith { it.name },
     )
 
-private class RecordingSharer : MovimientoExportSharer {
+private class RecordingExporter : MovimientoExporter {
   val fileNames = mutableListOf<String>()
 
-  override suspend fun share(owner: ExportOwner, fileName: String, csv: String): DataOutcome<Unit> {
+  override suspend fun export(
+      owner: ExportOwner,
+      fileName: String,
+      csv: String,
+  ): DataOutcome<ExportDestination> {
     fileNames += fileName
-    return DataOutcome.Success(Unit)
+    return DataOutcome.Success(ExportDestination.DOWNLOADS)
   }
 }

@@ -407,7 +407,7 @@ internal class SimDevice(
     val drivers = FileDatabaseDriverFactory(files)
     val app = koinApplication {
       allowOverride(true)
-      modules(appModulesFor(false).map { it.isolatedCopy() } + simModule(drivers, files))
+      modules(appModulesFor(null).map { it.isolatedCopy() } + simModule(drivers, files))
     }
     process = Process(app, drivers)
     view.deleteProbe = ::deleteEvidence

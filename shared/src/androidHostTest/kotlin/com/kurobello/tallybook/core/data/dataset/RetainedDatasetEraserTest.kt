@@ -1,10 +1,10 @@
 package com.kurobello.tallybook.core.data.dataset
 
 import com.kurobello.tallybook.core.data.InstallationIdRepository
-import com.kurobello.tallybook.core.data.export.AndroidExportFiles
 import com.kurobello.tallybook.core.data.export.AndroidLocalArtifacts
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
+import com.kurobello.tallybook.core.data.export.seedExport
 import com.kurobello.tallybook.core.data.sync.OWN_NODE
 import com.kurobello.tallybook.core.data.sync.choice.ProtectedCopy
 import com.kurobello.tallybook.core.data.sync.choice.ProtectedCopyName
@@ -446,10 +446,9 @@ class RetainedDatasetEraserTest {
       runTest {
         val world = twoAccounts()
         val exports = directory.resolve("exports")
-        val files = AndroidExportFiles(exports)
-        val guestExport = files.write(ExportOwner.Guest, "tallybook-guest.csv", "g")
-        val aExport = files.write(ExportOwner.Account(SUBJECT_A), "tallybook-a.csv", "a")
-        val bExport = files.write(ExportOwner.Account(SUBJECT_B), "tallybook-b.csv", "b")
+        val guestExport = seedExport(exports, ExportOwner.Guest, "tallybook-guest.csv", "g")
+        val aExport = seedExport(exports, ExportOwner.Account(SUBJECT_A), "tallybook-a.csv", "a")
+        val bExport = seedExport(exports, ExportOwner.Account(SUBJECT_B), "tallybook-b.csv", "b")
         val eraser =
             RetainedDatasetEraser(
                 world.fixture.controller,

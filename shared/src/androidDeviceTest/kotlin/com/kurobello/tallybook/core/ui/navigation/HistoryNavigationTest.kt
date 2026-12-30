@@ -31,7 +31,9 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.savedstate.compose.LocalSavedStateRegistryOwner
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kurobello.tallybook.core.ui.component.TallybookViewportOverlayHost
+import com.kurobello.tallybook.core.ui.devtools.DevelopmentTools
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import com.kurobello.tallybook.devtools.TallybookDevelopmentTools
 import com.kurobello.tallybook.di.KoinDatasetContext
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
@@ -205,7 +207,7 @@ internal class HistoryNavigationTest {
 
   @Test
   fun explicitCatalogLaunchHasSupportedPrimaryReturnWithoutBlankRoot() {
-    withShell(start = UiCatalog) {
+    withShell(start = UiCatalog, developmentTools = TallybookDevelopmentTools) {
       composeRule.onNodeWithText(text(Res.string.ui_catalog_title)).assertExists()
       systemBack()
       composeRule.onNodeWithContentDescription(text(Res.string.navigation_home)).assertIsSelected()
@@ -278,7 +280,11 @@ internal class HistoryNavigationTest {
     composeRule.waitForIdle()
   }
 
-  private fun withShell(start: Destination = Home, block: (PrimaryDeviceShell) -> Unit) {
+  private fun withShell(
+      start: Destination = Home,
+      developmentTools: DevelopmentTools? = null,
+      block: (PrimaryDeviceShell) -> Unit,
+  ) {
     val fixture = PrimaryDeviceShell()
     try {
       composeRule.setContent {
@@ -292,7 +298,9 @@ internal class HistoryNavigationTest {
                 LocalSaveableStateRegistry provides fixture.registry.value,
             ) {
               TallybookTheme {
-                TallybookViewportOverlayHost { TallybookNavHost(startDestination = start) }
+                TallybookViewportOverlayHost {
+                  TallybookNavHost(startDestination = start, developmentTools = developmentTools)
+                }
               }
             }
           }

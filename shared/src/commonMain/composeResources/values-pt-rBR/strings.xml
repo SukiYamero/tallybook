@@ -308,6 +308,7 @@
     <string name="profile_export_action">Exportar</string>
     <string name="profile_exporting">Preparando arquivo…</string>
     <string name="profile_export_error">Não conseguimos criar o arquivo. Suas movimentações continuam salvas. Tente de novo.</string>
+    <string name="profile_export_saved">Arquivo salvo em Downloads</string>
     <string name="profile_section_about">Sobre</string>
     <string name="profile_version_label">Versão</string>
     <string name="csv_header_date">Data</string>

@@ -151,7 +151,8 @@ val datasetScopeModule = module {
               ProfileExportDependencies(
                   owner = ExportOwner.of(get<Dataset>()),
                   source = get(),
-                  sharer = get(),
+                  exporter = get(),
+                  decimalSeparator = get(),
                   clock = get(),
                   timeZoneProvider = get(),
               ),

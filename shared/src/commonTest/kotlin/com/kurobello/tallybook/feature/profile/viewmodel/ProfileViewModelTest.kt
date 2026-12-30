@@ -17,9 +17,10 @@ import com.kurobello.tallybook.core.data.auth.FakeAccountLinkRepository
 import com.kurobello.tallybook.core.data.auth.TEST_GOOGLE_ACCOUNT
 import com.kurobello.tallybook.core.data.dataset.SignOutRefusal
 import com.kurobello.tallybook.core.data.dataset.SignOutResult
+import com.kurobello.tallybook.core.data.export.ExportDestination
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
-import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
+import com.kurobello.tallybook.core.data.export.MovimientoExporter
 import com.kurobello.tallybook.core.data.export.RepositoryExportSource
 import com.kurobello.tallybook.core.data.platform.FakeNetworkMonitor
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
@@ -539,7 +540,7 @@ class ProfileViewModelTest {
   @Test
   fun exportSharesADatedCsvAndReportsReadOrShareFailures() = runTest {
     val movimientos = ProfileFakeMovimientos()
-    val sharer = FakeSharer()
+    val exporter = FakeExporter()
     val etiquetas =
         FakeEtiquetaRepository(
             listOf(Etiqueta("empresa", "Empresa", Instant.parse("2026-10-01T00:00:00Z")))
@@ -548,7 +549,7 @@ class ProfileViewModelTest {
         profileViewModel(
             FakePreferences(AppPreferences()),
             movimientos,
-            sharer,
+            exporter,
             etiquetas,
         )
     runCurrent()
@@ -558,20 +559,20 @@ class ProfileViewModelTest {
     vm.onExport(LABELS)
     runCurrent()
     assertEquals(ProfileExport.IDLE, vm.uiState.value.export)
-    val (fileName, csv) = sharer.shared.single()
+    val (fileName, csv) = exporter.exported.single()
     assertEquals("tallybook-2026-10-15.csv", fileName)
     assertTrue(
         csv.contains("2026-10-14,Gasto,Comida,Comida,Empresa,café,,12.50,COP,Caja,Efectivo,,,"),
         csv,
     )
 
-    sharer.result = DataOutcome.Failure(DataError.Unknown(IllegalStateException()))
+    exporter.result = DataOutcome.Failure(DataError.Unknown(IllegalStateException()))
     vm.onExport(LABELS)
     runCurrent()
     assertEquals(ProfileExport.FAILED, vm.uiState.value.export)
 
     etiquetas.failure = DataError.Local(IllegalStateException())
-    sharer.result = DataOutcome.Success(Unit)
+    exporter.result = DataOutcome.Success(ExportDestination.DOWNLOADS)
     vm.onExport(LABELS)
     runCurrent()
     assertEquals(ProfileExport.FAILED, vm.uiState.value.export)
@@ -581,26 +582,84 @@ class ProfileViewModelTest {
     vm.onExport(LABELS)
     runCurrent()
     assertEquals(ProfileExport.FAILED, vm.uiState.value.export)
-    assertEquals(1, sharer.shared.size)
+    assertEquals(1, exporter.exported.size)
   }
 
   @Test
-  fun exportIsWrittenUnderTheOwnerOfTheOpenDataset() = runTest {
-    val sharer = FakeSharer()
-    val owner: ExportOwner = ExportOwner.Account("subject-a")
+  fun onlyAFileSavedToDownloadsAnnouncesItself() = runTest {
+    val exporter = FakeExporter()
+    val vm = profileViewModel(FakePreferences(AppPreferences()), exporter = exporter)
+    runCurrent()
+    val effects = mutableListOf<ProfileEffect>()
+    backgroundScope.launch { vm.effects.collect { effects += it } }
+
+    exporter.result = DataOutcome.Success(ExportDestination.SHARE_SHEET)
+    vm.onExport(LABELS)
+    runCurrent()
+    assertEquals(ProfileExport.IDLE, vm.uiState.value.export)
+    exporter.result = DataOutcome.Failure(DataError.Unknown(IllegalStateException()))
+    vm.onExport(LABELS)
+    runCurrent()
+    assertEquals(ProfileExport.FAILED, vm.uiState.value.export)
+    assertEquals(emptyList(), effects)
+
+    exporter.result = DataOutcome.Success(ExportDestination.DOWNLOADS)
+    vm.onExport(LABELS)
+    runCurrent()
+
+    assertEquals(ProfileExport.IDLE, vm.uiState.value.export)
+    assertEquals(
+        listOf<ProfileEffect>(
+            ProfileEffect.Feedback(
+                ManagementOutcome(
+                    ManagementSubject.Export,
+                    ManagementFeedbackKind.SavedToDownloads,
+                )
+            )
+        ),
+        effects,
+    )
+  }
+
+  @Test
+  fun theExportSeparatorsFollowTheDeviceDecimalSeparator() = runTest {
+    val exporter = FakeExporter()
     val vm =
-        profileViewModel(FakePreferences(AppPreferences()), sharer = sharer, exportOwner = owner)
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            exporter = exporter,
+            decimalSeparator = ',',
+        )
     runCurrent()
 
     vm.onExport(LABELS)
     runCurrent()
 
-    assertEquals(listOf(owner), sharer.owners)
+    val csv = exporter.exported.single().second
+    assertTrue(csv.contains(";12,50;COP;"), csv)
+  }
+
+  @Test
+  fun exportIsWrittenUnderTheOwnerOfTheOpenDataset() = runTest {
+    val exporter = FakeExporter()
+    val owner: ExportOwner = ExportOwner.Account("subject-a")
+    val vm =
+        profileViewModel(
+            FakePreferences(AppPreferences()),
+            exporter = exporter,
+            exportOwner = owner,
+        )
+    runCurrent()
+
+    vm.onExport(LABELS)
+    runCurrent()
+
+    assertEquals(listOf(owner), exporter.owners)
   }
 
   @Test
   fun exportAddsLiveTransfersWithTheirAccountsAndLeavesDeletedOnesOut() = runTest {
-    val sharer = FakeSharer()
+    val exporter = FakeExporter()
     val cuentas = FakeCuentaRepository(listOf(CAJA, NEQUI))
     val transferencias =
         FakeTransferenciaRepository(
@@ -611,7 +670,7 @@ class ProfileViewModelTest {
     val vm =
         profileViewModel(
             FakePreferences(AppPreferences()),
-            sharer = sharer,
+            exporter = exporter,
             cuentas = cuentas,
             transferencias = transferencias,
         )
@@ -620,7 +679,7 @@ class ProfileViewModelTest {
     vm.onExport(LABELS)
     runCurrent()
 
-    val csv = sharer.shared.single().second
+    val csv = exporter.exported.single().second
     assertTrue(
         csv.contains(
             "2026-10-13,Transferencia entre cuentas,,,,,Retiro,20000.00,COP,Nequi,,Caja,20000.00,COP"
@@ -632,13 +691,13 @@ class ProfileViewModelTest {
 
   @Test
   fun exportFailsWithoutSharingWhenAccountsOrTransfersCannotBeRead() = runTest {
-    val sharer = FakeSharer()
+    val exporter = FakeExporter()
     val cuentas = FakeCuentaRepository(listOf(CAJA, NEQUI))
     val transferencias = FakeTransferenciaRepository(cuentas)
     val vm =
         profileViewModel(
             FakePreferences(AppPreferences()),
-            sharer = sharer,
+            exporter = exporter,
             cuentas = cuentas,
             transferencias = transferencias,
         )
@@ -654,7 +713,7 @@ class ProfileViewModelTest {
     vm.onExport(LABELS)
     runCurrent()
     assertEquals(ProfileExport.FAILED, vm.uiState.value.export)
-    assertTrue(sharer.shared.isEmpty())
+    assertTrue(exporter.exported.isEmpty())
   }
 
   @Test
@@ -1304,7 +1363,7 @@ private fun transferencia(id: String, descripcion: String) =
 private fun TestScope.profileViewModel(
     preferences: FakePreferences,
     movimientos: ProfileFakeMovimientos = ProfileFakeMovimientos(),
-    sharer: FakeSharer = FakeSharer(),
+    exporter: FakeExporter = FakeExporter(),
     etiquetas: FakeEtiquetaRepository = FakeEtiquetaRepository(),
     cuentas: FakeCuentaRepository = FakeCuentaRepository(listOf(CAJA, NEQUI)),
     transferencias: FakeTransferenciaRepository = FakeTransferenciaRepository(cuentas),
@@ -1315,6 +1374,7 @@ private fun TestScope.profileViewModel(
     backupSource: ProfileBackupSource? = null,
     storeLink: StoreLink? = null,
     exportOwner: ExportOwner = ExportOwner.Guest,
+    decimalSeparator: Char = '.',
     guestEraseOffered: Flow<Boolean> = flowOf(false),
     network: NetworkMonitor = FakeNetworkMonitor(true),
     signOut: ProfileSignOut = ProfileSignOut {
@@ -1339,7 +1399,8 @@ private fun TestScope.profileViewModel(
                       categorias = ProfileFakeCategorias,
                       etiquetas = etiquetas,
                   ),
-              sharer = sharer,
+              exporter = exporter,
+              decimalSeparator = { decimalSeparator },
               clock = clock,
               timeZoneProvider = { TimeZone.UTC },
           ),
@@ -1529,14 +1590,18 @@ internal object ProfileFakeCategorias : CategoriaRepository by UnsupportedCatego
 
 private fun unused(): Nothing = throw UnsupportedOperationException("Not used by Profile")
 
-private class FakeSharer : MovimientoExportSharer {
-  val shared = mutableListOf<Pair<String, String>>()
+private class FakeExporter : MovimientoExporter {
+  val exported = mutableListOf<Pair<String, String>>()
   val owners = mutableListOf<ExportOwner>()
-  var result: DataOutcome<Unit> = DataOutcome.Success(Unit)
+  var result: DataOutcome<ExportDestination> = DataOutcome.Success(ExportDestination.DOWNLOADS)
 
-  override suspend fun share(owner: ExportOwner, fileName: String, csv: String): DataOutcome<Unit> {
+  override suspend fun export(
+      owner: ExportOwner,
+      fileName: String,
+      csv: String,
+  ): DataOutcome<ExportDestination> {
     owners += owner
-    if (result is DataOutcome.Success) shared += fileName to csv
+    if (result is DataOutcome.Success) exported += fileName to csv
     return result
   }
 }

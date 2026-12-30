@@ -73,6 +73,8 @@ internal object TallybookDimensions {
   val movementSummaryIcon = iconSmall
   val chartDonutSize = 176.dp
   val chartDonutThickness = TallybookSpacing.space24
+  val chartDonutCenterMaxWidth =
+      chartDonutSize - chartDonutThickness * 2 - TallybookSpacing.space8 * 2
   val chartLegendDot = 10.dp
   val chartDistributionBarHeight = TallybookSpacing.space6
   val chartStackedBarHeight = TallybookSpacing.space10

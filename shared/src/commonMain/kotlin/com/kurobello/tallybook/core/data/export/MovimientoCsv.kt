@@ -13,11 +13,10 @@ import kotlinx.datetime.LocalDate
 
 private const val BYTE_ORDER_MARK = "﻿"
 private const val RECORD_SEPARATOR = "\r\n"
-private const val FIELD_SEPARATOR = ","
 private const val QUOTE = "\""
 private const val FORMULA_ESCAPE = "'"
 private const val TAG_SEPARATOR = " · "
-private val CHARACTERS_REQUIRING_QUOTES = charArrayOf(',', '"', '\r', '\n')
+private val ALWAYS_QUOTED = charArrayOf('"', '\r', '\n')
 
 // OWASP CSV-injection list: spreadsheets evaluate a cell starting with any of these as a formula.
 private val FORMULA_TRIGGERS = charArrayOf('=', '+', '-', '@', '\t', '\r')
@@ -54,13 +53,18 @@ data class MovimientoExportContent(
 
 /**
  * RFC 4180 document (CRLF records, every record terminated) prefixed with a UTF-8 BOM so Excel
- * detects the encoding. Amounts are unsigned plain decimals with `Moneda.scale` digits after a `.`:
- * the type column carries the direction, and a locale-free number stays importable everywhere. Tags
- * keep the movimiento's display order, joined by " · ". The account columns follow the original
- * nine so spreadsheets built on earlier exports keep lining up; a [Transferencia] is one row whose
- * amount and account are its origin side, with the destination side in the last three columns.
+ * detects the encoding; [format] chooses the field and decimal separators. Amounts are unsigned
+ * plain decimals with `Moneda.scale` decimal digits and no grouping: the type column carries the
+ * direction. Tags keep the movimiento's display order, joined by " · ". The account columns follow
+ * the original nine so spreadsheets built on earlier exports keep lining up; a [Transferencia] is
+ * one row whose amount and account are its origin side, with the destination side in the last three
+ * columns.
  */
-fun buildMovimientoCsv(content: MovimientoExportContent, labels: MovimientoCsvLabels): String {
+fun buildMovimientoCsv(
+    content: MovimientoExportContent,
+    labels: MovimientoCsvLabels,
+    format: CsvFormat,
+): String {
   val names =
       CsvNames(
           categorias = content.categorias.associateBy(Categoria::id),
@@ -85,14 +89,14 @@ fun buildMovimientoCsv(content: MovimientoExportContent, labels: MovimientoCsvLa
           labels.destinationCurrencyHeader,
       )
   val rows =
-      (content.movimientos.map { it.toRecord(names, labels) } +
-              content.transferencias.map { it.toRecord(names, labels) })
+      (content.movimientos.map { it.toRecord(names, labels, format) } +
+              content.transferencias.map { it.toRecord(names, labels, format) })
           .sortedWith(NEWEST_FIRST)
           .map(CsvRecord::cells)
   return buildString {
     append(BYTE_ORDER_MARK)
     (listOf(header) + rows).forEach { record ->
-      record.joinTo(this, FIELD_SEPARATOR) { it.toCsvField() }
+      record.joinTo(this, format.fieldSeparator.toString()) { it.toCsvField(format) }
       append(RECORD_SEPARATOR)
     }
   }
@@ -116,7 +120,11 @@ private val NEWEST_FIRST =
         .thenByDescending { it.createdAt }
         .thenByDescending { it.id }
 
-private fun Movimiento.toRecord(names: CsvNames, labels: MovimientoCsvLabels): CsvRecord {
+private fun Movimiento.toRecord(
+    names: CsvNames,
+    labels: MovimientoCsvLabels,
+    format: CsvFormat,
+): CsvRecord {
   val categoria = names.categorias[categoriaId]
   return CsvRecord(
       fecha = fecha,
@@ -133,7 +141,7 @@ private fun Movimiento.toRecord(names: CsvNames, labels: MovimientoCsvLabels): C
                   .joinToString(TAG_SEPARATOR, transform = Etiqueta::nombre),
               titulo.orEmpty(),
               descripcion.orEmpty(),
-              monto.toPlainUnsignedDecimal(),
+              monto.toPlainUnsignedDecimal(format),
               monto.moneda.name,
               names.cuentas[cuentaId].orEmpty(),
               labels.medioLabels.getValue(medio),
@@ -144,7 +152,11 @@ private fun Movimiento.toRecord(names: CsvNames, labels: MovimientoCsvLabels): C
   )
 }
 
-private fun Transferencia.toRecord(names: CsvNames, labels: MovimientoCsvLabels): CsvRecord =
+private fun Transferencia.toRecord(
+    names: CsvNames,
+    labels: MovimientoCsvLabels,
+    format: CsvFormat,
+): CsvRecord =
     CsvRecord(
         fecha = fecha,
         createdAt = createdAt,
@@ -158,12 +170,12 @@ private fun Transferencia.toRecord(names: CsvNames, labels: MovimientoCsvLabels)
                 "",
                 "",
                 descripcion.orEmpty(),
-                montoOrigen.toPlainUnsignedDecimal(),
+                montoOrigen.toPlainUnsignedDecimal(format),
                 montoOrigen.moneda.name,
                 names.cuentas[cuentaOrigenId].orEmpty(),
                 "",
                 names.cuentas[cuentaDestinoId].orEmpty(),
-                montoDestino.toPlainUnsignedDecimal(),
+                montoDestino.toPlainUnsignedDecimal(format),
                 montoDestino.moneda.name,
             ),
     )
@@ -179,16 +191,16 @@ private fun MovimientoCsvLabels.typeLabel(tipo: TipoMovimiento): String =
       TipoMovimiento.INGRESO -> incomeLabel
     }
 
-private fun Money.toPlainUnsignedDecimal(): String {
+private fun Money.toPlainUnsignedDecimal(format: CsvFormat): String {
   val digits = minorUnits.toString().removePrefix("-").padStart(moneda.scale + 1, '0')
   if (moneda.scale == 0) return digits
   val cut = digits.length - moneda.scale
-  return digits.take(cut) + "." + digits.drop(cut)
+  return digits.take(cut) + format.decimalSeparator + digits.drop(cut)
 }
 
-private fun String.toCsvField(): String {
+private fun String.toCsvField(format: CsvFormat): String {
   val guarded = if (isNotEmpty() && first() in FORMULA_TRIGGERS) FORMULA_ESCAPE + this else this
-  return if (guarded.any { it in CHARACTERS_REQUIRING_QUOTES }) {
+  return if (guarded.any { it == format.fieldSeparator || it in ALWAYS_QUOTED }) {
     QUOTE + guarded.replace(QUOTE, QUOTE + QUOTE) + QUOTE
   } else {
     guarded

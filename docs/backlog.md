@@ -193,7 +193,8 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
 
 - **Profile polish** — A Dark/Light override on the opposite system theme shows default status-bar
   icons until the first composed frame; language options do not expose their locale to TalkBack;
-  the Android export share step has no automated test (the `FileProvider` lives in `androidApp`).
+  the Android save to Downloads has a host test against a fake provider and was checked on the Xiaomi;
+  opening a comma-decimal export in a spreadsheet and exporting transfers are still unchecked on a device.
   TalkBack and enlarged-text passes on Profile are pending. See [Profile](features/profile.md).
 
 - **Unified Custom date-range picker** — Deferred by the user. Replace Search's two labeled date

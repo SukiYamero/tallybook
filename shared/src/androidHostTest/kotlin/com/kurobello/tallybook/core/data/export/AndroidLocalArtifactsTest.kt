@@ -49,7 +49,7 @@ class AndroidLocalArtifactsTest {
       AndroidLocalArtifacts(root, Dispatchers.Unconfined, reporter)
 
   private fun write(owner: ExportOwner, name: String, content: String): File =
-      AndroidExportFiles(exports).write(owner, name, content)
+      seedExport(exports, owner, name, content)
 
   private fun legacyFile(name: String = "tallybook-2026-03-04.csv"): File =
       exports.apply { mkdirs() }.resolve(name).apply { writeText("legacy") }

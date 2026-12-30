@@ -18,8 +18,8 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.serialization.NavBackStackSerializer
 import androidx.navigation3.ui.NavDisplay
-import com.kurobello.tallybook.core.ui.catalog.UiCatalogRoute
 import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
+import com.kurobello.tallybook.core.ui.devtools.DevelopmentTools
 import com.kurobello.tallybook.core.ui.feedback.DriveConnectedFeedback
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackKind
 import com.kurobello.tallybook.core.ui.feedback.ManagementFeedbackQueue
@@ -38,7 +38,6 @@ import com.kurobello.tallybook.feature.movimientos.viewmodel.AddMovimientoViewMo
 import com.kurobello.tallybook.feature.profile.ui.ProfileRoute
 import com.kurobello.tallybook.feature.search.ui.SearchRoute
 import com.kurobello.tallybook.feature.statistics.ui.StatisticsRoute
-import com.kurobello.tallybook.feature.synctools.ui.SyncToolsRoute
 import com.kurobello.tallybook.feature.transfers.ui.TransferSheetRoute
 import com.kurobello.tallybook.feature.transfers.viewmodel.TransferEntry
 import kotlinx.coroutines.flow.Flow
@@ -49,11 +48,11 @@ import org.koin.compose.viewmodel.koinViewModel
 @Composable
 fun TallybookNavHost(
     startDestination: Destination = Home,
-    developmentToolsEnabled: Boolean = false,
+    developmentTools: DevelopmentTools? = null,
     onNavigated: (String) -> Unit = {},
     driveConnected: Flow<Unit> = emptyFlow(),
 ) {
-  val navigation = rememberPrimaryNavigation(startDestination)
+  val navigation = rememberPrimaryNavigation(startDestination, developmentTools != null)
   val visible = navigation.value.secondary ?: navigation.value.selected
   LaunchedEffect(visible) { onNavigated(destinationName(visible)) }
   val sheetSession = remember { AddMovimientoSheetSession() }
@@ -73,8 +72,8 @@ fun TallybookNavHost(
   val transfers = rememberManageTransferenciaViewModel(modals, managementOwner, feedback)
   val transfersState by transfers.uiState.collectAsStateWithLifecycle()
   val navigator =
-      remember(navigation, modals, developmentToolsEnabled) {
-        PrimaryNavigator(navigation, modals, developmentToolsEnabled)
+      remember(navigation, modals, developmentTools) {
+        PrimaryNavigator(navigation, modals, developmentTools)
       }
   val openManagement = rememberOpenMovimiento(modals)
   val openTransfer = rememberOpenTransfer(modals)
@@ -206,8 +205,8 @@ private fun PrimaryRoute(
             onOpenSecondary = navigator::openSecondary,
             feedback = feedback,
         )
-    UiCatalog -> UiCatalogRoute()
-    SyncTools -> SyncToolsRoute()
+    UiCatalog -> navigator.developmentTools?.Catalog()
+    SyncTools -> navigator.developmentTools?.SyncTools()
     Categories,
     Tags,
     GoogleLink -> ProfileSecondaryDestination(destination, navigator)

@@ -11,9 +11,9 @@ Un string que dice lo que la app necesita se lee como la app pidiéndole algo al
 dice lo que el usuario gana se lee como la app cuidándolo — mismo pedido, mismo resultado, pero el
 segundo hace que el usuario quiera cumplir en vez de sentirse obligado.
 
-**Antes:** "Necesitamos los dos permisos de Drive para sincronizar. Intenta de nuevo y marca ambos."
+**Antes:** "Necesitamos los dos permisos de Google Drive para sincronizar. Intenta de nuevo y marca ambos."
 **Después:** "Para que tus datos queden guardados y sincronizados sin problemas, necesitamos los dos
-permisos de Drive. Inténtalo de nuevo y acepta ambos."
+permisos de Google Drive. Inténtalo de nuevo y acepta ambos."
 
 La diferencia es estructural, no decorativa: abrir con "para que [beneficio para el usuario]", recién
 ahí nombrar lo que la app necesita, y cerrar con la acción. Nunca abrir con "necesitamos" — eso es el
@@ -50,7 +50,7 @@ que ajustarse al techo propio del idioma, no al del español:
 
 ## 5. Sin jerga, sin calidez de relleno
 
-Decir "permisos de Drive", nunca "scopes" ni "OAuth". Decir "sincronizar", nunca "hacer sync". La
+Decir "permisos de Google Drive", nunca "scopes" ni "OAuth"; el nombre va completo, nunca "Drive" solo (regla de marca de Google). Decir "sincronizar", nunca "hacer sync". La
 calidez viene de la estructura razón-primero (§1) y de la tranquilidad (§2), no de signos de
 exclamación, emojis o diminutivos — ninguno de esos se usa hoy en la copy de esta app, y agregarlos acá
 sería inconsistente con el resto de la UI.

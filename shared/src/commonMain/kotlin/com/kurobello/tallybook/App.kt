@@ -27,6 +27,7 @@ import com.kurobello.tallybook.core.ui.dataset.DatasetSessionShell
 import com.kurobello.tallybook.core.ui.dataset.DatasetTransitionHost
 import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
 import com.kurobello.tallybook.core.ui.dataset.SeedLocalizationEffect
+import com.kurobello.tallybook.core.ui.devtools.DevelopmentTools
 import com.kurobello.tallybook.core.ui.feedback.LocalAppModalCover
 import com.kurobello.tallybook.core.ui.locale.ProvideAppLocale
 import com.kurobello.tallybook.core.ui.navigation.Destination
@@ -63,7 +64,7 @@ import tallybook.shared.generated.resources.loading
 @Composable
 fun App(
     launchMode: AppLaunchMode = AppLaunchMode.Standard,
-    developmentToolsEnabled: Boolean = false,
+    developmentTools: DevelopmentTools? = null,
     onThemeModeChanged: (ThemeMode) -> Unit = {},
 ) {
   GoogleAccessHost()
@@ -109,7 +110,7 @@ fun App(
             AppStartupContent(
                 uiState = uiState,
                 launchMode = launchMode,
-                developmentToolsEnabled = developmentToolsEnabled,
+                developmentTools = developmentTools,
                 appLocale = resolved.appLocale,
             )
           }
@@ -148,7 +149,7 @@ private fun ThemeMode.isDark(systemDark: Boolean): Boolean =
 private fun AppStartupContent(
     uiState: AppStartupUiState,
     launchMode: AppLaunchMode,
-    developmentToolsEnabled: Boolean,
+    developmentTools: DevelopmentTools?,
     appLocale: AppLocale?,
 ) {
   val reporting: ErrorReporting = koinInject()
@@ -171,7 +172,7 @@ private fun AppStartupContent(
           )
           TallybookNavHost(
               startDestination = startDestinationFor(launchMode),
-              developmentToolsEnabled = developmentToolsEnabled,
+              developmentTools = developmentTools,
               onNavigated = reporting::navigated,
               driveConnected = driveConnected.due,
           )

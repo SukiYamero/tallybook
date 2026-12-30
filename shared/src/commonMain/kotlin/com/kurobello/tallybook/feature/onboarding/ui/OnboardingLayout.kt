@@ -1,5 +1,6 @@
 package com.kurobello.tallybook.feature.onboarding.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -9,11 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,16 +22,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import com.composables.icons.lucide.Coins
-import com.composables.icons.lucide.Lucide
 import com.kurobello.tallybook.core.ui.component.TallybookButton
 import com.kurobello.tallybook.core.ui.component.TallybookButtonDefaults
 import com.kurobello.tallybook.core.ui.component.TallybookSurface
 import com.kurobello.tallybook.core.ui.component.TallybookSurfaceStyle
 import com.kurobello.tallybook.core.ui.component.TallybookText
 import com.kurobello.tallybook.core.ui.layout.TallybookScreenFrame
-import com.kurobello.tallybook.core.ui.theme.OnboardingTokens
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import org.jetbrains.compose.resources.painterResource
+import tallybook.shared.generated.resources.Res
+import tallybook.shared.generated.resources.brand_mark
 
 @Composable
 internal fun OnboardingLayout(
@@ -108,11 +107,10 @@ internal fun TallybookBrandMark(modifier: Modifier = Modifier) {
               contentAlignment = Alignment.Center,
           ),
   ) {
-    Icon(
-        imageVector = Lucide.Coins,
+    Image(
+        painter = painterResource(Res.drawable.brand_mark),
         contentDescription = null,
-        modifier = Modifier.size(OnboardingTokens.brandIcon),
-        tint = TallybookTheme.colors.brand.onPrimary,
+        modifier = Modifier.fillMaxSize(),
     )
   }
 }

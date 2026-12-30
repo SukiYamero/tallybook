@@ -34,6 +34,7 @@ import com.kurobello.tallybook.core.model.sync.SyncFile
 import com.kurobello.tallybook.core.model.sync.SyncTelemetry
 import com.kurobello.tallybook.core.network.google.GoogleApiError
 import com.kurobello.tallybook.core.network.google.GoogleApiResult
+import com.kurobello.tallybook.devtools.TallybookDevelopmentTools
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsViewModel
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -90,8 +91,8 @@ class SyncToolsBindingsTest {
 
   @Test
   fun `the release module list is the app module list`() {
-    assertEquals(appModules, appModulesFor(developmentToolsEnabled = false))
-    assertEquals(appModules + syncDebugModule, appModulesFor(developmentToolsEnabled = true))
+    assertEquals(appModules, appModulesFor(developmentTools = null))
+    assertEquals(appModules + syncDebugModule, appModulesFor(TallybookDevelopmentTools))
   }
 
   @Test

@@ -25,6 +25,7 @@ import com.kurobello.tallybook.core.ui.component.TallybookChoicePill
 import com.kurobello.tallybook.core.ui.component.TallybookSwitchRow
 import com.kurobello.tallybook.core.ui.component.TallybookText
 import com.kurobello.tallybook.core.ui.dataset.LocalDatasetScope
+import com.kurobello.tallybook.core.ui.devtools.SYNC_TOOLS_TITLE
 import com.kurobello.tallybook.core.ui.layout.TallybookScreenFrame
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
 import com.kurobello.tallybook.feature.synctools.viewmodel.SyncToolsActions
@@ -35,7 +36,6 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import org.koin.compose.viewmodel.koinViewModel
 
-internal const val SYNC_TOOLS_TITLE = "Sync tools"
 internal const val NO_GOOGLE_DATASET = "No Google dataset open"
 
 private const val THREE_CHANGES = 3

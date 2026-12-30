@@ -414,7 +414,7 @@ private class ShellHarness(
 
   @Composable
   private fun Content() {
-    val state = rememberPrimaryNavigation(Home)
+    val state = rememberPrimaryNavigation(Home, hasDevelopmentTools = true)
     val presentationLabel = label.value
     val entries =
         rememberPrimaryEntries(state.value) { destination ->

@@ -41,6 +41,7 @@ class ManagementFeedbackMessagesTest {
             ManagementFeedbackKind.BudgetNotice -
             ManagementFeedbackKind.Sent -
             ManagementFeedbackKind.DriveConnected -
+            ManagementFeedbackKind.SavedToDownloads -
             signOutKinds
     assertEquals(
         recordKinds,
@@ -73,13 +74,19 @@ class ManagementFeedbackMessagesTest {
             ManagementSubject.Presupuesto -
             ManagementSubject.ProblemReport -
             ManagementSubject.DriveConnection -
+            ManagementSubject.Export -
             ManagementSubject.SignOut
     assertEquals(
         recordSubjects +
             ManagementSubject.ProblemReport +
             ManagementSubject.SignOut +
-            ManagementSubject.DriveConnection,
+            ManagementSubject.DriveConnection +
+            ManagementSubject.Export,
         managementFeedbackMessages.keys,
+    )
+    assertEquals(
+        setOf(ManagementFeedbackKind.SavedToDownloads),
+        managementFeedbackMessages.getValue(ManagementSubject.Export).keys,
     )
     recordKinds.forEach { kind ->
       assertNotEquals(

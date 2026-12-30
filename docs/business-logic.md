@@ -718,15 +718,24 @@ is calm (no "alerta", exclamation marks or warning icons; see [wording](wording.
 ## CSV export
 
 The export from Profile reads every live movimiento, transfer, account, category and tag in one
-snapshot and writes all currencies, newest first (`fecha`, `createdAt`, `id`). Sharing the file does not
-modify data. The app keeps only the newest copy per owner (the guest and each Google account have their
-own), so erasing one owner's data deletes that owner's export and never another's.
+snapshot and writes all currencies, newest first (`fecha`, `createdAt`, `id`). Exporting does not
+modify data.
+
+- **Where the file goes.** Android saves it to the Downloads folder, without a share sheet, and Profile
+  says "Archivo guardado en Descargas". A second export adds a file and never replaces the first. That
+  file belongs to the person: the app never deletes it. iOS has no Downloads folder and opens the share
+  sheet, keeping in the app only the newest copy per owner (the guest and each Google account have their
+  own), so erasing one owner's data deletes that owner's copy and never another's.
+- **Separators follow the phone's region**, not the app's language: where the region's decimal mark is a
+  comma, fields are separated by `;` and amounts use `,`; otherwise `,` and `.`. The currency's own
+  decimal separator plays no part.
 
 - Columns: fecha, tipo, categoría, categoría principal (a root category repeats its own name), tags
   joined by " · ", título, descripción, monto, moneda, then cuenta, medio, cuenta destino, monto
   destino and moneda destino. The account columns follow the original nine so spreadsheets built on
   earlier exports keep lining up.
-- Amounts are unsigned plain decimals with the currency's scale: the tipo carries the direction.
+- Amounts are unsigned plain decimals with the currency's scale and no grouping: the tipo carries the
+  direction.
 - A transfer is one row of type "Transferencia entre cuentas": its origin fills the monto, moneda and
   cuenta columns, its destination the last three; categoría, tags, título and medio stay empty.
 
@@ -1149,7 +1158,7 @@ Drive persistence; a second device linked to the same account merges the same da
 - **Association moves the data.** When a guest links Google and the account has no Tallybook backup,
   a guest with only predefined data gets the Google dataset directly; otherwise the app asks
   "¿Pasar tus datos a tu cuenta de Google?" — "Tus movimientos, cuentas y categorías de este teléfono
-  pasan a {email} y se respaldan en tu Drive. El modo invitado queda vacío." — "Pasar a mi cuenta" /
+  pasan a {email} y se respaldan en tu Google Drive. El modo invitado queda vacío." — "Pasar a mi cuenta" /
   "Ahora no". Moving empties the guest dataset once the account has its first verified backup (until
   then the guest copy is kept as a safety copy, see the migration lock below); "Ahora no" changes nothing and the move stays available from
   Profile. A dataset too large to back up is not offered the move. Guest data created after signing
@@ -1158,7 +1167,7 @@ Drive persistence; a second device linked to the same account merges the same da
   device joins it and its guest data is moved into it by the same merge. A guest with only predefined
   data joins directly, with no question. Otherwise the app asks "¿Unir este teléfono a tu cuenta de
   Google?" — "{email} ya tiene datos de Tallybook. Los movimientos, cuentas y categorías de este
-  teléfono se suman a esos datos y se respaldan en tu Drive. El modo invitado queda vacío." — "Unir a
+  teléfono se suman a esos datos y se respaldan en tu Google Drive. El modo invitado queda vacío." — "Unir a
   mi cuenta" / "Ahora no", and shows what would move. "Ahora no" leaves the guest data untouched and the
   join stays available from Profile. Joining empties the guest dataset only once the moved rows are in
   an acknowledged change file. A guest too large to back up is not offered the join. If the account's
@@ -1219,13 +1228,13 @@ Drive persistence; a second device linked to the same account merges the same da
   its data into it with the same merge, and its own copy in Drive is deleted only after the winner's
   next verified backup holds that data.
 - **Exceptional whole-copy choice.** Only for unreadable files or files of another owner in the
-  account: the sheet "No pudimos leer una copia en Drive" shows both complete copies (when each
+  account: the sheet "No pudimos leer una copia en Google Drive" shows both complete copies (when each
   was updated, how many movimientos, cuentas and categorías, its currencies and, for Drive's, the
   last four characters of the writing phone's installation ID, "····ab12") and the user picks the
   one to keep; nothing is merged additively across the unreadable boundary. "Conservar este
   teléfono" is the primary, default action and asks nothing more: this phone's data stays and
   syncing resumes, and the unreadable files stay in Drive, ignored from then on. "Usar la copia de
-  Drive" is secondary and asks again — "Se reemplazarán los datos de este teléfono por los de Drive.
+  Google Drive" is secondary and asks again — "Se reemplazarán los datos de este teléfono por los de Google Drive.
   Tu copia actual se queda guardada dentro de la app, pero no podrás abrirla ni recuperarla tú.":
   that copy is kept in an internal file that nothing in the app opens, exports or restores (there is
   no export step and the sheet never says the user saved anything), and the data is then replaced by
@@ -1243,15 +1252,15 @@ Drive persistence; a second device linked to the same account merges the same da
   deshacer." — "Borrar" / "Cancelar"; it mentions neither other accounts nor what the erase cannot
   reach, and it works offline. Erasing deletes the guest data and clears the account link, so the app
   starts again like a first launch, on the welcome screen with "Continuar con Google" and "Continuar
-  como invitado". Retained Google data and records stay untouched and hidden. Files the person already
-  shared from the CSV sheet and the system's own copies (Android's backup service) are outside the
+  como invitado". Retained Google data and records stay untouched and hidden. CSV files the person
+  saved to Downloads or shared, and the system's own copies (Android's backup service), are outside the
   app and are not erased. While it runs the dialog stays open with its button busy and cannot be
   dismissed; a failure keeps the dialog open and says "No pudimos borrar los datos de invitado.
   Inténtalo de nuevo." A restart at any point once the erase has started finishes it and lands on the
   welcome screen; the old guest data never comes back.
 - **Erasing Google data.** "Borrar datos" in Profile, on a linked account whose dataset is on this phone,
   erases only that account's data. It needs the network: offline the row is not a button but an
-  information icon with "Para borrar tus datos se requiere conexión a internet". It asks "¿Borrar tus datos de Drive y de este
+  information icon with "Para borrar tus datos se requiere conexión a internet". It asks "¿Borrar tus datos de Google Drive y de este
   teléfono?" — "Vamos a eliminar tus movimientos, cuentas y categorías, y las copias de seguridad que
   guardamos." — "Continuar" / "Cancelar", then "Esta acción no se puede deshacer. ¿Estás seguro?" —
   "Borrar" / "Cancelar", then a fresh sign-in with that account (a different account is refused and
@@ -1263,20 +1272,20 @@ Drive persistence; a second device linked to the same account merges the same da
   an unreadable one, because it is account data; it writes the erase marker in the hidden Drive folder
   (below); it deletes every Tallybook backup it can find in that account's Drive (all its devices and
   datasets, never other Drive files, the Google account or Moneta) and checks none is left; it deletes
-  that account's data on this phone (its dataset, former-dataset leftovers, protected copies and last
-  CSV export); and it signs out onto the welcome screen, with no completion message. A failure on the
+  that account's data on this phone (its dataset, former-dataset leftovers, protected copies and the
+  app's own copy of its CSV export); and it signs out onto the welcome screen, with no completion message. A failure on the
   first run shows "No pudimos terminar de borrar tus datos. Inténtalo de nuevo." as a snackbar and leaves
   "Borrar" available. Tallybook's Drive permission is not revoked (it covers the whole account, and the
   person can remove it in their Google account's permissions page).
 - **An interrupted erase finishes by itself.** After a kill or a dropped connection the app resumes the
   erase from where it stopped, with no question and no account chooser, once the network is up and the
   app is in the foreground. Reopened online it shows "Estamos borrando tus datos de este teléfono y de tu
-  Drive." and ends on the welcome screen. If the phone is offline, nothing is shown: the guest opens and
+  Google Drive." and ends on the welcome screen. If the phone is offline, nothing is shown: the guest opens and
   works normally, the account's dataset does not open or sync, and when the network returns the erase
   finishes silently in the background without leaving the guest; the link then becomes a guest link (no
   welcome screen), and the next time the person signs in with that same account, before Drive access, a
   notice says "Tus datos fueron borrados" — "Terminamos de borrar tus datos de este teléfono y de tu
-  Drive." — "Entendido". It stays until "Entendido", even across restarts, and never shows for another
+  Google Drive." — "Entendido". It stays until "Entendido", even across restarts, and never shows for another
   account. A resume that fails for another reason shows a snackbar "No pudimos terminar de borrar tus
   datos. Inténtalo de nuevo." with "Reintentar", which may ask for the account once; in the silent case it
   shows nothing and retries at the next foreground with the network. An erase of an account that is not
@@ -1304,11 +1313,11 @@ Drive persistence; a second device linked to the same account merges the same da
   of moved data, which is account data. The notice does not name the account, and a second one replaces
   the first. Signing in again with the same account starts a new dataset (or joins one another device
   created): the old marker never affects it.
-- **What an erasure never touches.** Files the person already shared from the CSV sheet; the system's own
+- **What an erasure never touches.** CSV files the person saved to Downloads or shared; the system's own
   copies (Android's backup service); other Drive files; other accounts, their data and their exports; the
   Google account itself; phones that are offline (until they return); and the OAuth grant, which is not
-  revoked. The confirmations do not mention these. CSV exports belong to their owner: an erasure or
-  reaction deletes only that account's last export, never the guest's or another account's.
+  revoked. The confirmations do not mention these. The app's own CSV copies belong to their owner: an
+  erasure or reaction deletes only that account's, never the guest's or another account's.
 - **What the erase guarantees.** It removes every Tallybook backup it can find and checks that none is
   left; Drive cannot lock a folder, so there is a residual: a device that was uploading at the very
   moment of the erase can have its file accepted after the last check. That file is invisible to every

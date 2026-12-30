@@ -11,10 +11,11 @@ import com.kurobello.tallybook.core.data.dataset.ActiveDatasetController
 import com.kurobello.tallybook.core.data.dataset.DatasetSession
 import com.kurobello.tallybook.core.data.dataset.RetainedDatasetRepository
 import com.kurobello.tallybook.core.data.dataset.hasUserData
+import com.kurobello.tallybook.core.data.export.ExportDestination
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.FakeLocalArtifacts
 import com.kurobello.tallybook.core.data.export.LocalArtifacts
-import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
+import com.kurobello.tallybook.core.data.export.MovimientoExporter
 import com.kurobello.tallybook.core.database.DatabaseDriverFactory
 import com.kurobello.tallybook.core.database.TallybookDatabase
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -158,13 +159,13 @@ internal class ProfileGuestEraseGraphHostTest {
                 listOf(
                     module {
                       single<LocalArtifacts> { FakeLocalArtifacts() }
-                      single<MovimientoExportSharer> {
-                        object : MovimientoExportSharer {
-                          override suspend fun share(
+                      single<MovimientoExporter> {
+                        object : MovimientoExporter {
+                          override suspend fun export(
                               owner: ExportOwner,
                               fileName: String,
                               csv: String,
-                          ) = DataOutcome.Success(Unit)
+                          ) = DataOutcome.Success(ExportDestination.SHARE_SHEET)
                         }
                       }
                       single<AppInfo> { AppInfo { "1.0" } }

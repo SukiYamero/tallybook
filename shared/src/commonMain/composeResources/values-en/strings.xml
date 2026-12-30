@@ -308,6 +308,7 @@
     <string name="profile_export_action">Export</string>
     <string name="profile_exporting">Preparing file…</string>
     <string name="profile_export_error">We couldn’t create the file. Your movements are still saved. Try again.</string>
+    <string name="profile_export_saved">File saved to Downloads</string>
     <string name="profile_section_about">About</string>
     <string name="profile_version_label">Version</string>
     <string name="csv_header_date">Date</string>

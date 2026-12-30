@@ -1,10 +1,10 @@
 <resources>
-    <string name="choice_title">No pudimos leer una copia en Drive</string>
-    <string name="choice_body">Una copia en Drive no se puede leer. Elige cuál conservar.</string>
+    <string name="choice_title">No pudimos leer una copia en Google Drive</string>
+    <string name="choice_body">Una copia en Google Drive no se puede leer. Elige cuál conservar.</string>
     <string name="choice_loading">Comparando tus copias</string>
     <string name="choice_card_this_phone">Este teléfono</string>
-    <string name="choice_card_drive">Drive</string>
-    <string name="choice_card_drive_unreadable">No se puede leer ninguna copia de Drive</string>
+    <string name="choice_card_drive">Google Drive</string>
+    <string name="choice_card_drive_unreadable">No se puede leer ninguna copia de Google Drive</string>
     <string name="choice_card_age_now">Actualizada ahora</string>
     <plurals name="choice_card_age_minutes">
         <item quantity="one">Actualizada hace %1$d minuto</item>
@@ -33,12 +33,12 @@
     <string name="choice_card_currencies">Monedas: %1$s</string>
     <string name="choice_card_device">Dispositivo %1$s</string>
     <string name="choice_keep">Conservar este teléfono</string>
-    <string name="choice_use_drive">Usar la copia de Drive</string>
+    <string name="choice_use_drive">Usar la copia de Google Drive</string>
     <string name="choice_not_now">Ahora no</string>
-    <string name="choice_confirm_title">¿Usar la copia de Drive?</string>
-    <string name="choice_confirm_body">Se reemplazarán los datos de este teléfono por los de Drive. Tu copia actual se queda guardada dentro de la app, pero no podrás abrirla ni recuperarla tú.</string>
+    <string name="choice_confirm_title">¿Usar la copia de Google Drive?</string>
+    <string name="choice_confirm_body">Se reemplazarán los datos de este teléfono por los de Google Drive. Tu copia actual se queda guardada dentro de la app, pero no podrás abrirla ni recuperarla tú.</string>
     <string name="choice_problem_cannot_protect">No pudimos guardar la copia interna de este teléfono, así que no cambiamos nada.</string>
-    <string name="choice_problem_drive_unreadable">No pudimos leer la copia de Drive y no cambiamos nada. Inténtalo de nuevo.</string>
+    <string name="choice_problem_drive_unreadable">No pudimos leer la copia de Google Drive y no cambiamos nada. Inténtalo de nuevo.</string>
     <string name="choice_problem_failed">No pudimos completar tu elección y no cambiamos nada. Inténtalo de nuevo.</string>
     <string name="choice_problem_unavailable">Esta elección ya no está disponible y no cambiamos nada.</string>
     <string name="choice_profile_action">Elegir copia</string>

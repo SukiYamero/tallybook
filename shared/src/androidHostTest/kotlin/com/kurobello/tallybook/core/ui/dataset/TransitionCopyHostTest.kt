@@ -72,7 +72,7 @@ class TransitionCopyHostTest {
       assertNotEquals(byLocale.getValue("es-CO"), byLocale.getValue("en-US"))
       assertNotEquals(byLocale.getValue("es-CO"), byLocale.getValue("pt-BR"))
       assertEquals(
-          "Estamos borrando tus datos de este teléfono y de tu Drive.",
+          "Estamos borrando tus datos de este teléfono y de tu Google Drive.",
           byLocale.getValue("es-AR").last(),
       )
     } finally {

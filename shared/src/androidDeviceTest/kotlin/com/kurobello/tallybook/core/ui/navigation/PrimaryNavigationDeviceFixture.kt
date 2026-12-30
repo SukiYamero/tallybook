@@ -44,9 +44,11 @@ import com.kurobello.tallybook.core.data.StoreLink
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.TransferenciaRepository
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
+import com.kurobello.tallybook.core.data.export.DeviceDecimalSeparatorProvider
+import com.kurobello.tallybook.core.data.export.ExportDestination
 import com.kurobello.tallybook.core.data.export.ExportOwner
-import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
+import com.kurobello.tallybook.core.data.export.MovimientoExporter
 import com.kurobello.tallybook.core.data.export.RepositoryExportSource
 import com.kurobello.tallybook.core.model.Actividad
 import com.kurobello.tallybook.core.model.AppLocale
@@ -177,10 +179,11 @@ internal class PrimaryDeviceShell(monedaPrincipal: Moneda = Moneda.USD) {
           single<MovimientoExportSource> {
             RepositoryExportSource(get(), get(), get(), get(), get())
           }
-          single<MovimientoExportSharer> {
-            object : MovimientoExportSharer {
-              override suspend fun share(owner: ExportOwner, fileName: String, csv: String) =
-                  DataOutcome.Success(Unit)
+          single { DeviceDecimalSeparatorProvider { '.' } }
+          single<MovimientoExporter> {
+            object : MovimientoExporter {
+              override suspend fun export(owner: ExportOwner, fileName: String, csv: String) =
+                  DataOutcome.Success(ExportDestination.SHARE_SHEET)
             }
           }
           single<CoroutineDispatcher>(named(DispatcherQualifier.DEFAULT)) { Dispatchers.Default }

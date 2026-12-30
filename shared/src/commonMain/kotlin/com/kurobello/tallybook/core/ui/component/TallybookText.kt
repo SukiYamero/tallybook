@@ -1,6 +1,7 @@
 package com.kurobello.tallybook.core.ui.component
 
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -21,6 +22,7 @@ internal fun TallybookText(
     style: TextStyle = TallybookTheme.typography.body,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
+    autoSize: TextAutoSize? = null,
 ) {
   BasicText(
       text = text,
@@ -28,6 +30,7 @@ internal fun TallybookText(
       style = style.merge(color = resolveTallybookTextColor(color)),
       maxLines = maxLines,
       overflow = overflow,
+      autoSize = autoSize,
   )
 }
 

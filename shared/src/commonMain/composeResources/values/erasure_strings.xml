@@ -1,11 +1,11 @@
 <resources>
     <string name="erasure_guest_failed">No pudimos borrar los datos de invitado. Inténtalo de nuevo.</string>
-    <string name="erasure_google_working">Estamos borrando tus datos de este teléfono y de tu Drive.</string>
+    <string name="erasure_google_working">Estamos borrando tus datos de este teléfono y de tu Google Drive.</string>
     <string name="erasure_offline">Requiere conexión a internet para borrar tus datos.</string>
     <string name="erasure_profile_action">Borrar datos</string>
     <string name="erasure_profile_body">Borra tus datos de este dispositivo y de tu Google Drive. No se puede deshacer.</string>
     <string name="erasure_requires_connection">Para borrar tus datos se requiere conexión a internet</string>
-    <string name="erasure_confirm_title">¿Borrar tus datos de Drive y de este teléfono?</string>
+    <string name="erasure_confirm_title">¿Borrar tus datos de Google Drive y de este teléfono?</string>
     <string name="erasure_confirm_body">Vamos a eliminar tus movimientos, cuentas y categorías, y las copias de seguridad que guardamos.</string>
     <string name="erasure_confirm_continue">Continuar</string>
     <string name="erasure_final_title">Esta acción no se puede deshacer. ¿Estás seguro?</string>

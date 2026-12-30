@@ -45,6 +45,7 @@ import com.kurobello.tallybook.core.model.DataOutcome
 import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.dataset.Dataset
 import com.kurobello.tallybook.core.model.dataset.DatasetId
+import com.kurobello.tallybook.devtools.TallybookDevelopmentTools
 import java.nio.file.Path
 import kotlin.io.path.createTempDirectory
 import kotlin.reflect.KClass
@@ -174,7 +175,7 @@ internal fun datasetApplication(
 ): KoinApplication = koinApplication {
   allowOverride(true)
   modules(
-      appModulesFor(developmentToolsEnabled) +
+      appModulesFor(TallybookDevelopmentTools.takeIf { developmentToolsEnabled }) +
           module {
             single<DatabaseDriverFactory> { FileDatabaseDriverFactory(directory.toFile()) }
             single<PreferencesPathProvider> {

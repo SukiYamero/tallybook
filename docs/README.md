@@ -111,6 +111,7 @@ than inventing a tool parameter or claiming native activation.
 
 - `business-logic.md` — reglas de negocio del dominio, la única referencia. Se actualiza en el lugar,
   nunca se bifurca en otro archivo.
+- [`release.md`](release.md) — cómo firmar y generar el release de Android para Google Play.
 - `stack.md` — librerías ya decididas pero sin código todavía, para no re-discutirlas al arrancar la
   feature que las necesita.
 - `wording.md` — voz y tono portada desde Moneta, que se conserva únicamente como referencia legacy.

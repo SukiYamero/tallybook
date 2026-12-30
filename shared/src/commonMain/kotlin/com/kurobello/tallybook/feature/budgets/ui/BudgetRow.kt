@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -148,13 +149,14 @@ private fun BudgetSummary(status: BudgetStatus, name: String, modifier: Modifier
       modifier = modifier,
       verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space6),
   ) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space8),
-        verticalAlignment = Alignment.CenterVertically,
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
       TallybookText(
           name,
-          modifier = Modifier.weight(1f),
+          modifier = Modifier.padding(end = TallybookTheme.spacing.space8),
           style = TallybookTheme.typography.bodyEmphasis,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,

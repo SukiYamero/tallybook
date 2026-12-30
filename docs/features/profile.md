@@ -18,7 +18,7 @@ owns the destination set and modal admission.
   [Access, association and backup](../business-logic.md#access-association-and-backup); the engine in the
   [Google access and Drive backup](google-drive-backup.md)). Backups run on their own, so routine states
   (backed up, waiting, backing up, offline) show nothing; a state that needs the person shows its message and
-  its fix ("Reconectar Drive", "Liberar espacio", "Reintentar"…). Its actions sit at the end of the card,
+  its fix ("Reconectar Google Drive", "Liberar espacio", "Reintentar"…). Its actions sit at the end of the card,
   "Cerrar sesión" last. The erase card is the last element of the screen, below the error-report switch: a
   guest sees "Borrar datos de invitado", a linked account "Borrar datos".
   - "Cerrar sesión" goes to the welcome screen. While moved guest data has no verified backup it is refused with a
@@ -54,9 +54,12 @@ owns the destination set and modal admission.
   the override.
 - CSV export reads one database snapshot and builds an RFC 4180 document (UTF-8 BOM, CRLF,
   formula-injection guard, unsigned amounts with `Moneda.scale` decimals, localized headers) on the
-  computation dispatcher and opens the platform
-  share sheet: Android `FileProvider` scoped to `cache/exports/<owner>/` (the newest copy per owner, `guest` or the
-  account's tag, replaced before each export) with an `ACTION_SEND` chooser, iOS `UIActivityViewController`.
+  computation dispatcher. `CsvFormat` picks `;` and decimal commas when the device region's decimal
+  separator (`DeviceDecimalSeparatorProvider`, read at export time) is a comma. `MovimientoExporter`
+  delivers it: Android inserts a pending `MediaStore.Downloads` row, writes it and publishes it (a
+  failure deletes the row), then Profile shows the "saved to Downloads" snackbar; iOS writes
+  `exports/<owner>/` (the newest copy per owner, `guest` or the account's tag) and opens a
+  `UIActivityViewController`.
 
 ## Verification boundaries
 
@@ -65,10 +68,10 @@ APK and Native production compilation. Two independent reviews ran; confirmed fi
 a sheet stuck closing after a read failure, unknown display values hiding the currency) were fixed and
 covered by tests. Manual checks on a physical Xiaomi covered currency switching across Home/History/
 Search, theme with status-bar icons, in-place language switching including category names, restart
-persistence, export share sheet and CSV content, and tab navigation after sheets close.
+persistence, CSV content, and tab navigation after sheets close.
 
-Not covered: iOS runtime (tracked in the [backlog](../backlog.md)), an automated Android share-sheet
-test, TalkBack and enlarged-text passes on this screen.
+Not covered: iOS runtime (tracked in the [backlog](../backlog.md)), a comma-decimal export opened in a
+spreadsheet, TalkBack and enlarged-text passes on this screen.
 
 ## Pending in Profile
 

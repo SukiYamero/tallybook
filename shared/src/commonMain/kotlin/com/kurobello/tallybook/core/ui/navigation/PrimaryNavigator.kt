@@ -9,6 +9,7 @@ import com.kurobello.tallybook.core.model.Moneda
 import com.kurobello.tallybook.core.model.MovimientoDateRange
 import com.kurobello.tallybook.core.model.SearchTipo
 import com.kurobello.tallybook.core.model.StatisticsKey
+import com.kurobello.tallybook.core.ui.devtools.DevelopmentTools
 import com.kurobello.tallybook.feature.search.ui.SearchFilterRequest
 
 /**
@@ -21,7 +22,7 @@ import com.kurobello.tallybook.feature.search.ui.SearchFilterRequest
 internal class PrimaryNavigator(
     private val navigation: MutableState<PrimaryNavigationState>,
     val modals: PrimaryModalCoordinator,
-    developmentToolsEnabled: Boolean,
+    val developmentTools: DevelopmentTools?,
 ) {
   private var nextToken = 0L
 
@@ -35,10 +36,10 @@ internal class PrimaryNavigator(
     get() = navigation.value
 
   val openCatalog: (() -> Unit)? =
-      if (developmentToolsEnabled) ({ navigate { openSecondary(UiCatalog) } }) else null
+      if (developmentTools != null) ({ navigate { openSecondary(UiCatalog) } }) else null
 
   val openSyncTools: (() -> Unit)? =
-      if (developmentToolsEnabled) ({ navigate { openSecondary(SyncTools) } }) else null
+      if (developmentTools != null) ({ navigate { openSecondary(SyncTools) } }) else null
 
   fun openCreation() {
     modals.tryOpenCreation()

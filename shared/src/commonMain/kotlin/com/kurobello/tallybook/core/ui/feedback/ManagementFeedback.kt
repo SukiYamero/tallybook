@@ -10,6 +10,7 @@ internal enum class ManagementSubject {
   ProblemReport,
   SignOut,
   DriveConnection,
+  Export,
 }
 
 internal enum class ManagementFeedbackKind {
@@ -28,6 +29,7 @@ internal enum class ManagementFeedbackKind {
   SignOutBlockedOffline,
   SignOutBlockedPending,
   DriveConnected,
+  SavedToDownloads,
 }
 
 /**

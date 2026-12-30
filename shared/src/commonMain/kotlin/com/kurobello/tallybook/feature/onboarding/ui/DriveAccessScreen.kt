@@ -156,7 +156,7 @@ internal fun DriveAccessErrorPreview() {
         state =
             DriveAccessUiState(
                 email = PREVIEW_EMAIL,
-                error = "The required Drive permission was not granted. You can try again.",
+                error = "The required Google Drive permission was not granted. You can try again.",
             )
     )
   }

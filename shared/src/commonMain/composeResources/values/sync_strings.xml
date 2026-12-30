@@ -1,5 +1,5 @@
 <resources>
-    <string name="sync_backups_missing_title">Tus respaldos ya no están en Drive</string>
+    <string name="sync_backups_missing_title">Tus respaldos ya no están en Google Drive</string>
     <string name="sync_backups_missing_body">Tus datos siguen en este teléfono.</string>
     <string name="sync_backups_missing_back_up_again">Volver a respaldar</string>
     <string name="sync_backups_missing_not_now">No por ahora</string>

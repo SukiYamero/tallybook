@@ -15,10 +15,19 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 
 @Composable
-internal fun rememberPrimaryNavigation(start: Destination): MutableState<PrimaryNavigationState> =
-    rememberSerializable(stateSerializer = PrimaryNavigationState.serializer()) {
-      mutableStateOf(initialPrimaryNavigation(start))
-    }
+internal fun rememberPrimaryNavigation(
+    start: Destination,
+    hasDevelopmentTools: Boolean,
+): MutableState<PrimaryNavigationState> {
+  val navigation =
+      rememberSerializable(stateSerializer = PrimaryNavigationState.serializer()) {
+        mutableStateOf(initialPrimaryNavigation(start))
+      }
+  return remember(navigation, hasDevelopmentTools) {
+    if (!hasDevelopmentTools) navigation.value = navigation.value.withoutDevelopmentTools()
+    navigation
+  }
+}
 
 @Composable
 internal fun rememberPrimaryEntries(

@@ -9,7 +9,7 @@ internal interface WholeCopyChoiceActions {
   /** "Conservar este teléfono": nothing is lost or removed, so it asks nothing more. */
   fun onKeepThisPhone()
 
-  /** "Usar la copia de Drive": asks the second question; nothing is replaced yet. */
+  /** "Usar la copia de Google Drive": asks the second question; nothing is replaced yet. */
   fun onAskUseDrive()
 
   /** Confirms the second question and replaces this phone's copy. */

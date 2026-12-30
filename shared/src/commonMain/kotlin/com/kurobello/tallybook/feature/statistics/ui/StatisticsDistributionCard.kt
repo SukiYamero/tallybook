@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,6 +18,7 @@ import com.kurobello.tallybook.core.ui.component.TallybookSegmentedControl
 import com.kurobello.tallybook.core.ui.component.TallybookSegmentedControlStyle
 import com.kurobello.tallybook.core.ui.component.TallybookText
 import com.kurobello.tallybook.core.ui.theme.TallybookTheme
+import com.kurobello.tallybook.core.ui.theme.TallybookTypeScale
 import com.kurobello.tallybook.feature.statistics.viewmodel.StatisticsActions
 import com.kurobello.tallybook.feature.statistics.viewmodel.StatisticsDimension
 import com.kurobello.tallybook.feature.statistics.viewmodel.StatisticsDistribution
@@ -152,7 +154,7 @@ private fun DistributionDonut(slices: List<StatisticsSlice>, total: String, capt
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space2),
       ) {
-        TallybookText(total, style = TallybookTheme.typography.title)
+        DonutTotal(total)
         if (caption != null) {
           TallybookText(
               caption,
@@ -163,6 +165,22 @@ private fun DistributionDonut(slices: List<StatisticsSlice>, total: String, capt
       }
     }
   }
+}
+
+/** Shrinks to stay inside the hole: amounts in pesos run to a dozen characters or more. */
+@Composable
+internal fun DonutTotal(total: String) {
+  val style = TallybookTheme.typography.title
+  TallybookText(
+      total,
+      style = style,
+      maxLines = 1,
+      autoSize =
+          TextAutoSize.StepBased(
+              minFontSize = TallybookTypeScale.size10,
+              maxFontSize = style.fontSize,
+          ),
+  )
 }
 
 @Composable

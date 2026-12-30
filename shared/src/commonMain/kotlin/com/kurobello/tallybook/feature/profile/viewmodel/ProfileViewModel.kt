@@ -12,10 +12,13 @@ import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.auth.AccountLinkRepository
 import com.kurobello.tallybook.core.data.dataset.SignOutRefusal
 import com.kurobello.tallybook.core.data.dataset.SignOutResult
+import com.kurobello.tallybook.core.data.export.CsvFormat
+import com.kurobello.tallybook.core.data.export.DeviceDecimalSeparatorProvider
+import com.kurobello.tallybook.core.data.export.ExportDestination
 import com.kurobello.tallybook.core.data.export.ExportOwner
 import com.kurobello.tallybook.core.data.export.MovimientoCsvLabels
-import com.kurobello.tallybook.core.data.export.MovimientoExportSharer
 import com.kurobello.tallybook.core.data.export.MovimientoExportSource
+import com.kurobello.tallybook.core.data.export.MovimientoExporter
 import com.kurobello.tallybook.core.data.export.buildMovimientoCsv
 import com.kurobello.tallybook.core.data.platform.NetworkMonitor
 import com.kurobello.tallybook.core.model.AppLocale
@@ -91,7 +94,8 @@ internal fun interface ProfileSignOut {
 internal class ProfileExportDependencies(
     val owner: ExportOwner,
     val source: MovimientoExportSource,
-    val sharer: MovimientoExportSharer,
+    val exporter: MovimientoExporter,
+    val decimalSeparator: DeviceDecimalSeparatorProvider,
     val clock: Clock,
     val timeZoneProvider: TimeZoneProvider,
 )
@@ -277,11 +281,15 @@ internal class ProfileViewModel(
     if (uiState.value.export == ProfileExport.EXPORTING) return
     uiState.update { it.copy(export = ProfileExport.EXPORTING) }
     coroutineScope.launch {
-      val shared = shareCsv(labels)
+      val outcome = exportCsv(labels)
       uiState.update {
         it.copy(
-            export = if (shared is DataOutcome.Success) ProfileExport.IDLE else ProfileExport.FAILED
+            export =
+                if (outcome is DataOutcome.Success) ProfileExport.IDLE else ProfileExport.FAILED
         )
+      }
+      if ((outcome as? DataOutcome.Success)?.data == ExportDestination.DOWNLOADS) {
+        effectChannel.trySend(ProfileEffect.Feedback(savedToDownloads()))
       }
     }
   }
@@ -419,11 +427,12 @@ internal class ProfileViewModel(
     }
   }
 
-  private suspend fun shareCsv(labels: MovimientoCsvLabels): DataOutcome<Unit> =
+  private suspend fun exportCsv(labels: MovimientoCsvLabels): DataOutcome<ExportDestination> =
       export.source.read().andThen { content ->
-        val csv = withContext(computationDispatcher) { buildMovimientoCsv(content, labels) }
+        val format = CsvFormat.forDecimalSeparator(export.decimalSeparator.current())
+        val csv = withContext(computationDispatcher) { buildMovimientoCsv(content, labels, format) }
         val today = export.clock.now().toLocalDateTime(export.timeZoneProvider.current()).date
-        export.sharer.share(export.owner, "tallybook-$today.csv", csv)
+        export.exporter.export(export.owner, "tallybook-$today.csv", csv)
       }
 }
 
@@ -445,6 +454,9 @@ private fun DataOutcome<AccountLink>.toProfileAccount(googleAvailable: Boolean):
       AccountLink.Undecided,
       null -> ProfileAccount.Guest(canLink = googleAvailable)
     }
+
+private fun savedToDownloads(): ManagementOutcome =
+    ManagementOutcome(ManagementSubject.Export, ManagementFeedbackKind.SavedToDownloads)
 
 private fun signOutBlocked(online: Boolean): ManagementOutcome =
     ManagementOutcome(

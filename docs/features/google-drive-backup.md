@@ -26,7 +26,7 @@ resurrects it). The owner is the Google subject, never an email. The device Data
 document with one retained record per account (dataset, `convergedFrom`, guest claim `None | Moved`, erase plan,
 `ErasedElsewhere` intent), so one edit changes any of them atomically; a failed read is a failure, never "no
 record". `moneda_principal` lives in the dataset (`dataset_preference`); sync bookkeeping tables are unstamped and
-written only by `SyncStateStore`. Protected copies and CSV exports are named or foldered per owner.
+written only by `SyncStateStore`. Protected copies and the app's own CSV copies are named or foldered per owner.
 
 **Dataset session.** `DatasetSession` owns everything bound to one open dataset (database, repositories, sync store,
 coordinator) as a Koin scope; screens resolve ViewModels through `LocalDatasetScope`. `ActiveDatasetController`
@@ -102,8 +102,10 @@ verified backup.
 
 **Debug Sync tools.** Debug builds only: inspector, canonical hash and counts, threshold and delay-at-checkpoint
 overrides, poison and marker planting, "Delete poison files" and "Wipe all Drive files". They live in
-`core/data/sync/debug`, `feature/synctools` and `di/SyncDebugModule.kt`; `DebugOnlyReferencesTest` and a binding test
-keep every other module and release builds free of them.
+`core/data/sync/debug`, `feature/synctools` and `di/SyncDebugModule.kt`, and production code reaches them only
+through `TallybookDevelopmentTools`, which the platform entry passes or not. The Android release source set passes
+none, so shrinking can drop them; iOS compiles them into every build and passes none in release.
+`DebugOnlyReferencesTest` and a binding test guard this.
 
 ## Observability and privacy
 
@@ -114,6 +116,8 @@ tokens, dataset or file IDs, or the erasing device's name, and the `toString` of
 `AndroidGoogleAccessClient` also writes one `Log.i` line under `TallybookAuth` per interactive auth failure
 (`op`, `error`, lifecycle `state`, `finishing`, `destroyed` and the `ApiException` `status`); it has no account,
 subject, email, display name, token or message text, and it stays in release builds.
+Play services reports a lost connection as a cancellation, so a cancelled interactive call while offline is
+`Network`, except when `signOut()` cancelled it.
 
 ## Verification boundaries
 

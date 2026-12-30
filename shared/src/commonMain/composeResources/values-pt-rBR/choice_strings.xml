@@ -1,10 +1,10 @@
 <resources>
-    <string name="choice_title">Não foi possível ler uma cópia no Drive</string>
-    <string name="choice_body">Uma cópia no Drive não pode ser lida. Escolha qual manter.</string>
+    <string name="choice_title">Não foi possível ler uma cópia no Google Drive</string>
+    <string name="choice_body">Uma cópia no Google Drive não pode ser lida. Escolha qual manter.</string>
     <string name="choice_loading">Comparando suas cópias</string>
     <string name="choice_card_this_phone">Este telefone</string>
-    <string name="choice_card_drive">Drive</string>
-    <string name="choice_card_drive_unreadable">Nenhuma cópia do Drive pode ser lida</string>
+    <string name="choice_card_drive">Google Drive</string>
+    <string name="choice_card_drive_unreadable">Nenhuma cópia do Google Drive pode ser lida</string>
     <string name="choice_card_age_now">Atualizada agora</string>
     <plurals name="choice_card_age_minutes">
         <item quantity="one">Atualizada há %1$d minuto</item>
@@ -33,12 +33,12 @@
     <string name="choice_card_currencies">Moedas: %1$s</string>
     <string name="choice_card_device">Dispositivo %1$s</string>
     <string name="choice_keep">Manter este telefone</string>
-    <string name="choice_use_drive">Usar a cópia do Drive</string>
+    <string name="choice_use_drive">Usar a cópia do Google Drive</string>
     <string name="choice_not_now">Agora não</string>
-    <string name="choice_confirm_title">Usar a cópia do Drive?</string>
-    <string name="choice_confirm_body">Os dados deste telefone serão substituídos pelos do Drive. Sua cópia atual continua salva dentro do app, mas você não poderá abri-la nem recuperá-la por conta própria.</string>
+    <string name="choice_confirm_title">Usar a cópia do Google Drive?</string>
+    <string name="choice_confirm_body">Os dados deste telefone serão substituídos pelos do Google Drive. Sua cópia atual continua salva dentro do app, mas você não poderá abri-la nem recuperá-la por conta própria.</string>
     <string name="choice_problem_cannot_protect">Não foi possível salvar a cópia interna deste telefone, então nada foi alterado.</string>
-    <string name="choice_problem_drive_unreadable">Não foi possível ler a cópia do Drive e nada foi alterado. Tente novamente.</string>
+    <string name="choice_problem_drive_unreadable">Não foi possível ler a cópia do Google Drive e nada foi alterado. Tente novamente.</string>
     <string name="choice_problem_failed">Não foi possível concluir sua escolha e nada foi alterado. Tente novamente.</string>
     <string name="choice_problem_unavailable">Esta escolha não está mais disponível e nada foi alterado.</string>
     <string name="choice_profile_action">Escolher cópia</string>
