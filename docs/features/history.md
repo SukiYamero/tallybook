@@ -13,7 +13,7 @@ guides composition; its sample data, chart and eye control do not enable additio
   [UI architecture](../ui/architecture.md#balance-summary-cards).
 - The screen uses Day/Week/Month and year context, with a scrollable selected-period summary and
   date-grouped rows (title with category fallback, then description, no date) that open [movimiento management](manage-movimientos.md).
-  There is no fixed balance banner. Home retains the total balance. The History header starts 20dp below the top safe inset.
+  There is no fixed balance banner. Accounts owns the total balance. The History header starts 20dp below the top safe inset.
 - SQLDelight owns persisted movements. `ActividadRepository` reads movimientos and transfers of the
   viewed currency and date range in one snapshot, feeding one History ViewModel selection and a pure
   rows/count/totals projection. Loading, empty, failures,

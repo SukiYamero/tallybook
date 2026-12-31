@@ -278,7 +278,6 @@ internal fun LazyListScope.homeBalance(uiState: HomeUiState, onOpenAccounts: (()
     BalanceCard(
         summary = uiState.summary,
         modifier = Modifier.fillMaxWidth().padding(bottom = TallybookTheme.spacing.space18),
-        balance = uiState.totalBalance,
         secondaryLabels =
             BalanceCardLabels(
                 income = stringResource(Res.string.home_month_income),

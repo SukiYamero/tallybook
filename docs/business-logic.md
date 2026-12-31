@@ -549,11 +549,11 @@ nombres de las categorías predefinidas siguen el idioma activo; la moneda infer
 
 ## Home
 
-- The balance card shows the total balance of the primary currency (see
-  [Balances](#balances-and-credit-card-estimate)), zero while that currency has no account, with this
-  month's ingresos and gastos in the primary currency as secondary values. Its footer shows today's
-  gastos in the primary currency: the same sum as the month's gastos over the single civil day,
-  shown even when zero. Tapping it opens Accounts.
+- The balance card shows this civil month's balance in the primary currency, ingresos minus gastos, with
+  those two as secondary values. Opening balances, transfers and other months never enter it. Its footer
+  shows today's gastos in the primary currency: the same sum as the month's gastos over the single civil
+  day, shown even when zero. Tapping it opens Accounts, which owns the total balance (see
+  [Balances](#balances-and-credit-card-estimate)).
 - Recent movimientos are the six newest whose account is in the primary currency, filtered before the
   limit and ordered by `fecha DESC, created_at DESC, id DESC`, so newer foreign-currency rows cannot
   hide eligible ones. Transfers are not listed on Home.
@@ -873,7 +873,7 @@ to History selection.
 - Period income, expense and balance describe every movimiento in the selected date/currency range,
   derived from the same bounded snapshot; transfers never enter them. Period balance is income minus
   expense. The count line reads "N movimientos · M transferencias entre cuentas" and omits the second
-  part when M is 0. History presents only the selected period; Home owns the total balance.
+  part when M is 0. History presents only the selected period; Accounts owns the total balance.
 - Saved selection contains only schema version, scope, ISO anchor and the selected currency. Unknown
   versions/scopes or malformed/future anchors recover to Day/today; valid inputs recompute derived
   state against current today/currency. Repository rows and query state are never saved. Android supported saved-owner

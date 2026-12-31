@@ -40,10 +40,7 @@ import tallybook.shared.generated.resources.home_balance
 import tallybook.shared.generated.resources.home_expenses
 import tallybook.shared.generated.resources.home_income
 
-/**
- * [balance] defaults to the period's flow; Home passes the accounts' total balance instead. With
- * [action] the whole card is one button that keeps the shared press feedback.
- */
+/** With [action] the whole card is one button that keeps the shared press feedback. */
 @Suppress("LongParameterList")
 @Composable
 fun BalanceCard(
@@ -52,7 +49,6 @@ fun BalanceCard(
     label: String = stringResource(Res.string.home_balance),
     secondaryAmountFormatter: (Money, TipoMovimiento) -> String = { amount, _ -> amount.format() },
     footerContent: (@Composable () -> Unit)? = null,
-    balance: Money = summary.balance,
     secondaryLabels: BalanceCardLabels = BalanceCardLabels.default(),
     action: BalanceCardAction? = null,
 ) {
@@ -82,7 +78,7 @@ fun BalanceCard(
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             style = TallybookTheme.typography.balanceLabel,
         )
-        Text(text = balance.format(), style = TallybookTheme.typography.headline)
+        Text(text = summary.balance.format(), style = TallybookTheme.typography.headline)
       }
       Column(verticalArrangement = Arrangement.spacedBy(TallybookTheme.spacing.space12)) {
         SummaryAmount(

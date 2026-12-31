@@ -427,7 +427,6 @@ class HomeScreenTest {
                 summary = HomeUiState.emptySummary(Moneda.COP),
                 recent = emptyList(),
                 categoriasById = emptyMap(),
-                totalBalance = Money(0, Moneda.COP),
                 todayGastos = Money(0, Moneda.COP),
             )
         )
@@ -437,7 +436,6 @@ class HomeScreenTest {
                 summary = MovimientoSummary(Money(100, Moneda.COP), Money(100, Moneda.COP)),
                 recent = listOf(movimiento),
                 categoriasById = mapOf(categoria.id to categoria),
-                totalBalance = Money(250_000, Moneda.COP),
                 todayGastos = Money(4_500, Moneda.COP),
             )
         )
@@ -448,7 +446,6 @@ class HomeScreenTest {
                 summary = MovimientoSummary(Money(100, Moneda.COP), Money(100, Moneda.COP)),
                 recent = listOf(movimiento),
                 categoriasById = mapOf(categoria.id to categoria),
-                totalBalance = Money(250_000, Moneda.COP),
                 todayGastos = Money(4_500, Moneda.COP),
                 statistics =
                     HomeStatistics(

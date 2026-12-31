@@ -22,9 +22,6 @@ internal data class HomeUiState(
   val todayGastos: Money
     get() = content.cachedValue?.todayGastos ?: Money(0, moneda)
 
-  val totalBalance: Money
-    get() = content.cachedValue?.totalBalance ?: Money(0, moneda)
-
   val recent
     get() = content.cachedValue?.recent.orEmpty()
 

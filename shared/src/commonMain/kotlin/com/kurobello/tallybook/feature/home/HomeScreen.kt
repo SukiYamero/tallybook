@@ -150,11 +150,6 @@ internal fun HomeEmptyPreview() {
                     ),
                 recent = emptyList(),
                 categoriasById = emptyMap(),
-                totalBalance =
-                    com.kurobello.tallybook.core.model.Money(
-                        0,
-                        com.kurobello.tallybook.core.model.Moneda.COP,
-                    ),
             )
         ),
         {},
@@ -223,11 +218,6 @@ internal fun HomePopulatedPreview() {
                 todayGastos = movimiento.monto,
                 recent = listOf(movimiento),
                 categoriasById = mapOf(categoria.id to categoria),
-                totalBalance =
-                    com.kurobello.tallybook.core.model.Money(
-                        1_250_000,
-                        com.kurobello.tallybook.core.model.Moneda.COP,
-                    ),
             )
         ),
         {},

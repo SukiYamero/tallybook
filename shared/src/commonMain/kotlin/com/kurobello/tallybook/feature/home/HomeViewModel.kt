@@ -8,7 +8,6 @@ import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.PresupuestoRepository
 import com.kurobello.tallybook.core.data.RecurrenciaRepository
-import com.kurobello.tallybook.core.data.SaldoRepository
 import com.kurobello.tallybook.core.data.StatisticsRepository
 import com.kurobello.tallybook.core.data.requireMonedaPrincipal
 import com.kurobello.tallybook.core.model.BudgetState
@@ -49,7 +48,6 @@ internal data class HomeRepositories(
     val monedaPrincipal: MonedaPrincipalRepository,
     val movimientos: MovimientoRepository,
     val categorias: CategoriaRepository,
-    val saldos: SaldoRepository,
     val statistics: StatisticsRepository,
     val recurrencias: RecurrenciaRepository,
     val presupuestos: PresupuestoRepository,
@@ -147,10 +145,9 @@ internal class HomeViewModel(
         summaries,
         repositories.movimientos.observeRecent(moneda, HOME_RECENT_LIMIT).toLoadState(),
         repositories.categorias.observeAll().toLoadState(),
-        repositories.saldos.observeTotales().toLoadState(),
         extras,
-    ) { summary, recent, categorias, totales, extra ->
-      HomeSnapshot.from(summary, recent, categorias, totales, extra, moneda, date).toUiState(moneda)
+    ) { summary, recent, categorias, extra ->
+      HomeSnapshot.from(summary, recent, categorias, extra, date).toUiState(moneda)
     }
   }
 }
@@ -193,7 +190,6 @@ private data class HomeSnapshot(
     val todayGastos: Money?,
     val recent: List<Movimiento>?,
     val categoriasById: Map<String, Categoria>?,
-    val totalBalance: Money?,
     val statistics: HomeStatistics?,
     val pendingRecurrentes: Int,
     val budgetsToReview: Int,
@@ -211,7 +207,6 @@ private data class HomeSnapshot(
                     todayGastos = requireNotNull(todayGastos),
                     recent = requireNotNull(recent),
                     categoriasById = requireNotNull(categoriasById),
-                    totalBalance = requireNotNull(totalBalance),
                     statistics = statistics,
                     pendingRecurrentes = pendingRecurrentes,
                     budgetsToReview = budgetsToReview,
@@ -221,14 +216,11 @@ private data class HomeSnapshot(
 
   companion object {
     /** A failed [HomeExtras] read only hides its card or row, so it is never a Home error. */
-    @Suppress("LongParameterList")
     fun from(
         summaries: HomeSummaries,
         recent: LoadState<List<Movimiento>>,
         categorias: LoadState<List<Categoria>>,
-        totales: LoadState<Map<Moneda, Money>>,
         extras: HomeExtras,
-        moneda: Moneda,
         today: LocalDate,
     ): HomeSnapshot =
         HomeSnapshot(
@@ -236,21 +228,15 @@ private data class HomeSnapshot(
             todayGastos = summaries.today.successOrNull()?.gastos,
             recent = recent.successOrNull(),
             categoriasById = categorias.successOrNull()?.associateBy { it.id },
-            totalBalance = totales.successOrNull()?.let { it[moneda] ?: Money(0, moneda) },
             statistics = extras.statistics.successOrNull()?.homeStatisticsOrNull(today),
             pendingRecurrentes = extras.pendingRecurrentes.successOrNull() ?: 0,
             budgetsToReview =
                 extras.budgets.successOrNull().orEmpty().count { it.state != BudgetState.FINE },
-            error =
-                summaries.error
-                    ?: recent.errorOrNull()
-                    ?: categorias.errorOrNull()
-                    ?: totales.errorOrNull(),
+            error = summaries.error ?: recent.errorOrNull() ?: categorias.errorOrNull(),
             isLoading =
                 summaries.isLoading ||
                     recent is LoadState.Loading ||
                     categorias is LoadState.Loading ||
-                    totales is LoadState.Loading ||
                     extras.statistics is LoadState.Loading ||
                     extras.pendingRecurrentes is LoadState.Loading ||
                     extras.budgets is LoadState.Loading,

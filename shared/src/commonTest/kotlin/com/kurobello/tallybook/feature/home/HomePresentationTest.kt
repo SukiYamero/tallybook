@@ -34,7 +34,6 @@ class HomePresentationTest {
                 summary = HomeUiState.emptySummary(Moneda.USD),
                 recent = emptyList(),
                 categoriasById = emptyMap(),
-                totalBalance = Money(0, Moneda.USD),
                 todayGastos = Money(0, Moneda.USD),
             )
         )
@@ -158,7 +157,6 @@ class HomePresentationTest {
                 summary = MovimientoSummary(Money(100, Moneda.USD), Money(0, Moneda.USD)),
                 recent = listOf(movement),
                 categoriasById = mapOf(category.id to category),
-                totalBalance = Money(2_000, Moneda.USD),
                 todayGastos = Money(0, Moneda.USD),
             )
         )

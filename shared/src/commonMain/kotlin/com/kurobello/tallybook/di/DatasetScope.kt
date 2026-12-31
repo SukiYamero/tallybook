@@ -68,7 +68,7 @@ val datasetScopeModule = module {
 
     viewModel {
       HomeViewModel(
-          repositories = HomeRepositories(get(), get(), get(), get(), get(), get(), get()),
+          repositories = HomeRepositories(get(), get(), get(), get(), get(), get()),
           today = CivilToday(get(), get()),
       )
     }

@@ -19,7 +19,6 @@ import com.kurobello.tallybook.core.data.MovimientoRepositoryImpl
 import com.kurobello.tallybook.core.data.PreferencesDataStoreFactory
 import com.kurobello.tallybook.core.data.PreferencesFile
 import com.kurobello.tallybook.core.data.PreferencesPathProvider
-import com.kurobello.tallybook.core.data.SaldoRepositoryImpl
 import com.kurobello.tallybook.core.data.StatisticsRepositoryImpl
 import com.kurobello.tallybook.core.data.TestChangeClock
 import com.kurobello.tallybook.core.data.TimeZoneProvider
@@ -155,7 +154,6 @@ class FirstMovimientoIntegrationTest {
                           monedaPrincipal,
                           movimientos,
                           categorias,
-                          SaldoRepositoryImpl(database, dispatcher),
                           StatisticsRepositoryImpl(database, dispatcher),
                           FakeRecurrenciaRepository(),
                           FakePresupuestoRepository(),
@@ -240,7 +238,6 @@ class FirstMovimientoIntegrationTest {
               home.uiState.value.summary,
           )
           assertEquals(Money(950, Moneda.COP), home.uiState.value.summary.balance)
-          assertEquals(Money(950, Moneda.COP), home.uiState.value.totalBalance)
 
           database.insertCuentaRow(cashCuenta(Moneda.USD), ChangeStamp.SEED)
           assertEquals(
@@ -263,7 +260,6 @@ class FirstMovimientoIntegrationTest {
           testScheduler.advanceUntilIdle()
 
           assertEquals(Money(950, Moneda.COP), home.uiState.value.summary.balance)
-          assertEquals(Money(950, Moneda.COP), home.uiState.value.totalBalance)
 
           scopes.forEach(CoroutineScope::cancel)
           testScheduler.advanceUntilIdle()

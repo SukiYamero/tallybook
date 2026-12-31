@@ -234,9 +234,9 @@ visible caller header when overridden.
 ### Balance summary cards
 
 Home and History reuse `BalanceCard` and its matching `BalanceCardSkeleton`. Home supplies the
-primary currency's total balance with this month's income and expenses, under its default localized
+primary currency's balance, income and expenses for this month, under its default localized
 balance label, and the whole card opens Accounts. History supplies the selected period's snapshot and
-localized Period balance label; it does not observe the total balance.
+localized Period balance label; neither observes the total balance.
 
 Income and Expenses occupy two full-width white rows under the total. Each row places its icon/label
 at the start and the complete amount at the end, preserving currency, sign and decimals. A shared
@@ -615,7 +615,7 @@ The temporal and selection rules live in [business logic](../business-logic.md#t
 History starts directly with its contextual header and period controls. Scrollable content adds
 `space20` above the header after the frame safe inset. Selected-period totals have
 an explicit label and scroll with the content. No fixed global balance, currency banner or independent
-global-summary status appears in History; the total balance remains on Home.
+global-summary status appears in History; the total balance lives in Accounts.
 While accounts exist in more than one currency a `MonedaSelector` follows the header; day groups show
 transfers as `ActividadTransferenciaRow`s that open transfer management. The totals leave transfers out;
 the count line names them in a second part ("N movimientos · M transferencias entre cuentas") only

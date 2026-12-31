@@ -62,7 +62,7 @@
     <string name="startup_error_body">Your existing data is still saved. Try opening it again.</string>
     <string name="retry">Retry</string>
 
-    <string name="home_balance">Total balance</string>
+    <string name="home_balance">Balance this month</string>
     <string name="home_today_expenses">Spent today: %1$s</string>
     <string name="home_income">Income</string>
     <string name="home_expenses">Expenses</string>

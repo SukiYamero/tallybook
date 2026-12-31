@@ -19,7 +19,6 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.savedstate.compose.LocalSavedStateRegistryOwner
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kurobello.tallybook.core.model.Moneda
-import com.kurobello.tallybook.core.model.Money
 import com.kurobello.tallybook.core.ui.component.TallybookViewportOverlayHost
 import com.kurobello.tallybook.core.ui.navigation.PrimaryDeviceShell
 import com.kurobello.tallybook.core.ui.navigation.TallybookNavHost
@@ -62,7 +61,7 @@ internal class AccountsNavigationTest {
   }
 
   @Test
-  fun homesTotalBalanceCardOpensAccountsAndBackReturnsHome() {
+  fun homesBalanceCardOpensAccountsAndBackReturnsHome() {
     withShell {
       balanceCard().performClick()
       composeRule.onNodeWithText(text(Res.string.accounts_title)).assertIsDisplayed()
@@ -76,11 +75,10 @@ internal class AccountsNavigationTest {
   /** The card is one button whose click label says it opens the accounts. */
   private fun balanceCard() =
       composeRule.onNode(
-          hasText(Money(125_000, Moneda.COP).format()) and
-              SemanticsMatcher("opens the accounts") { node ->
-                node.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label ==
-                    text(Res.string.home_open_accounts)
-              }
+          SemanticsMatcher("opens the accounts") { node ->
+            node.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label ==
+                text(Res.string.home_open_accounts)
+          }
       )
 
   private fun profileTab() =

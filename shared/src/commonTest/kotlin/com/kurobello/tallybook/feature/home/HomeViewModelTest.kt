@@ -7,13 +7,11 @@ import com.kurobello.tallybook.core.data.CivilToday
 import com.kurobello.tallybook.core.data.FakeMonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.FakePresupuestoRepository
 import com.kurobello.tallybook.core.data.FakeRecurrenciaRepository
-import com.kurobello.tallybook.core.data.FakeSaldoRepository
 import com.kurobello.tallybook.core.data.MonedaPrincipalRepository
 import com.kurobello.tallybook.core.data.MovimientoRepository
 import com.kurobello.tallybook.core.data.MutableClock
 import com.kurobello.tallybook.core.data.PresupuestoRepository
 import com.kurobello.tallybook.core.data.RecurrenciaRepository
-import com.kurobello.tallybook.core.data.SaldoRepository
 import com.kurobello.tallybook.core.data.StatisticsRepository
 import com.kurobello.tallybook.core.data.TimeZoneProvider
 import com.kurobello.tallybook.core.data.UnsupportedCategoriaRepository
@@ -25,7 +23,6 @@ import com.kurobello.tallybook.core.model.CategoryStatisticsSnapshot
 import com.kurobello.tallybook.core.model.CategoryTint
 import com.kurobello.tallybook.core.model.Change
 import com.kurobello.tallybook.core.model.Cuenta
-import com.kurobello.tallybook.core.model.CuentaSaldo
 import com.kurobello.tallybook.core.model.CuentaSelection
 import com.kurobello.tallybook.core.model.DataError
 import com.kurobello.tallybook.core.model.DataOutcome
@@ -49,7 +46,6 @@ import com.kurobello.tallybook.core.model.StatisticsKey
 import com.kurobello.tallybook.core.model.StatisticsRequest
 import com.kurobello.tallybook.core.model.StatisticsScope
 import com.kurobello.tallybook.core.model.StatisticsSnapshot
-import com.kurobello.tallybook.core.model.TipoCuenta
 import com.kurobello.tallybook.core.model.TipoMovimiento
 import com.kurobello.tallybook.core.model.budgetStatus
 import com.kurobello.tallybook.core.model.statisticsRequest
@@ -316,7 +312,6 @@ class HomeViewModelTest {
                 preferences,
                 movimientos,
                 categorias,
-                primarySaldos(),
                 FakeHomeStatistics(),
                 FakeRecurrenciaRepository(),
                 FakePresupuestoRepository(),
@@ -369,7 +364,6 @@ class HomeViewModelTest {
                 preferences,
                 movimientos,
                 FakeCategoriaRepository(DataOutcome.Success(listOf(category))),
-                primarySaldos(),
                 FakeHomeStatistics(),
                 FakeRecurrenciaRepository(),
                 FakePresupuestoRepository(),
@@ -439,32 +433,7 @@ class HomeViewModelTest {
   }
 
   @Test
-  fun theCardShowsThePrimaryCurrencyTotalBalanceFromTheReadModel() = runTest {
-    val saldos = primarySaldos(Money(125_000, Moneda.COP), Money(9_900, Moneda.USD))
-    val vm =
-        createViewModel(
-            FakeMonedaPrincipalRepository(Moneda.COP),
-            FakeMovimientoRepository(
-                recent = DataOutcome.Success(emptyList()),
-                summary = DataOutcome.Success(summary(Moneda.COP)),
-            ),
-            FakeCategoriaRepository(DataOutcome.Success(emptyList())),
-            backgroundScope,
-            saldos = saldos,
-        )
-    runCurrent()
-    assertEquals(Money(125_000, Moneda.COP), vm.uiState.value.totalBalance)
-
-    saldos.saldos.value =
-        saldos.saldos.value.map {
-          if (it.saldo.moneda == Moneda.COP) it.copy(saldo = Money(100_000, Moneda.COP)) else it
-        }
-    runCurrent()
-    assertEquals(Money(100_000, Moneda.COP), vm.uiState.value.totalBalance)
-  }
-
-  @Test
-  fun theCardsSecondaryValuesAreThisCivilMonthInTheInjectedTimeZone() = runTest {
+  fun theCardsValuesAreThisCivilMonthInTheInjectedTimeZone() = runTest {
     val movimientos =
         FakeMovimientoRepository(
             recent = DataOutcome.Success(emptyList()),
@@ -627,51 +596,6 @@ class HomeViewModelTest {
   }
 
   @Test
-  fun withoutALivePrimaryCurrencyAccountTheTotalIsZeroInThatCurrency() = runTest {
-    val vm =
-        createViewModel(
-            FakeMonedaPrincipalRepository(Moneda.COP),
-            FakeMovimientoRepository(
-                recent = DataOutcome.Success(emptyList()),
-                summary = DataOutcome.Success(HomeUiState.emptySummary(Moneda.COP)),
-            ),
-            FakeCategoriaRepository(DataOutcome.Success(emptyList())),
-            backgroundScope,
-            saldos =
-                FakeSaldoRepository(
-                    primarySaldos(Money(9_900, Moneda.USD)).saldos.value.filter {
-                      it.saldo.moneda == Moneda.USD
-                    }
-                ),
-        )
-    runCurrent()
-
-    assertTrue(vm.uiState.value.hasSnapshot)
-    assertNull(vm.uiState.value.error)
-    assertEquals(Money(0, Moneda.COP), vm.uiState.value.totalBalance)
-  }
-
-  @Test
-  fun aBalanceReadFailureIsAHomeFailure() = runTest {
-    val failure = DataError.Local(IllegalStateException())
-    val saldos = primarySaldos().apply { this.failure.value = failure }
-    val vm =
-        createViewModel(
-            FakeMonedaPrincipalRepository(Moneda.COP),
-            FakeMovimientoRepository(
-                recent = DataOutcome.Success(emptyList()),
-                summary = DataOutcome.Success(summary(Moneda.COP)),
-            ),
-            FakeCategoriaRepository(DataOutcome.Success(emptyList())),
-            backgroundScope,
-            saldos = saldos,
-        )
-    runCurrent()
-
-    assertEquals(failure, vm.uiState.value.error)
-  }
-
-  @Test
   fun theStatisticsCardReadsThisMonthInThePrimaryCurrency() = runTest {
     val statistics = FakeHomeStatistics()
     readyHome(statistics)
@@ -831,7 +755,6 @@ class HomeViewModelTest {
     assertEquals(4, vm.uiState.value.pendingRecurrentes)
     assertEquals(0, withoutPending.uiState.value.pendingRecurrentes)
     assertEquals(withoutPending.uiState.value.summary, vm.uiState.value.summary)
-    assertEquals(withoutPending.uiState.value.totalBalance, vm.uiState.value.totalBalance)
     assertEquals(withoutPending.uiState.value.recent, vm.uiState.value.recent)
   }
 
@@ -942,7 +865,6 @@ class HomeViewModelTest {
       movimientos: MovimientoRepository = FakeMovimientoRepository(),
       categorias: CategoriaRepository = FakeCategoriaRepository(),
       scope: CoroutineScope,
-      saldos: SaldoRepository = primarySaldos(),
       today: CivilToday = today(),
       statistics: StatisticsRepository = FakeHomeStatistics(),
       recurrencias: RecurrenciaRepository = FakeRecurrenciaRepository(),
@@ -955,7 +877,6 @@ class HomeViewModelTest {
                     preferences,
                     movimientos,
                     categorias,
-                    saldos,
                     statistics,
                     recurrencias,
                     presupuestos,
@@ -1189,26 +1110,6 @@ class HomeViewModelTest {
 
     fun today(at: MutableClock = MutableClock(Instant.parse("2026-10-24T12:00:00Z"))) =
         CivilToday(at, TimeZoneProvider { TimeZone.UTC })
-
-    /** Every currency the tests read has one live account, so totals are never missing. */
-    fun primarySaldos(vararg saldos: Money): FakeSaldoRepository =
-        FakeSaldoRepository(
-            Moneda.entries.map { moneda ->
-              CuentaSaldo(
-                  Cuenta(
-                      id = Cuenta.defaultCashId(moneda),
-                      nombre = "Efectivo",
-                      tipo = TipoCuenta.EFECTIVO,
-                      saldoInicial = saldos.firstOrNull { it.moneda == moneda } ?: Money(0, moneda),
-                      diaCorte = null,
-                      archivada = false,
-                      createdAt = Instant.parse("2026-01-01T00:00:00Z"),
-                      color = TipoCuenta.EFECTIVO.defaultColor,
-                  ),
-                  saldos.firstOrNull { it.moneda == moneda } ?: Money(0, moneda),
-              )
-            }
-        )
 
     fun pendingRecurrencia(id: String, frecuencia: Frecuencia, proximaFecha: LocalDate) =
         Recurrencia(

@@ -62,7 +62,7 @@
     <string name="startup_error_body">Seus dados existentes continuam salvos. Tente abri-los novamente.</string>
     <string name="retry">Tentar novamente</string>
 
-    <string name="home_balance">Saldo total</string>
+    <string name="home_balance">Saldo do mês</string>
     <string name="home_today_expenses">Hoje você gastou %1$s</string>
     <string name="home_income">Receitas</string>
     <string name="home_expenses">Despesas</string>
