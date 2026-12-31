@@ -21,12 +21,9 @@ import org.jetbrains.compose.resources.stringResource
 import tallybook.shared.generated.resources.Res
 import tallybook.shared.generated.resources.onboarding_legal_notice
 import tallybook.shared.generated.resources.onboarding_legal_privacy
+import tallybook.shared.generated.resources.onboarding_legal_privacy_url
 import tallybook.shared.generated.resources.onboarding_legal_terms
-
-internal object LegalLinks {
-  const val TERMS_URL = "https://example.com/tallybook/terms"
-  const val PRIVACY_URL = "https://example.com/tallybook/privacy"
-}
+import tallybook.shared.generated.resources.onboarding_legal_terms_url
 
 internal data class LegalLink(val label: String, val url: String)
 
@@ -35,16 +32,18 @@ internal fun LegalNotice(modifier: Modifier = Modifier) {
   val template = stringResource(Res.string.onboarding_legal_notice)
   val terms = stringResource(Res.string.onboarding_legal_terms)
   val privacy = stringResource(Res.string.onboarding_legal_privacy)
+  val termsUrl = stringResource(Res.string.onboarding_legal_terms_url)
+  val privacyUrl = stringResource(Res.string.onboarding_legal_privacy_url)
   val linkColor = TallybookTheme.colors.status.info
   val uriHandler = LocalUriHandler.current
   val text =
-      remember(template, terms, privacy, linkColor, uriHandler) {
+      remember(template, terms, privacy, termsUrl, privacyUrl, linkColor, uriHandler) {
         legalNoticeText(
             template = template,
             links =
                 listOf(
-                    LegalLink(terms, LegalLinks.TERMS_URL),
-                    LegalLink(privacy, LegalLinks.PRIVACY_URL),
+                    LegalLink(terms, termsUrl),
+                    LegalLink(privacy, privacyUrl),
                 ),
             styles =
                 TextLinkStyles(

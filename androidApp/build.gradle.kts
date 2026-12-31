@@ -63,6 +63,11 @@ android {
     buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
     buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
   }
+  // Libraries bring dozens of languages the app does not speak.
+  androidResources { localeFilters += listOf("en", "es", "es-rAR", "pt-rBR") }
+  // The in-app language can differ from the phone's, whose language is the only one a split
+  // installs.
+  bundle { language { enableSplit = false } }
   packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
   signingConfigs {
     keystoreProperties?.let { properties ->

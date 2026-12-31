@@ -119,10 +119,6 @@ Qué se ataca primero; el detalle de cada ítem vive en su sección de abajo.
 
 ## Media
 
-- **Legal links are placeholders** — The welcome screen's Terms and Privacy Policy open
-  `https://example.com/tallybook/...` (`LegalLinks` in `LegalNotice.kt`). Publish both pages and set the
-  real URLs before any release.
-
 - **Onboarding device check** — On the Xiaomi, signed out: the guest account card, the Drive screen with
   its loading button, the neutral Google button, a remembered account opened from Profile, and the "Google
   Drive connected" snackbar, in light and dark, with enlarged text and TalkBack. Watch whether that

@@ -5,6 +5,8 @@
     <string name="onboarding_legal_notice">By continuing you accept the %1$s and the %2$s</string>
     <string name="onboarding_legal_terms">Terms</string>
     <string name="onboarding_legal_privacy">Privacy Policy</string>
+    <string name="onboarding_legal_terms_url">https://kurobello.com/tallybook/terms</string>
+    <string name="onboarding_legal_privacy_url">https://kurobello.com/tallybook/privacy</string>
     <string name="onboarding_not_now">Not now</string>
     <string name="onboarding_drive_title">Back up your data to Google Drive</string>
     <string name="onboarding_drive_body">To back up your movements, Tallybook needs permission to create and manage its own backups in your Google Drive.</string>
